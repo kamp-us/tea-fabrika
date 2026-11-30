@@ -9,6 +9,57 @@
         "property": "mapUnsafe",
         "message": "An Effect context's mapUnsafe is its live map. Read a service with Context.get, getOption or getOrUndefined."
       }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@kalfa/codehost/memory",
+            "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/permissions/memory",
+            "message": "The memory store is a stand-in for tests: real relationships live on the ledger (decision 0025). Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/identity/memory",
+            "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/transport/memory",
+            "message": "The memory pair is two sockets joined in the process, for a test that needs a far end. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/transport/cloudflare/memory",
+            "message": "The memory gateway is a stand-in Durable Object for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ],
+        "patterns": [
+          {
+            "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            // Folder and name: kalfa/secrets/src/MemoryStore.ts has the same name and is not banned.
+            "regex": "(^|/)permissions/src/MemoryStore(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/permissions/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            // Folder and name: the memory gateway imports ../MemorySocket.ts, and it is a test tool too.
+            "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "regex": "(^|/)MemoryGateway(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/transport/cloudflare/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ]
+      }
     ]
   },
   // Files already over 1,000 lines, each capped at its size today: may shrink, never grow. Exact paths, never globs.
@@ -75,13 +126,12 @@
     { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
     {
       "files": ["kalfa/codehost/src/github/CodeHostGitHub.test-support.ts"],
-      "rules": { "max-lines": ["error", 1158] }
+      "rules": { "max-lines": ["error", 1039] }
     },
     { "files": ["kalfa/codehost/src/github/CodeHostGitHub.test.ts"], "rules": { "max-lines": ["error", 1526] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
-    { "files": ["kalfa/config/src/SettingGroup.disk.test.ts"], "rules": { "max-lines": ["error", 1075] } },
     { "files": ["kalfa/config/src/SettingGroup.edit.test-support.ts"], "rules": { "max-lines": ["error", 1475] } },
     { "files": ["kalfa/config/src/SettingGroup.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
     { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1970] } },
@@ -91,11 +141,11 @@
     { "files": ["kalfa/config/src/SettingGroup.snapshot.test-support.ts"], "rules": { "max-lines": ["error", 1713] } },
     { "files": ["kalfa/config/src/SettingGroup.test.ts"], "rules": { "max-lines": ["error", 1813] } },
     { "files": ["kalfa/diagnostics/src/Diagnostic.test-support.ts"], "rules": { "max-lines": ["error", 1153] } },
-    { "files": ["kalfa/git/src/Fetch.test-support.ts"], "rules": { "max-lines": ["error", 1243] } },
+    { "files": ["kalfa/git/src/Fetch.test-support.ts"], "rules": { "max-lines": ["error", 1187] } },
     { "files": ["kalfa/git/src/History.test-support.ts"], "rules": { "max-lines": ["error", 4621] } },
     { "files": ["kalfa/git/src/ProcessRepository.integration.test.ts"], "rules": { "max-lines": ["error", 1695] } },
     { "files": ["kalfa/git/src/ProcessRepository.test.ts"], "rules": { "max-lines": ["error", 3906] } },
-    { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1326] } },
+    { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1201] } },
     { "files": ["kalfa/git/src/SharedLaws.test-support.ts"], "rules": { "max-lines": ["error", 3474] } },
     { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
     { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
@@ -225,6 +275,12 @@
     { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } },
     // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
     // has no public way to list a context's entries. Product code never needs that walk.
-    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } }
+    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    // Not a max-lines entry. Test files may import a test tool such as @kalfa/codehost/memory. Any later
+    // no-restricted-imports ban is off here too: give it its own test override if tests must keep it.
+    {
+      "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    }
   ]
 }

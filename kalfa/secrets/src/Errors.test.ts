@@ -18,6 +18,8 @@ import {
   nameTexture,
   pick,
   reachable,
+  refusedNames,
+  refusedStoreIds,
   SEED,
   showsAny,
   watched,
@@ -341,4 +343,87 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 300, seed: SEED } },
+);
+
+/** A failure of generate or rotate, typed as the union, so a handler may name either tag. */
+const failingToMake = (error: Errors.NameTaken | Errors.StoreCannot) => Effect.fail(error);
+
+/** What a law compares of a new error's wire: its fields, sorted. */
+const fieldsOf = (wire: unknown): ReadonlyArray<string> =>
+  Predicate.isObject(wire) ? Object.keys(wire).toSorted() : [];
+
+// D10. Plant: add a `value` field to `NameTaken` (its fields check fails); take any text as a `StoreCannot` reason (the reason off the list reads); drop
+// `generates` from `RouteRefused`'s port literals (the generates wire is refused); give both errors one tag.
+it.effect.prop(
+  "D10 errors: NameTaken and StoreCannot are tagged errors caught by their own tags, encode as exactly their fields, read back equal, and refuse a name or a store that is none and a reason off the list, and RouteRefused reads the port generates",
+  { texture: nameTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const names = acceptedNames(texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
+      const stores = acceptedStoreIds(texture).map((each) => Schema.decodeUnknownSync(Name.StoreId)(each));
+
+      for (const [index, secret] of names.entries()) {
+        const store = stores[index % stores.length] ?? Name.StoreId.make("memory");
+        const taken = new Errors.NameTaken({ secret, store, item: `${texture.word}-item` });
+        const cannot = new Errors.StoreCannot({ secret, store, reason: index % 2 === 0 ? "login" : "algorithm" });
+
+        const wires = {
+          taken: Schema.encodeUnknownSync(Errors.NameTaken)(taken),
+          cannot: Schema.encodeUnknownSync(Errors.StoreCannot)(cannot),
+        };
+
+        expect(fieldsOf(wires.taken), "NameTaken: its fields").toEqual(["_tag", "item", "secret", "store"]);
+        expect(fieldsOf(wires.cannot), "StoreCannot: its fields").toEqual(["_tag", "reason", "secret", "store"]);
+        expect(Schema.decodeUnknownSync(Errors.NameTaken)(wires.taken), "NameTaken: read back equal").toEqual(taken);
+        expect(Schema.decodeUnknownSync(Errors.StoreCannot)(wires.cannot), "StoreCannot: read back equal").toEqual(
+          cannot,
+        );
+        expect([taken instanceof Error, cannot instanceof Error], "both are errors").toEqual([true, true]);
+
+        const caught = yield* failingToMake(taken).pipe(
+          Effect.catchTags({ StoreCannot: () => Effect.succeed("cannot"), NameTaken: () => Effect.succeed("taken") }),
+        );
+
+        const caughtCannot = yield* failingToMake(cannot).pipe(
+          Effect.catchTags({ StoreCannot: () => Effect.succeed("cannot"), NameTaken: () => Effect.succeed("taken") }),
+        );
+
+        expect([taken._tag, cannot._tag], "each its own tag").toEqual(["NameTaken", "StoreCannot"]);
+        expect([caught, caughtCannot], "each is caught by its own tag").toEqual(["taken", "cannot"]);
+
+        const reads = (schema: typeof Errors.NameTaken | typeof Errors.StoreCannot, wire: object) =>
+          Option.isSome(Schema.decodeUnknownOption(schema)(wire));
+
+        for (const refused of refusedNames(texture)) {
+          expect(
+            reads(Errors.NameTaken, { ...wires.taken, secret: refused.text }),
+            `NameTaken name, ${refused.id}`,
+          ).toBe(false);
+          expect(
+            reads(Errors.StoreCannot, { ...wires.cannot, secret: refused.text }),
+            `StoreCannot name, ${refused.id}`,
+          ).toBe(false);
+        }
+
+        for (const refused of refusedStoreIds(texture)) {
+          expect(
+            reads(Errors.NameTaken, { ...wires.taken, store: refused.text }),
+            `NameTaken store, ${refused.id}`,
+          ).toBe(false);
+        }
+
+        expect(reads(Errors.StoreCannot, { ...wires.cannot, reason: texture.word }), "a reason off the list").toBe(
+          false,
+        );
+        expect(reads(Errors.StoreCannot, wires.taken), "one is not the other").toBe(false);
+
+        const generates = { _tag: "RouteRefused", secret, store, reason: "port", port: "generates" };
+
+        expect(
+          Option.map(Schema.decodeUnknownOption(Errors.RouteRefused)(generates), (error) => error.port),
+          "RouteRefused reads the port generates",
+        ).toEqual(Option.some("generates"));
+      }
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
 );

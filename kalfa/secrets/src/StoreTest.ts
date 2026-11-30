@@ -438,8 +438,8 @@ export interface SignsSubject<Item, R> {
 }
 
 /** What a store's answer to a sign or a current-key read says in a few words: `found`, or `missing` and why. */
-const said = (answer: Store.Found<unknown> | Store.Missing): string =>
-  answer instanceof Store.Found ? "found" : `missing ${answer.reason}`;
+const said = (answer: Store.Found<unknown> | Store.Missing | Store.Cannot): string =>
+  answer instanceof Store.Found ? "found" : `${answer._tag.toLowerCase()} ${answer.reason}`;
 
 const signsDrawn = Arbitrary.all({
   bytes: bytesTexture,
@@ -576,6 +576,383 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
               "an item keeps its key while the others are put",
             ).toBe("found");
           }).pipe(Effect.provide(subject.empty));
+        }),
+      run,
+    );
+  });
+};
+
+/** A kind of secret store that makes signing keys, as the laws reach it: a store that signs, and how a person takes what an item holds out. */
+export interface GeneratesSubject<Item, R> extends SignsSubject<Item, R> {
+  /** A person takes an item's value or key out. */
+  readonly remove: (item: Item) => Effect.Effect<void, never, R>;
+}
+
+/** What an item holds before a generate or a rotate, and how a person, or an earlier generate, put it there. */
+interface Holding<Item, R> {
+  readonly id: string;
+  /** Fills the item, with `algorithm` as the algorithm a generate or rotate will ask for and `other` as the other one. */
+  readonly fill: (
+    item: Item,
+    algorithm: Signature.Algorithm,
+    other: Signature.Algorithm,
+  ) => Effect.Effect<void, never, R>;
+  /** The algorithm of the key the item holds before, which must still sign after a generate is refused, if it holds one. */
+  readonly keyOf?: "asked" | "other";
+}
+
+/** Each class of what an item holds before a generate or a rotate. */
+type HoldingId =
+  | "never"
+  | "removedKey"
+  | "removedMade"
+  | "value"
+  | "handSame"
+  | "handOther"
+  | "madeSame"
+  | "madeOther"
+  | "handOverMade"
+  | "valueOverMade";
+
+/** The second name a key is made under, to reach an item through another declaration. */
+const OTHER_NAME = Schema.decodeUnknownSync(Name.SecretName)("identity/other-key");
+
+/** The fields of a public key, and nothing else: a generate gives no private key. */
+const PUBLIC_FIELDS = ["algorithm", "spki", "version"];
+
+/**
+ * The laws of a store's `generates` port (M3): a generate on an item with nothing in it makes a key, which signs bytes that check against the public
+ * key it answered, and a generate on an item holding anything is `Taken` and changes nothing. A rotate makes a new version only of a key the store
+ * made with a mark of the algorithm asked: nothing is `Missing absent`, a value or a key put by hand is `Missing kind`, and a made key of another
+ * algorithm is `Missing algorithm`.
+ */
+export const generatesSuite = <Item, R>(
+  name: string,
+  subject: GeneratesSubject<Item, R>,
+  options: SuiteOptions,
+): void => {
+  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const key = NAME;
+
+  const itemAt = (index: number): Item => {
+    const text = subject.items[index];
+
+    if (text === undefined) {
+      throw new Error(`the subject lists no item ${index}`);
+    }
+
+    return Schema.decodeUnknownSync(subject.store.item)(text);
+  };
+
+  /** The store's two ports, or a death that names the one missing: the laws are for a store that signs and makes keys. */
+  const ports = Effect.suspend(() => {
+    const { signs, generates } = subject.store;
+
+    if (signs === undefined || generates === undefined) {
+      return Effect.die(`the ${subject.store.id} store has no ${signs === undefined ? "signs" : "generates"} port`);
+    }
+
+    return Effect.succeed({ signs, generates });
+  });
+
+  /** A key made by the store's own generate, at an item that holds nothing. */
+  const made = (item: Item, algorithm: Signature.Algorithm, under = key) =>
+    Effect.flatMap(ports, ({ generates }) => generates.generate(item, under, algorithm)).pipe(
+      Effect.flatMap((answer) =>
+        answer instanceof Store.Found
+          ? Effect.void
+          : Effect.die(`a generate on an item that holds nothing answered ${answer._tag}`),
+      ),
+      Effect.orDie,
+    );
+
+  const holdings = (seeds: ReadonlyArray<string>, text: string): Readonly<Record<HoldingId, Holding<Item, R>>> => {
+    const seed = (index: number) => `${seeds[index] ?? "seed"}-${index}`;
+
+    return {
+      never: { id: "never put", fill: () => Effect.void },
+      removedKey: {
+        id: "a key put and taken out",
+        fill: (item: Item, algorithm: Signature.Algorithm) =>
+          Effect.andThen(subject.putKey(item, algorithm, seed(0)), subject.remove(item)),
+      },
+      removedMade: {
+        id: "a made key taken out",
+        fill: (item: Item, algorithm: Signature.Algorithm) =>
+          Effect.andThen(made(item, algorithm), subject.remove(item)),
+      },
+      value: { id: "a value", fill: (item: Item) => subject.putText(item, `${text} a value`) },
+      handSame: {
+        id: "a key put by hand, of the algorithm asked",
+        fill: (item: Item, algorithm: Signature.Algorithm) => subject.putKey(item, algorithm, seed(1)),
+        keyOf: "asked",
+      },
+      handOther: {
+        id: "a key put by hand, of the other algorithm",
+        fill: (item: Item, _algorithm: Signature.Algorithm, other: Signature.Algorithm) =>
+          subject.putKey(item, other, seed(2)),
+        keyOf: "other",
+      },
+      madeSame: {
+        id: "a made key of the algorithm asked",
+        fill: (item: Item, algorithm: Signature.Algorithm) => made(item, algorithm),
+        keyOf: "asked",
+      },
+      madeOther: {
+        id: "a made key of the other algorithm, under a second name",
+        fill: (item: Item, _algorithm: Signature.Algorithm, other: Signature.Algorithm) =>
+          made(item, other, OTHER_NAME),
+        keyOf: "other",
+      },
+      handOverMade: {
+        id: "a made key, then a key put by hand over it",
+        fill: (item: Item, algorithm: Signature.Algorithm) =>
+          Effect.andThen(made(item, algorithm), subject.putKey(item, algorithm, seed(3))),
+        keyOf: "asked",
+      },
+      valueOverMade: {
+        id: "a made key, then a value put over it",
+        fill: (item: Item, algorithm: Signature.Algorithm) =>
+          Effect.andThen(made(item, algorithm), subject.putText(item, `${text} over a key`)),
+      },
+    };
+  };
+
+  describe(`${name}: the shared laws of a secret store that makes signing keys`, () => {
+    // Plant: answer `Found` over a value (g3); count only a key as taken (g3); count a removed item as taken (g2); answer the private key in the Found;
+    // answer `Taken` and still replace the key (the old key no longer signs).
+    it.effect.prop(
+      "M3a generate: on an item that holds nothing, never put or taken out, a generate makes a key of the algorithm asked whose public key is current and signs every class of bytes that check against it, and on an item that holds a value, a key put by hand or a made key, of either algorithm, it is Taken and the item keeps what it held",
+      { drawn: signsDrawn },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const bytes = bytesClasses(drawn.bytes);
+          const holding = holdings(drawn.seeds, drawn.text.c);
+
+          expect(
+            bytes.map((each) => each.id),
+            "the generator reaches every class of bytes",
+          ).toEqual(["empty", "one byte", "64 KB", "a key's text"]);
+
+          const free: ReadonlyArray<Holding<Item, R>> = [holding.never, holding.removedKey, holding.removedMade];
+          const held: ReadonlyArray<Holding<Item, R>> = [
+            holding.value,
+            holding.handSame,
+            holding.handOther,
+            holding.madeSame,
+            holding.madeOther,
+          ];
+
+          for (const algorithm of Signature.all) {
+            const other = Signature.all.find((each) => each !== algorithm) ?? algorithm;
+
+            for (const each of free) {
+              const label = `${algorithm.name}, ${each.id}`;
+
+              yield* Effect.gen(function* () {
+                const { signs, generates } = yield* ports;
+
+                yield* each.fill(itemAt(0), algorithm, other);
+
+                const answer = yield* generates.generate(itemAt(0), key, algorithm);
+
+                if (!(answer instanceof Store.Found)) {
+                  return expect.unreachable(
+                    `${label}: a generate on an item that holds nothing answered ${answer._tag}`,
+                  );
+                }
+
+                const publicKey = answer.value;
+
+                expect(Object.keys(publicKey).toSorted(), `${label}: only a public key comes back`).toEqual(
+                  PUBLIC_FIELDS,
+                );
+                expect(publicKey.algorithm, `${label}: of the algorithm asked`).toBe(algorithm.name);
+                expect(said(yield* signs.current(itemAt(0), key, algorithm)), `${label}: current is found`).toBe(
+                  "found",
+                );
+                expect(
+                  yield* signs.current(itemAt(0), key, algorithm),
+                  `${label}: and is the key the generate answered`,
+                ).toEqual(new Store.Found({ value: publicKey }));
+
+                for (const signed of bytes) {
+                  const signing = yield* signs.sign(itemAt(0), key, algorithm, signed.bytes);
+
+                  if (!(signing instanceof Store.Found)) {
+                    return expect.unreachable(`${label} ${signed.id}: a made key did not sign: ${signing.reason}`);
+                  }
+
+                  expect(signing.value.publicKey, `${label} ${signed.id}: the made key signs`).toEqual(publicKey);
+                  expect(
+                    yield* subject.verify(publicKey, signing.value.signature, signed.bytes),
+                    `${label} ${signed.id}: and its signature checks with the public key the generate gave`,
+                  ).toBe(true);
+                }
+
+                expect(
+                  said(yield* signs.current(itemAt(1), key, algorithm)),
+                  `${label}: another item still holds nothing`,
+                ).toBe("missing absent");
+              }).pipe(Effect.provide(subject.empty));
+            }
+
+            for (const each of held) {
+              const label = `${algorithm.name}, ${each.id}`;
+
+              yield* Effect.gen(function* () {
+                const { signs, generates } = yield* ports;
+                const signed = bytes[3]?.bytes ?? new Uint8Array(0);
+                const keyAlgorithm = each.keyOf === "other" ? other : algorithm;
+
+                yield* each.fill(itemAt(0), algorithm, other);
+
+                const before = {
+                  asked: yield* signs.current(itemAt(0), key, algorithm),
+                  key: yield* signs.current(itemAt(0), key, keyAlgorithm),
+                };
+
+                const answer = yield* generates.generate(itemAt(0), key, algorithm);
+
+                expect(answer._tag, `${label}: a generate is refused`).toBe("Taken");
+                expect(Object.keys(answer).toSorted(), `${label}: and Taken is its tag alone`).toEqual(["_tag"]);
+                expect(
+                  yield* signs.current(itemAt(0), key, algorithm),
+                  `${label}: current for the algorithm asked is as before`,
+                ).toEqual(before.asked);
+
+                if (each.keyOf === undefined) {
+                  expect(said(before.asked), `${label}: the item held no key`).toBe("missing kind");
+
+                  return;
+                }
+
+                const signing = yield* signs.sign(itemAt(0), key, keyAlgorithm, signed);
+
+                if (!(signing instanceof Store.Found && before.key instanceof Store.Found)) {
+                  return expect.unreachable(`${label}: the key held before no longer signs`);
+                }
+
+                expect(signing.value.publicKey, `${label}: the old key still signs, with its old version`).toEqual(
+                  before.key.value,
+                );
+                expect(
+                  yield* subject.verify(before.key.value, signing.value.signature, signed),
+                  `${label}: and its signature checks with its old public key`,
+                ).toBe(true);
+              }).pipe(Effect.provide(subject.empty));
+            }
+          }
+        }),
+      run,
+    );
+
+    // Plant: check the key's algorithm and not the mark (a key put by hand of the algorithm asked rotates); keep the mark for the item, so a key put by
+    // hand over a made key keeps it (that key rotates); answer `absent` for a value; give the old version again; answer `Found` for nothing.
+    it.effect.prop(
+      "M3b rotate: a made key of the algorithm asked gets a new version, which is current and signs, and the old public key does not check its signature, three rotates give four versions, and nothing is Missing absent, a value or a key put by hand (over a made key too) is Missing kind, and a made key of another algorithm is Missing algorithm, each leaving the item as it was",
+      { drawn: signsDrawn },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const holding = holdings(drawn.seeds, drawn.text.c);
+          const signed = bytesClasses(drawn.bytes)[3]?.bytes ?? new Uint8Array(0);
+
+          const refused: ReadonlyArray<readonly [Holding<Item, R>, Store.Missing["reason"]]> = [
+            [holding.never, "absent"],
+            [holding.removedMade, "absent"],
+            [holding.value, "kind"],
+            [holding.handSame, "kind"],
+            [holding.handOther, "kind"],
+            [holding.madeOther, "algorithm"],
+            [holding.handOverMade, "kind"],
+            [holding.valueOverMade, "kind"],
+          ];
+
+          for (const algorithm of Signature.all) {
+            const other = Signature.all.find((each) => each !== algorithm) ?? algorithm;
+
+            for (const [each, reason] of refused) {
+              const label = `${algorithm.name}, ${each.id}`;
+
+              yield* Effect.gen(function* () {
+                const { signs, generates } = yield* ports;
+
+                yield* each.fill(itemAt(0), algorithm, other);
+
+                const before = yield* signs.current(itemAt(0), key, algorithm);
+                const answer = yield* generates.rotate(itemAt(0), key, algorithm);
+
+                expect(said(answer), `${label}: a rotate is refused`).toBe(`missing ${reason}`);
+                expect(yield* signs.current(itemAt(0), key, algorithm), `${label}: and current is as before`).toEqual(
+                  before,
+                );
+              }).pipe(Effect.provide(subject.empty));
+            }
+
+            const label = `${algorithm.name}, ${holding.madeSame.id}`;
+
+            yield* Effect.gen(function* () {
+              const { signs, generates } = yield* ports;
+
+              yield* holding.madeSame.fill(itemAt(0), algorithm, other);
+              yield* holding.handSame.fill(itemAt(1), algorithm, other);
+
+              const first = yield* signs.current(itemAt(0), key, algorithm);
+              const beside = yield* signs.current(itemAt(1), key, algorithm);
+
+              if (!(first instanceof Store.Found)) {
+                return expect.unreachable(`${label}: a made key has no current public key`);
+              }
+
+              const versions = [first.value.version];
+              let older = first.value;
+
+              for (const round of [1, 2, 3]) {
+                const answer = yield* generates.rotate(itemAt(0), key, algorithm);
+
+                if (!(answer instanceof Store.Found)) {
+                  return expect.unreachable(`${label} rotate ${round}: refused, ${answer.reason}`);
+                }
+
+                const newer = answer.value;
+
+                versions.push(newer.version);
+
+                expect(Object.keys(newer).toSorted(), `${label} rotate ${round}: only a public key`).toEqual(
+                  PUBLIC_FIELDS,
+                );
+                expect(newer.version, `${label} rotate ${round}: a new version`).not.toBe(older.version);
+                expect(
+                  yield* signs.current(itemAt(0), key, algorithm),
+                  `${label} rotate ${round}: current is the new key`,
+                ).toEqual(new Store.Found({ value: newer }));
+
+                const signing = yield* signs.sign(itemAt(0), key, algorithm, signed);
+
+                if (!(signing instanceof Store.Found)) {
+                  return expect.unreachable(`${label} rotate ${round}: the new key did not sign`);
+                }
+
+                expect(signing.value.publicKey, `${label} rotate ${round}: the new key signs`).toEqual(newer);
+                expect(
+                  yield* subject.verify(newer, signing.value.signature, signed),
+                  `${label} rotate ${round}: its signature checks with the new public key`,
+                ).toBe(true);
+                expect(
+                  yield* subject.verify(older, signing.value.signature, signed),
+                  `${label} rotate ${round}: and not with the old one`,
+                ).toBe(false);
+
+                older = newer;
+              }
+
+              expect(new Set(versions).size, `${label}: a made key and three rotates, four versions`).toBe(4);
+              expect(
+                yield* signs.current(itemAt(1), key, algorithm),
+                `${label}: another item's key is as it was`,
+              ).toEqual(beside);
+            }).pipe(Effect.provide(subject.empty));
+          }
         }),
       run,
     );

@@ -569,7 +569,7 @@ const SPAN_KEYS = [
 const commitOf = (ask: HostCommit.HostCommit) =>
   Effect.result(CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(ask))));
 
-type Answer = Result.Result<CommitId, HostCommit.Failure | Errors.WriteError>;
+type Answer = Result.Result<CommitId, Write.Failure<"commit"> | Errors.WriteError>;
 
 const FIELDS = ["id", "path", "holds", "ref", "other"] as const;
 
@@ -870,9 +870,9 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
       run,
     );
 
-    // Plant: apply the commit and then fail; keep failing after none.
+    // Plant: apply the commit and then fail; keep failing after none; map `HostUnreadable` to `HostUnavailable`.
     it.effect.prop(
-      "H8 host failures: HostUnavailable and HostRefused set on commit writes fail the write with that error and move nothing, and after none the same ask makes its commit",
+      "H8 host failures: HostUnavailable, HostRefused and HostUnreadable set on commit writes fail the write with that error and move nothing, and after none the same ask makes its commit",
       { drawn: commitScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -1225,9 +1225,9 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
       run,
     );
 
-    // Plant: `/memory` posts before it checks the trouble.
+    // Plant: `/memory` posts before it checks the trouble, or maps `HostUnreadable` to `HostRefused`.
     it.effect.prop(
-      "W4 host failures: HostUnavailable and HostRefused set on comment writes fail a comment on (a) and (b) with that error and post nothing, and after none the same comment posts",
+      "W4 host failures: HostUnavailable, HostRefused and HostUnreadable set on comment writes fail a comment on (a) and (b) with that error and post nothing, and after none the same comment posts",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {

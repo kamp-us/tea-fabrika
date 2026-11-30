@@ -16,7 +16,7 @@ import {
 } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { stepFailures } from "./CodeHostGitHub.test-support.ts";
+import { raw, stepFailures } from "./CodeHostGitHub.test-support.ts";
 import {
   Body,
   type GitData,
@@ -66,7 +66,7 @@ interface Refused {
   readonly step: Step;
   readonly ask: HostCommit.HostCommit;
   readonly edit: (body: unknown) => unknown;
-  readonly expected: "HostUnavailable" | "WriteMayHaveApplied";
+  readonly expected: "HostUnreadable" | "WriteMayHaveApplied";
 }
 
 /** (c9): a new workflow file, and one answer GitHub may refuse it with at one step. */
@@ -211,7 +211,7 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
   const steps = stepKinds.flatMap(([step, kind, asked]) =>
     stepFailures(scene.word, until).map((failure): AtStep => {
       const notFound = failure.label === "(e3) ClientError 404";
-      const before = failure.check === "HostUnreadable" ? "HostUnavailable" : failure.check;
+      const before = failure.check;
       const expected =
         notFound && step === "commit"
           ? "NoSuchCommit"
@@ -277,6 +277,34 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       kept: Option.some([freshRef, (data) => repoOf(data, repository).refs.get(freshRef)] as const),
     },
     {
+      label:
+        "(c3) a person pushes a child of the parent right before the PATCH, and the read after GitHub's 422 cannot be read",
+      ask: onX,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, xRef, c1)(now),
+          refusals: new Map([[ROUTES.ref, raw(ROUTES.ref, 200, "{ not json")]]),
+        })),
+      }),
+      expected: { _tag: "HostUnreadable" },
+      kept: Option.some([xRef, (data) => repoOf(data, repository).refs.get(xRef)] as const),
+    },
+    {
+      label:
+        "(c3) a person makes the asked new branch right before the POST, and the read after GitHub's 422 cannot be read",
+      ask: newOne,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, freshRef, c1)(now),
+          refusals: new Map([[ROUTES.matching, raw(ROUTES.matching, 200, "{ not json")]]),
+        })),
+      }),
+      expected: { _tag: "HostUnreadable" },
+      kept: Option.some([freshRef, (data) => repoOf(data, repository).refs.get(freshRef)] as const),
+    },
+    {
       label: "(c3) nothing moves, and the PATCH answers 422 for a rule of GitHub's",
       ask: onX,
       set: (data) => ({
@@ -314,42 +342,42 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       step: "tree",
       ask: onX,
       edit: (body) => firstEntry(body, () => ({ mode: "100664" })),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a folder GitHub cut (truncated)",
       step: "tree",
       ask: onX,
       edit: (body) => ({ ...record(body), truncated: true }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a folder entry whose name holds a /",
       step: "tree",
       ask: onX,
       edit: (body) => firstEntry(body, (entry) => ({ path: `${String(entry["path"])}/x` })),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a sha256 id for the parent's tree",
       step: "commit",
       ask: onX,
       edit: (body) => ({ ...record(body), tree: { sha: "e".repeat(64) } }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a parent answer of another commit",
       step: "commit",
       ask: onX,
       edit: (body) => ({ ...record(body), sha: otherCommit }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a branch read answered with another branch's name",
       step: "ref",
       ask: onX,
       edit: (body) => ({ ...record(body), ref: `${xRef}-other` }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a matching-refs page that holds a ref outside the asked first part",
@@ -359,7 +387,17 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ...(Array.isArray(body) ? body : []),
         { ref: "refs/heads/zz-outside", object: { sha: c1, type: "commit" } },
       ],
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
+    },
+    {
+      label: "(c4) a matching-refs page that holds a ref in the new branch's way whose name git refuses",
+      step: "matching",
+      ask: newOne,
+      edit: (body) => [
+        ...(Array.isArray(body) ? body : []),
+        { ref: `${freshRef}/x.lock`, object: { sha: c1, type: "commit" } },
+      ],
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a PATCH answer at another commit",
@@ -469,11 +507,11 @@ export const reachedGitData = (world: GitDataWorld): string => {
     ],
     [
       "c3",
-      ["RefMoved", "RefInTheWay", "HostRefused", "HostUnavailable"].every((tag) =>
+      ["RefMoved", "RefInTheWay", "HostRefused", "HostUnavailable", "HostUnreadable"].every((tag) =>
         world.races.some((each) => each.expected !== "a commit" && each.expected._tag === tag),
       ),
     ],
-    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 9],
+    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 10],
     [
       "c5",
       world.emptied.folders.length === 2 &&

@@ -68,6 +68,10 @@ _Avoid_: deployment (that picks which versions serve), release, revision
 Making a new signing key, inside its secret store where the store can, and otherwise in our own process, which writes it to the store at once. Only the public key comes out, so no person or agent ever sees the private key. The store's own login always gates it, and code that acts for a sender also needs Permissions' yes.
 _Avoid_: create, mint, issue
 
+**Mark**:
+What a secret store saves with each signing key it generates: made by kalfa, with this algorithm. Kalfa rotates only a key with a mark of the algorithm its declaration names, so a key a person put in by hand is never rotated.
+_Avoid_: tag, label, flag, provenance
+
 **Rotate**:
 Replacing a secret's value, or making a new version of a signing key, under the same secret name. An old secret value stops working at once. Kalfa rotates only a generated signing key, gated as generate is; a person rotates a secret or a given signing key in its store, and Secrets records the change when it sees it.
 _Avoid_: renew, refresh, roll
