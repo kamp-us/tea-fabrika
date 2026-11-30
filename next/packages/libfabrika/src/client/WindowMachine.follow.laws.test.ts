@@ -616,4 +616,55 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
       expect(n, `region steps seen as ${k}`).toBeGreaterThan(0);
     }
   });
+
+  it("S9 property: the walk's brain writes a name's lives as the brain does: each brain restarted comes right after the brain's own started of the same process and names as after the brain's previous life of that name; another writer's started never counts, and a name's first brain life writes no restarted", () => {
+    const seen = { plain: 0, forged: 0, first: 0 };
+    fc.assert(
+      fc.property(follows, (list) => {
+        const world = follow(list, () => {});
+
+        for (const [name, facts] of world.names) {
+          let last: string | null = null; // the newest brain life of this name
+          let before: string | null = null; // `last` as it was before the newest brain started
+          let forgedSince = false; // another writer's started since the brain's newest started
+          let forgedBefore = false; // `forgedSince` as it was at the newest brain started
+
+          for (const [i, f] of facts.entries()) {
+            const body = loose(f.body);
+            const next = facts[i + 1];
+
+            if (f.by !== BRAIN_BY) {
+              forgedSince ||= f._tag === "started";
+            } else if (f._tag === "started") {
+              before = last;
+              last = String(body.process);
+              forgedBefore = forgedSince;
+              forgedSince = false;
+              seen.first += before === null && forgedBefore ? 1 : 0;
+              expect(
+                before === null && next?.by === BRAIN_BY && next._tag === "restarted",
+                `${name}'s first life ${last} wrote a restarted`,
+              ).toBe(false);
+            } else if (f._tag === "restarted") {
+              const prev = facts[i - 1];
+              expect(
+                prev?.by === BRAIN_BY && prev._tag === "started" && loose(prev.body).process === body.process,
+                `${name}'s restart of ${String(body.process)} follows the brain's own started of it`,
+              ).toBe(true);
+              expect(before, `${name}'s restart of ${String(body.process)} has a brain life before it`).not.toBeNull();
+              const after = Predicate.hasProperty(f.body, "after") ? f.body.after : undefined;
+              expect(after, `${name}'s restart of ${String(body.process)} is after ${before}`).toBe(before);
+              seen.plain += forgedBefore ? 0 : 1;
+              seen.forged += forgedBefore ? 1 : 0;
+            }
+          }
+        }
+      }),
+      opts,
+    );
+
+    expect(seen.plain, "brain restarts with no forged start behind them").toBeGreaterThan(0);
+    expect(seen.forged, "brain restarts with another writer's start since the previous life").toBeGreaterThan(0);
+    expect(seen.first, "first brain lives with another writer's start before them").toBeGreaterThan(0);
+  });
 });
