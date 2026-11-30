@@ -5,7 +5,6 @@ import { Effect, Deferred, type Scope, Schema, Predicate, Layer, Option, Ref as 
 import type * as CommitId from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import type { History } from "./History.test-support.ts";
-import type { Run } from "./Rebase.test-support.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
 import type { Plain } from "./RepositoryTest.ts";
@@ -81,9 +80,6 @@ export interface FetchSubject {
     settings: Settings.Settings,
   ) => Effect.Effect<FetchSeeded, never, Scope.Scope>;
 }
-
-/** One group of the laws of fetch, registered for one subject at one run setting. */
-export type FetchLaws = (subject: FetchSubject, run: Run) => void;
 
 // ---------------------------------------------------------------------------------------------------------
 // Values
