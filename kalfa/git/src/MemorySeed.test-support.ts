@@ -1,5 +1,8 @@
 // Seeds in-memory stores for the laws of the in-memory adapter and the shared laws it runs: a history becomes a store with
-// its trees and ids computed as git computes them, its refs pointed and its shallow commits marked.
+// its trees and ids computed as git computes them, its refs pointed and its shallow commits marked. Seeds hash with
+// `node:crypto`, which answers in the same tick; WebCrypto's digest waits on a thread for every hash, and M1 to M6 keep
+// running that one.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { Context, Effect, Layer, Option, Ref as Cell, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Commit from "./Commit.ts";
@@ -10,7 +13,7 @@ import * as MemoryRepository from "./MemoryRepository.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
-import type { Subject } from "./RepositoryTest.ts";
+import type { Subject, SuiteOptions } from "./RepositoryTest.ts";
 import * as Tree from "./Tree.ts";
 
 export const signature = (flat: FlatSignature): Commit.Signature =>
@@ -47,18 +50,15 @@ export const idAt = (ids: ReadonlyArray<CommitId.CommitId>, index: number): Comm
   return id;
 };
 
+/** A history as a store, with the id and tree id each of its commits got. */
+interface Built {
+  readonly store: MemoryRepository.Store;
+  readonly ids: ReadonlyArray<CommitId.CommitId>;
+  readonly trees: ReadonlyArray<Tree.TreeId>;
+}
+
 /** A store holding the history: trees and ids computed as git computes them, refs pointed, shallow commits marked. */
-export const build = (
-  history: History,
-): Effect.Effect<
-  {
-    readonly store: MemoryRepository.Store;
-    readonly ids: ReadonlyArray<CommitId.CommitId>;
-    readonly trees: ReadonlyArray<Tree.TreeId>;
-  },
-  never,
-  Digest.Digest
-> =>
+export const build = (history: History): Effect.Effect<Built, never, Digest.Digest> =>
   Effect.gen(function* () {
     let store = MemoryRepository.empty;
     const ids: Array<CommitId.CommitId> = [];
@@ -89,10 +89,26 @@ export const build = (
     return { store: { ...store, shallow: new Set(history.shallow.map((i) => idAt(ids, i))) }, ids, trees };
   });
 
+/** The case count and time limit every memory run of the shared laws takes. */
+export const MEMORY: SuiteOptions = { runs: 100, timeout: 300_000 };
+
+// Each history's store, built once: a law seeds one history up to ten times. A store is a value, and every write makes a
+// new one, so seeds share it safely; each seed gets its own cell over it (M7).
+const builtOnce = new WeakMap<History, Built>();
+
+const builtFor = (history: History): Effect.Effect<Built, never, Digest.Digest> =>
+  Effect.suspend(() => {
+    const held = builtOnce.get(history);
+
+    return held === undefined
+      ? Effect.tap(build(history), (built) => Effect.sync(() => builtOnce.set(history, built)))
+      : Effect.succeed(held);
+  });
+
 export const memorySubject: Subject = {
   seed: (history, config) =>
     Effect.gen(function* () {
-      const { store, ids, trees } = yield* build(history);
+      const { store, ids, trees } = yield* builtFor(history);
       const context = yield* Layer.build(MemoryRepository.layer(store, config));
 
       return {
@@ -102,7 +118,7 @@ export const memorySubject: Subject = {
         fingerprint: Context.get(context, MemoryRepository.MemoryStore).get,
         hidden: [],
       };
-    }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 };
 
 /** The remote's one URL, and the name this repository holds for it. */
@@ -180,5 +196,5 @@ export const memoryFetchSubject: FetchSubject = {
       };
 
       return seeded;
-    }).pipe(Effect.provide(Digest.layerWebCrypto)),
+    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
 };

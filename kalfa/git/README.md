@@ -535,7 +535,8 @@ call always ends.
 and `shapes` that draw the histories. A new adapter writes a `Subject` that seeds a history into its own kind of store,
 with each node's `files` in each commit's tree, answers each commit's tree id in `Seeded.trees`, and runs
 `RepositoryTest.suite("name", subject, { runs, timeout })` in its own test file. `@effect/vitest` and `vitest` are
-optional peers, needed only by `/test`.
+optional peers, needed only by `/test`. This package's own memory run of the laws is one file a group of laws,
+`MemoryRepository.<group>.test.ts`, so each file stays small; the laws and their names are the same as in `suite`.
 
 ## What it never does
 

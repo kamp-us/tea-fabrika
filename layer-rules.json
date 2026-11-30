@@ -432,6 +432,18 @@
       "imports": ["kalfa-diagnostics"]
     },
     {
+      "name": "kalfa-ci-docs-only",
+      "layer": 0,
+      "paths": ["kalfa/ci/src/DocsOnly.ts"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-ci",
+      "layer": 2,
+      "paths": ["kalfa/ci/src"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"]
+    },
+    {
       "name": "kalfa-secrets-permissions",
       "layer": 3,
       "paths": ["kalfa/secrets/src/Guard*.ts"],
@@ -593,6 +605,7 @@
     "next/packages/libfabrika/src",
     "next/packages/tuval/src",
     "next/packages/vitest/src",
+    "kalfa/ci/src",
     "kalfa/cli/src",
     "kalfa/codehost/src",
     "kalfa/config/src",

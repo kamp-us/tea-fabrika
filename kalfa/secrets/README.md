@@ -117,9 +117,11 @@ yield* AppKey.publicKeys; // every public key kept for the name, newest first
   `SigningKey.given` throws at call for a name `SecretName` refuses, an algorithm that is none of `Signature.all` and a place that is none
   of the three.
 - **What a sign does, in order.** The store signs. The first sign of a version in the process reads the kept public keys: a version not
-  kept is kept now, and `Rotated` is recorded first when older ones are kept. Then `Signed` is recorded, and only then the signature
-  comes back. A store, a keep or a record that fails gives no signature. A key's text and the signed bytes show nowhere: not in a
-  fact, a kept key, a span, a log or an error.
+  kept is kept now, and `Rotated` is recorded first when older ones are kept. Signs of one name that run at once take that step one at
+  a time, so a process reads, records and keeps a version once; signs of two names never wait on each other. Two processes can still
+  each record `Rotated` for one version, until the ledger answers the second as a resend (ticket 2107). Then `Signed` is recorded, and
+  only then the signature comes back. A store, a keep or a record that fails gives no signature. A key's text and the signed bytes show
+  nowhere: not in a fact, a kept key, a span, a log or an error.
 - **A kept public key** holds a version, an algorithm and its SPKI bytes. The `PublicKeys` service is the slot an app fills with its
   ledger; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
   replacement still checks, with `Signer.verify`.

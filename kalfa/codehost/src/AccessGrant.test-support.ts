@@ -162,21 +162,60 @@ export const grantWorld = (scene: GrantScene): GrantWorld => {
   };
 };
 
-/** The answers of each class, as the actions a host opens for an ask: (e) exactly, (w) one more, (n) one less, (n0) none, (nw) one swapped. */
-export const opened = (world: GrantWorld, ask: AskCase) => {
-  const beyond = notIn(ask.actions);
+/** What a host gives for an ask, as the laws read it: the service's `gives`, or the identity of a host that gives any set exactly. */
+export type GivesOf = (asked: ReadonlyArray<AccessGrant.Action>) => ReadonlyArray<AccessGrant.Action>;
+
+const identity: GivesOf = (asked) => asked;
+
+/**
+ * The answers of each class, as the actions a host opens for an ask, with `g` what the host gives: (e) exactly `g(ask)`, (w) `g` of the ask and
+ * one action outside `g(ask)`, (n) `g` of the ask less one asked action that `g` does not bring back, (n0) none, and (nw) one asked action
+ * swapped for one not asked. The drawn indexes pick the action; (w) is undefined when `g(ask)` is all eight, (n) when no asked action can be
+ * left out. With the identity, these are the plain classes: one more, one less.
+ */
+export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) => {
+  const given = g(ask.actions);
+  const beyond = notIn(given);
   const extra = beyond[world.scene.add % Math.max(beyond.length, 1)];
-  const dropped = ask.actions[world.scene.drop % ask.actions.length];
-  const without = ask.actions.filter((each) => each !== dropped);
+  const droppable = ask.actions
+    .map((_, index) => ask.actions[(world.scene.drop + index) % ask.actions.length])
+    .filter((each): each is AccessGrant.Action => each !== undefined)
+    .filter((each) => !g(ask.actions.filter((other) => other !== each)).includes(each));
+  const dropped = droppable[0];
+  const without = (action: AccessGrant.Action | undefined) => ask.actions.filter((each) => each !== action);
 
   return {
-    e: ask.actions,
-    w: extra === undefined ? undefined : ordered([...ask.actions, extra]),
-    n: ask.actions.length >= 2 ? without : undefined,
+    e: given,
+    w: extra === undefined ? undefined : ordered(g(ordered([...ask.actions, extra]))),
+    n: ask.actions.length >= 2 && dropped !== undefined ? ordered(g(without(dropped))) : undefined,
     n0: [] as ReadonlyArray<AccessGrant.Action>,
-    nw: extra === undefined ? undefined : ordered([...without, extra]),
+    nw:
+      extra === undefined
+        ? undefined
+        : ordered([...without(ask.actions[world.scene.drop % ask.actions.length]), extra]),
   };
 };
+
+/** Every subset of `ACTIONS`, all 256, each in the order of `ACTIONS`: a set small enough to walk whole. */
+export const SUBSETS: ReadonlyArray<ReadonlyArray<AccessGrant.Action>> = Array.from(
+  { length: 2 ** AccessGrant.ACTIONS.length },
+  (_, mask) => AccessGrant.ACTIONS.filter((_, index) => (mask & (1 << index)) !== 0),
+);
+
+/** The pairs a coarse stand-in host cannot give apart, as GitHub cannot. */
+const PAIRS: ReadonlyArray<readonly [AccessGrant.Action, AccessGrant.Action]> = [
+  ["open", "close"],
+  ["putRefRule", "putHostSettings"],
+];
+
+/** A coarse stand-in host's `gives`: the ask, and the other of each pair it holds one of. */
+export const pairedGives: AccessGrant.Gives = (asked) =>
+  Schema.decodeSync(AccessGrant.Actions)(
+    ordered([
+      ...asked,
+      ...PAIRS.flatMap(([one, two]) => (asked.includes(one) || asked.includes(two) ? [one, two] : [])),
+    ]),
+  );
 
 /** The host times of (t0) to (t3) against `lasts`: zero, shorter, longer and equal. */
 export const hostTimes = (world: GrantWorld): ReadonlyArray<readonly [label: string, time: Duration.Duration]> => [
@@ -229,19 +268,21 @@ export class StandInProof extends Context.Service<StandInProof, AccessGrant.Proo
   "@kalfa/codehost/test/StandInProof",
 ) {}
 
-/** The stand-in guard: gives the proof key a proof for this object, as the app's guard gives one after its check. */
+/** The stand-in guard: gives the proof key a proof for this object and these actions, as the app's guard gives one after its check. */
 export const proven =
-  (object: string) =>
+  (object: string, actions: ReadonlyArray<AccessGrant.Action>) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, StandInProof>> =>
-    Effect.provideService(effect, StandInProof, { object });
+    Effect.provideService(effect, StandInProof, { object, actions });
 
 /** An ask of one class, with the stand-in key. */
 export const askOf = (world: GrantWorld, each: AskCase): AccessGrant.Ask<StandInProof> =>
   AccessGrant.ask(world.repository, each.drawn, { proof: StandInProof });
 
-/** A grant of this ask on the service, proven for its own object, as a result: a failure is the law's to read. */
+/** A grant of this ask on the service, proven for its own object and every action the host gives for it, as a result: a failure is the law's to read. */
 export const granted = (ask: AccessGrant.Ask<StandInProof>) =>
-  Effect.result(AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(proven(ask.object)));
+  Effect.result(
+    AccessGrant.AccessGrants.use((grants) => grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions)))),
+  );
 
 // ---------------------------------------------------------------------------------------------------------
 // The stand-in adapter

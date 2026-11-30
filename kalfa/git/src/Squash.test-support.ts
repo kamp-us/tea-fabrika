@@ -1,5 +1,6 @@
-// The laws of `squash` (S42 to S46, ticket 1937), run on each adapter's store. `RepositoryTest.suite` calls `laws`, so every adapter that runs
-// `/test` runs them: a call written once over the raw calls must give one answer on both adapters. Each law draws one carrier history
+// The laws of `squash` (S42 to S46, ticket 1937), run on each adapter's store, in four groups. `RepositoryTest.suite` runs every
+// group of SharedLaws.test-support.ts, these with them, so every adapter that runs `/test` runs them: a call written once over
+// the raw calls must give one answer on both adapters. Each law draws one carrier history
 // (`squashCarrier`) whose every class is reached in every run, seeds it, and holds each answer to `squashModel` (the rebase's model read
 // for a squash), to the tree ids of the nodes the carrier made for it, and to what `rebase` answers for the same commits.
 import { expect, it } from "@effect/vitest";
@@ -166,7 +167,8 @@ const expectOwn = (seeded: Seeded, history: History, each: SquashCase) =>
     ).toEqual(own.map((i) => toPlain(nodeAtIndex(history, i).author)));
   });
 
-export const laws = (subject: Subject, run: Run): void => {
+/** S42: the clean cases. */
+export const clean = (subject: Subject, run: Run): void => {
   // Plant: give the squash commit the last rebased commit as its parent, (a) red; take the first rebased commit's tree, (a) red; take
   // the committer from the first own commit, (d) red; leave `onto` out of the exclude of the walk, (n) red; append the own commits'
   // messages after the caller's, (s) red; add a final newline to a message with none, (s) red; take the first own commit's author, (t) red.
@@ -245,7 +247,10 @@ export const laws = (subject: Subject, run: Run): void => {
       }),
     run,
   );
+};
 
+/** S43 and S44: none and empty, and the conflicts and refusals. */
+export const empty = (subject: Subject, run: Run): void => {
   // Plant: answer a commit with `onto`'s tree when there are no own commits, (b) red; answer none when the squash commit's tree is
   // `onto`'s, (c) red; check the caller's message before the own commits are read, (v) red.
   it.effect.prop(
@@ -381,7 +386,10 @@ export const laws = (subject: Subject, run: Run): void => {
       }),
     run,
   );
+};
 
+/** S45: the order of the checks. */
+export const checks = (subject: Subject, run: Run): void => {
   // Plant: leave `onto` out of the walk, so an unknown `onto` fails later or not at all, (h) red; answer none when the walk fails
   // `HistoryTooShort`, (i) red; squash the commits the limit let through, (j) red; check only the squash commit's message, (l) red;
   // check only the squash commit's size, since the rebase's commits are never reachable, (k) red; check the squash commit after the
@@ -635,7 +643,10 @@ export const laws = (subject: Subject, run: Run): void => {
       }),
     run,
   );
+};
 
+/** S46: the span. */
+export const span = (subject: Subject, run: Run): void => {
   // Plant: write squash as a helper over the public service, so `git.walk` and `git.rebase` show as children: red; annotate the first
   // line of the caller's message, (s) red; leave `kalfa.git.commit` out: red; annotate the caller's name or email: red.
   it.effect.prop(

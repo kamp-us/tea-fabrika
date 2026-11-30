@@ -33,6 +33,7 @@ import {
 import * as HostCommit from "./HostCommit.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
+import { contextKeys, forge, labels, probe } from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -316,7 +317,7 @@ it.effect.prop(
 
       const seen = yield* Effect.gen(function* () {
         const controls = yield* MemoryHost.MemoryHost;
-        const writer = yield* CodeHost.Writer;
+        const writer = yield* CodeHost.CommitWriter;
         const before = heldCount(yield* controls.get);
         const failed = yield* Effect.result(writer.write(Write.Write.commit(world.asks.staleBack)));
         const afterFailed = yield* controls.get;
@@ -474,7 +475,7 @@ it.effect.prop(
   RUNS,
 );
 
-// The access grant laws, N1 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
+// The access grant laws, N0 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
 CodeHostTest.accessGrants(
   "memory",
   {
@@ -625,7 +626,7 @@ it.effect.prop(
 
       const seen = yield* Effect.gen(function* () {
         const controls = yield* MemoryHost.MemoryHost;
-        const writer = yield* CodeHost.Writer;
+        const writer = yield* CodeHost.CommentWriter;
         const text = world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x");
         const before = yield* controls.get;
         const posted = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
@@ -644,6 +645,89 @@ it.effect.prop(
         "HostRefused",
       );
       expect(seen.afterRefused.comments.length, "posts nothing").toBe(1);
+    }),
+  RUNS,
+);
+
+// F1. Plant: give a memory writer a public field that holds its adapter function; let a writer take a bare ask where a write goes; keep the
+// old `Commits` and `Comments` adapter services in the layer beside the writers.
+it.effect.prop(
+  "F1 a forger over the memory host: a service declared by hand under each writer's key, and every value the layer adds found with no key, reach the very values the package's keys find, no old adapter or Writer key holds a value, calling every key of each, statics included, with a drawn ask or a drawn target and text leaves the host as it was, and each writer holds only write",
+  { commits: commitScene, comments: commentScene },
+  ({ commits, comments }) =>
+    Effect.gen(function* () {
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+
+      const before = yield* contextKeys;
+      const asks: ReadonlyArray<ReadonlyArray<unknown>> = [
+        [commitWorlds.asks.a],
+        [{ on: commentWorlds.targets.b.on, text: commentWorlds.line }],
+        [commentWorlds.targets.b.on, commentWorlds.line],
+      ];
+      const hosts = [
+        ["a host of commits, asked (a)", seeded(commitWorlds.seed)],
+        ["a host of comments, asked (b) and (t1)", commentHost(commentWorlds.seed)],
+      ] as const;
+
+      for (const [label, host] of hosts) {
+        const seen = yield* Effect.gen(function* () {
+          const controls = yield* MemoryHost.MemoryHost;
+          const found = yield* forge(before);
+          const start = yield* controls.get;
+
+          for (const [, value] of [
+            ["forged CommitWriter", Option.getOrUndefined(found.commits)],
+            ["forged CommentWriter", Option.getOrUndefined(found.comments)],
+            ...found.added,
+          ] as const) {
+            for (const args of asks) {
+              yield* probe(value, args);
+            }
+          }
+
+          return { found, start, end: yield* controls.get };
+        }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+
+        // (r) first: the forge truly gets the writers, so what follows is not a pass for finding nothing.
+        expect(
+          Option.isSome(seen.found.comments) && Option.isSome(seen.found.commits),
+          `${label}: the forge reaches the writer`,
+        ).toBe(true);
+        expect(Option.getOrUndefined(seen.found.comments), `${label}: the forge reaches the writer`).toBe(
+          Option.getOrUndefined(seen.found.ownComments),
+        );
+        expect(Option.getOrUndefined(seen.found.commits), `${label}: the forge reaches the writer`).toBe(
+          Option.getOrUndefined(seen.found.ownCommits),
+        );
+        expect(seen.found.old, `${label}: no old adapter or Writer key holds a value`).toEqual([]);
+        expect(
+          seen.found.added.map(([key]) => key).toSorted(),
+          `${label}: with no key, the forge finds every service the layer gives, and no other`,
+        ).toEqual(
+          [
+            CodeHost.CodeHost.key,
+            CodeHost.CommitWriter.key,
+            CodeHost.CommentWriter.key,
+            MemoryHost.MemoryHost.key,
+          ].toSorted(),
+        );
+
+        // Every value is probed: none of them, handed a drawn ask, target or text, writes. `CodeHost` reads; a writer takes only a write of
+        // its kind, and F4 and F6 hold that it carries one only to its own layer's host; `MemoryHost`'s controls are the memory host's own
+        // and reach only it (the README says a forged key reaches them).
+        expect(seen.end, `${label}: calling every key of every forged value leaves the host as it was`).toBe(
+          seen.start,
+        );
+
+        for (const [key, value] of seen.found.added.filter(
+          ([each]) => each === CodeHost.CommitWriter.key || each === CodeHost.CommentWriter.key,
+        )) {
+          expect(labels(value), `${label}: ${key} holds write and nothing else`).toEqual(["write"]);
+        }
+      }
     }),
   RUNS,
 );
