@@ -2393,10 +2393,21 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
     const newest = scene.fresh(scene.own - 1);
     const madeIds = scene.line.map((_, i) => scene.fresh(i));
 
-    const bodyFor = (i: number): Uint8Array => {
-      const exact = scene.exact(i, seconds, committer);
+    // Each own commit's bytes are made once a call, not once a `cat-file`.
+    const bodies = new Map<number, Uint8Array>();
 
-      return drive.body === undefined ? exact : drive.body(i, exact);
+    const bodyFor = (i: number): Uint8Array => {
+      const kept = bodies.get(i);
+
+      if (kept !== undefined) {
+        return kept;
+      }
+
+      const exact = scene.exact(i, seconds, committer);
+      const body = drive.body === undefined ? exact : drive.body(i, exact);
+      bodies.set(i, body);
+
+      return body;
     };
 
     const script = (call: Call): Reply => {
@@ -2528,29 +2539,27 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
     return { answer, seen: (yield* stand.calls).slice(opened), ended: true };
   });
 
+/** What a command of a rebase carries: the rename limit pin, the attributes' source and the committer in its environment. */
+const carried = (call: Call) => ({
+  verb: call.verb,
+  renameLimit: startConfigs(call.args).includes("merge.renameLimit=7000"),
+  attributes: call.env["GIT_ATTR_SOURCE"],
+  committer: [call.env["GIT_COMMITTER_NAME"], call.env["GIT_COMMITTER_EMAIL"], call.env["GIT_COMMITTER_DATE"]],
+});
+
 /** Every command of a rebase carries the pinned merge settings and the empty tree as the attributes' source, and only `replay` carries a committer, in its environment. */
 const expectPinned = (seen: ReadonlyArray<Call>, committer: Committer, seconds: number, place: string): void => {
-  for (const call of seen) {
-    expect(startConfigs(call.args), `${place}, ${call.verb}: the rename limit`).toContain("merge.renameLimit=7000");
-    expect(call.env["GIT_ATTR_SOURCE"], `${place}, ${call.verb}: no tree's attributes`).toBe(EMPTY_TREE);
-
-    const carried = ["GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"].filter(
-      (key) => call.env[key] !== undefined,
-    );
-
-    if (call.verb === "replay") {
-      expect(
-        {
-          name: call.env["GIT_COMMITTER_NAME"],
-          email: call.env["GIT_COMMITTER_EMAIL"],
-          date: call.env["GIT_COMMITTER_DATE"],
-        },
-        `${place}: replay's committer, from the settings at the clock's second`,
-      ).toEqual({ name: committer.name, email: committer.email, date: `@${seconds} +0000` });
-    } else {
-      expect(carried, `${place}, ${call.verb}: no committer in its environment`).toEqual([]);
-    }
-  }
+  expect(seen.map(carried), `${place}: every command's pins, and a committer on replay alone`).toEqual(
+    seen.map((call) => ({
+      verb: call.verb,
+      renameLimit: true,
+      attributes: EMPTY_TREE,
+      committer:
+        call.verb === "replay"
+          ? [committer.name, committer.email, `@${seconds} +0000`]
+          : [undefined, undefined, undefined],
+    })),
+  );
 };
 
 // Plant: drop the rename limit pin: red; set `GIT_ATTR_SOURCE` only on `merge-tree`, so another command lacks it: red; run
@@ -3018,9 +3027,11 @@ interface Held {
 const treeText = (entries: Held["trees"] extends ReadonlyMap<string, infer E> ? E : never): string =>
   entries.map((each) => `${each.mode} ${each.type} ${each.id}\t${each.name}\0`).join("");
 
-const readScript =
-  (commit: string, held: Held) =>
-  (call: Call): Reply => {
+const readScript = (commit: string, held: Held) => {
+  // Each tree's `ls-tree -z` bytes, made once for the read and handed out as they are.
+  const listings = new Map([...held.trees].map(([id, entries]) => [id, encoder.encode(treeText(entries))]));
+
+  return (call: Call): Reply => {
     switch (call.verb) {
       case "version":
         return { code: 0, stdout: "git version 2.40.1\n" };
@@ -3028,11 +3039,9 @@ const readScript =
         return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
       case "ls-tree": {
         const id = call.rest.at(-1) ?? "";
-        const entries = held.trees.get(id === commit ? (held.trees.keys().next().value ?? "") : id);
+        const listing = listings.get(id === commit ? (held.trees.keys().next().value ?? "") : id);
 
-        return entries === undefined
-          ? { code: 128, stderr: "fatal: not a tree" }
-          : { code: 0, stdout: treeText(entries) };
+        return listing === undefined ? { code: 128, stderr: "fatal: not a tree" } : { code: 0, stdout: listing };
       }
 
       case "cat-file": {
@@ -3063,6 +3072,7 @@ const readScript =
         return { code: 0 };
     }
   };
+};
 
 const READ_KINDS = [
   "a file",
