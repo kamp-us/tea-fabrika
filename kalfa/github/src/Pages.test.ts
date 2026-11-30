@@ -1,4 +1,4 @@
-// G1 to G10: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
+// G1 to G11: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
 // `send` or over the fake `GitHubTest.pages`, as the laws of `call` do. The fake's own law is in TestGitHub.test.ts, the live Layer's
 // in GitHubLive.test.ts, and the types in GitHub.types.test.ts. The generators and the headers each law reads are in
 // Pages.test-support.ts.
@@ -30,6 +30,7 @@ import {
   FIRST,
   linkCases,
   linkDraws,
+  listKeyCases,
   ListBranchesUnsized,
   LoosePaged,
   markerText,
@@ -608,5 +609,28 @@ describe("G10, the page size is the caller's", () => {
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
+  );
+});
+
+// G11. Plant: keep `nextQuery` as on main ((r)'s `x[]` twice stays under `x[]`); strip `[]` but keep one value as a text ((r)'s `x[]`
+// once); let the `[]` values replace the bare ones ((r)'s bare x then x[] loses the bare value); strip `[]` anywhere in the key
+// ((r)'s `a[]b`).
+describe("G11, a list key in a next link", () => {
+  it.effect.prop(
+    "the request after a page whose next link holds x[] carries the list x, every value in the link's order, even one; a bare x beside an x[] is one list with it; a key with [] inside its name keeps its whole name",
+    { drawn: linkDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        for (const each of listKeyCases(drawn.base, drawn.page, drawn.at)) {
+          const { exit, requests } = yield* runPages((index) =>
+            index === 0 ? pageReply([], each.header) : pageReply([]),
+          );
+
+          expect(Exit.isSuccess(exit), `${each.name}: the stream ends with success`).toBe(true);
+          expect(requests, `${each.name}: a next link, so a second request`).toHaveLength(2);
+          assert.deepStrictEqual(requests[1]?.query, each.query, each.name);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 60 } },
   );
 });
