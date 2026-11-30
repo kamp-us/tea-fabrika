@@ -42,7 +42,6 @@ import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
 import { alive } from "../e2e/suite-root.sweep.ts";
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import { killWorkerd, tree } from "./workerd.test-support.ts";
 
@@ -307,8 +306,9 @@ describe("L14 [secrets], a start saves and says only declared settings", () => {
 const held = Effect.acquireRelease(heldPort(), (h) => h.release);
 
 /**
- * One real local instance in the test's scope. Its brain file is `entry`, bundled over the real build,
- * which `entry` imports as `./original.mjs`. All settings and consumer code is the real bundle.
+ * One real local instance in the test's scope, started through the suite root so its workerd is noted
+ * there. Its brain file is `entry`, bundled over the real build, which `entry` imports as
+ * `./original.mjs`. All settings and consumer code is the real bundle.
  */
 const instrumented = Effect.fnUntraced(function* (
   start: string,
@@ -338,7 +338,9 @@ const instrumented = Effect.fnUntraced(function* (
   const brain = path.join(home, "instrumented.mjs");
   yield* Effect.promise(() => bundle.write({ file: brain, format: "esm" }));
 
-  return yield* localInstance({ ...built, brain }, { ...input, home });
+  const root = yield* SuiteRoot.provided;
+
+  return yield* root.instance({ ...built, brain }, { ...input, home });
 });
 
 it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm gates and reopens", () =>
@@ -346,7 +348,7 @@ it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm
   // Run only in the lead's isolated container. No socket or Docker allowance is requested by this law.
   Effect.gen(function* () {
     // The test changes platform answers and SQL failure cuts.
-    const instance = yield* instrumented(
+    const { instance } = yield* instrumented(
       "instance-start-scenario",
       ({ hash, build }) => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";
@@ -500,7 +502,7 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   // own I/O context and cancels as hung a request that waits on work another request started. The
   // Project answers each settings start 300 ms late, so every request arrives before any read ends.
   Effect.gen(function* () {
-    const instance = yield* instrumented(
+    const { instance } = yield* instrumented(
       "instance-start-at-once",
       () => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";

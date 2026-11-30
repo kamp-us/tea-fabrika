@@ -4,10 +4,24 @@
 // made there is one nobody sweeps.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
+import { Array as Arr, Clock, Effect, Match, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { inject } from "vitest";
-import { GRACE } from "./suite-root.sweep.ts";
+import { localInstance } from "../src/local-instance.ts";
+import { alive, GRACE } from "./suite-root.sweep.ts";
+
+/** A pid that names one process: a whole number above zero. */
+const isStarted = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
+
+/** One workerd a listener heard start: the Worker it serves and its OS pid. */
+type Heard = { readonly worker: string; readonly pid: number };
+
+/** Runs a note or a forget from inside Alchemy's callback, which must never throw. A failure means the
+ *  root was already swept, which is expected once main Vitest is going: it is logged at debug level,
+ *  seen when debugging, and dropped. */
+const quietly = (work: Effect.Effect<void>) =>
+  Effect.runSync(work.pipe(Effect.catchCause((cause) => Effect.logDebug("suite root: a note failed", cause))));
 
 /** Main Vitest provided no suite root: the package config lost its globalSetup. */
 export class SuiteRootMissing extends Schema.TaggedError<SuiteRootMissing, { readonly brand: unique symbol }>()(
@@ -57,6 +71,68 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
       );
 
       return child;
+    });
+  }
+
+  /** A listener for Alchemy's lifecycle hook that notes each workerd it hears start. On an exit or a
+   *  stop it forgets each pid it heard for that Worker whose process is gone. When the scope closes it
+   *  waits up to the sweep's GRACE for the rest to end and forgets those; a pid still running stays
+   *  noted, so the sweep can end it. `workerd` reads the pids heard and not yet known gone. */
+  watch(running: (pid: number) => boolean = alive) {
+    return Effect.acquireRelease(
+      Effect.sync(() => {
+        const heard: Array<Heard> = [];
+
+        // Each pid heard for `worker` (for every Worker when none is named) whose process is gone.
+        const ended = (worker?: string) =>
+          Arr.filter(heard, (e) => (worker === undefined || e.worker === worker) && !running(e.pid));
+
+        const forgetEnded = (worker?: string) => {
+          for (const entry of ended(worker)) {
+            heard.splice(heard.indexOf(entry), 1);
+            quietly(this.forget(entry.pid));
+          }
+        };
+
+        const listener = Match.type<RuntimeEvent>().pipe(
+          Match.discriminatorsExhaustive("type")({
+            start: ({ worker, pid }) => {
+              if (isStarted(pid)) {
+                heard.push({ worker, pid });
+                quietly(this.note(pid));
+              }
+            },
+            exit: ({ worker }) => forgetEnded(worker),
+            // A restart is heard as the next start; the old process was forgotten on its exit.
+            restart: () => {},
+            stop: ({ worker }) => forgetEnded(worker),
+          }),
+        );
+
+        return { heard, forgetEnded, listener, workerd: (): ReadonlyArray<number> => Arr.map(heard, (e) => e.pid) };
+      }),
+      ({ heard, forgetEnded }) =>
+        Effect.gen(function* () {
+          const deadline = (yield* Clock.currentTimeMillis) + GRACE;
+
+          while (Arr.some(heard, (e) => running(e.pid)) && (yield* Clock.currentTimeMillis) < deadline) {
+            yield* Effect.sleep(50);
+          }
+
+          forgetEnded();
+        }),
+    ).pipe(Effect.map(({ listener, workerd }) => ({ listener, workerd })));
+  }
+
+  /** `localInstance`, with every workerd it starts noted in this root while it runs, so main Vitest's
+   *  sweep ends it if this worker is killed. `workerd` reads the pids of the ones running now. */
+  instance(...args: Parameters<typeof localInstance>) {
+    return Effect.gen({ self: this }, function* () {
+      // Opened before the instance, so its release runs after the instance's own (finalizers run in reverse).
+      const { listener, workerd } = yield* this.watch();
+      const instance = yield* localInstance(...args).pipe(Effect.provideService(RuntimeLifecycle, listener));
+
+      return { instance, workerd };
     });
   }
 }

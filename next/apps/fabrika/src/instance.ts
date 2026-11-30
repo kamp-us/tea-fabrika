@@ -1,3 +1,4 @@
+import { RuntimeLifecycle } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { startDev as start } from "@kampus/libfabrika/node/dev";
 import { ProcessIdGenerator } from "@kampus/libfabrika/processes/ProcessIdGenerator";
 import { settings as readSettings } from "@kampus/libfabrika/workers/runtime";
@@ -7,7 +8,7 @@ import { AuthProvidersLive } from "alchemy/Auth/Registry";
 import { deploy } from "alchemy/Deploy";
 import * as Interaction from "alchemy/Interaction";
 import { localState } from "alchemy/State/LocalState";
-import { ByteSize, DateTime, Effect, Formatter, Layer, Option, Path } from "effect";
+import { ByteSize, Context, DateTime, Effect, Formatter, Layer, Option, Path } from "effect";
 import { stack } from "../alchemy.run.ts";
 import type { Built } from "./build.ts";
 import { Settings, type Options } from "./settings.ts";
@@ -16,6 +17,8 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
   const path = yield* Path.Path;
   const identity = options.start ?? (yield* (yield* ProcessIdGenerator).next);
   const span = yield* Effect.currentSpan;
+  // A caller's own listener for Alchemy's workerd starts and exits. Its default does nothing.
+  const listener = yield* RuntimeLifecycle;
 
   const config = Settings.make({
     settings: options.settings,
@@ -50,6 +53,15 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
       grace: checked.values.brainGrace,
     },
     (local, scope) => {
+      // libfabrika's own listener runs first. It only queues, so a caller's listener that throws
+      // cannot cost the brain its start.
+      const own = Context.get(local, RuntimeLifecycle);
+
+      const both = Context.add(local, RuntimeLifecycle, (event) => {
+        own(event);
+        listener(event);
+      });
+
       const engine = Layer.mergeAll(
         Layer.succeed(AlchemyContext, {
           dotAlchemy: path.join(options.home, ".alchemy"),
@@ -61,7 +73,7 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
         AuthProvidersLive,
       );
 
-      return deploy({ stack: stack(built, checked, local), stage: "local", dev: true, scope }).pipe(
+      return deploy({ stack: stack(built, checked, both), stage: "local", dev: true, scope }).pipe(
         Effect.provide(localState()),
         Effect.provide(engine),
       );
