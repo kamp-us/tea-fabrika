@@ -6,7 +6,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.agents/skills/step-commit/scripts/exam.py",
-        "$TURBO_ROOT$/oxlint-plugins/tracked-text.ts",
         "$TURBO_ROOT$/exam-paths.json",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/.oxlintrc.json",

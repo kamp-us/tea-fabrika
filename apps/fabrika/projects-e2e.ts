@@ -108,7 +108,7 @@ const fixture = () => {
   const env: Record<string, string> = {};
 
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && !/API_KEY$/.test(name) && !["FABRIKA_FOREGROUND", "FABRIKA_REPO"].includes(name)) {
+    if (value !== undefined && !name.endsWith("API_KEY") && !["FABRIKA_FOREGROUND", "FABRIKA_REPO"].includes(name)) {
       env[name] = value;
     }
   }

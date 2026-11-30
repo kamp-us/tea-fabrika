@@ -225,9 +225,7 @@ export const suite = (open: Open) =>
         const context = yield* Effect.context<never>();
         const law = walk(open);
         const tapes = fc.array(Cell, { minLength: 1, maxLength: 30 });
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each case
         const property = fc.asyncProperty(tapes, (cells) => Effect.runPromiseWith(context)(Effect.scoped(law(cells))));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: 100, endOnFailure: true }));
       }),
     );

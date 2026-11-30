@@ -101,7 +101,7 @@ const shapeOf = (s: Jobs) => ({
   next: s.next,
   jobs: s.jobs.map(({ stages, ...job }) => ({
     ...job,
-    stages: stages.map(({ run: _, ...stage }) => stage),
+    stages: stages.map(({ run: _run, ...stage }) => stage),
   })),
 });
 

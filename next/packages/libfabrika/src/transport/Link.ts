@@ -218,8 +218,5 @@ export const linkMachine = Machine.make({
     knock_ok: stay,
     knock_err: stay,
   },
-  subs: [
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a tea Sub entry: tea gives a built-in Sub no maker, and its `deps` is a function no schema makes
-    { _tag: "timer", deps: (s) => timerDeps(s) },
-  ],
+  subs: [{ _tag: "timer", deps: (s) => timerDeps(s) }],
 });

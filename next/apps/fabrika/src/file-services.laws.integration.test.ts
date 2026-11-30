@@ -337,7 +337,7 @@ const recorded = (folder: string, source: string, text: string, failPublish: boo
   };
 
   const move = (from: string, to: string) => {
-    for (const [path, text] of [...files]) {
+    for (const [path, text] of Array.from(files)) {
       if (path === from || Str.startsWith(`${from}/`)(path)) {
         files.delete(path);
         files.set(to + Str.slice(from.length)(path), text);
@@ -656,7 +656,6 @@ const loadFailures = fc.oneof(
   }),
   fc.record({
     kind: fc.constant("unknown" as const),
-    // oxlint-disable-next-line fabrika/no-stage-word -- the old top-level word is a key no file may hold
     body: fc.constantFrom("[nope]\n", "[instance]\nprot = 18800\n", "telemetry = false\n", "stage = 1\n"),
   }),
   fc.record({ kind: fc.constant("scope" as const), body: fc.constant('fabrika-version = "0.0.0"\n') }),

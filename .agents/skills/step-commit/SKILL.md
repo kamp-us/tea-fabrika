@@ -55,7 +55,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
 
 ## When it fails
 
-stepcommit.sh checks named paths, exam paths and staged formatting. It also lints the committed JS and TS files with `oxlint-plugins/lint.ts` run on those paths only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. That path run is a subset of `pnpm lint`: it cannot cover CI's whole-repo checks (the script-reads check, stale warn lines, the anti-slop lock, ledger pruning, `lint:dead` and the like), so `pnpm lint` still runs before a push. It runs no typecheck: `pnpm typecheck` still runs once, before the push.
+stepcommit.sh checks named paths, exam paths and staged formatting. It also runs oxlint on the committed files only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. That path run is a subset of `pnpm lint`: it cannot cover CI's whole-repo checks (the text rules, `lint:dead` and the like), so `pnpm lint` still runs before a push. It runs no typecheck: `pnpm typecheck` still runs once, before the push.
 `--commit-only` runs the same checks and pushes nothing.
 
 `scripts/exam.py <exam-paths.json> <path>...` prints each path that is an exam path, with its glob,

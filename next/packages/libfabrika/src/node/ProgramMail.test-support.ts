@@ -39,7 +39,6 @@ const databases = Effect.gen(function* () {
       return ScopedRef.getUnsafe(found);
     }
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Sql is synchronous, and a part opens on its first call
     const made = Effect.runSync(Scope.provide(scope)(ScopedRef.fromAcquire(connect(part))));
     held.set(part, made);
 

@@ -132,7 +132,6 @@ export const workerLoader = (
 
     const rpc = worker.getEntrypoint<Calls>();
     const fail = (cause: unknown) => new ProgramDown({ reason: "load", error: "ProgramDown", cause });
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Worker Loader describes its checked declaration through RPC
     const work = Effect.tryPromise({ try: () => rpc.describe(), catch: fail });
     const raw = yield* work;
 

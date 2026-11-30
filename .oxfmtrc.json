@@ -31,8 +31,6 @@
     "**/fixtures/**",
     "**/experiments/results/**",
     "unreachable-ledger.json",
-    "agents-ledger.json",
-    "next-ledger.json",
     "**/*.md",
     "**/*.mdx",
     "**/*.yaml",

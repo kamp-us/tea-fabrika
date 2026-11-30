@@ -54,7 +54,6 @@ it.live("scenario: Ping.hit -> Pong.back -> Ping.leaf; the bare per-call lookup 
             fixture.Host.pipe(Effect.asVoid, Effect.provide(fixture.default)),
           );
 
-          // oxlint-disable-next-line fabrika/no-stage-word -- Alchemy's own key picks its deployment state
           yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
             Effect.asVoid,
             Effect.provide(localState()),

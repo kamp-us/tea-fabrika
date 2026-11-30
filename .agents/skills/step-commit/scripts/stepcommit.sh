@@ -141,16 +141,13 @@ try:
                 refuse("not_formatted: staged files need formatting")
             if formatted.returncode:
                 refuse(f"formatter_failed: installed formatter exited {formatted.returncode}", 2)
-    # CI's lint job runs oxlint with the repo's .oxlintrc.json, and a rule such as fabrika/law-shape can fail a commit that
-    # passes format and typecheck, which costs a CI round. Run the repo's own per-path lint (oxlint-plugins/lint.ts, the
-    # one `pnpm lint` and `pnpm format` run: it prints every finding, and fails on all of them but advice and the
-    # ledgers' waivers) on the committed files only, never the whole repo. A path run takes about a second. It reads
-    # the working tree, which for a named path is the staged file. Every committed file still in the tree goes to it, not
-    # only JS and TS: its text pass reads Markdown, JSON, YAML and the rest for the two text rules, and a run of those
-    # alone is that pass's. STEPCOMMIT_LINTER names another command (a test's stub).
+    # CI's lint job runs oxlint, and a finding can fail a commit that passes format and typecheck, which costs a CI
+    # round. Run the repo's oxlint (as `pnpm lint` runs it) on the committed files only, never the whole
+    # repo. It reads the working tree, which for a named path is the staged file. Every committed file still in the tree
+    # goes to it; oxlint skips what it does not parse. STEPCOMMIT_LINTER names another command (a test's stub).
     lintable = [p for p in staged if (root / p).is_file()]
     if lintable:
-        linter = os.environ["STEPCOMMIT_LINTER"].split() if os.environ.get("STEPCOMMIT_LINTER") else ["node", str(root / "oxlint-plugins/lint.ts")]
+        linter = os.environ["STEPCOMMIT_LINTER"].split() if os.environ.get("STEPCOMMIT_LINTER") else [str(root / "node_modules/.bin/oxlint"), "--deny-warnings", "--disable-nested-config"]
         try:
             linted = subprocess.run([*linter, *lintable], cwd=root, capture_output=True, text=True)
         except OSError:

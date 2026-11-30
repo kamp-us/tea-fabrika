@@ -174,7 +174,6 @@ export const launch = (instance: Instance, label: string) => launchWindow({ inst
 type Window = TestWindow;
 
 export const play = <A>(action: () => PromiseLike<A>) =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright exposes renderer operations through Promise APIs
   Effect.tryPromise({ try: () => action(), catch: (cause) => PromiseFailed.make({ cause }) });
 
 export const visible = (page: Page, text: string) =>

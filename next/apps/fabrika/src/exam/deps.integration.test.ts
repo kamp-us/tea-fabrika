@@ -1,10 +1,8 @@
 // p65, `next/` stands alone (docs/plan/tier-1-detail.md, "Packages" and p65). `package.json` alone
 // stops no Node import at a top level, so this test bundles the top levels for a browser. Item 9 of
 // the detail's exam; written by the exam (Tier 1, P1). Its manifest and import halves were lint
-// all along, so the exam-to-lint rule made them `pnpm lint:manifests` (oxlint-plugins/next-manifests.ts) and the rule
-// `fabrika/package-deps` (oxlint-plugins/package-deps.ts), with this file's planted trees as their
-// laws; what stays here is bundle output, which no lint rule sees. With `pnpm lint:layers` and
-// `fabrika/package-imports`.
+// all along, and their lint rules went with ticket 2619; what stays here is bundle output, which no
+// lint rule sees. With `pnpm lint:layers`.
 import {
   existsSync,
   mkdirSync,

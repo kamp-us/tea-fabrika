@@ -242,7 +242,6 @@ const letter = (n: number, input: unknown): Incoming => ({
 // Effect Arbitrary has no fast-check adapter: one seed draws one value from the schema's own Arbitrary.
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
   fc.nat().map((seed) => {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's map takes a plain value, so one sample is drawn here
     const [value] = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }));
 
     // SAFETY: sampleEffect was asked for one value, so the first element is there.
@@ -1116,10 +1115,8 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<string>();
         const law = walk(open, options.moves, done, options.program ?? readerProgram);
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
         const check = { seed: SEED, numRuns: runsFor(options.runs), includeErrorInReport: true, endOnFailure: true };
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, check));
         // An empty walk cannot pass: every move and every cut the law is about happened at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...options.required].sort()));

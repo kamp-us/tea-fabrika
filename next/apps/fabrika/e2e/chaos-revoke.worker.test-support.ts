@@ -23,7 +23,6 @@ const Tag = Schema.TaggedUnion({
 
 export { Connection, Control, IsolateTail, Process, RecordPart } from "../src/brain.ts";
 
-// oxlint-disable-next-line import/no-default-export -- edge: the local runtime loads the real Worker's default fetch
 export { default } from "../src/brain.ts";
 
 const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<typeof projectRuntime>[1]) =>

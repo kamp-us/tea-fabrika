@@ -343,7 +343,6 @@ describe("T753 L16 quest: a long-lived ProcessManager answers as a fresh one", (
                     }
 
                     processes.table(ledger);
-                    // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- the turn's synchronous step must throw: that is how a turn rolls back
                     throw new Error("planted: the turn rolls back after its fold");
                   }),
                 );

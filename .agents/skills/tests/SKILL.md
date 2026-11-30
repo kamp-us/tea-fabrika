@@ -78,9 +78,7 @@ this skill for the law. The reviewer reads that law on its recheck.
      thing there, run the one law, and delete the copy. See `git status --short` in the worktree
      show no product file before you commit. A plant that was not run or not recorded counts as not run,
      and its law is not done. An old plant test may go, since it is not a law; removing or
-     narrowing a law still waits on the owner. A lint rule's own
-     planted lines (`oxlint-plugins/plants.repo.test.ts`, `oxlint-plugins/plant.ts`) are its
-     test inputs and stay. Each law names its plant in a comment, as the neighbors do.
+     narrowing a law still waits on the owner. Each law names its plant in a comment, as the neighbors do.
    - **Plant each guarding check's deletion.** Before you commit, list each guarding check the plan
      names (a scope, a re-read, an equality, a schema, an own-key read) and show its deletion plant
      red, one `Plant:` line each. A class that fails an earlier check never reaches a later one, so it does not
@@ -187,9 +185,6 @@ These hold in every laws round, so the brief does not repeat them.
   A ticket that adds a workspace package runs one `pnpm install --offline` without
   `--frozen-lockfile` once its `package.json` is in, then checks the lockfile diff holds only the
   new importer.
-  A ticket that adds a `layer-rules.json` row updates the list `oxlint-plugins/layers.repo.test.ts` pins, in
-  the same commit, and runs `nice -n 15 pnpm exec vitest run --maxWorkers=1 oxlint-plugins/layers.repo.test.ts`
-  once. A draft's CI never runs that test, so a missed row first shows red when the pull request is ready.
 - **Do not start subagents.** Do not mark the pull request ready, merge it or wait on CI.
 - **Write scratch files only in your own scratch folder,** the one your brief names. A folder another agent
   shares is never written.

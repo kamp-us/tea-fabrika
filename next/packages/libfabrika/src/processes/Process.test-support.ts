@@ -173,9 +173,7 @@ export const fcBadReason = (reason: ExitReason): fc.Arbitrary<unknown> =>
   );
 
 /** A raw client value under `tag`, never made by a schema, so it can hold a shape its schema refuses. */
-const raw = (tag: string, fields: object = {}): object =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- invalid on purpose: no schema maker writes a shape its schema refuses
-  ({ ...fields, _tag: tag });
+const raw = (tag: string, fields: object = {}): object => ({ ...fields, _tag: tag });
 
 export const first = (id = "start:counter:1", name = "counter:1", code = CODE) =>
   Start.cases.first.make({ id, name, code });
@@ -206,7 +204,6 @@ afterAll(() => {
     ),
   );
 
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest's afterAll hook is a plain callback
   return Effect.runPromise(teardown);
 });
 
@@ -218,9 +215,7 @@ export const storage = () => {
   // A test process never loses power, so `TestDatabase.make` skips the sync and keeps the rollback
   // journal in memory. Every byte a law reads stays in the file and survives reopen (ticket 585,
   // decision 0052).
-  const open = () =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the suites call storage() and reopen() as plain functions
-    Effect.runSync(Scope.provide(stores)(TestDatabase.make(path)));
+  const open = () => Effect.runSync(Scope.provide(stores)(TestDatabase.make(path)));
 
   let db = open();
   let backend = nodeSql(db);

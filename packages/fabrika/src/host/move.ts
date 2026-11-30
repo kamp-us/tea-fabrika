@@ -336,7 +336,6 @@ export const importChunk = (
     return refuse(400, "not a chunk of moved events");
   }
 
-  // oxlint-disable-next-line fabrika/no-raw-try-catch -- a throw inside `db.tx` is how SQLite and the Durable Object roll the whole chunk back; it is caught right here and never leaves this function.
   try {
     return db.tx(() => {
       const no = mayImport(db, founder, who);

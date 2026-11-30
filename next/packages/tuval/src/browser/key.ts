@@ -161,7 +161,6 @@ const field = (bytes: Uint8Array): Uint8Array => {
 const makeKey = Effect.gen(function* () {
   const bad = storeFailure("make");
   const s = crypto.subtle;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto makes a key through a Promise
   const pair = yield* Effect.tryPromise({ try: () => s.generateKey(ED, false, USES), catch: bad });
 
   if (!("privateKey" in pair)) {
@@ -169,10 +168,8 @@ const makeKey = Effect.gen(function* () {
   }
 
   const pub = pair.publicKey;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports the public half through a Promise
   const out = yield* Effect.tryPromise({ try: () => s.exportKey("raw", pub), catch: bad });
   const raw = new Uint8Array(out);
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes through a Promise
   const digest = yield* Effect.tryPromise({ try: () => s.digest("SHA-256", raw), catch: bad });
 
   return {
@@ -206,7 +203,6 @@ const identity = (stored: Stored, found: Identity["found"]): Effect.Effect<Ident
     sign: (bytes: Uint8Array) => {
       const [s, key, data] = [crypto.subtle, stored.pair.privateKey, new Uint8Array(bytes)];
       const bad = storeFailure("sign");
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs through a Promise
       const signed = Effect.tryPromise({ try: () => s.sign(ED, key, data), catch: bad });
 
       return Effect.map(signed, (signature) => new Uint8Array(signature));
@@ -262,7 +258,6 @@ export const browserKey = Layer.sync(ClientKey, () => {
       return Effect.fail("unsupported" as const);
     }
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the Storage API asks for persistence through a Promise
     return Effect.tryPromise({ try: () => st.persist(), catch: () => "failed" as const });
   });
 

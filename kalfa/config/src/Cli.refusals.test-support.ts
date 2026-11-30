@@ -641,7 +641,7 @@ export const startOn = (group: AnyGroup, scene: Scene) => {
         ),
       ),
     ).pipe(
-      Effect.provide(ConfigProvider.layer(scene.provider ?? ConfigProvider.fromEnv({ env: { ...(scene.env ?? {}) } }))),
+      Effect.provide(ConfigProvider.layer(scene.provider ?? ConfigProvider.fromEnv({ env: { ...scene.env } }))),
       Effect.exit,
     );
 

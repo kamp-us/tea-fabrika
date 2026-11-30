@@ -712,7 +712,7 @@ describe("a step commit ends a merge of main (2026-11-22, pull request 1942), to
 });
 
 describe("a commit lints the files it commits, as CI does, today's tooling", () => {
-  // Plant: drop the lint step. The repo's own linter runs here, with the repo's own config, so a fabrika rule's finding is the real one.
+  // Plant: drop the lint step. The repo's own oxlint runs here, so its finding is the real one.
   it("scenario: the repo's linter refuses a committed file with a finding and prints it; a clean file commits, and a dirty file left out of the commit is not read", () => {
     for (const [path, text, code] of [
       ["src/owned.ts", "debugger;\n", 9],
@@ -720,7 +720,7 @@ describe("a commit lints the files it commits, as CI does, today's tooling", () 
     ] satisfies Array<[string, string, number]>) {
       withRepo((r) => {
         delete r.env.STEPCOMMIT_LINTER;
-        symlinkSync(join(root, "oxlint-plugins"), join(r.repo, "oxlint-plugins"));
+        symlinkSync(join(root, "node_modules/.bin/oxlint"), join(r.repo, "node_modules/.bin/oxlint"));
         r.changed("src/foreign.ts", "debugger;\n");
         r.changed(path, text);
         const got = r.commit("build", [path], true);

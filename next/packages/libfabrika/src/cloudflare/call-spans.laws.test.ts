@@ -212,14 +212,12 @@ const open = Effect.fnUntraced(function* () {
   const Box = programBox(counter, CODE.hash);
   const programs = { [PROGRAM]: CODE };
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: projectRuntime reads only id.name, storage and the IsolateTail export of its state, the three this literal gives; only workerd builds a whole DurableObjectState
   const projectCtx = {
     id: { name: "project-test" },
     storage: projectHandles.storage,
     exports: { IsolateTail: () => ({ fetch: () => Promise.resolve(new Response()) }) },
   } as unknown as DurableObjectState;
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: processRuntime, configureProcess and processDescriptor read only id.name (the JSON [project, process] pair processRuntime decodes), storage and the IsolateTail export, all given here
   const processCtx = {
     id: { name: JSON.stringify(["project-test", NAME]) },
     storage: processHandles.storage,
@@ -264,7 +262,6 @@ const open = Effect.fnUntraced(function* () {
     return runtime.runPromise(ProcessService.use((service) => member(service, method, args)));
   });
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: each binding answers the calls this law's two runtimes make on it (getByName, ring, notify, probe, write, getEntrypoint); MEASUREMENTS is never called here, and workerd's brands are never read
   const env = {
     INSTANCE: JSON.stringify(START),
     PROJECT: { getByName: () => projectStub },

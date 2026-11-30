@@ -140,7 +140,7 @@ const github = (
 
       return answer(200, {
         total_count: found.length,
-        workflow_runs: found.slice((page - 1) * size, page * size).map(({ jobs: _, ...run }) => run),
+        workflow_runs: found.slice((page - 1) * size, page * size).map(({ jobs: _jobs, ...run }) => run),
       });
     }
 
@@ -762,7 +762,7 @@ it.live(
               expect(asked).toHaveLength(calls.length - asks.length);
 
               const output: string = result.output;
-              const lines = output.split("\n").filter((l) => /^start=/.test(l));
+              const lines = output.split("\n").filter((l) => l.startsWith("start="));
 
               if (gaveUp) {
                 expect(result.code).not.toBe(0);
@@ -961,7 +961,7 @@ it.live(
               };
 
               const result = await gate.main(envOf(event, HEAD, 60), { send, sleep, now: () => clock });
-              const lines = result.output.split("\n").filter((l: string) => /^start=/.test(l));
+              const lines = result.output.split("\n").filter((l: string) => l.startsWith("start="));
 
               // Whatever the walk costs, the gate ends inside its step's limit.
               expect(clock - BASE).toBeLessThan(stepLimit);

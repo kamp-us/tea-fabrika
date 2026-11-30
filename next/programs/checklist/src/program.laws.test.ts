@@ -640,7 +640,6 @@ describe("ticket 806 the checklist's laws", () => {
   );
 
   it.live(
-    // oxlint-disable-next-line fabrika/law-shape -- a type law: its @ts-expect-error lines are the check, so it is neither a property nor an example
     "L11 type: an input key that is no Msg type, a query on a field the view lacks, or a check note that is not a string, does not compile",
     () =>
       Effect.gen(function* () {

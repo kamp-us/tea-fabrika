@@ -126,7 +126,6 @@ const rejecting = <A, E>(method: "importKey" | "sign" | "verify", failure: objec
     Effect.sync(() => {
       Object.defineProperty(crypto.subtle, method, {
         configurable: true,
-        // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers with a Promise
         value: () => Promise.reject(failure),
       });
     }),
@@ -159,7 +158,6 @@ const sshString = (bytes: Uint8Array) => {
 
 const hashed = Effect.fnUntraced(function* (bytes: Uint8Array) {
   const value = new Uint8Array(bytes);
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes a generated public key
   const hash = yield* Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", value), catch: keyFailed });
 
   return `SHA256:${Base64.encode(new Uint8Array(hash)).replace(/=+$/, "")}`;
@@ -169,9 +167,7 @@ const hashed = Effect.fnUntraced(function* (bytes: Uint8Array) {
 const clientKey = Effect.fnUntraced(function* () {
   const s = crypto.subtle;
   const uses = ["sign", "verify"] as const;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto generates the law's key
   const pair = yield* Effect.tryPromise({ try: () => s.generateKey("Ed25519", false, uses), catch: keyFailed });
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports the generated public key
   const exported = yield* Effect.tryPromise({ try: () => s.exportKey("raw", pair.publicKey), catch: keyFailed });
   const raw = new Uint8Array(exported);
   const name = sshString(new TextEncoder().encode("ssh-ed25519"));
@@ -179,7 +175,6 @@ const clientKey = Effect.fnUntraced(function* () {
   const line = yield* Schema.decodeUnknownEffect(KeyLine)(`ssh-ed25519 ${Base64.encode(blob)}`);
 
   const sign = (bytes: Uint8Array) =>
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs with the generated test key
     Effect.tryPromise({ try: () => s.sign("Ed25519", pair.privateKey, new Uint8Array(bytes)), catch: keyFailed }).pipe(
       Effect.map((signature) => new Uint8Array(signature)),
     );

@@ -11,9 +11,8 @@
 # A plan also gets `advice:` lines, which never change the exit: a type or lint law with an fc.
 # generator, a test law with an fc. generator and no run count, and a Validation section that tells
 # a boxed step to run `--changed` or a typecheck. Draft mode also refuses a class id, a letter like
-# `(k)` under a `## Generators` section, that no laws row's Plant cell names. Draft and approved
-# modes also fail each line holding an em dash or a home folder path, by the repo's two text rules
-# (oxlint-plugins/tracked-text.ts).
+# `(k)` under a `## Generators` section, that no laws row's Plant cell names. The repo's two text rules
+# (an em dash, a home folder path) read a plan in CI: .github/workflows/text-rules.yaml runs on every pull request.
 set -eu
 draft=0
 case ${1:-} in --draft) draft=1; shift;; --approved) draft=approved; shift;; esac
@@ -209,15 +208,7 @@ def classes():
     seen = {m[1] for cell in planted for m in CLASS.finditer(cell)}
     return [f"plan classes: class ({c}) under ## Generators is in no laws row's Plant cell; "
             f"give ({c}) a plant that a generator missing it would let pass" for c in listed if c not in seen]
-# Decision 0097's two text rules (an em dash, a home folder path) on the plan's own text, where the leak check ran: a
-# pull request of plans alone starts no CI run, so nothing else reads it. tracked-text.ts, run on the file, reads it
-# through both rules as the repo's .oxlintrc.json turns them on, tracked or not.
-def text_rules():
-    ran = subprocess.run(["node", os.path.join(os.getcwd(), "oxlint-plugins/tracked-text.ts"), plan], capture_output=True, text=True)
-    if ran.returncode: return ["plan text: the text rules did not run: " + (ran.stderr.strip() or f"exit {ran.returncode}")]
-    return ran.stdout.splitlines()
 if draft in ("1", "approved"):
-    bad.extend(text_rules())
     if draft == "1": bad.extend(classes())
     if not opening: bad.append("plan_section_missing: opening fenced block")
     if not laws_table: bad.append("plan_section_missing: laws table")

@@ -164,8 +164,7 @@ The two lint rules that `AGENTS.md`, "Checks", points here for, moved from there
 
 - **Never switch a lint rule off to pass.** A `// oxlint-disable-next-line <rule> -- <why>` is for a
   line where the code is right and the rule does not fit, and its reason says why in plain words.
-  The rules are in `.oxlintrc.json` and `oxlint-plugins/`
-  ([its README](../../../oxlint-plugins/README.md)), the format settings in `.oxfmtrc.json`.
+  The rules are oxlint's recommended set (`.oxlintrc.json`), the format settings in `.oxfmtrc.json`.
 - **An unused export fails lint** (`pnpm lint:dead` runs that part alone). Check each finding
   by hand. If it is right, delete the code or drop its `export`. If it is wrong, stop and tell the
   owner: that is a code-graph bug to file. `unreachable-ledger.json` only shrinks, the run prunes

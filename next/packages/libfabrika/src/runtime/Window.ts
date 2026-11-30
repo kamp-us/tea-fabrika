@@ -103,10 +103,8 @@ export const defineWindow = <P extends AnyProgram, View, T extends AnyTile = nev
 ): WindowRegistration<P, View, T> => registration;
 
 /** A Msg named only by its key, with no fields: what a key command sends. */
-// oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: a key command names any program's input, so its key is an open string (as for ledger/Log.ts)
 type Named = { readonly _tag: string };
 
-// oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: a key command names any program's input, so its key is an open string (as for ledger/Log.ts)
 const named = (name: string): Named => ({ _tag: name });
 
 /**

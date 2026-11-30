@@ -99,7 +99,6 @@ export const fetch = Effect.fn("workers.fetch")(function* (
   const project = ProjectClient.make(projectStub(env, config.name));
 
   if (url.pathname === "/grant" && request.method === "POST") {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Request JSON body enters Effect
     const input = yield* Effect.tryPromise({ try: () => request.json(), catch: () => null });
 
     return Response.json(yield* rpc(project.grant(input)));

@@ -111,7 +111,7 @@ describe("T321 K11 what a draft needs, today's tooling", () => {
   it("K11 every exam path outside tables needs its own files row", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(".github/workflows/check.yaml", "oxlint-plugins/laws.ts", "vitest.config.ts"),
+        fc.constantFrom(".github/workflows/check.yaml", ".gitleaks.toml", "vitest.config.ts"),
         fc.constantFrom("prose", "list", "code"),
         (path, place) => {
           const mention = Match.value(place).pipe(
@@ -132,64 +132,6 @@ describe("T321 K11 what a draft needs, today's tooling", () => {
       { seed: 321, numRuns: 6 },
     );
   });
-});
-
-// Plan A2 (.kalfa/quests/no-leakgrep-PLAN.md, Amendment 2): a plan-only pull request starts no CI run, so plancheck's
-// --draft and --approved run decision 0097's two text rules on the plan file, where the leak check ran. The character
-// and the home folder are built here, so this file holds neither. Plant, run once in a scratch copy: plancheck at
-// 4adfe0d, which reads no text rule, red.
-describe("A2 the text rules in the draft and approved checks, today's tooling", () => {
-  const DASH = String.fromCodePoint(0x2014);
-
-  const RULES = ["fabrika/no-em-dash", "fabrika/no-home-path"] as const;
-
-  /** The body lines a hit replaces: the heading and a fenced line. One more hit ends the plan. */
-  const PLACES = ["# Today's tooling", "plan -> check -> approve"];
-
-  /** One line holding an em dash and a home path, in either order, each among drawn words. */
-  const hits = fc.tuple(word, word, word, fc.boolean()).map(([a, b, name, dashFirst]) => {
-    const dash = `${a} ${DASH} ${b}`;
-    const home = `cd ${"/home/"}${name}/${a}`;
-
-    return dashFirst ? `${dash}, then ${home}` : `${home}, then ${dash}`;
-  });
-
-  const MODES = ["--draft", "--approved"] as const;
-
-  it("scenario: the clean plan these hits go into passes both checks", () => {
-    for (const mode of MODES) {
-      const ran = modeCheck(complete(), mode);
-      expect(ran.code, ran.text).toBe(0);
-    }
-  });
-
-  parts(
-    2,
-    "property: every line holding an em dash or a home path fails --draft and --approved, each named once by line and rule",
-    (slot) => {
-      fc.assert(
-        fc.property(fc.array(hits, { minLength: PLACES.length + 1, maxLength: PLACES.length + 1 }), (lines) => {
-          const plan = PLACES.reduce((text, at, i) => text.replace(at, lines[i] ?? ""), complete(lines.at(-1)));
-          const numbers = lines.map((line) => plan.split("\n").indexOf(line) + 1);
-          expect(numbers.every((n) => n > 0)).toBe(true);
-
-          for (const mode of MODES) {
-            const ran = modeCheck(plan, mode);
-            expect(ran.code, ran.text).toBe(1);
-
-            const named = ran.text.split("\n").flatMap((line) => {
-              const m = /^line (\d+):.*\((fabrika\/[a-z-]+)\)$/.exec(line);
-
-              return m ? [`${m[1]} ${m[2]}`] : [];
-            });
-
-            expect(named.toSorted()).toEqual(numbers.flatMap((n) => RULES.map((rule) => `${n} ${rule}`)).toSorted());
-          }
-        }),
-        slice({ seed: 97, numRuns: 6 }, slot, 2),
-      );
-    },
-  );
 });
 
 // 2026-11-11: a tests step looped on laws its box could never finish: a type law with an fc.

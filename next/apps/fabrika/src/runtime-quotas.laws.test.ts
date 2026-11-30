@@ -250,7 +250,6 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
   // SAFETY: cloudflare/runtime.ts's Project reads `id.name`, the `storage` handles and, for the tail,
   // `exports.IsolateTail`, all supplied here; the WebSocket members are read only by the Connection
   // object, which this file never builds, and workerd's own state class cannot be made in Node.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies only the platform handles the real Project service reads
   const ctx = {
     id: { name: PROJECT },
     storage: storage(db, () => {}),
@@ -308,7 +307,6 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
   // SAFETY: the runtime reaches each Durable Object namespace only through `getByName` and the
   // loader through `get`, which these doubles answer; DurableObjectNamespace is workerd's abstract
   // class with RPC brand types, which no plain Node object can carry.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node namespaces call the real services but lack workerd's nominal brands
   const env = {
     get INSTANCE() {
       return instanceInput;
@@ -357,7 +355,6 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
           // SAFETY: a Process runtime reads its object's `id.name`, its `storage` (SQL, values, alarm)
           // and the IsolateTail loopback in `exports`; this object holds those three and nothing else
           // a Process touches.
-          // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies the SQL, descriptor and alarm handles the real Process reads
           const processCtx = { id: { name }, storage: handles, exports: loopbacks } as unknown as DurableObjectState;
           const made: Store = { db: processDb, ctx: processCtx, values: handles.values, alarm: null };
           stores.set(storageKey, made);

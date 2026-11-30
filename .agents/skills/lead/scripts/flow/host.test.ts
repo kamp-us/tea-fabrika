@@ -24,7 +24,6 @@ import { repoNode } from "../boxnode.ts";
 import { changedPaths, commandArgv, electronLock, host, hostCommands, hostEnv, runCommands } from "./host.ts";
 
 const ran = <A, E>(law: Effect.Effect<A, E, NodeServices.NodeServices | Digest.Digest | Scope.Scope>) =>
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
   Effect.runPromise(law.pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))));
 
 const options = { seed: 119120, numRuns: 200 };

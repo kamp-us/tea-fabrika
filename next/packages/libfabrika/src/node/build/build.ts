@@ -191,7 +191,6 @@ const stylesheets = (
       }),
     );
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Rolldown hook answers with a Promise
     return Effect.runPromiseWith(context)(emit);
   },
 });
@@ -328,7 +327,6 @@ const tabPage = (styles: ReadonlyArray<string>): Plugin => ({
       ),
     );
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Rolldown hook answers with a Promise
     return Effect.runPromiseWith(Context.empty())(emit);
   },
 });
