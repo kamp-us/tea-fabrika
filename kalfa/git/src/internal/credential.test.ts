@@ -83,19 +83,20 @@ const SAYINGS = (secrets: readonly [string, string], one: string, two: string): 
 
 const byteCount = (text: string): number => new TextEncoder().encode(text).length;
 
-/** What is wrong with the scrub of `said` cut to `most` bytes, a line each: nothing when it is the model's text cut, within the bytes asked, with no value left whole. */
+/**
+ * What is wrong with the scrub of `said` cut to `most` bytes, a line each: nothing when it is the model's text cut, within the bytes asked, with no value left whole.
+ * Each line is fixed text and numbers only, so a failure prints no drawn value.
+ */
 const wrong = (said: string, secrets: ReadonlyArray<string>, most: number, model: string): ReadonlyArray<string> => {
   const answered = scrub(said, secrets, most);
   const expected = cutBytes(model, most);
 
   return [
-    ...(answered === expected
-      ? []
-      : [`cut at ${most}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(answered)}`]),
+    ...(answered === expected ? [] : [`cut at ${most}: not the model's text cut`]),
     ...(byteCount(answered) <= most ? [] : [`cut at ${most}: more bytes than asked`]),
-    ...secrets
-      .filter((secret) => secret !== "" && answered.includes(secret))
-      .map((secret) => `cut at ${most}: ${JSON.stringify(secret)} is left whole`),
+    ...secrets.flatMap((secret, at) =>
+      secret !== "" && answered.includes(secret) ? [`cut at ${most}: value ${at} is left whole`] : [],
+    ),
   ];
 };
 
@@ -183,13 +184,11 @@ it.prop(
       const sayings = SAYINGS(secrets, one, two);
       expect(sayings.length, `${label}: every saying is made`).toBeGreaterThanOrEqual(12);
 
-      for (const said of sayings) {
+      for (const [index, said] of sayings.entries()) {
         const model = redactedModel(said, secrets);
 
         for (const most of CUTS(model, n)) {
-          problems.push(
-            ...wrong(said, secrets, most, model).map((line) => `${label}, ${JSON.stringify(said)}: ${line}`),
-          );
+          problems.push(...wrong(said, secrets, most, model).map((line) => `${label}, saying ${index}: ${line}`));
         }
       }
     }
@@ -219,7 +218,8 @@ const USER_TAIL = "(o) a user name whose tail is the password's head";
 const PASSWORD_TAIL = "(o) a password whose tail is the user name's head";
 
 // Plant (F35): today's `.slice(0, 12)`, so at 11 one-byte characters the head ends in a lone first half; cut 12 bytes of UTF-8 and decode, so U+FFFD stands where the
-// half was and the tail is no longer a head of the other value; `Array.from(text).slice(0, 12)` with no `join`, or the whole value as the head, so it is not shorter.
+// half was and the tail is no longer a head of the other value; `Array.from(text).slice(0, 12)` with no `join`, or the whole value as the head, so it is not shorter;
+// rename the user name's class and give it the whole password, so a check by label would skip it.
 it.prop(
   "F35 every value of every class of SECRET_PAIRS holds no lone surrogate, so a credential can hold it, for drawn credentials and for a four-byte character at every place from 0 to 13 one-byte characters in, around the cut of a head; each (o) class whose value ends with the other's head ends with a non-empty head of it, shorter than it; every class is reached",
   {
@@ -241,6 +241,16 @@ it.prop(
           ] as const,
       ),
     ];
+
+    // The two classes checked by name are classes SECRET_PAIRS has, so a class renamed away from its rule is not skipped.
+    expect(
+      SECRET_CLASSES.includes(USER_TAIL),
+      "SECRET_PAIRS has the class of a user name whose tail is the password's head",
+    ).toBe(true);
+    expect(
+      SECRET_CLASSES.includes(PASSWORD_TAIL),
+      "SECRET_PAIRS has the class of a password whose tail is the user name's head",
+    ).toBe(true);
 
     // Each check is a yes or no with the label as its message, so a failure prints no drawn value.
     for (const [place, user, password] of credentials) {
@@ -342,15 +352,13 @@ it.prop(
       ] as const) {
         overlaps += texts.filter((each) => each.overlap).length;
 
-        for (const { text } of texts) {
+        for (const [index, { text }] of texts.entries()) {
           const said = `${before}${text}${after}`;
           const model = redactedModel(said, secrets);
 
           for (let most = 0; most <= byteCount(model) + 2; most += 1) {
             problems.push(
-              ...wrong(said, secrets, most, model).map(
-                (line) => `${label}, ${order}, ${JSON.stringify(said)}: ${line}`,
-              ),
+              ...wrong(said, secrets, most, model).map((line) => `${label}, ${order}, laying ${index}: ${line}`),
             );
           }
         }

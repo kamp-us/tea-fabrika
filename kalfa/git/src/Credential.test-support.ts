@@ -197,10 +197,7 @@ export const smallArb = (minLength: number, maxLength: number): Arbitrary.Arbitr
   );
 
 /** The first twelve whole characters of a value, so a cut never leaves half of a pair, which no credential holds. */
-export const head = (text: string): string => Array.from(text).slice(0, 12).join("");
-
-/** The last twelve whole characters of a value, cut as `head` cuts. */
-export const tail = (text: string): string => Array.from(text).slice(-12).join("");
+const head = (text: string): string => Array.from(text).slice(0, 12).join("");
 
 /** The classes of secrets a scrub gets, made from one drawn credential: each is a user name and a password, and a label for the class. */
 export const SECRET_PAIRS = (

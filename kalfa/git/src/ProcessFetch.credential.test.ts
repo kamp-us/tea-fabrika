@@ -24,13 +24,11 @@ import {
   everyOverlap,
   fillerArb,
   cutBytes,
-  head as firstTwelve,
   redactedModel,
   SECRET_CLASSES,
   SECRET_PAIRS,
   secretForms,
   smallArb,
-  tail as lastTwelve,
   wideArb,
 } from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
@@ -319,7 +317,7 @@ it.effect.prop(
             expect(
               present.some(
                 (secret) =>
-                  secret.length >= 12 && (kept.includes(firstTwelve(secret)) || kept.includes(lastTwelve(secret))),
+                  secret.length >= 12 && (kept.includes(secret.slice(0, 12)) || kept.includes(secret.slice(-12))),
               ),
               `${place}: no first or last part of a value is left`,
             ).toBe(false);
