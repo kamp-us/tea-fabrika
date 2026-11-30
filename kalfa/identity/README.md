@@ -368,7 +368,7 @@ the device and the signature checks against it), then `KeyKnown` when the device
 | An invite key's public key (its id) | `invited`, `accepted`, `granted`, `Invite.id`, a join's `invite`, `startedOver.invite`, the span's `kalfa.identity.invite` | nowhere it is secret: it is public |
 | The invite signature | `Accepted.inviteSignature`, so `Signed.body` | `ChangeRefused`, a span, the project |
 | A sheet's 12 words | the printed sheet, which the app draws, and `Sheet.words` as `Redacted` | the ledger, the wire, a log, a span, an error, the device, any other value Identity makes |
-| A sheet's 16 bytes, and its seed (the private key) | a local inside `internal/words.ts`; the seed in the sheet signer's closure | the same list |
+| A sheet's 16 bytes, and its seed (the private key) | locals inside `internal/words.ts`, and inside `Sheet.make` and `Sheet.signer` in `src/Sheet.ts`; the seed in the sheet signer's closure | the same list |
 | The label | the caller's argument; HKDF's info | a span (it is not secret, but it says the app's name) |
 | A sheet's public key | `created`, `accepted`, `added`, the project's keys, `spent`, `replaced`, `recovered`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
 

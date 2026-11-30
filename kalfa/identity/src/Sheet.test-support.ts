@@ -173,18 +173,6 @@ export const typed = (words: string): Redacted.Redacted<string> => Redacted.make
 
 // ---- SSH: the wire, the `openssh-key-v1` file and the SSHSIG blob
 
-const join8 = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let offset = 0;
-
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-
-  return out;
-};
-
 const u32 = (value: number): Uint8Array => {
   const out = new Uint8Array(4);
   new DataView(out.buffer).setUint32(0, value);
@@ -196,7 +184,7 @@ const u32 = (value: number): Uint8Array => {
 const str = (value: Uint8Array | string): Uint8Array => {
   const raw = typeof value === "string" ? utf8(value) : value;
 
-  return join8(u32(raw.length), raw);
+  return Buffer.concat([u32(raw.length), raw]);
 };
 
 const base64 = (raw: Uint8Array): string => Buffer.from(raw).toString("base64");
@@ -204,7 +192,7 @@ const base64 = (raw: Uint8Array): string => Buffer.from(raw).toString("base64");
 const rows = (text: string): string => (text.match(/.{1,70}/gu) ?? []).join("\n");
 
 /** The public key blob of an Ed25519 key: `ssh-ed25519`, then its 32 bytes. */
-const keyBlob = (publicKey: Uint8Array): Uint8Array => join8(str("ssh-ed25519"), str(publicKey));
+const keyBlob = (publicKey: Uint8Array): Uint8Array => Buffer.concat([str("ssh-ed25519"), str(publicKey)]);
 
 /** The `ssh-ed25519 <base64>` line of a public key. */
 export const publicLine = (publicKey: Uint8Array): string => `ssh-ed25519 ${base64(keyBlob(publicKey))}`;
@@ -212,24 +200,24 @@ export const publicLine = (publicKey: Uint8Array): string => `ssh-ed25519 ${base
 /** An unencrypted `openssh-key-v1` private key file: the seed and the public key side by side, as OpenSSH writes one. */
 export const opensshPrivate = (seed: Uint8Array, publicKey: Uint8Array): string => {
   const checkWord = u32(0x5a5a5a5a);
-  const inner = join8(
+  const inner = Buffer.concat([
     checkWord,
     checkWord,
     str("ssh-ed25519"),
     str(publicKey),
-    str(join8(seed, publicKey)),
+    str(Buffer.concat([seed, publicKey])),
     str("sheet@kalfa.test"),
-  );
+  ]);
   const pad = Uint8Array.from({ length: (8 - (inner.length % 8)) % 8 }, (_, index) => index + 1);
-  const blob = join8(
+  const blob = Buffer.concat([
     utf8("openssh-key-v1\0"),
     str("none"),
     str("none"),
     str(""),
     u32(1),
     str(keyBlob(publicKey)),
-    str(join8(inner, pad)),
-  );
+    str(Buffer.concat([inner, pad])),
+  ]);
 
   return `-----BEGIN OPENSSH PRIVATE KEY-----\n${rows(base64(blob))}\n-----END OPENSSH PRIVATE KEY-----\n`;
 };
@@ -280,13 +268,13 @@ export const readSshsig = (armored: string): Sshsig => {
 
 /** What an SSHSIG signature covers: "SSHSIG", then the namespace, the empty reserved field, the hash's name and the hash of the message. */
 export const sshsigData = (namespace: string, hash: "sha512" | "sha256", message: Uint8Array): Uint8Array =>
-  join8(
+  Buffer.concat([
     utf8("SSHSIG"),
     str(namespace),
     str(""),
     str(hash),
     str(new Uint8Array(createHash(hash).update(message).digest())),
-  );
+  ]);
 
 /** The 32 bytes of a key id. */
 export const keyBytes = (id: Ids.KeyId): Uint8Array =>
