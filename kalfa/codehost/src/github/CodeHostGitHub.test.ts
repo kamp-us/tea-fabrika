@@ -179,7 +179,8 @@ it.effect.prop(
 );
 
 // H5. Plant: map a rate-limit 403 to `HostRefused`; map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
-// `RateLimited` to `HostRefused`; map an `Undecodable` answer to `HostUnavailable`.
+// `RateLimited` to `HostRefused`; map an `Undecodable` answer to `HostUnavailable`; map every `LoginFailed` to `HostRefused` (its
+// ServerError and Unavailable classes go red).
 it.effect.prop(
   "H5 the errors: each failure of the client, on each kind of read, gives the error of the plan's table, and 404 gives none on the one read and HostRefused on the list",
   { drawn: failures },
