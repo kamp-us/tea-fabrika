@@ -175,7 +175,8 @@ it.effect.prop(
 
       reach.done();
     }),
-  check,
+  // Each run already reaches every check of (e) both ways, 48 schemas compiled by ajv; a draw moves only the values.
+  { arbitrary: { runs: runsFor({ fast: 10, full: 30 }) } },
 );
 
 // ---------------------------------------------------------------------------------------------
