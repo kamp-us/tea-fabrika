@@ -97,7 +97,8 @@ export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
 export type Revision = typeof Revision.Type;
 
 /**
- * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, so the id of the entry that joined an agent is its id.
+ * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, with no format of its own. The entry that joined an
+ * agent is named from it, `joined:<id>`.
  *
  * @category models
  */
