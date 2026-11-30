@@ -3,7 +3,7 @@
 
 [github-app]
 # The App id, from the App's settings page. It is not secret. The deploy stops while it is missing.
-# id = <the App id>
+id = 5640348
 
 # Who may ask, by name, and the Worker secret that holds the SHA-256 of their token as 64 lowercase hex digits.
 # The secret is set with Wrangler (runbook: .kalfa/runbooks/deploy-fabrikalfa.md); the token stays with the asker.
