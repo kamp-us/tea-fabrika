@@ -138,11 +138,14 @@ const skewOf = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<number> =
     : Option.none();
 };
 
-/** `hook.js` lines 70-94: a token less than 5 seconds old may not have reached all of GitHub's servers yet. */
-const SPREADING = Duration.seconds(5);
+/**
+ * `hook.js` lines 70-94, auth-app's "token replication delay": a token less than 5 seconds old may not have reached all of
+ * GitHub's servers yet.
+ */
+const REPLICATION_DELAY = Duration.seconds(5);
 
-/** The waits between tries of a new token: 1 s, then 2 s, then 3 s..., as auth-app's `retries * 1e3`. */
-const spreading = Schedule.forever.pipe(
+/** The waits between tries of a token still replicating: 1 s, then 2 s, then 3 s..., as auth-app's `retries * 1e3`. */
+const replicating = Schedule.forever.pipe(
   Schedule.modifyDelay(({ attempt }) => Effect.succeed(Duration.seconds(attempt))),
 );
 
@@ -255,10 +258,10 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
       });
 
       const [, reply] = yield* Effect.repeat(once, {
-        schedule: spreading,
+        schedule: replicating,
         while: ([sentAt, sent]) =>
           sent.status === 401 &&
-          Option.exists(madeAt, (made) => Duration.isLessThan(DateTime.distance(made, sentAt), SPREADING)),
+          Option.exists(madeAt, (made) => Duration.isLessThan(DateTime.distance(made, sentAt), REPLICATION_DELAY)),
       }).pipe(
         Effect.ensuring(
           Effect.suspend(() =>

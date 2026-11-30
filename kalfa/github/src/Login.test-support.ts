@@ -438,7 +438,7 @@ const FIVE_SECONDS = 5000;
  * first try at `first`, each reply after `delay` ms, and the first `answers` replies 401. A try is followed by another only when
  * it got 401 and started under 5,000 ms after `createdAt`, and try `k + 1` waits `k` seconds after try `k`'s reply.
  */
-export const spreadTimes = (first: number, delay: number, answers: number): ReadonlyArray<number> => {
+export const replicationTimes = (first: number, delay: number, answers: number): ReadonlyArray<number> => {
   const times: Array<number> = [];
   let start = first;
 

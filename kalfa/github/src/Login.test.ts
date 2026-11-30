@@ -37,7 +37,7 @@ import {
   REPO,
   type Run,
   SKEW_TEXTS,
-  spreadTimes,
+  replicationTimes,
   START,
   TOKEN_ROUTE,
   tokenOf,
@@ -1167,7 +1167,7 @@ describe("L10, a new token's first 401", () => {
             );
 
             const from = START + (each.refresh ? 61 * MINUTE : 0);
-            const times = spreadTimes(each.age, each.delay, each.answers);
+            const times = replicationTimes(each.age, each.delay, each.answers);
             const repos = run.seen.flatMap((request, at) => (request.route === GetRepo.route ? [at] : []));
             const call: Exit.Exit<unknown, unknown> = Exit.isSuccess(run.exit) ? run.exit.value : run.exit;
 
