@@ -47,6 +47,12 @@ export const Policy = Schema.Struct({
 /** @internal */
 export type Policy = typeof Policy.Type;
 
+/** @internal Whether an attempt steps a new letter or folds one accepted before. */
+export const Phase = Schema.Literals(["fresh", "saved"]);
+
+/** @internal */
+export type Phase = typeof Phase.Type;
+
 /** @internal */
 export const AttemptFields = { process: ProcessId, letter: Text, build: Text, seq: Count };
 
