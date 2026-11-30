@@ -78,7 +78,9 @@ const layerTypes = (
     Effect.provide(CodeHostGitHub.layer(values)),
   );
 
-  expectTypeOf(commit).toEqualTypeOf<Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, GitHub.GitHub>>();
+  expectTypeOf(commit).toEqualTypeOf<
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, GitHub.GitHub>
+  >();
 
   const forced = GitHub.call(UpdateRef, {
     params: { owner: "o", repo: "r", ref: "heads/main" },
@@ -92,7 +94,7 @@ const layerTypes = (
   return CodeHostGitHub.layer({ most: 500 });
 };
 
-it("H9 type: the layer is a Layer of CodeHost, the commit writer and the comment writer that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a commit over it with HostCommit.Failure and WriteError, a comment over it with HostUnreadable and WriteError, a ref move with force true does not compile, and a bare number for most does not compile", () => {
+it("H9 type: the layer is a Layer of CodeHost, the commit writer and the comment writer that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a commit over it with HostCommit.Failure, HostUnreadable and WriteError, a comment over it with HostUnreadable and WriteError, a ref move with force true does not compile, and a bare number for most does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(layerTypes).toBeFunction();
 });

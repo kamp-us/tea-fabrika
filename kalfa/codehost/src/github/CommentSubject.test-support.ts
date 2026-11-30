@@ -47,17 +47,28 @@ const respond = (now: Commented, request: GitHub.Request): Response => {
   const pull = now.seed.changeRequests.find((each) => each.id.repository === repository && each.id.number === number);
   const issue = now.seed.issues.find((each) => each.repository === repository && each.number === number);
   const notFound = (op: GitHub.AnyRoute) => [GitHubTest.refuse(op, { status: 404, message: "Not Found" })];
+  // The target check under a `HostUnreadable` trouble: a 200 whose body is no JSON, so the post is never sent.
+  const unreadable = Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable";
 
   switch (request.route) {
     case OnePull.route:
-      return [pull === undefined ? notFound(OnePull) : [GitHubTest.answer(OnePull, () => toPull(pull))], now];
+      return [
+        unreadable
+          ? [raw(OnePull.route, 200, "{ not json")]
+          : pull === undefined
+            ? notFound(OnePull)
+            : [GitHubTest.answer(OnePull, () => toPull(pull))],
+        now,
+      ];
     case OneIssue.route:
       return [
-        pull !== undefined
-          ? [GitHubTest.answer(OneIssue, () => pullAsIssue(repository, number))]
-          : issue !== undefined
-            ? [GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" }))]
-            : notFound(OneIssue),
+        unreadable
+          ? [raw(OneIssue.route, 200, "{ not json")]
+          : pull !== undefined
+            ? [GitHubTest.answer(OneIssue, () => pullAsIssue(repository, number))]
+            : issue !== undefined
+              ? [GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" }))]
+              : notFound(OneIssue),
         now,
       ];
     case PostAComment.route: {
@@ -96,6 +107,8 @@ const respond = (now: Commented, request: GitHub.Request): Response => {
               [GitHubTest.refuse(PostAComment, { status: 403, message: "Resource not accessible by integration" })],
               now,
             ],
+            // The target check answered what cannot be read, so the post is never sent; an arm only so every trouble has one.
+            HostUnreadable: (): Response => [[GitHubTest.answer(PostAComment, posted, { status: 201 })], held],
             // GitHub answers 502 though the comment may be up: it is, exactly when the trouble says it applies.
             Unclear: ({ applies }): Response => [[raw(PostAComment.route, 502, "")], applies ? held : now],
           }),

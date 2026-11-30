@@ -160,13 +160,16 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
 };
 
 // T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on a writer, and its shape line fails; give the memory host's
-// layer a requirement, or leave a writer out of it, and the layer line fails; make `writerOf` give anything but a writer of its kind, and its line fails.
+// layer a requirement, or leave a writer out of it, and the layer line fails; make `writerOf` give anything but a writer of its kind, and its line fails;
+// leave `HostUnreadable` out of a commit's failures, and the commit writer's line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
   }>();
   expectTypeOf<CodeHost.CommitWriter["Service"]>().toEqualTypeOf<{
-    readonly write: (write: Write.Write<"commit">) => Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>;
+    readonly write: (
+      write: Write.Write<"commit">,
+    ) => Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError>;
   }>();
   expectTypeOf<CodeHost.CommentWriter["Service"]>().toEqualTypeOf<{
     readonly write: (
@@ -188,14 +191,16 @@ interface WriteParts {
 }
 
 // T5. Plant: make `Write`'s constructor public, and the `new` line compiles; add `WriteMayHaveApplied` to `ReadError`, and the never line fails; type
-// `changes` as `ReadonlyMap<string, …>`, and the edit line fails; type a writer's `write` as taking any `Write<Name>`, and the comment line compiles.
+// `changes` as `ReadonlyMap<string, …>`, and the edit line fails; type a writer's `write` as taking any `Write<Name>`, and the comment line compiles;
+// leave `HostUnreadable` out of `Kinds.commit.failure`, and the two commit lines fail; put it in `WriteError`, and the three-class line fails; put it in
+// `HostCommit.Failure`, and the six line fails.
 const writeTypes = ({ ask, writer, branch, parent }: WriteParts) => {
   expectTypeOf(Write.Write.commit(ask)).toEqualTypeOf<Write.Write<"commit">>();
   expectTypeOf(writer.write(Write.Write.commit(ask))).toEqualTypeOf<
-    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError>
   >();
   expectTypeOf<Write.Answer<"commit">>().toEqualTypeOf<CommitId>();
-  expectTypeOf<Write.Failure<"commit">>().toEqualTypeOf<HostCommit.Failure>();
+  expectTypeOf<Write.Failure<"commit">>().toEqualTypeOf<HostCommit.Failure | Errors.HostUnreadable>();
   expectTypeOf<Errors.WriteError>().toEqualTypeOf<
     Errors.HostUnavailable | Errors.HostRefused | Errors.WriteMayHaveApplied
   >();
@@ -262,7 +267,7 @@ const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber
     Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
   >();
   expectTypeOf(commits).toEqualTypeOf<
-    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, CodeHost.CommitWriter>
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, CodeHost.CommitWriter>
   >();
 
   // The root's `Write` gives the class and nothing else as a value: no writer and no reader of an ask.
@@ -351,7 +356,9 @@ const composedTypes = ({ memory, github, ask, on, text }: ComposedParts) => {
     Effect.provide(both),
   );
 
-  expectTypeOf(committing).toEqualTypeOf<Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, never>>();
+  expectTypeOf(committing).toEqualTypeOf<
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, never>
+  >();
   expectTypeOf(commenting).toEqualTypeOf<
     Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
   >();
