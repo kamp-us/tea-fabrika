@@ -15,17 +15,19 @@ export const Kind = Schema.Literals(["human", "window", "agent", "hands", "comma
 export type Kind = typeof Kind.Type;
 
 /**
- * How a key came into the project: with the project's created change, or granted by a key.
+ * How a key came into the project: with the project's created change, granted by a key, or let in by an `added` this key signed (a sheet, or a key of kind
+ * `human`).
  *
  * @category models
  */
-export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: KeyId } });
+export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: KeyId }, added: { addedBy: KeyId } });
 
 export type Origin = typeof Origin.Type;
 
 /**
- * Whether a key is in, out by a revoke (who signed it, and the key it named: the key itself or the key that let this one in), or out because its human started
- * over (the key that granted the new device, and the invite it named).
+ * Whether a key is in, out by a revoke (who signed it, and the key it named: the key itself or the key that let this one in), out because its human started
+ * over (the key that granted the new device, and the invite it named), out because its human recovered with a sheet, a sheet spent on the device it let in,
+ * or a sheet a new one replaced (the key that signed, and the new sheet).
  *
  * @category models
  */
@@ -33,6 +35,9 @@ export const State = Schema.TaggedUnion({
   in: {},
   out: { revokedBy: KeyId, revokedKey: KeyId },
   startedOver: { startedOverBy: KeyId, invite: KeyId },
+  recovered: { sheet: KeyId },
+  spent: { device: KeyId },
+  replaced: { replacedBy: KeyId, sheet: KeyId },
 });
 
 export type State = typeof State.Type;
