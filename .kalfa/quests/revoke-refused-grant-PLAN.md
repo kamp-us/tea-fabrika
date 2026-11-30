@@ -6,8 +6,8 @@ closed (decision 0104, merged in https://github.com/kamp-us/tea-fabrika/pull/272
 `kalfa/codehost` only, no `next/` file. Checked against main at `1496de7`. Installed: effect 4.1.3 (patched),
 `@octokit/openapi-types` 29.0.1 (`pnpm-lock.yaml`). One pull request; it says `Closes #2711`.
 
-**The one call under 80% (65%): the revoke's outcome goes on the span, not into `GrantRefused`.** See call 6 and the
-first open question.
+**Decided by the lead:** the revoke's outcome goes on the span only, not into `GrantRefused` (call 6); N9 skips N8 (call 9);
+call 4 is approved.
 
 ```ts
 // Today. The core refuses an answer; the adapter never hears it.
@@ -58,12 +58,10 @@ return yield* check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answe
   (`@octokit/openapi-types` 29.0.1, `apps/revoke-installation-access-token`, read). A 401 means GitHub no longer takes
   the token, which is the goal. Any other failure maps through `readError` as a read's does
   (`kalfa/codehost/src/github/Client.ts:92`).
-- **Call 6, 65%: the outcome goes on the span only, not into `GrantRefused`.** Decision 0104 and the design reference
-  ("the data shape comes first") say to record a fact when it happens. The span is that record, and it is written now.
-  Putting `revoked` into `GrantRefused` too would change the error's Schema, its JSON (N6 pins its keys) and the record
-  fabrikalfa keeps (https://github.com/kamp-us/tea-fabrika/pull/2879, `GrantFailed`). The doubt: spans can be sampled,
-  and the Ledger is the record people audit. If the owner wants the Ledger to know, it is a small follow-up, and no
-  record written before it loses a fact the span did not already hold. First open question.
+- **Call 6, decided by the lead: the outcome goes on the span only, not into `GrantRefused`.** Decision 0063 says each
+  finished span is a Ledger entry and every trace is kept by default, so the span already puts the outcome on the Ledger.
+  No field is added to `GrantRefused`: its Schema, its JSON (N6 pins its keys) and the record fabrikalfa keeps
+  (https://github.com/kamp-us/tea-fabrika/pull/2879, `GrantFailed`) stay as they are.
 - **Call 7, 90%: not a setting.** Asked "is this a setting?": no. No case wants a refused credential left live, so a
   `codehost.grant.revoke = false` would only be a way to be wrong.
 - **Call 8, 90%: the revoke runs in line, before the refusal returns.** It costs one round trip, only on a refusal. A
@@ -362,9 +360,10 @@ _Avoid_: cancel, delete, invalidate, expire, kill
 
 ## Open questions
 
-1. Revoke outcome: span only (my lean, 65%), or also a `revoked` field in `GrantRefused` so the Ledger record keeps it?
-2. Is N9 skipping N8 fine, or rename GitHub's N8 scenario? (Lean: skip, 85%; a rename touches a file another lane may
-   read.)
+None left. Both were answered by the lead:
+
+1. Revoke outcome: span only. Decision 0063 puts every finished span on the Ledger, so no `GrantRefused` field.
+2. N9 skips N8: fine. Law ids only need to be unique.
 
 ## Findings
 
