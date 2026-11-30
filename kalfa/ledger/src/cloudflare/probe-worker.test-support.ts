@@ -100,18 +100,8 @@ const LedgersLive = ProbeLedgers.make(
       };
       const exec = (query: string, params: ReadonlyArray<SqliteLedger.Value>) =>
         now(Effect.flatMap(storage.sql.exec(query, ...params), (cursor) => cursor.toArray()));
-      // The platform refuses PRAGMA encoding (R2), so the probe answers it from the byte length of 'a': 1 in UTF-8. The product's check
-      // changes to that length in slice 3; this stand-in lets R1 and R3 build a ledger before it does.
       const database: SqliteLedger.Database = {
-        run: (query, params) =>
-          query === "PRAGMA encoding"
-            ? [
-                {
-                  encoding:
-                    exec("SELECT length(CAST('a' AS BLOB)) AS bytes", [])[0]?.["bytes"] === 1 ? "UTF-8" : "UTF-16",
-                },
-              ]
-            : exec(query, params),
+        run: (query, params) => exec(query, params),
         transaction: (body) => now(storage.transactionSync(body)),
       };
       const raw = (query: string) => () => now(Effect.flatMap(storage.sql.exec(query), (cursor) => cursor.toArray()));

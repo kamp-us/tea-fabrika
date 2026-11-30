@@ -383,10 +383,16 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
 const NOT_UTF8 =
   "a database keeps its text as UTF-8, since streams(prefix) compares UTF-8 bytes: set PRAGMA encoding = 'UTF-8' before its first table";
 
+/**
+ * The byte length of the text `a` as the database keeps it: 1 in UTF-8 and 2 in UTF-16. It is the very compare a list makes, and it needs no pragma, which a
+ * Durable Object's SQLite refuses (`PRAGMA encoding` is not authorized there).
+ */
+const BYTES_OF_A = "SELECT length(CAST('a' AS BLOB)) AS bytes";
+
 /** Checks that the database keeps its text as UTF-8. A database that throws fails with `StorageFailed`; one past its types dies. */
 const encoded = (database: Database): Effect.Effect<void, StorageFailed> =>
   Effect.suspend(() => {
-    const answer = Result.try(() => database.run("PRAGMA encoding", []));
+    const answer = Result.try(() => database.run(BYTES_OF_A, []));
 
     if (Result.isFailure(answer)) {
       return Effect.fail(new StorageFailed({ cause: Redacted.make(answer.failure) }));
@@ -398,7 +404,7 @@ const encoded = (database: Database): Effect.Effect<void, StorageFailed> =>
       return Effect.die(new Error(NOT_SYNCHRONOUS));
     }
 
-    return answer.success[0]?.["encoding"] === "UTF-8" ? Effect.void : Effect.die(new Error(NOT_UTF8));
+    return answer.success[0]?.["bytes"] === 1 ? Effect.void : Effect.die(new Error(NOT_UTF8));
   });
 
 /**
