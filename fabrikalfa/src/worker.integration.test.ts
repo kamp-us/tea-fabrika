@@ -95,8 +95,8 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "fabrikalfa-" });
 
   // Alchemy reads these itself, and the Worker's Init reads the commit, so this one place writes them.
-  // L2: the Cloudflare variables are unset, so a local deploy can reach no Cloudflare account, even if the stack picked the account's state
-  // store. Plant (with L1's): the stack keeps `Cloudflare.state()` for every run; the deploy then dies resolving the account.
+  // A harness guard, not a law: the Cloudflare variables are unset, so a broken stack that picks the account's state store, as L1's plant
+  // does, cannot reach the account from a session whose shell has them. No assertion checks it.
   yield* withEnv({
     ALCHEMY_HOME: path.join(home, "alchemy"),
     CLOUDFLARE_ACCOUNT_ID: undefined,
