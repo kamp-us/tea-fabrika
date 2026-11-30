@@ -2,14 +2,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-// K1 to K5: what the package's own files say. It stands alone (decision on small libraries usable alone):
+// K1 to K6: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names no other package of this repository, it has no dependencies, and no file in it names the repository. K5 holds its
-// code free of a fixed limit: every limit is a setting.
+// code free of a fixed limit: every limit is a setting. K6 holds the memory run of the shared laws whole: one file per group.
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import manifest from "../package.json" with { type: "json" };
 import * as HistoryTest from "./HistoryTest.ts";
+import { MEMORY, memorySubject } from "./MemorySeed.test-support.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
+import { GROUPS, part } from "./SharedLaws.test-support.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
@@ -240,5 +242,35 @@ it("K5 vector: a number kept inside a function or as a timestamp is not a limit,
     "{ seconds: 5 }",
   ]) {
     expect(TIME_KEY.exec(text)?.[0], text).toBeDefined();
+  }
+});
+
+// The memory run of the shared laws, as git lists its files: `MemoryRepository.<group>.test.ts` for each group, and the
+// adapter's own laws in `MemoryRepository.test.ts`.
+const PART_FILE = /^MemoryRepository\.(.+)\.test\.ts$/;
+
+// Plant: delete `MemoryRepository.squash-checks.test.ts`; add `MemoryRepository.extra.test.ts`; add a group with no file.
+it("K6 scenario: each group of the shared laws has exactly one memory file named for it, and no other memory file is there", () => {
+  const root = new URL("./", import.meta.url);
+  const names = filesUnder(root).map((file) => relative(fileURLToPath(root), file));
+  expect(names, "the adapter's own laws stay in their file").toContain("MemoryRepository.test.ts");
+
+  const parts = names.flatMap((name) => {
+    const group = PART_FILE.exec(name)?.[1];
+
+    return group === undefined ? [] : [group];
+  });
+
+  expect(parts.toSorted(), "one file for each group, and none for anything else").toEqual(
+    Object.keys(GROUPS).toSorted(),
+  );
+});
+
+// Plant: take the group from an argument the caller writes; accept an unknown name and run nothing.
+it("K6 scenario: a part file's group is its name, and a name that is no group throws on load", () => {
+  for (const file of ["MemoryRepository.nope.test.ts", "MemoryRepository.test.ts", "MemoryRepository.reads.ts"]) {
+    expect(() => part("memory", memorySubject, MEMORY, `/any/where/${file}`), file).toThrow(
+      /no group of the shared laws/,
+    );
   }
 });

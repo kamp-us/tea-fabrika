@@ -9,7 +9,7 @@ import type { EntryId } from "./EntryId.ts";
 import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, RevisionConflict, TooBig } from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
 import type * as LedgerTest from "./LedgerTest.ts";
-import type * as MemoryLedger from "./MemoryLedger.ts";
+import * as MemoryLedger from "./MemoryLedger.ts";
 
 type Service = Ledger.Ledger["Service"];
 
@@ -262,9 +262,8 @@ const remoteTypes = (
 
   // The Ledger is a RemoteLedger, and the memory ledger gives both.
   expectTypeOf<Service>().toExtend<Remote>();
-  expectTypeOf<ReturnType<typeof MemoryLedger.layer>>().toEqualTypeOf<
-    Layer.Layer<Ledger.Ledger | Ledger.RemoteLedger>
-  >();
+  // A call, not the function's type: the layer is generic in its list of admissions (2085), and a call with none needs nothing.
+  expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<Layer.Layer<Ledger.Ledger | Ledger.RemoteLedger>>();
 
   // A provider that gives only the Ledger is no Subject, and a Subject is a RemoteSubject.
   // @ts-expect-error a Subject gives the RemoteLedger too

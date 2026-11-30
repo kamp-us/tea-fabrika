@@ -5,6 +5,7 @@
 // not use the hook. Not exported from the package: the live Layer and the laws use it.
 import { createAppAuth } from "@octokit/auth-app";
 import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redacted, Schedule, Schema } from "effect";
+import { AccessToken, Answer } from "../AccessToken.ts";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
 import { errorBody } from "./wire.ts";
@@ -22,23 +23,6 @@ export interface Wire {
 
 /** What logging in may fail with: nothing for a plain token, which is not checked; a failed check for an App or an installation. */
 export type Failure<L extends Login.Login> = L extends Login.Token ? never : GitHub.GitHubError | GitHub.RateLimited;
-
-/** The token route, declared once and sent as the App. */
-const AccessToken = GitHub.route("POST /app/installations/{installation_id}/access_tokens", {
-  auth: "app",
-  payload: Schema.Struct({
-    repositories: Schema.optionalKey(Schema.Array(Schema.String)),
-    permissions: Schema.optionalKey(Login.Permissions),
-  }),
-  success: Schema.Struct({
-    token: Schema.String,
-    expires_at: Schema.String,
-    permissions: Schema.optionalKey(Login.Permissions),
-    repository_selection: Schema.optionalKey(Schema.Literals(["all", "selected"])),
-    repositories: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String }))),
-    single_file: Schema.optionalKey(Schema.String),
-  }),
-});
 
 /** The App itself: the check of an App login. */
 const AppItself = GitHub.route("GET /app", { auth: "app" });
@@ -177,6 +161,8 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         Effect.flatMap(({ installation_id, ...narrowed }) =>
           GitHub.call(AccessToken, { params: { installation_id }, payload: narrowed }),
         ),
+        // auth-app reads GitHub's JSON, so the answer is written back into it.
+        Effect.flatMap((answer) => Schema.encodeEffect(Answer)(answer).pipe(Effect.orDie)),
         Effect.provideService(GitHub.GitHub, service),
       ),
     ).then((exit) => {

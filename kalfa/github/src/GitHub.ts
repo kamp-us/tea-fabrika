@@ -332,8 +332,10 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
  * message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` for a `retry-after` alone or
  * any 429. `until` is, for a primary limit, `x-ratelimit-reset`, else `retry-after`, else one minute from now; for a secondary
  * one, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply, and a header that
- * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. No service waits or
- * sends again.
+ * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is GitHub's
+ * time, with no margin. The live client and the fake wait until one second past `until` and send the request again, and fail
+ * with the last limit read only when the waiting of that request would pass `github.longest-wait`. The live Layer's login check
+ * at build does not wait.
  *
  * @category errors
  */
@@ -349,8 +351,9 @@ export class RateLimited extends Schema.TaggedError<RateLimited, { readonly bran
  *
  * **Details**
  *
- * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. `poll`
- * is how often a watch asks again.
+ * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
+ * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often a watch
+ * asks again.
  *
  * @category services
  */
@@ -603,7 +606,10 @@ const run = Effect.fn("github.call")(function* (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it.
+ * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
+ * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when GitHub sent one) of the last limit; and
+ * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
+ * only when it happened.
  *
  * @category calls
  */
