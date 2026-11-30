@@ -1,8 +1,8 @@
-// The laws of the values (V1 to V8, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
-// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, and a refusal's reason. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V8, V12, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, a refusal's reason, and that every drawn repository path is a Permissions reference (V12). They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Effect, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   accountId,
@@ -20,6 +20,8 @@ import {
   placement,
   plain,
   REACHED,
+  REFERENCE_ID,
+  REFERENCE_REFUSED,
   reached,
   scene,
   SEED,
@@ -61,7 +63,9 @@ const decodesPath = Schema.decodeUnknownResult(RepositoryPath.RepositoryPath);
 
 // V1. Plant: allow an empty part, so `a//b` is accepted; trim the text before checking, so a space at an end is accepted; lower-case the text, so the
 // mixed-case class is not read back as written; forbid only U+0000 to U+001F and U+007F (the C1 controls pass); forbid every Cc but U+0085; forbid
-// only the ASCII space (U+00A0 and the other White_Space characters pass); leave U+2028 and U+2029 out of the spaces.
+// only the ASCII space (U+00A0 and the other White_Space characters pass); leave U+2028 and U+2029 out of the spaces; let `:` through (a colon red);
+// let `#` through (a hash red); keep White_Space in place of `\s` (U+FEFF red, and its member of the reference class); refuse only ASCII `\s`
+// (U+00A0 to U+3000 of the reference class red).
 it.prop(
   "V1 repository paths: RepositoryPath accepts each accepted class and refuses each refused class, and never trims or folds case",
   { part: wordPart, place: placement },
@@ -92,6 +96,9 @@ it.prop(
     expect(CONTROLS, "and the C1 range is in it").toContain("\u0085");
     expect(WHITE_SPACE, "the whole of White_Space reaches past ASCII").toEqual(
       expect.arrayContaining([" ", "\u00A0", "\u0085", "\u2028", "\u2029", "\u3000"]),
+    );
+    expect(REFERENCE_REFUSED, "what a Permissions reference id refuses reaches past White_Space").toEqual(
+      expect.arrayContaining([" ", "\u00A0", "\u3000", "\uFEFF", "#", ":"]),
     );
 
     const whole = pathRefusedWhole(part, place);
@@ -620,4 +627,43 @@ it.prop(
     ).toBe(true);
   },
   RUNS,
+);
+
+// V12. Plant: drop the pattern from `RepositoryPath` (the sample is a SampleError); let `:` into both the rule and the pattern (an id red); a pattern
+// of only `[a-z/]` (a character past ASCII red).
+it.effect(
+  "V12 drawn repository paths: RepositoryPath draws its own values, each decodes as written and its object is a Permissions reference (repository: and an id with no \\s, # or :), and the sample reaches a character past ASCII, three parts, an ASCII letter and a . - or _ inside a part",
+  () =>
+    Effect.gen(function* () {
+      const paths = yield* Arbitrary.sampleEffect(Arbitrary.schema(RepositoryPath.RepositoryPath), {
+        count: 500,
+        seed: SEED,
+      });
+      const reached = { pastAscii: false, threeParts: false, asciiLetter: false, mark: false };
+
+      for (const path of paths) {
+        const label = JSON.stringify(path);
+        const object = Codehost.AccessGrant.object(path);
+
+        expect(Result.getOrUndefined(decodesPath(path)), `${label}: decodes as written`).toBe(path);
+        expect(object.startsWith("repository:"), `${label}: the object's type`).toBe(true);
+        expect(REFERENCE_ID.test(object.slice("repository:".length)), `${label}: a Permissions reference id`).toBe(
+          true,
+        );
+
+        const parts = path.split("/");
+
+        reached.pastAscii ||= /\P{ASCII}/u.test(path);
+        reached.threeParts ||= parts.length >= 3;
+        reached.asciiLetter ||= /[A-Za-z]/u.test(path);
+        reached.mark ||= parts.some((part) => /.[-._]./u.test(part));
+      }
+
+      expect(reached, "the sample reaches every class").toEqual({
+        pastAscii: true,
+        threeParts: true,
+        asciiLetter: true,
+        mark: true,
+      });
+    }),
 );

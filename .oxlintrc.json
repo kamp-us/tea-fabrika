@@ -123,7 +123,6 @@
     { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
     { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
-    { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
@@ -137,9 +136,7 @@
     { "files": ["kalfa/config/src/SettingGroup.test.ts"], "rules": { "max-lines": ["error", 1813] } },
     { "files": ["kalfa/diagnostics/src/Diagnostic.test-support.ts"], "rules": { "max-lines": ["error", 1153] } },
     { "files": ["kalfa/git/src/ProcessRepository.integration.test.ts"], "rules": { "max-lines": ["error", 1695] } },
-    { "files": ["kalfa/git/src/ProcessRepository.test.ts"], "rules": { "max-lines": ["error", 3906] } },
     { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1201] } },
-    { "files": ["kalfa/git/src/SharedLaws.test-support.ts"], "rules": { "max-lines": ["error", 3474] } },
     { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
     { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
@@ -449,10 +446,45 @@
       "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
       "rules": { "no-restricted-imports": "off" }
     },
+    // Not a max-lines entry. A fabrika test starts a local instance with SuiteRoot.instance
+    // (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it
+    // when a worker is killed. The same test files the override above names, and only those: this block's options replace the repo-wide bans for the files it
+    // matches, and the test override above has already turned those off for tests. Must stay after that override
+    // and before the three-file block below, which repeats this pattern because its options replace this block's.
+    // Exceptions: the suite root itself; local-instance.integration.test.ts (deploy mocked, and W2 hands
+    // localInstance its own listener); P19Brain.test-support.ts (a launchd job under Electron, so no Vitest worker
+    // and no suite root).
+    {
+      "files": [
+        "next/apps/fabrika/**/*.test.*",
+        "next/apps/fabrika/**/*.test-support.ts",
+        "next/apps/fabrika/**/*Test.ts",
+        "next/apps/fabrika/**/*.fixture.ts"
+      ],
+      "excludeFiles": [
+        "next/apps/fabrika/e2e/suite-root.test-support.ts",
+        "next/apps/fabrika/src/local-instance.integration.test.ts",
+        "next/apps/fabrika/e2e/node/P19Brain.test-support.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              }
+            ]
+          }
+        ]
+      }
+    },
     // Not a max-lines entry. These fixtures start processes and make temp homes; both go through the suite root
     // (next/apps/fabrika/e2e/suite-root.test-support.ts), so main Vitest's sweep ends and removes them when a
-    // worker is killed. Must stay after the test override above, which turns both rules off for tests. Exact
-    // paths, never globs: a new fixture file joins by its path.
+    // worker is killed. A local instance goes through the suite root too, which notes its workerd. Must stay
+    // after the test override above, which turns both rules off for tests. Exact paths, never globs: a new
+    // fixture file joins by its path.
     {
       "files": [
         "next/apps/fabrika/e2e/p14.test-support.ts",
@@ -506,6 +538,12 @@
                 "importNames": ["tmpdir"],
                 "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
               }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              }
             ]
           }
         ],
@@ -538,6 +576,30 @@
             "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
           }
         ]
+      }
+    },
+    // Not a max-lines entry. kalfa/ci/src/DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure
+    // function of path strings that any runtime runs as it is (kalfa/ci/README.md, "The docs-only classifier").
+    // The layer rules hold it apart from this repo's modules; this block refuses every import, re-export, import()
+    // and import type (import("effect").X).
+    // Its options replace the repo-wide bans for this file, which "." covers anyway. Keep it last: a later block whose
+    // files reach this file and that sets no-restricted-imports replaces this one whole.
+    {
+      "files": ["kalfa/ci/src/DocsOnly.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": ".",
+                "message": "DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure function of path strings (kalfa/ci/README.md)."
+              }
+            ]
+          }
+        ],
+        // no-restricted-imports does not see a type written as import("effect").X or typeof import("node:fs").
+        "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": true }]
       }
     }
   ]

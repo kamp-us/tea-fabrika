@@ -14,7 +14,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId } from "./Ids.ts";
 
 /**
- * The twenty-four reasons a change is refused.
+ * The thirty reasons a change is refused.
  *
  * @category models
  */
@@ -43,6 +43,12 @@ export const Reason = Schema.Literals([
   "OtherHuman",
   "HumanKnown",
   "UnknownHuman",
+  "NoDevice",
+  "DeviceCarried",
+  "SeenAhead",
+  "KeysChanged",
+  "NoSender",
+  "OtherSender",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -55,6 +61,18 @@ export type Reason = typeof Reason.Type;
 export class ChangeRefused extends Schema.TaggedError<ChangeRefused, { readonly brand: unique symbol }>()(
   "ChangeRefused",
   { reason: Reason },
+) {}
+
+/**
+ * Typed words that are no sheet: not 12 words, a word not on the list, or a checksum that fails. It holds which check failed, and no word.
+ *
+ * @category refusals
+ */
+export class WordsRefused extends Schema.TaggedError<WordsRefused, { readonly brand: unique symbol }>()(
+  "WordsRefused",
+  {
+    reason: Schema.Literals(["count", "unknown", "checksum"]),
+  },
 ) {}
 
 /**

@@ -85,7 +85,7 @@ a failure. A push that deletes a ref can trust it.
   descriptor, number 3, of the one `git fetch` child, and prints it only when git asks with the protocol and the host the fetch
   was given, once, and only for `get`, so a redirect to another host or port gets none. The credential is on no command line, in
   no environment, file, socket, span, log or failure: git's stderr is scrubbed of both values before it is kept in `FetchFailed`,
-  and the bytes handed to the descriptor are zeroed after the child is gone, whatever the ending. A remote that needs a credential
+  as git prints it, so the call keeps at most `limits.bytes` of it however much git prints, and the bytes handed to the descriptor are zeroed after the child is gone, whatever the ending. A remote that needs a credential
   and gets none, or a wrong one, fails `FetchFailed`.
 - **The remote.** `Remote.named(name)` or `Remote.url(url)`. A URL is `https://host[:port]/path`, `file:///abs/path` or an
   absolute path. It holds no user, password, query or fragment, no space, backslash or control character, and its host is what the

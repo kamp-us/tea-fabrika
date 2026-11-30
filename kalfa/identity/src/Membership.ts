@@ -7,9 +7,10 @@
  * one at a time under one permit and starts by catching up with the log. `submit` reads, decides and appends once with the revision it read (decision 0090):
  * a lost race reads again and decides again, and after 8 lost races in a row the log is broken and the call dies. A resend, the same signed change byte for
  * byte, gets the revision it was first kept at and is kept once, whatever the time. Each try reads `Clock` once, decides with that time and keeps it with the
- * change; a catch-up never reads the clock, so a new service decides as the first one did. A kept change the project refuses is a broken row: `IdentityUnavailable` with reason
- * `BadRow`, and the good part before it stays held. `changes` gives the project now, then one project per change that lands, from this service or another
- * on the same log.
+ * change; a catch-up never reads the clock, so a new service decides as the first one did. The sender the gateway stamped on the input, when the caller hands
+ * one over, is kept with the change the same way: a `rotated` is checked against it, now and on every replay. A kept change the project refuses is a broken
+ * row: `IdentityUnavailable` with reason `BadRow`, and the good part before it stays held. `changes` gives the project now, then one project per change that
+ * lands, from this service or another on the same log.
  */
 import { Clock, Context, Effect, Layer, Option, PubSub, Result, Semaphore, Stream, SubscriptionRef } from "effect";
 import * as Change from "./Change.ts";
@@ -19,6 +20,7 @@ import { Held } from "./internal/held.ts";
 import { Kept } from "./Kept.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import type { Project } from "./Project.ts";
+import type { Sender } from "./Sender.ts";
 import type { Signed } from "./Signed.ts";
 
 /** How many appends a submit makes before it decides the log is broken. */
@@ -35,16 +37,27 @@ const projectAttributes = (held: Held): Record<string, string | number> =>
 const inviteOf = (change: Change.Change): Record<string, string> =>
   "invite" in change && change.invite !== undefined ? { "kalfa.identity.invite": change.invite } : {};
 
+/** The revision an `added` says the device read. */
+const seenOf = (change: Change.Change): Record<string, number> =>
+  Change.Change.guards.added(change) ? { "kalfa.identity.seen": change.seen } : {};
+
+/** The key a `rotated` replaces. */
+const replacesOf = (change: Change.Change): Record<string, string> =>
+  Change.Change.guards.rotated(change) ? { "kalfa.identity.replaces": change.key } : {};
+
 /**
- * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, and the key.
+ * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, the revision
+ * an `added` saw, the key a `rotated` replaces, and the key.
  */
-const changeAttributes = (signed: Signed): Record<string, string> =>
+const changeAttributes = (signed: Signed): Record<string, string | number> =>
   Result.match(Change.read(signed.body), {
     onFailure: () => ({ "kalfa.identity.key": signed.key }),
     onSuccess: (change) => ({
       "kalfa.identity.change": change._tag,
       "kalfa.identity.project": change.project,
       ...inviteOf(change),
+      ...seenOf(change),
+      ...replacesOf(change),
       "kalfa.identity.key": signed.key,
     }),
   });
@@ -61,8 +74,11 @@ export class Membership extends Context.Service<
     readonly view: Effect.Effect<Option.Option<Project>, IdentityUnavailable>;
     /** The project now, if any, then the new project each time a change lands, none skipped. */
     readonly changes: Stream.Stream<Project, IdentityUnavailable>;
-    /** Applies a signed change and keeps it: its revision, or why it is refused. */
-    readonly submit: (signed: Signed) => Effect.Effect<Revision, ChangeRefused | IdentityUnavailable>;
+    /**
+     * Applies a signed change and keeps it, with the sender the gateway stamped on the input that carried it when one is given: its revision, or why it is
+     * refused. A gateway hands over the sender sign-in gave the connection; a caller with no connection gives none.
+     */
+    readonly submit: (signed: Signed, sentBy?: Sender) => Effect.Effect<Revision, ChangeRefused | IdentityUnavailable>;
   }
 >()("@kalfa/identity/Membership") {
   /** A service over the membership log in context, holding nothing yet. */
@@ -90,7 +106,7 @@ export class Membership extends Context.Service<
       return held;
     });
 
-    const submit = Effect.fn("identity.submit")(function* (signed: Signed) {
+    const submit = Effect.fn("identity.submit")(function* (signed: Signed, sentBy?: Sender) {
       yield* Effect.annotateCurrentSpan(changeAttributes(signed));
 
       for (let tries = 0; tries < TRIES; tries++) {
@@ -107,7 +123,8 @@ export class Membership extends Context.Service<
         }
 
         // The one clock read of this try: the change is decided at this time, and the log keeps it.
-        const kept = new Kept({ signed, keptAt: yield* Clock.currentTimeMillis });
+        const keptAt = yield* Clock.currentTimeMillis;
+        const kept = new Kept(sentBy === undefined ? { signed, keptAt } : { signed, keptAt, sentBy });
         const next = held.take(kept);
 
         if (Result.isFailure(next)) {

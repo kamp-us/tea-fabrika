@@ -1,4 +1,4 @@
-// The transaction laws (T2 to T7, T10, T12) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
+// The transaction laws (T2 to T7, T10, T12, and L4 from `pages.ts`) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Option, Redacted, Result, Schema } from "effect";
 import type { Entry, Placed } from "../Entry.ts";
@@ -90,6 +90,7 @@ import {
   HANDLE_NAMES,
   everything,
 } from "./common.ts";
+import { stepPages } from "./pages.ts";
 import { TRANSACTION } from "./spans.ts";
 
 /** What the transaction of each end of a step answers: it returns, dies with an `Error` thrown, or fails with the refusal thrown. */
@@ -885,5 +886,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
         ),
       run,
     );
+
+    stepPages(subject, options);
   });
 };

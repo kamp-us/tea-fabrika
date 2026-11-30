@@ -14,7 +14,7 @@ import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
 
 import { keptEnv } from "./env.test-support.ts";
 
-import { localInstance } from "./local-instance.ts";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { programs } from "./table.ts";
@@ -179,7 +179,7 @@ it.live(
       // localInstance sets ALCHEMY_HOME; it goes back as it was when the scope closes.
       yield* keptEnv(["ALCHEMY_HOME"]);
 
-      const running = yield* localInstance(
+      const { instance: running } = yield* SuiteRoot.instance(
         built,
         // The settings fixture names the same gateway budget, 100,000 a minute.
         yield* RecordWireTest.startupFixture({

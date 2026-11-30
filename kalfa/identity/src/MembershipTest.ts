@@ -1,7 +1,7 @@
 // The laws every membership log passes, exported as `@kalfa/identity/test`. A runner gives a `Subject`: a layer that builds a new, empty membership log of its
 // own kind. `suite` holds the log's own laws (G1 to G5), through the port alone, and the laws of `Membership` over that log (M1 to M9), each checked against
 // the model of `History.test-support.ts`, the same model `Project` is checked against, with a resend added: the same bytes get their first answer. A log keeps
-// each change with the time it was kept at (`Kept`), and G1 to G4 draw those times. M6 to M9 walk an invite through a service, on `TestClock`.
+// each change with the time it was kept at and the sender stamped on it, if any (`Kept`), and G1 to G4 draw those times and stamps. M6 to M9 walk an invite through a service, on `TestClock`.
 // Each law draws a history of a `created` and 1 to 40 moves, valid and refused, and applies one value of every class the plan names to it, so every class is
 // reached in every run. Where a law needs two calls to meet, it wraps the subject's log in a gate of its own: the subject's answers are kept as they are.
 import { describe, expect, it } from "@effect/vitest";
@@ -45,7 +45,7 @@ import {
   submittedFor,
   validGrants,
 } from "./History.test-support.ts";
-import { Revision } from "./Ids.ts";
+import { HumanId, Revision } from "./Ids.ts";
 import {
   accept,
   type AnyMove,
@@ -66,6 +66,7 @@ import { SEED } from "./Keys.test-support.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import type { Project } from "./Project.ts";
+import { Sender } from "./Sender.ts";
 import { Signed } from "./Signed.ts";
 
 /**
@@ -130,25 +131,52 @@ const expected = (answer: Expected): string =>
 const keptBytes = (log: MembershipLog["Service"]) =>
   log.read(rev(0)).pipe(Effect.map((list) => list.map((kept) => bytesOf(kept.signed))));
 
-/** A kept value's bytes and its time, as one text: two kept values are one when these are equal. */
-const wholeOf = (kept: Kept): string => `${bytesOf(kept.signed)}\u0000${kept.keptAt}`;
+/** A kept value's bytes, its time and its stamp, as one text: two kept values are one when these are equal. */
+const wholeOf = (kept: Kept): string =>
+  `${bytesOf(kept.signed)}\u0000${kept.keptAt}\u0000${kept.sentBy === undefined ? "no stamp" : JSON.stringify(kept.sentBy)}`;
 
-/** The bytes and the time of everything a log keeps, oldest first. */
+/** The bytes, the time and the stamp of everything a log keeps, oldest first. */
 const keptWhole = (log: MembershipLog["Service"]) => log.read(rev(0)).pipe(Effect.map((list) => list.map(wholeOf)));
 
-/** A history's values as the log keeps them, each at a time drawn from the scene: from 0 to 2^53 - 1, not rising, so a log never reads the times. */
+/** The stamp of a kept value: every second one has none, and the others take each sender kind in turn, naming the value's own key. */
+const stampFor = (item: Submitted, index: number): Sender | undefined => {
+  if (index % 2 === 0) {
+    return undefined;
+  }
+
+  const key = item.signed.key;
+  const actsFor = HumanId.make(`h${index}`);
+  const [id, name] = [fixedAgents.agentIds[0] ?? fail(), fixedAgents.agentNames[0] ?? fail()];
+
+  switch ((index >> 1) % 5) {
+    case 0:
+      return Sender.cases.window.make({ key, actsFor });
+    case 1:
+      return Sender.cases.hands.make({ key, actsFor });
+    case 2:
+      return Sender.cases.command.make({ key, actsFor });
+    case 3:
+      return Sender.cases.agent.make({ id, name, actsFor, key });
+    default:
+      return Sender.cases.agent.make({ id, name, actsFor });
+  }
+};
+
+/**
+ * A history's values as the log keeps them, each at a time drawn from the scene: from 0 to 2^53 - 1, not rising, so a log never reads the times. Every second
+ * value has a stamp, so a log that drops it is seen.
+ */
 const keptFor = (
   scene: { readonly picks: ReadonlyArray<number> },
   items: ReadonlyArray<Submitted>,
 ): ReadonlyArray<Kept> =>
-  items.map(
-    (item, index) =>
-      new Kept({
-        signed: item.signed,
-        keptAt:
-          index === 0 ? Number.MAX_SAFE_INTEGER : ((scene.picks[index] ?? 0) * 9_007_199) % Number.MAX_SAFE_INTEGER,
-      }),
-  );
+  items.map((item, index) => {
+    const keptAt =
+      index === 0 ? Number.MAX_SAFE_INTEGER : ((scene.picks[index] ?? 0) * 9_007_199) % Number.MAX_SAFE_INTEGER;
+    const sentBy = stampFor(item, index);
+
+    return new Kept(sentBy === undefined ? { signed: item.signed, keptAt } : { signed: item.signed, keptAt, sentBy });
+  });
 
 /** The bytes a book says are kept, by revision. */
 const bookBytes = (book: Book): ReadonlyArray<string> =>
@@ -163,6 +191,7 @@ const copied = (kept: Kept): Kept =>
       signature: Uint8Array.from(kept.signed.signature),
     }),
     keptAt: kept.keptAt,
+    ...(kept.sentBy === undefined ? {} : { sentBy: kept.sentBy }),
   });
 
 /** Submits each value through a service, checks each answer against the book, and gives the book after them. */
@@ -286,9 +315,9 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
   const half = { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round(options.runs / 2)) } };
 
   describe(`${name}: the membership log`, () => {
-    // G1. Plant: answer newest first; answer from `after` itself, not after it; keep `keptAt` as 0.
+    // G1. Plant: answer newest first; answer from `after` itself, not after it; keep `keptAt` as 0; keep `{ signed, keptAt }` only (the stamps are lost).
     it.effect.prop(
-      "G1 read: after any revision, read gives exactly what was kept after it, each change with the time it was kept at, oldest first, and past the head none",
+      "G1 read: after any revision, read gives exactly what was kept after it, each change with the time it was kept at and its stamp, if any, oldest first, and past the head none",
       { scene: sceneTexture },
       ({ scene }) =>
         Effect.gen(function* () {

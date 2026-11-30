@@ -26,3 +26,9 @@ export const verifies = (signature: Uint8Array, bytes: Uint8Array, publicKey: Ui
     return false;
   }
 };
+
+/** The public key of a 32-byte seed (RFC 8032, 5.1.5). */
+export const publicKeyFrom = (seed: Uint8Array): Uint8Array => ed25519.getPublicKey(seed);
+
+/** The signature of a 32-byte seed over these bytes. */
+export const sign = (seed: Uint8Array, bytes: Uint8Array): Uint8Array => ed25519.sign(bytes, seed);

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 // GC0 to GC10: a host commit on GitHub, over the fake Git Data API of GitData.test-support.ts. GC0 runs the shared host commit laws of
-// `/test`, H1 to H10, on the layer; GC1 to GC10 read what a commit sends, how each step fails, and the GitHub-only classes (c1) to
+// `/test`, H1 to H11, on the layer; GC1 to GC10 read what a commit sends, how each step fails, and the GitHub-only classes (c1) to
 // (c9) of GitDataWorld.test-support.ts. They run in memory on every pull request, so the client's real decoding runs.
 import * as GitHub from "@kalfa/github";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";

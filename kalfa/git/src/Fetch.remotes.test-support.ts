@@ -12,10 +12,11 @@ import {
   modelRefs,
   readBack,
 } from "./Fetch.carrier.test-support.ts";
-import { recorder, remoteText, type FetchLaws } from "./Fetch.subject.test-support.ts";
+import { recorder, remoteText, type FetchSubject } from "./Fetch.subject.test-support.ts";
 import { textureArb, refsModel } from "./History.test-support.ts";
+import type { Laws } from "./SharedChecks.test-support.ts";
 
-export const remotes: FetchLaws = (subject, run) => {
+export const remotes: Laws<FetchSubject> = (subject, run) => {
   // Plant: fetch a named remote by passing its name as the URL, so git reads `origin` as a path, F3 red; treat an unknown name as a URL, so it
   // fails FetchFailed, red; map FetchFailed to `[]`, red; look a URL up among the names first, so an unnamed URL fails, red.
   it.effect.prop(

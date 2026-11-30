@@ -42,7 +42,9 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
   gone too and whose branch has the same name.
 - **A repository path** such as `kamp-us/tea-fabrika` is two parts or more, kept exactly as written, letter case included: this package does
   not know that a host may read two cases as one repository, so an adapter builds each id from the path it was asked, never from the host's
-  own spelling.
+  own spelling. No part is empty, `.` or `..`, and no part holds a control character, a lone surrogate, or a character a Permissions reference id
+  refuses: anything a regular expression's `\s` matches under the `u` flag (U+FEFF among them), `#` or `:`. One regular expression is both the
+  rule and the pattern a generated path is drawn from.
 - **Failures.** `HostUnavailable` (the host could not answer now), `HostRefused` (it said no), `HostUnreadable` (an answer this package cannot
   read, or one that is not about what was asked) and `TooMany` (a list longer than the limit, never cut). None ever means "empty".
 - **A refusal always says why.** `HostRefused` holds a `reason`, one plain word, safe to record, in the order a call meets them. A record of
@@ -144,7 +146,7 @@ app's own, recorded one (a write to the context's map can make the lookups after
 and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
 from the write's own copy of its ask, the one its writer hands the host, and the write, its class and its prototype are frozen, so a
 record says what the host got whatever a program does to the write after. `Write` and every writer a host gives are frozen too, so no
-program re-points a constructor or a writer for the code after it. An error is
+program re-points a constructor or a writer for the code after it; the shared suites of `/test` hold this for every adapter's writers. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
@@ -204,10 +206,11 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
   (decision 0057); a grant of two repositories is two asks.
 - **What the host gives.** `grants.gives(ask.actions)` is what this host gives for the ask, known before it is asked: the asked actions and
   every one it cannot give apart from them (on GitHub, `open` brings `close`). The app's check must allow all of it.
-- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads the proof's `object`, which must
+- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. An ask does not give its key back:
+  only the app, which made the key, can fill it. The grant reads the proof's `object`, which must
   be `AccessGrant.object(repository)`, `repository:` and the path, exact text, and its `actions`, which must hold every action the host gives.
-  Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
-  reference, so a real check of it dies; GitHub's names hold neither.
+  Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. Every repository
+  path's object is a Permissions reference, since a path holds no character a reference id refuses.
 - **The rule**, in order, the same on every host: what the host gives holds every asked action, each once, in order (else the grant dies: the
   adapter is wrong); the proof, as above; the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
   as they are; its answer opens exactly the asked repository, never `"all"` or another as well (`GrantRefused` `repositories`); it opens every
@@ -237,7 +240,7 @@ key's type is the app's to make so that only its guard can fill it (https://gith
 a sketch:
 
 ```ts
-const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
+const granted = (subject: `asker:${string}`, ask: AccessGrant.Ask<AskProof>) =>
   AccessGrant.AccessGrants.use((grants) => {
     const gives = grants.gives(ask.actions);
 
@@ -246,7 +249,8 @@ const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
       Effect.flatMap((proof) =>
         grants.grant(ask).pipe(
           Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
-          Effect.provideService(ask.proof, proof),
+          // The app fills its own key, by name: an ask does not give the key back.
+          Effect.provideService(AskProof, proof),
         ),
       ),
     );
@@ -347,9 +351,9 @@ CodeHostTest.hostCommits("my host", { host, branch, commit, point, trouble }, { 
 ```
 
 A `CommitSubject` says how to make a host from a `Seed` (repositories of commits and branches), how to read a branch and a commit back as a
-test reads the host, how a person moves a branch, and how the next commit writes fail (a `Trouble`). The suite (H1 to H10) makes commits of
+test reads the host, how a person moves a branch, and how the next commit writes fail (a `Trouble`). The suite (H1 to H11) makes commits of
 every kind of edit, holds the lease on stale and new branches, refuses each path git refuses, names the earlier rule when an ask breaks two,
-and checks host failures, an unclear write and its retry, and the span. `Seed`, `Held` and `Trouble` are plain types of `/test`, so a runner
+and checks host failures, an unclear write and its retry, and the span, and that the host's commit writer is frozen. `Seed`, `Held` and `Trouble` are plain types of `/test`, so a runner
 needs no `/memory`.
 
 ```ts
@@ -357,9 +361,10 @@ CodeHostTest.comments("my host", { host, comments, trouble }, { runs: 100, timeo
 ```
 
 A `CommentSubject` says how to make a host from a `CommentSeed` (change requests and issues), how to read its comments back as a test reads
-the host (`HeldComment`), and how the next comment writes fail. The suite (W1 to W6) comments every kind of text on a change request of each
+the host (`HeldComment`), and how the next comment writes fail. The suite (W1 to W7) comments every kind of text on a change request of each
 state, an issue, and the same number held as the other kind in a look-alike repository; posts the same text twice; is refused on a target
-held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span. The suites write
+held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span, and that the
+host's comment writer is frozen (W7). The suites write
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
 ```ts
@@ -571,7 +576,7 @@ does not open it fails `HostRefused` `grant`, one that has expired `HostRefused`
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above.
 
-**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
+**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H11 on `layer` over a fake Git Data API
 (`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as
 GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC10 pin what a commit sends and how each step fails, a refused
 workflow file among them.

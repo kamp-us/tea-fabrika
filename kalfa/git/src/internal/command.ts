@@ -1,6 +1,6 @@
 // How the git adapter runs one command: the arguments every command starts with, a child in the caller's scope, and its output read whole,
 // or read only as far as a list's limit. A command's stderr is kept to a number of bytes, cut at a whole character.
-import { Duration, Effect, Fiber, Option, Stream } from "effect";
+import { Duration, Effect, Fiber, Sink, Stream } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import * as Repository from "../Repository.ts";
 import type * as Settings from "../Settings.ts";
@@ -66,25 +66,57 @@ export type Listed = (
   entries: number,
 ) => Effect.Effect<Output, Repository.GitUnavailable | Repository.TooMany>;
 
-// The first `most` bytes of what a stream says, the rest read and left out so a full pipe never stalls git.
-const firstBytes = (most: number) => (kept: Uint8Array, chunk: Uint8Array) => {
-  if (kept.length >= most) {
-    return kept;
-  }
+/**
+ * How a command keeps its stderr: as text of at most a number of bytes, plain or scrubbed, with the rest read and dropped so a full pipe never stalls git.
+ *
+ * @internal
+ */
+export type Keep = <E>(stderr: Stream.Stream<Uint8Array, E>) => Effect.Effect<string, E>;
 
-  const added = chunk.subarray(0, most - kept.length);
-  const together = new Uint8Array(kept.length + added.length);
-  together.set(kept);
-  together.set(added, kept.length);
+/**
+ * What a stream said so far, kept as the chunks it gave and never copied until the one join, and how many bytes they hold.
+ *
+ * @internal
+ */
+export interface Firsts {
+  readonly chunks: Array<Uint8Array>;
+  readonly size: number;
+}
 
-  return together;
-};
+/**
+ * The first `most` bytes of what a stream says, as a fold: each chunk is kept as given, the last as a `subarray` of it, and past `most` a chunk is read and dropped.
+ *
+ * **Details**
+ *
+ * The fold's start is made fresh for each read, so the step adds to its list in place, and a step costs the same however much is kept.
+ *
+ * @internal
+ */
+export const firstBytes =
+  (most: number) =>
+  (kept: Firsts, chunk: Uint8Array): Firsts => {
+    if (kept.size >= most) {
+      return kept;
+    }
 
-// What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and never decoded in part.
-const firstText = <E>(stream: Stream.Stream<Uint8Array, E>, most: number) =>
-  Stream.runFold(stream, () => new Uint8Array(), firstBytes(most + PAST_THE_CUT)).pipe(
-    Effect.map((bytes) => fit(readText(bytes), most)),
-  );
+    const part = chunk.subarray(0, most - kept.size);
+    kept.chunks.push(part);
+
+    return { chunks: kept.chunks, size: kept.size + part.length };
+  };
+
+/**
+ * What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and
+ * never decoded in part.
+ *
+ * @internal
+ */
+export const firstText =
+  (most: number): Keep =>
+  (stream) =>
+    Stream.runFold(stream, (): Firsts => ({ chunks: [], size: 0 }), firstBytes(most + PAST_THE_CUT)).pipe(
+      Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)),
+    );
 
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
@@ -117,7 +149,7 @@ export const unreadable = (cause: unknown): Repository.GitUnavailable =>
   unavailable(new Repository.Unreadable({ cause }));
 
 /**
- * One command, in a scope that ends with it. It keeps the first `most` bytes of stderr, and hands `fd3` to the child on descriptor 3 when it has bytes.
+ * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes.
  *
  * @internal
  */
@@ -128,14 +160,14 @@ export const exec =
     env: Record<string, string>,
     kill: Duration.Duration,
   ) =>
-  (most: number, fd3: Uint8Array | undefined = undefined): Run =>
+  (keep: Keep, fd3: Uint8Array | undefined = undefined): Run =>
     Effect.fnUntraced(function* (args, input) {
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* child(spawner, path, env, kill, args, input, fd3);
 
           const [stdout, stderr, code] = yield* Effect.all(
-            [Stream.mkUint8Array(handle.stdout), firstText(handle.stderr, most), handle.exitCode],
+            [Stream.mkUint8Array(handle.stdout), keep(handle.stderr), handle.exitCode],
             { concurrency: 3 },
           ).pipe(Effect.mapError(unreadable));
 
@@ -155,11 +187,15 @@ export const runner = (
   env: Record<string, string>,
   settings: Settings.Settings,
   kill: Duration.Duration,
-): Run => exec(spawner, path, env, kill)(settings.limits.bytes);
+): Run => exec(spawner, path, env, kill)(firstText(settings.limits.bytes));
 
-// What `diff-tree -z` has read so far: its chunks, and how many NUL bytes they hold. An entry ends with its second NUL.
-interface Read {
-  readonly chunks: ReadonlyArray<Uint8Array>;
+/**
+ * What `diff-tree -z` has read so far: its chunks, kept as given and never copied until the one join, and how many NUL bytes they hold.
+ *
+ * @internal
+ */
+export interface Read {
+  readonly chunks: Array<Uint8Array>;
   readonly nuls: number;
 }
 
@@ -172,6 +208,39 @@ const nulsIn = (chunk: Uint8Array): number => {
 
   return count;
 };
+
+/**
+ * The read's step: the chunk joins the list the read was started with, and its NULs are counted.
+ *
+ * **Details**
+ *
+ * The read's start is made fresh for each read, so the step adds to its list in place, and a step costs the same however much is read.
+ *
+ * @internal
+ */
+export const gather = (so: Read, chunk: Uint8Array): Read => {
+  so.chunks.push(chunk);
+
+  return { chunks: so.chunks, nuls: so.nuls + nulsIn(chunk) };
+};
+
+/**
+ * Whether a read holds one entry more than `entries`: an entry of `diff-tree -z` ends with its second NUL.
+ *
+ * @internal
+ */
+export const full =
+  (entries: number) =>
+  (so: Read): boolean =>
+    so.nuls >= 2 * (entries + 1);
+
+// stdout read until it is full, then let go: a fresh list for each read, so `gather` may add to it.
+const firstEntries = (entries: number) =>
+  Sink.reduceWhile(
+    (): Read => ({ chunks: [], nuls: 0 }),
+    (so: Read) => !full(entries)(so),
+    gather,
+  );
 
 /**
  * Like `runner`, for a list whose length the caller limits: stdout is read until it holds one entry more than `entries`, then
@@ -191,23 +260,11 @@ export const lister = (
       Effect.gen(function* () {
         const handle = yield* child(spawner, path, env, kill, args, undefined);
 
-        const errors = yield* Effect.forkScoped(firstText(handle.stderr, settings.limits.bytes));
+        const errors = yield* Effect.forkScoped(firstText(settings.limits.bytes)(handle.stderr));
 
-        const nothing: Read = { chunks: [], nuls: 0 };
+        const seen = yield* handle.stdout.pipe(Stream.run(firstEntries(entries)), Effect.mapError(unreadable));
 
-        const read = yield* handle.stdout.pipe(
-          Stream.scan(
-            () => nothing,
-            (so, chunk: Uint8Array) => ({ chunks: [...so.chunks, chunk], nuls: so.nuls + nulsIn(chunk) }),
-          ),
-          Stream.takeUntil((so) => so.nuls >= 2 * (entries + 1)),
-          Stream.runLast,
-          Effect.mapError(unreadable),
-        );
-
-        const seen = Option.getOrElse(read, () => nothing);
-
-        if (seen.nuls >= 2 * (entries + 1)) {
+        if (full(entries)(seen)) {
           return yield* new Repository.TooMany({ limit: "files", most: entries });
         }
 

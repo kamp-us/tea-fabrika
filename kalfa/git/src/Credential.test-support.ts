@@ -5,6 +5,7 @@
 import { Arbitrary, Redacted, Schema } from "effect";
 import * as Credentials from "./Credentials.ts";
 import { partArb } from "./History.test-support.ts";
+import { scrubber } from "./internal/credential.ts";
 
 /** What the user name and the password of a drawn credential each hold, so a leak of either is seen whole. */
 export const CREDENTIAL_CLASSES = [
@@ -195,6 +196,9 @@ export const smallArb = (minLength: number, maxLength: number): Arbitrary.Arbitr
     Arbitrary.map((characters) => characters.join("")),
   );
 
+/** The first twelve whole characters of a value, so a cut never leaves half of a pair, which no credential holds. */
+const head = (text: string): string => Array.from(text).slice(0, 12).join("");
+
 /** The classes of secrets a scrub gets, made from one drawn credential: each is a user name and a password, and a label for the class. */
 export const SECRET_PAIRS = (
   user: string,
@@ -208,8 +212,8 @@ export const SECRET_PAIRS = (
   ["(e) a password that starts the user name", [`${password}${user}`, password]],
   ["(e) a user name that ends with the password", [`x${password}`, password]],
   ["(e) a password that ends with the user name", [user, `x${user}`]],
-  ["(o) a user name whose tail is the password's head", [`${user}${password.slice(0, 12)}`, password]],
-  ["(o) a password whose tail is the user name's head", [user, `${password}${user.slice(0, 12)}`]],
+  ["(o) a user name whose tail is the password's head", [`${user}${head(password)}`, password]],
+  ["(o) a password whose tail is the user name's head", [user, `${password}${head(user)}`]],
   ["(o) values whose head is their own tail", [`x${user}x`, `y${password}y`]],
   ["(o) values of one repeated character", ["xx", "yyy"]],
   ["(o) two short values over a small alphabet, which overlap by chance", small],
@@ -267,3 +271,13 @@ export const wideArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
   Arbitrary.schema(Schema.Literals([..."abXY 019.:'_-", "é", "ß", "設", "語", "😀", "🎉"])),
   { minLength: 0, maxLength: 30 },
 ).pipe(Arbitrary.map((characters) => characters.join("")));
+
+/**
+ * Git's stderr with every byte any occurrence of any non-empty secret covers taken out, then cut to `most` bytes at a character: the fold over the whole
+ * text as one chunk, the plain statement of the rule the scrub laws hold.
+ */
+export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
+  const { empty, step, end } = scrubber(secrets, most);
+
+  return end(step(empty, stderr));
+};

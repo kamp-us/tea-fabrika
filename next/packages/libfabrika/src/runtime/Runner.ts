@@ -84,11 +84,18 @@ import {
 } from "./Entry.ts";
 import { HandsInput } from "./Hands.ts";
 import { HandsTasks } from "./HandsTasks.ts";
-import { fromFailure } from "./internal/exitReason.ts";
+import { crashWord, fromFailure } from "./internal/exitReason.ts";
 import { handsDelivery, Replied } from "./internal/handsDelivery.ts";
-import { Failure, Policy, type Receipt, Work } from "./internal/recovery.ts";
+import { type Failure, type Phase, Policy, type Receipt, Work } from "./internal/recovery.ts";
 import { firstPast, found, type Found, otherWriter } from "./internal/resend.ts";
-import { defaultPolicy, supervisor, Supervision, SupervisorMsg } from "./internal/supervisor.ts";
+import {
+  capture,
+  defaultPolicy,
+  deliveryLimit,
+  supervisor,
+  Supervision,
+  SupervisorMsg,
+} from "./internal/supervisor.ts";
 import { MailDelivery } from "./MailDelivery.ts";
 import { DemonitorInput, MonitorInput } from "./Monitor.ts";
 import { diff, isJsonObject } from "./Patch.ts";
@@ -783,8 +790,6 @@ export class ProgramRunner extends Context.Service<
           }
         });
 
-        /** Which delivery limit wins: the program's own, else the wiring's (3 when it sets none). */
-        const deliveries = (s: Supervision): number => s.maxDeliveries ?? s.policy.maxDeliveries;
         /** The journal is replacing its process: no program work runs until it is idle again. The
          *  stores charge their writes to recovery by the same rule. */
         const recovering = (s: Supervision | null): boolean => s !== null && !isWork(s.journal);
@@ -983,7 +988,7 @@ export class ProgramRunner extends Context.Service<
                     failure.process,
                     DeadInput.make({
                       tries: receipt.tries,
-                      limit: deliveries(s),
+                      limit: deliveryLimit(s),
                       m: receipt.letter,
                       build: s.build,
                       errors: receipt.errors,
@@ -1302,7 +1307,7 @@ export class ProgramRunner extends Context.Service<
         });
 
         const step = Effect.fnUntraced(function* (
-          reason: ProgramDown["reason"],
+          phase: Phase,
           letter: string,
           f: () => Effect.Effect<Step, RunnerFailure>,
           receipt?: Receipt,
@@ -1317,16 +1322,9 @@ export class ProgramRunner extends Context.Service<
               yield* continueRecovery();
             }
 
-            const status = yield* (yield* coordinator).status(process.name);
-            const phase = reason === "step" ? "fresh" : "saved";
+            const { at } = yield* (yield* coordinator).status(process.name);
             yield* complete(
-              SupervisorMsg.cases.begin.make({
-                process: process.id,
-                letter,
-                build: process.build,
-                phase,
-                at: status.at,
-              }),
+              SupervisorMsg.cases.begin.make({ process: process.id, letter, build: process.build, phase, at }),
             );
           }
 
@@ -1340,12 +1338,7 @@ export class ProgramRunner extends Context.Service<
 
           const result = yield* Effect.gen(function* () {
             if (Option.isSome(stepFault)) {
-              yield* stepFault.value.before({
-                name: process.name,
-                process: process.id,
-                letter,
-                phase: reason === "step" ? "fresh" : "saved",
-              });
+              yield* stepFault.value.before({ name: process.name, process: process.id, letter, phase });
             }
 
             return yield* Effect.suspend(f);
@@ -1375,7 +1368,10 @@ export class ProgramRunner extends Context.Service<
             // A throw is the step's own crash and keeps its class. Any other typed failure is the host's.
             const wrapped = Result.isSuccess(failed)
               ? failed.success
-              : new ProgramDown({ reason, cause: Result.getOrUndefined(Cause.findDefect(result.cause)) });
+              : new ProgramDown({
+                  reason: crashWord(phase),
+                  cause: Result.getOrUndefined(Cause.findDefect(result.cause)),
+                });
 
             if (!Schema.is(ProgramDown)(wrapped)) {
               return yield* Effect.failCause(result.cause);
@@ -1390,7 +1386,7 @@ export class ProgramRunner extends Context.Service<
 
             const original = "cause" in wrapped ? wrapped.cause : wrapped;
             const error = wrapped.errorClass;
-            const failure = (reason === "step" ? Failure.cases.fresh : Failure.cases.saved).make({ ...attempt, error });
+            const failure = capture(j.attempt, error);
 
             const msg: SupervisorMsg =
               j._tag === "checking" && receipt !== undefined
@@ -1460,9 +1456,9 @@ export class ProgramRunner extends Context.Service<
                   return yield* new LedgerError({ reason: "bad_row", cause: down });
                 }
 
-                const { phase: _phase, at: _at, ...attempt } = j.attempt;
+                const attempt = j.attempt;
                 const error = down.errorClass;
-                const failure = Failure.cases.saved.make({ ...attempt, error });
+                const failure = capture(attempt, error);
                 const meta = yield* from(null, yield* traceId);
                 yield* observed(
                   SupervisorMsg.cases.threw.make({ seq: attempt.seq, error, reason: fromFailure(failure), from: meta }),
@@ -1702,8 +1698,8 @@ export class ProgramRunner extends Context.Service<
 
             const folded = accepted
               ? yield* stepped(
-                  yield* step("saved_letter", letter.id, () => state.loaded.execution.fold(model, m)),
-                  "saved_letter",
+                  yield* step("saved", letter.id, () => state.loaded.execution.fold(model, m)),
+                  crashWord("saved"),
                 )
               : yield* receive(state, model, letter.id, letter.m);
 
@@ -3088,7 +3084,7 @@ export class ProgramRunner extends Context.Service<
 
             const preparation = yield* Effect.result(
               step(
-                "step",
+                "fresh",
                 input.id,
                 () =>
                   Effect.gen(function* () {

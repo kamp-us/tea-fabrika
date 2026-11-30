@@ -7,7 +7,7 @@
  * text, so a change has one text: no spaces, no other key order, no extra key, exactly one line feed.
  */
 import { Result, Schema } from "effect";
-import { AgentId, AgentName, HumanId, KeyId, ProjectId } from "./Ids.ts";
+import { AgentId, AgentName, HumanId, KeyId, ProjectId, Revision } from "./Ids.ts";
 import { Brings, OwnKind } from "./Key.ts";
 
 /**
@@ -80,11 +80,34 @@ export const Accepted = Schema.TaggedStruct("accepted", {
 });
 
 /**
+ * A human's own live sheet lets one new device in and brings the next sheet (a recovery), or a key of kind `human` brings a new sheet in place of the live one.
+ * It names no human: both go to the signer's. `seen` is the project's revision the device read; a change to that human's keys after it refuses the change.
+ *
+ * @category models
+ */
+export const Added = Schema.TaggedStruct("added", {
+  project: ProjectId,
+  device: Schema.optionalKey(KeyId),
+  sheet: KeyId,
+  seen: Revision,
+});
+
+/**
+ * A client replaces its own key: the key it replaces and the next key. The next key signs it, and it goes over the connection the replaced key opened, so the
+ * sender the gateway stamped there names the replaced key.
+ *
+ * @category models
+ */
+export const Rotated = Schema.TaggedStruct("rotated", { project: ProjectId, key: KeyId, next: KeyId });
+
+/**
  * Every change.
  *
  * @category models
  */
-export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted]).pipe(Schema.toTaggedUnion("_tag"));
+export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added, Rotated]).pipe(
+  Schema.toTaggedUnion("_tag"),
+);
 
 export type Change = typeof Change.Type;
 

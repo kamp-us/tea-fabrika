@@ -14,6 +14,7 @@
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
+    "./github": "./src/github/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -23,11 +24,15 @@
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
     "@effect/vitest": {
+      "optional": true
+    },
+    "@kalfa/github": {
       "optional": true
     },
     "vitest": {
@@ -36,6 +41,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",

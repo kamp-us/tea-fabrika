@@ -30,8 +30,9 @@ const SIXTY_FOUR = Uint8Array.from({ length: 64 }, (_, index) => index);
 const SIXTY_FOUR_TEXT = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw";
 
 // C1. Plant: write the keys sorted by name (the `created` text turns); leave out the line feed; write with two spaces of indent; write `kind` before `key`; write `agent`
-// before `kind`; write `"agent":null` on a window grant (the old pin is red); write `brings` before `human`; write `"sheet":null` on an own accept.
-it("C1 format: the text of a created change, a granted change, an agent's grant, a revoked change, an invite of each kind, an accepted change with and without a sheet, and a grant that names an invite is exactly the pinned text, keys in field order and one line feed at the end", () => {
+// before `kind`; write `"agent":null` on a window grant (the old pin is red); write `brings` before `human`; write `"sheet":null` on an own accept; write `seen`
+// before `sheet`; write `"device":null` on a new sheet; write `next` before `key` on a rotate.
+it("C1 format: the text of a created change, a granted change, an agent's grant, a revoked change, an invite of each kind, an accepted change with and without a sheet, a grant that names an invite, an added with and without a device, and a rotated change is exactly the pinned text, keys in field order and one line feed at the end", () => {
   // format: decision 0085 fixes these texts; no generated input says what a text a signature covers must be.
   const key = Schema.decodeSync(Ids.KeyId);
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
@@ -108,6 +109,15 @@ it("C1 format: the text of a created change, a granted change, an agent's grant,
   expect(Change.text(Change.Granted.make({ project, key: key(KEY_TWO), kind: "human", invite: key(KEY_ONE) }))).toBe(
     `{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"human","invite":"${KEY_ONE}"}\n`,
   );
+  expect(
+    Change.text(Change.Added.make({ project, device: key(KEY_ONE), sheet: key(KEY_TWO), seen: Ids.Revision.make(7) })),
+  ).toBe(`{"_tag":"added","project":"p1","device":"${KEY_ONE}","sheet":"${KEY_TWO}","seen":7}\n`);
+  expect(Change.text(Change.Added.make({ project, sheet: key(KEY_TWO), seen: Ids.Revision.make(7) }))).toBe(
+    `{"_tag":"added","project":"p1","sheet":"${KEY_TWO}","seen":7}\n`,
+  );
+  expect(Change.text(Change.Rotated.make({ project, key: key(KEY_ONE), next: key(KEY_TWO) }))).toBe(
+    `{"_tag":"rotated","project":"p1","key":"${KEY_ONE}","next":"${KEY_TWO}"}\n`,
+  );
 });
 
 /** The reason a body is no change, or `change` when it is one. */
@@ -119,9 +129,10 @@ const reading = (body: string) => {
 
 // C2. Plant: read with `onExcessProperty: "ignore"` and no write-back compare ((i) passes: an extra key, and keys in another order); widen `granted`'s kind to
 // all seven ((w) passes); drop the point check from `KeyId` (a body naming an (x) key passes); drop the check that an agent's grant names the agent and only an
-// agent's ((n4) passes); drop the length check of `inviteSignature` (the 63-byte line passes).
+// agent's ((n4) passes); drop the length check of `inviteSignature` (the 63-byte line passes); read an added's `seen` as any number (the -1 and 1.5 lines pass);
+// make a rotate's `next` optional (the line with `next` missing passes).
 it.effect.prop(
-  "C2 read: the text of every change reads back as that change, an agent's grant with drawn id and name, an invite of each kind, an accept with and without a sheet and a grant that names an invite included, and a body that is another text for a change, an extra key, a kind no grant takes, an agent field that does not fit the kind, a key that is no point or of small order, an invite signature of 63 bytes, what an invite brings with an extra key or an own key of kind agent, a grant whose invite is null, or no change at all is NotAChange",
+  "C2 read: the text of every change reads back as that change, an agent's grant with drawn id and name, an invite of each kind, an accept with and without a sheet, a grant that names an invite, an added with and without a device and a rotated change included, and a body that is another text for a change, an extra key, a kind no grant takes, an agent field that does not fit the kind, a key that is no point or of small order, an invite signature of 63 bytes, what an invite brings with an extra key or an own key of kind agent, a grant whose invite is null, an added whose seen is -1, 1.5 or a text or that names a human, a rotated change with an extra key or with next missing, or no change at all is NotAChange",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -137,7 +148,19 @@ it.effect.prop(
 
       expect(inviteChanges.length, "an invite of each kind, two accepts and a grant that names an invite").toBe(6);
 
-      for (const change of [...changes, ...inviteChanges]) {
+      const seen = Ids.Revision.make(scene.picks[0] ?? 0);
+      const addedChanges = [
+        Change.Added.make({ project: ctx.project, device: ctx.world(40).key, sheet: ctx.world(41).key, seen }),
+        Change.Added.make({ project: ctx.project, sheet: ctx.world(41).key, seen }),
+      ];
+
+      const rotatedChange = Change.Rotated.make({
+        project: ctx.project,
+        key: ctx.world(42).key,
+        next: ctx.world(43).key,
+      });
+
+      for (const change of [...changes, ...inviteChanges, ...addedChanges, rotatedChange]) {
         const read = Change.read(Change.text(change));
 
         expect(Result.isSuccess(read) ? read.success : read.failure, `${change._tag}: its text reads back`).toEqual(
@@ -232,6 +255,32 @@ it.effect.prop(
           id: "granted: an invite of null",
           body: Change.text(grant).replace(/\}\n$/u, ',"invite":null}\n'),
         },
+        // An added: a bent text of each, a `seen` that is no revision, a device of null, and a human named.
+        ...addedChanges.flatMap((change) =>
+          FORMS.map((form) => ({ id: `added: ${form}`, body: formed(change, form) })),
+        ),
+        ...["-1", "1.5", '"7"', "null"].flatMap((value) =>
+          addedChanges.map((change, index) => ({
+            id: `added ${index}: seen of ${value}`,
+            body: Change.text(change).replace(/"seen":\d+/u, `"seen":${value}`),
+          })),
+        ),
+        {
+          id: "added: a device of null",
+          body: Change.text(addedChanges[1] ?? grant).replace('"sheet":', '"device":null,"sheet":'),
+        },
+        {
+          id: "added: a human named",
+          body: Change.text(addedChanges[0] ?? grant).replace('"device":', `"human":"${ctx.human}","device":`),
+        },
+        // A rotated change: a bent text of each, an extra key, `next` missing, and a `next` of null.
+        ...FORMS.map((form) => ({ id: `rotated: ${form}`, body: formed(rotatedChange, form) })),
+        {
+          id: "rotated: an extra key",
+          body: Change.text(rotatedChange).replace('"next":', `"human":"${ctx.human}","next":`),
+        },
+        { id: "rotated: next missing", body: Change.text(rotatedChange).replace(/,"next":"[^"]*"/u, "") },
+        { id: "rotated: a next of null", body: Change.text(rotatedChange).replace(/"next":"[^"]*"/u, '"next":null') },
         { id: "empty", body: "" },
         { id: "only a line feed", body: "\n" },
         { id: "no object", body: "null\n" },
