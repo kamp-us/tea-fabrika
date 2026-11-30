@@ -57,7 +57,7 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["next-vitest"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"],
       "pure": false
     },
     "kalfa-diagnostics": {
