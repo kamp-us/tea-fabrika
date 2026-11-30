@@ -3,7 +3,20 @@
 // the runner of a run that is stopped from outside. Each law applies every class to each seed it draws, so each class it
 // must reach is in every run, and no run can pass on less. Nothing here knows what `kalfa` does with a store: each case
 // carries what must come out, worked out from the seed and from the same repo run without a store.
-import { Console, Context, Deferred, Effect, Fiber, Layer, Option, Path, Predicate, Schema, Tracer } from "effect";
+import {
+  Console,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Path,
+  Predicate,
+  Schema,
+  Tracer,
+} from "effect";
 import { Command } from "effect/cli";
 import { TestClock, TestConsole } from "effect/testing";
 import { main } from "./internal/run.ts";
@@ -38,11 +51,134 @@ type Build = "ok" | "fails" | "dies" | "needs-service" | "never";
 /** How a store's closing step ends. A finalizer cannot fail in a typed way, so it dies, dies with a text, or interrupts itself. */
 type Close = "ok" | "dies" | "dies-with-text" | "interrupts" | "hangs";
 
+/** A call a store's tracer or one of its spans may throw from. */
+export type Method = "span" | "end" | "attribute" | "event" | "addLinks" | "spanId" | "traceId";
+
+/** Which call of a store throws, and on the spans of which names: every span, or only those named. */
+export interface Throws {
+  readonly method: Method;
+  readonly on: "every" | ReadonlyArray<string>;
+}
+
+/** Whether a store with `throws` throws from `method` on a span named `name`. */
+export const throwsOn = (throws: Throws | undefined, method: Method, name: string): boolean =>
+  throws !== undefined && throws.method === method && (throws.on === "every" || throws.on.includes(name));
+
+/** A call a span of a store was given. */
+type Received = "end" | "attribute" | "event" | "addLinks";
+
+/**
+ * A span of a store that throws where `throws` says, before it does anything, counts each call of `end`, and logs every
+ * call it is given, even after it has ended. One whose name is in `unsampled` says it is not sampled.
+ */
+export class StoreSpan extends Tracer.NativeSpan {
+  readonly throws: Throws | undefined;
+  ends = 0;
+  readonly received: Array<Received> = [];
+
+  constructor(
+    options: ConstructorParameters<typeof Tracer.NativeSpan>[0],
+    throws: Throws | undefined,
+    unsampled: ReadonlyArray<string>,
+  ) {
+    super({ ...options, sampled: unsampled.includes(options.name) ? false : options.sampled });
+    this.throws = throws;
+  }
+
+  private check(method: Method): void {
+    if (method !== "spanId" && method !== "traceId" && method !== "span") {
+      this.received.push(method);
+    }
+
+    if (throwsOn(this.throws, method, this.name)) {
+      throw new Error(`the store's ${method} threw`);
+    }
+  }
+
+  override get spanId(): string {
+    this.check("spanId");
+
+    return super.spanId;
+  }
+
+  override get traceId(): string {
+    this.check("traceId");
+
+    return super.traceId;
+  }
+
+  /** The span's id as it is, for the law that reads it: never throws. */
+  ownSpanId(): string {
+    return super.spanId;
+  }
+
+  /** The span's trace id as it is, for the law that reads it: never throws. */
+  ownTraceId(): string {
+    return super.traceId;
+  }
+
+  override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
+    this.ends += 1;
+    this.check("end");
+    super.end(endTime, exit);
+  }
+
+  override attribute(key: string, value: unknown): void {
+    this.check("attribute");
+    super.attribute(key, value);
+  }
+
+  override event(name: string, startTime: bigint, attributes?: Record<string, unknown>): void {
+    this.check("event");
+    super.event(name, startTime, attributes);
+  }
+
+  override addLinks(links: ReadonlyArray<Tracer.SpanLink>): void {
+    this.check("addLinks");
+    super.addLinks(links);
+  }
+}
+
+/** A store's tracer that keeps every span it makes, throws where `throws` says, and marks the spans named in `unsampled` not sampled. */
+export const storeTracer = (throws?: Throws, unsampled: ReadonlyArray<string> = []) => {
+  const made: Array<StoreSpan> = [];
+
+  const tracer = Tracer.make({
+    span(options) {
+      if (throwsOn(throws, "span", options.name)) {
+        throw new Error("the store's span threw");
+      }
+
+      const span = new StoreSpan(options, throws, unsampled);
+
+      made.push(span);
+
+      return span;
+    },
+  });
+
+  const spans = (): ReadonlyArray<SpanRecord> =>
+    made.map((span) => ({
+      name: span.name,
+      spanId: span.ownSpanId(),
+      parent: Option.getOrUndefined(
+        Option.map(span.parent, (found) => (found instanceof StoreSpan ? found.ownSpanId() : found.spanId)),
+      ),
+      attributes: span.attributes,
+      events: span.events.map(([name, , attributes]) => ({ name, attributes })),
+      ended: Predicate.isTagged(span.status, "Ended"),
+    }));
+
+  return { tracer, made: (): ReadonlyArray<StoreSpan> => made, spans };
+};
+
 /** What a store's Layer does. A store that gives more than the tracer gives a `Console` and a `Path` beside it. */
 interface StoreSpec {
   readonly build: Build;
   readonly close: Close;
   readonly beside: boolean;
+  /** Where its tracer throws; none by default. */
+  readonly throws: Throws | undefined;
   /** Runs as the Layer starts to build, before it fails, dies or waits. */
   readonly onBuild: Effect.Effect<void>;
   /** Runs as the closing step starts, before it waits for ever (`hangs`). */
@@ -81,8 +217,8 @@ interface Recorded {
 
 /** A store whose Layer gives a tracer that keeps every span, and whose closing step keeps what the tracer held. */
 export const makeStore = (spec: Partial<StoreSpec> = {}): Recorded => {
-  const { build = "ok", close = "ok", beside = false, onBuild = Effect.void, onClose = Effect.void } = spec;
-  const held = recording();
+  const { build = "ok", close = "ok", beside = false, onBuild = Effect.void, onClose = Effect.void, throws } = spec;
+  const held = storeTracer(throws);
   const closed: Array<ReadonlyArray<SpanRecord>> = [];
   const written: Array<string> = [];
   const starts: Array<true> = [];
@@ -495,6 +631,12 @@ const notLayers = (): ReadonlyArray<readonly [string, Exported]> => [
   ["g/null", null],
 ];
 
+/** The spans (k) and (m) throw on one at a time. */
+const THROWING_SPANS: ReadonlyArray<string> = ["cli.find", "cli.run", "cli.exit"];
+
+/** The spans `kalfa` annotates, which (r) throws on one at a time. */
+const ANNOTATED_SPANS: ReadonlyArray<string> = ["cli.run", "cli.exit", "cli.load"];
+
 /** Every class of a store that is broken, each in the repo of a base, so a run goes on as it would with no store. */
 export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
   const name = packageName(seed, 8);
@@ -557,8 +699,18 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
     ),
   ];
 
+  // (k) a tracer whose `span()` throws, (m) a span whose `end()` throws, (r) a span whose `attribute()` throws: for every
+  // span, or for one. `cli.find` is left out of (r), since no code annotates it.
+  const throwing = (letter: string, method: Method, only: ReadonlyArray<string>): ReadonlyArray<Broken> => [
+    silent(`${letter}/every`, { throws: { method, on: "every" } }, 1),
+    ...only.map((span) => silent(`${letter}/${span.slice("cli.".length)}`, { throws: { method, on: [span] } }, 1)),
+  ];
+
   return [
     ...loud,
+    ...throwing("k", "span", THROWING_SPANS),
+    ...throwing("m", "end", THROWING_SPANS),
+    ...throwing("r", "attribute", ANNOTATED_SPANS),
     silent("h/typed", { build: "fails" }, 0),
     silent("i/dies", { build: "dies" }, 0),
     silent("i/needs-service", { build: "needs-service" }, 0),
@@ -587,6 +739,18 @@ export const BROKEN_IDS: ReadonlyArray<string> = [
   "t/wide",
   "t/crlf",
   "t/mixed",
+  "k/every",
+  "k/find",
+  "k/run",
+  "k/exit",
+  "m/every",
+  "m/find",
+  "m/run",
+  "m/exit",
+  "r/every",
+  "r/run",
+  "r/exit",
+  "r/load",
   "h/typed",
   "i/dies",
   "i/needs-service",
@@ -656,3 +820,116 @@ export const runStopped = (repo: Repo, args: ReadonlyArray<string>, started: Def
       err: (yield* TestConsole.errorLines).slice(before).map(String),
     } satisfies Stopped;
   });
+
+// ---- a program the guard is driven by (K31)
+
+/** One span of the program: its name, the index of its parent (none for the root) and of its children, in order. */
+interface Node {
+  readonly index: number;
+  readonly name: string;
+  readonly parent: number | undefined;
+  readonly children: ReadonlyArray<number>;
+}
+
+/** The tree of spans a program opens, a span inside the tree with a parent and a child, and the span the program ends by hand. */
+interface Tree {
+  readonly nodes: ReadonlyArray<Node>;
+  readonly inner: number;
+  readonly hand: number;
+}
+
+const TREE_SIZE = 6;
+
+/** A tree from one seed. The first three spans are a chain, so a span with both a parent and a child is always there; the rest hang where the seed says. */
+export const tree = (seed: Seed): Tree => {
+  const parents = Array.from({ length: TREE_SIZE }, (_, index) =>
+    index === 0 ? undefined : index <= 2 ? index - 1 : at(seed.nums, index) % index,
+  );
+
+  const nodes = parents.map((parent, index) => ({
+    index,
+    name: `n${index}-${at(seed.words, index)}`,
+    parent,
+    children: parents.flatMap((other, child) => (other === index ? [child] : [])),
+  }));
+
+  const inner = nodes.filter((node) => node.parent !== undefined && node.children.length > 0);
+
+  return { nodes, inner: at(inner, at(seed.nums, 0)).index, hand: at(seed.nums, 1) % TREE_SIZE };
+};
+
+/** The order the program opens the spans of a tree in: each span before its children, the children in order. */
+export const opening = (shape: Tree): ReadonlyArray<number> => {
+  const visit = (index: number): ReadonlyArray<number> => [
+    index,
+    ...at(shape.nodes, index).children.flatMap((child) => visit(child)),
+  ];
+
+  return visit(0);
+};
+
+/**
+ * A program that opens the spans of a tree with `Effect.withSpan`, each with an attribute and a creation link to the
+ * span opened before it and to `external`. Inside each it annotates the span, adds an event and links to every span
+ * opened before it and to `external`, then runs its children. The span `hand` is ended by the program, after its
+ * children, and then given an attribute, an event and a link, which come after its end. With `root`, the root's parent
+ * is that span. It ends with `value`; `held` gives the span Effect held for each index, once it has run.
+ */
+export const traced = <A>(
+  shape: Tree,
+  external: Tracer.ExternalSpan,
+  root: Option.Option<Tracer.AnySpan>,
+  value: A,
+): { readonly program: Effect.Effect<A>; readonly held: () => ReadonlyMap<number, Tracer.Span> } => {
+  const opened: Array<Tracer.AnySpan> = [];
+  const held = new Map<number, Tracer.Span>();
+
+  const node = (index: number): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const earlier = opened.slice();
+      const previous = earlier.at(-1);
+
+      const links: ReadonlyArray<Tracer.SpanLink> = [
+        ...(previous === undefined ? [] : [{ span: previous, attributes: { kind: "creation" } }]),
+        { span: external, attributes: { kind: "creation" } },
+      ];
+
+      return Effect.gen(function* () {
+        const span = yield* Effect.orDie(Effect.currentSpan);
+
+        opened.push(span);
+        held.set(index, span);
+        yield* Effect.annotateCurrentSpan(`b${index}`, index);
+        yield* Effect.sync(() => span.event(`e${index}`, 0n));
+        yield* Effect.sync(() =>
+          span.addLinks([...earlier, external].map((each) => ({ span: each, attributes: { kind: "added" } }))),
+        );
+
+        for (const child of at(shape.nodes, index).children) {
+          yield* node(child);
+        }
+
+        if (index === shape.hand) {
+          yield* Effect.sync(() => {
+            span.end(0n, Exit.void);
+            span.attribute("late", index);
+            span.event("late", 0n);
+            span.addLinks([{ span: external, attributes: { kind: "late" } }]);
+          });
+        }
+      }).pipe(
+        Effect.withSpan(
+          at(shape.nodes, index).name,
+          { attributes: { [`a${index}`]: index }, links },
+          { captureStackTrace: false },
+        ),
+      );
+    });
+
+  const program = Option.match(root, {
+    onNone: () => node(0),
+    onSome: (parent) => Effect.withParentSpan(node(0), parent),
+  });
+
+  return { program: Effect.as(program, value), held: () => held };
+};
