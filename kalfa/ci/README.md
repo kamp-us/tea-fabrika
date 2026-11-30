@@ -23,7 +23,7 @@ import * as MemoryLedger from "@kalfa/ledger/memory"
 const program = Effect.gen(function* () {
   const ci = yield* CI.CI
   const build = yield* ci.request({ commit, class: "main" }, requestId) // build:<request id>
-  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed
+  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed | Canceled
 })
 
 const live = CI.layer(values, repository).pipe(
@@ -38,7 +38,9 @@ same Ledger answers as the old one did.
 `request(ask, id)`, in order:
 
 1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`.
+   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+   `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
+   for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
    is `CiRefused` with `IdReused`.
 3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
@@ -52,9 +54,35 @@ same Ledger answers as the old one did.
 `get(read)` reads, folds and answers the read.
 
 The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
-`Ended`, then the seating rounds run, so the next waiting build starts. An ending of a build that is not running is not
-written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
+`Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
+starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
+build that is not running is not written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
 warning and stops, so endings are not read again until a restart.
+
+## Wait for a verdict, watch a read, read the endings
+
+```ts
+// The verdict: ask for a build and wait for it to end. It needs CI, as Effect's Workflow.execute needs its engine.
+const verdict = CI.verdict({ commit, class: "main" }, requestId) // Passed | Failed, or fails BuildCanceled
+
+// A watch: the answer now, then each answer that differs from the last.
+const page = Stream.unwrap(CI.CI.useSync((ci) => ci.watch(Read.slots))) // Stream<Slots, CiUnavailable>
+
+// The endings: each once, numbered 1, 2, 3 ... with no gaps. A reader saves the last number and resumes after it.
+const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))) // Stream<Numbered, CiUnavailable>
+```
+
+- `watch(read)` folds CI's stream, answers the read, then waits with the Ledger's `wait` until the stream grows, reads
+  only what is new, and answers again; an answer equal to the last is dropped. It never ends by itself.
+- `endings(after)` rides the same folds and gives each ending after the number `after`, or every one for none.
+- `CI.verdict(ask, id)` is `request`, then a watch of `Read.build` until it is an ending. A canceled build has no
+  verdict, so it fails `BuildCanceled` with the build and its canceler. Asked again under the same id, it answers the
+  same. It adds no error of its own besides `BuildCanceled`, so `NothingCounts` comes from `request`.
+
+Each reader gets its own reads and waits, and a reader that stops interrupts its wait. Neither stream retries: a failed
+read or wait ends it as `CiUnavailable`. A caller that wants to go on retries with a `Schedule` (`Stream.retry`), and a
+reader of the endings resumes after the last number it saw, so a retry loses nothing. No call has a timeout of its own;
+a caller bounds one with `Effect.timeout`.
 
 An entry on CI's stream of a type CI does not know is skipped. One of CI's own types that does not decode, or that the
 fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
@@ -91,8 +119,11 @@ host that holds some commits, and how that host holds one more commit and ends a
 - A **priority class** is a lowercase letter, then up to 62 lowercase letters, digits or `-`. A **job name** is a
   letter or digit, then up to 99 letters, digits, `_`, `.` or `-`.
 - A `BuildRequest` is a commit, a class, and the jobs when the asker names them (one at least, or left out).
-- A build is `Waiting`, `Running`, `Passed` or `Failed`. An ended build keeps the host's whole report in `jobs`. A
-  **report** is each job's name with its verdict, `passed` or `failed`.
+- A build is `Waiting`, `Running`, `Passed`, `Failed` or `Canceled`. An ended build keeps the host's whole report in
+  `jobs`. A **report** is each job's name with its verdict, `passed` or `failed`. A canceled build keeps its
+  `canceler`, today only `person`.
+- A `Verdict` is `Passed | Failed`; an `Ending` is `Passed | Failed | Canceled`. An **ending number** counts a
+  repository's endings from 1 with no gaps, and `Numbered` is one ending with its number.
 
 ## The facts and their ids
 
@@ -103,9 +134,13 @@ the fact's, or a fact under an id that is not its own (the table below), is a `S
 
 | Fact | Entry id | What it holds |
 |---|---|---|
-| `Requested` | the request id | the request id, commit, class, and each job with whether it counts |
+| `Requested` | the request id | the request id, commit, class, and each job with whether it counts, one at least that counts |
 | `Seated` | `child("seated", build)` | the build |
 | `Ended` | `child("ended", build)` | the build, and the host's verdict for each job |
+| `Canceled` | `child("ended", build)` | the build, and its canceler |
+
+A cancel is kept under the same id as an ending, so the Ledger keeps at most one ending of either kind for a build: a
+second one with another body is `IdReused`, and the first stays.
 
 A request keeps whether each job counts as the settings said when it was asked, so a later change of `ci.jobs` never
 turns an old verdict around.
@@ -116,18 +151,24 @@ turns an old verdict around.
 of the host. It never changes the value it was called on, so two folds of the same facts are `Equal`.
 
 - A request of a class `ci.classes` does not list is `UnknownClass`. A request of a build on record changes nothing.
-- A seat of a build that is not waiting, or an ending of one that is not running, is `NoSuchBuild`.
+- A seat of a build that is not waiting, or an ending or a cancel of one that is not running, is `NoSuchBuild`. A
+  cancel frees the build's slot.
 - Only a seat asks for work: one `Start` of its build, commit and job names.
 
 `slots.seat()` is the seat a free slot gives now: the waiting build of the highest class, and the oldest request of
-that class. It is none while the running builds fill `ci.slots`, or while nothing waits. An ended build takes no slot.
+that class. It is none while the running builds fill `ci.slots`, or while nothing waits. An ended or canceled build
+takes no slot.
+
+`slots.endings(after)` gives each ending kept after the one numbered `after`, or every one for none, numbered on from
+it. The number is counted from the order the endings were kept on CI's stream, and never stored: the stream holds one
+ending for each build, so a number never changes.
 
 ## Read
 
 A `Read` is a question answered from a value of `Slots`. `Read.build(id)` answers where a build stands, and
-`NoSuchBuild` when it is not on record. A build passes when every job that counts passed; a counting job missing from
-the host's report failed, and a job that does not count changes nothing. Until the verdict ticket 2157, a request naming
-only jobs that do not count passes whatever they do. `read.answer(slots)` answers a read from any
+`NoSuchBuild` when it is not on record. `Read.slots` answers the fold itself and never fails. A canceled build is
+`Canceled`, never passed or failed. A build passes when every job that counts passed; a counting job missing from
+the host's report failed, and a job that does not count changes nothing. `read.answer(slots)` answers a read from any
 fold.
 
 ## Errors
@@ -136,11 +177,13 @@ fold.
 |---|---|
 | `UnknownClass` | a class `ci.classes` does not list |
 | `UnknownJob` | a job `ci.jobs` does not list |
+| `NothingCounts` | the named jobs hold none that counts: it names them |
 | `NoSuchCommit` | a commit the host does not hold |
 | `NoSuchBuild` | no build of this id where the ask needs it |
 | `HostError` | the host could not do what it was asked |
 | `CiRefused` | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused` |
 | `CiUnavailable` | CI could not answer now: its `reason` is `Unreachable`, `StorageFailed`, `BadRow`, `HostError` or `RevisionConflict` |
+| `BuildCanceled` | `verdict` of a build that was canceled: it names the build and its canceler |
 
 The reason of `CiRefused` and `CiUnavailable` is also their `cause`, so a print names it. A caller that retries reads
 the reason first: a retry never helps after `BadRow`.
@@ -164,7 +207,10 @@ also has `error.type`, the failure's tag.
 | Span | Attributes |
 |---|---|
 | `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known |
-| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success` or `failure` |
+| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success`, `failure` or `cancellation` |
+| `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` at the end. It is the parent of its `ci.request` and `ci.watch` |
+| `ci.watch` | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a read of one build |
+| `ci.endings` | `kalfa.ci.after`, the number it resumes after, left out for none |
 | `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
 | `ci.holds` | `vcs.ref.head.revision` |
 | `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |

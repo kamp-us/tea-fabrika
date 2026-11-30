@@ -169,13 +169,22 @@ export const queryClasses = (
   { name: "o: an empty list and a text", query: { exclude: [], q: two } },
 ];
 
-/** The text a query is written as: each key and value as `URLSearchParams` writes them, a list as its key repeated. */
+/**
+ * The text a query is written as: each key and value as `URLSearchParams` writes them, a list as its key with `[]` after it, once
+ * per item, and an empty list as nothing. The `[]` form is the one GitHub's own description writes in its examples
+ * (`cwes[]=79&cwes[]=284&cwes[]=22`, `@octokit/openapi-types` 29.0.1, `types.d.ts:92277`); a bare key given twice GitHub reads as
+ * its last value only.
+ */
 export const queryString = (query: Readonly<Record<string, QueryValue>>): string => {
   const params = new URLSearchParams();
 
   for (const [key, value] of Object.entries(query)) {
-    for (const each of Array.isArray(value) ? value : [value]) {
-      params.append(key, String(each));
+    if (Array.isArray(value)) {
+      for (const each of value) {
+        params.append(`${key}[]`, String(each));
+      }
+    } else {
+      params.append(key, String(value));
     }
   }
 
