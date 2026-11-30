@@ -9,7 +9,7 @@
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
-import { type BranchName, toRef } from "@kalfa/git/Ref";
+import { type BranchName, inTheWay, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
 import {
@@ -370,25 +370,6 @@ const sameFiles = (a: ReadonlyMap<Tree.Path, File>, b: ReadonlyMap<Tree.Path, Fi
     return other !== undefined && other.mode === file.mode && sameBytes(other.bytes, file.bytes);
   });
 
-// Code point order, which is UTF-8 byte order.
-const byCodePoints = (a: string, b: string): number => {
-  const x = [...a].map((character) => character.codePointAt(0) ?? 0);
-  const y = [...b].map((character) => character.codePointAt(0) ?? 0);
-
-  for (const [index, value] of x.entries()) {
-    const other = y[index];
-
-    if (other === undefined || value !== other) {
-      return other === undefined ? 1 : value - other;
-    }
-  }
-
-  return x.length - y.length;
-};
-
-// Two branches git cannot hold at once: one is a folder of the other.
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 // Step 4 of the rule: the branch is where the caller saw it, and a new one has no branch in its way.
 const lease = (
   store: Store,
@@ -399,18 +380,15 @@ const lease = (
 
   return Match.valueTags(on, {
     OnBranch: ({ parent }) => (at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref }))),
-    NewBranch: ({ branch }) => {
+    NewBranch: () => {
       if (at !== undefined) {
         return Result.fail(new RefMoved({ ref }));
       }
 
-      const other = [...HashMap.keys(store.branches)]
-        .filter((name) => isBeside(name, branch))
-        .toSorted(byCodePoints)[0];
-
-      return other === undefined
-        ? Result.succeed(undefined)
-        : Result.fail(new RefInTheWay({ ref, other: toRef(other) }));
+      return Option.match(inTheWay(ref, [...HashMap.keys(store.branches)].map(toRef)), {
+        onNone: () => Result.succeed(undefined),
+        onSome: (other) => Result.fail(new RefInTheWay({ ref, other })),
+      });
     },
   });
 };
