@@ -81,7 +81,7 @@ const plainAnswered = (answered: Errors.GrantRefused["answered"]) => ({
   expires: DateTime.toEpochMillis(answered.expires),
 });
 
-/** A failure as plain data, its tag and the fields a refusal holds, or the word for a grant. */
+/** A failure as plain data, its tag and the fields a refusal holds, a host's refusal its reason too, or the word for a grant. */
 const outcome = (answer: Outcome): unknown =>
   Result.isSuccess(answer)
     ? "a grant"
@@ -94,7 +94,9 @@ const outcome = (answer: Outcome): unknown =>
           opened: answer.failure.opened,
           answered: plainAnswered(answer.failure.answered),
         }
-      : { _tag: answer.failure._tag };
+      : Predicate.isTagged(answer.failure, "HostRefused")
+        ? { _tag: "HostRefused", reason: answer.failure.reason }
+        : { _tag: answer.failure._tag };
 
 /** A refusal as `outcome` shows it, of a host of this seed that gives `gives` for the ask and opened these actions on the asked repository. */
 const refusal = (
@@ -437,9 +439,10 @@ export const grantSuite = <R>(
       run,
     );
 
-    // Plant: `/memory` checks installed case-insensitively ((x2) red); the core maps `HostUnreadable` to `HostRefused`.
+    // Plant: `/memory` checks installed case-insensitively ((x2) red); the core maps `HostUnreadable` to `HostRefused`; `/memory` gives
+    // `missing` for (x2); `/github`'s token answer in another case gives `missing`.
     it.effect.prop(
-      "N5 host failures: an ask of a repository the host is not installed on, or of the installed path in another letter case, fails HostRefused, each trouble fails the grant with that very error, and after none the same ask is granted",
+      "N5 host failures: an ask of a repository the host is not installed on fails HostRefused missing, and of the installed path in another letter case HostRefused letter_case, each trouble fails the grant with that very error and reason, and after none the same ask is granted",
       { drawn: grantScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -448,14 +451,14 @@ export const grantSuite = <R>(
 
           const each = world.asks.a;
 
-          for (const [label, repository] of [
-            ["(x) not installed", world.sibling],
-            ["(x2) another letter case", world.folded],
+          for (const [label, repository, reason] of [
+            ["(x) not installed", world.sibling, "missing"],
+            ["(x2) another letter case", world.folded, "letter_case"],
           ] as const) {
             const ask = AccessGrant.ask(repository, each.drawn, { proof: StandInProof });
             const answer = yield* grantOn(world, seedOf(world), grantSettings(world, true), ask);
 
-            expect(outcome(answer), `${label}: refused by the host`).toEqual({ _tag: "HostRefused" });
+            expect(outcome(answer), `${label}: refused by the host`).toEqual({ _tag: "HostRefused", reason });
           }
 
           for (const trouble of grantTroubles()) {
@@ -473,9 +476,9 @@ export const grantSuite = <R>(
               }),
             );
 
-            expect(outcome(seen.failing), `(f) ${trouble._tag}: the grant fails with it`).toEqual({
-              _tag: trouble._tag,
-            });
+            expect(outcome(seen.failing), `(f) ${trouble._tag}: the grant fails with it`).toEqual(
+              outcome(Result.fail(trouble)),
+            );
             expect(outcome(seen.again), `(f) ${trouble._tag}: after none, the same ask is granted`).toBe("a grant");
           }
 

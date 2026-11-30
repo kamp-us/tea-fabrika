@@ -10,6 +10,7 @@ import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Duration, Effect, Hash, Layer, Option, Random, Redacted, Ref, Schema } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
@@ -325,7 +326,7 @@ export const grantSubject: CodeHostTest.GrantSubject<Granting> = {
 interface StepFailure {
   readonly label: string;
   readonly broken: Broken;
-  readonly expected: "HostUnavailable" | "HostRefused" | "HostUnreadable";
+  readonly expected: "HostUnavailable" | `HostRefused ${Errors.HostRefused["reason"]}` | "HostUnreadable";
   /** The reason the hidden cause holds, or `RateLimited` for a rate limit. */
   readonly cause: "ClientError" | "ServerError" | "Unavailable" | "Undecodable" | "LoginFailed" | "RateLimited";
 }
@@ -339,18 +340,28 @@ const replies = (status: number, value: unknown): Broken => ({ _tag: "Reply", st
 
 /** (f1) to (f9) at one route: every class of the plan's failure table. */
 export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<StepFailure> => [
-  { label: "(f1) 404", broken: replies(404, { message: "Not Found" }), expected: "HostRefused", cause: "ClientError" },
+  {
+    label: "(f1) 404",
+    broken: replies(404, { message: "Not Found" }),
+    expected: "HostRefused missing",
+    cause: "ClientError",
+  },
   {
     label: "(f2) 422",
     broken: replies(422, { message: "The permissions requested are not granted to this installation." }),
-    expected: "HostRefused",
+    expected: "HostRefused denied",
     cause: "ClientError",
   },
-  { label: "(f3) 403", broken: replies(403, { message: "Forbidden" }), expected: "HostRefused", cause: "ClientError" },
+  {
+    label: "(f3) 403",
+    broken: replies(403, { message: "Forbidden" }),
+    expected: "HostRefused denied",
+    cause: "ClientError",
+  },
   {
     label: "(f3) 401",
     broken: replies(401, { message: "Bad credentials" }),
-    expected: "HostRefused",
+    expected: "HostRefused login",
     cause: "ClientError",
   },
   // GitHub's 429 is a rate limit: the client fails `RateLimited` for it (PR 2706), never a `ClientError`.
@@ -380,7 +391,7 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
       route,
       new GitHub.LoginFailed({ login: "app", cause: new GitHub.KeyRefused({ message: "only PKCS#8 is taken" }) }),
     ),
-    expected: "HostRefused",
+    expected: "HostRefused login",
     cause: "LoginFailed",
   },
   {

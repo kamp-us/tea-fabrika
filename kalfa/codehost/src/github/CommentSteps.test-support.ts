@@ -1,8 +1,10 @@
 // The comment laws' pieces on GitHub over a plain fake: a fake that holds every number asked, a service that fails one route, and the client
-// failures (e1) to (e9), the posts (e8) and the wrong checks (g), each with what a comment gives. `GitDataWorld.test-support.ts` reads the step failures too, for a host commit's steps.
+// failures (e1) to (e10), the posts (e8), the wrong checks (g) and the issues route's answers after the pulls route's 404 (v1) to (v5), each with
+// what a comment gives. `GitDataWorld.test-support.ts` reads the step failures too, for a host commit's steps.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, type Schema } from "effect";
+import type * as Errors from "../Errors.ts";
 import {
   failingWithError,
   NEVER_WAIT,
@@ -48,8 +50,13 @@ export const steppedOver = (
     }),
   );
 
-/** What a comment gives on GitHub: a comment, or the tag of a core error. */
-type CommentOutcome = "a comment" | "HostUnavailable" | "HostRefused" | "HostUnreadable" | "WriteMayHaveApplied";
+/** What a comment gives on GitHub: a comment, or the tag of a core error, and for a refusal its reason. */
+type CommentOutcome =
+  | "a comment"
+  | "HostUnavailable"
+  | `HostRefused ${Errors.HostRefused["reason"]}`
+  | "HostUnreadable"
+  | "WriteMayHaveApplied";
 
 /** One failure of the client, how a fake makes it on a route answered with a 2xx of `ok`, and what a comment gives when it is at the check and at the post. */
 interface StepFailure {
@@ -100,8 +107,8 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
     always(
       "(e3) ClientError 403, the primary limit's text and no header",
       replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
-      "HostRefused",
-      "HostRefused",
+      "HostRefused denied",
+      "HostRefused denied",
     )(),
     always(
       "(e2) 403, a secondary rate limit",
@@ -109,19 +116,25 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
       "HostUnavailable",
       "HostUnavailable",
     )(),
-    ...[
-      [403, `Resource not accessible by integration ${word}`],
-      [404, "Not Found"],
-      [410, `Gone ${word}`],
-      [422, `Validation Failed ${word}`],
-    ].map(([status, message]) =>
-      always(
-        `(e3) ClientError ${status}`,
-        replying(Number(status), { message: String(message) }),
-        "HostRefused",
-        "HostRefused",
-      )(),
+    // A read's 404 and 410 are "not there, as far as this login can see"; a write's are the host's own no. (The check of a change request
+    // reads the issues route after a 404: J2 holds that case.)
+    ...(
+      [
+        [403, `Resource not accessible by integration ${word}`, "HostRefused denied"],
+        [404, "Not Found", "HostRefused missing"],
+        [410, `Gone ${word}`, "HostRefused missing"],
+        [422, `Validation Failed ${word}`, "HostRefused denied"],
+      ] as const
+    ).map(([status, message, check]) =>
+      always(`(e3) ClientError ${status}`, replying(status, { message }), check, "HostRefused denied")(),
     ),
+    // (e10) The login was not taken: GitHub's 401 at the check and at the post.
+    always(
+      "(e10) ClientError 401",
+      replying(401, { message: `Bad credentials ${word}` }),
+      "HostRefused login",
+      "HostRefused login",
+    )(),
     ...[500, 502, 503].map((status) =>
       always(`(e4) ServerError ${status}`, replying(status, {}), "HostUnavailable", "WriteMayHaveApplied")(),
     ),
@@ -140,16 +153,20 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
     always(
       "(e6) Undecodable input",
       throwing(new GitHub.Undecodable({ side: "input", message: word })),
-      "HostRefused",
-      "HostRefused",
+      "HostRefused login",
+      "HostRefused login",
     )(),
     // (e9) A login that failed when its token was asked again, before the request went out: nothing was posted, so the
     // check and the post give the read's error, an outage under it unavailable and any other cause refused.
     ...(
       [
-        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
-        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
+        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused login"],
+        [
+          "ClientError 401",
+          new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }),
+          "HostRefused login",
+        ],
+        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused login"],
         ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
         ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
       ] as const
@@ -182,7 +199,7 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
   ];
 };
 
-export const STEP_FAILURE_CLASSES = 24;
+export const STEP_FAILURE_CLASSES = 25;
 
 /** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
 export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
@@ -191,27 +208,57 @@ export const badPosts = (id: number): ReadonlyArray<readonly [label: string, bod
   ["(e8) a 201 with an http link", { id, html_url: `http://github.com/o/r/issues/1#issuecomment-${id}` }],
 ];
 
-/** (g) and its kin: a 2xx at the check that is not about the target asked. Each is refused, and nothing is posted. */
+/** (g) and its kin: a 2xx at the check that is not about the target asked. Each is refused with its reason, and nothing is posted. */
 export const wrongChecks = (
   number: number,
 ): ReadonlyArray<{
   readonly label: string;
   readonly kind: "issue" | "change request";
   readonly answer: GitHubTest.Answer;
+  readonly refused: CommentOutcome;
 }> => [
   {
     label: "(g) an issue answer of another number, a transfer",
     kind: "issue",
     answer: GitHubTest.answer(OneIssue, () => ({ number: number + 1 })),
+    refused: "HostRefused moved",
   },
   {
     label: "(g) a pull answer of another number",
     kind: "change request",
     answer: GitHubTest.answer(OnePull, () => ({ number: number + 1 })),
+    refused: "HostRefused moved",
   },
   {
     label: "(w) an issue answer that is a pull request",
     kind: "issue",
     answer: GitHubTest.answer(OneIssue, () => pullAsIssue("o/r", number)),
+    refused: "HostRefused kind",
+  },
+];
+
+/**
+ * (v1) to (v5): what the issues route answers when the check of a change request read it after the pulls route's 404, and what the comment
+ * gives. Nothing is posted after any of them.
+ */
+export const fallbacks = (
+  number: number,
+): ReadonlyArray<{ readonly label: string; readonly answer: GitHubTest.Answer; readonly gives: CommentOutcome }> => [
+  {
+    label: "(v1) an issue of the same number",
+    answer: GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" })),
+    gives: "HostRefused kind",
+  },
+  { label: "(v2) a 404", answer: raw(OneIssue.route, 404, '{"message":"Not Found"}'), gives: "HostRefused missing" },
+  {
+    label: "(v3) a pull request of the same number",
+    answer: GitHubTest.answer(OneIssue, () => pullAsIssue("o/r", number)),
+    gives: "HostRefused missing",
+  },
+  { label: "(v4) a 503", answer: raw(OneIssue.route, 503, ""), gives: "HostUnavailable" },
+  {
+    label: "(v5) an issue of another number",
+    answer: GitHubTest.answer(OneIssue, () => ({ number: number + 1 })),
+    gives: "HostRefused missing",
   },
 ];

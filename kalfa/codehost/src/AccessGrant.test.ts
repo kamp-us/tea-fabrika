@@ -1,9 +1,9 @@
-// G5 to G9 and V9: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
+// G5 to G10 and V9: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
 // proof's object and actions before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
-// expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). V9 holds
+// expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
 // the words: the actions, the ask, the object and the Schemas. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Duration, Effect, Equal, Exit, Predicate, Result, Schema } from "effect";
+import { Cause, DateTime, Duration, Effect, Equal, Exit, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   answerOf,
@@ -25,7 +25,7 @@ import {
   wrongObjects,
 } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
-import { SEED } from "./CodeHost.test-support.ts";
+import { between, SEED } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -392,6 +392,61 @@ it.effect.prop(
 
       expect([...reached].toSorted(), "every class is reached").toEqual(["(g)", "(l)", "(n)", "(w)"]);
     }),
+  RUNS,
+);
+
+// G10. Plant: check the repository and the action before the time ((q3) red); `<=` for `<` at `expires` (at expires red); give `grant`
+// for every refusal ((q2) red).
+it.prop(
+  "G10 a grant's refusal: refusal is none exactly when opens is true; at and after expires it is expired for any repository and action ((q2), (q3)); before it, an action the grant does not open or a repository that is not the grant's by exact text is grant ((q1))",
+  { drawn: grantScene, offset: between(1, 3_600_000) },
+  ({ drawn, offset }) => {
+    const world = grantWorld(drawn);
+    expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+    const expires = DateTime.addDuration(world.start, Duration.hours(1));
+    const reached = new Set<string>();
+
+    for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
+      const held = askOf(world, each).actions;
+      const grant = new AccessGrant.AccessGrant({
+        given: new AccessGrant.Given({
+          account: world.account,
+          repository: world.repository,
+          gives: held,
+          actions: held,
+          expires,
+        }),
+        secret: Redacted.make("a grant's secret"),
+      });
+
+      for (const repository of [world.repository, world.sibling, world.folded]) {
+        for (const action of AccessGrant.ACTIONS) {
+          for (const [when, at] of [
+            ["before", DateTime.addDuration(expires, Duration.millis(-offset))],
+            ["at expires", expires],
+            ["after", DateTime.addDuration(expires, Duration.millis(offset))],
+          ] as const) {
+            const opensIt = repository === world.repository && held.includes(action);
+            const expected = when !== "before" ? "expired" : opensIt ? "none" : "grant";
+            const refusal = grant.refusal(repository, action, at);
+            const label = `${each.label}, ${repository}, ${action}, ${when}`;
+
+            reached.add(expected === "grant" ? "(q1)" : expected === "expired" ? (opensIt ? "(q2)" : "(q3)") : "opens");
+            expect(
+              Option.getOrElse(refusal, () => "none"),
+              `${label}: the reason`,
+            ).toBe(expected);
+            expect(grant.opens(repository, action, at), `${label}: opens exactly when no refusal`).toBe(
+              Option.isNone(refusal),
+            );
+          }
+        }
+      }
+    }
+
+    expect([...reached].toSorted(), "every class was reached").toEqual(["(q1)", "(q2)", "(q3)", "opens"]);
+  },
   RUNS,
 );
 

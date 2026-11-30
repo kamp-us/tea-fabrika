@@ -96,6 +96,11 @@ export interface Aimed {
   readonly on: Comment.Target;
 }
 
+/** A target a comment is refused on, and the reason the host gives for it. */
+export interface Unheld extends Aimed {
+  readonly refused: "kind" | "missing";
+}
+
 /** A text with the class it draws. */
 export interface Texted {
   readonly label: string;
@@ -115,14 +120,14 @@ export interface CommentWorld {
     readonly a: ReadonlyArray<Aimed>;
     readonly b: Aimed;
     readonly c: ReadonlyArray<Aimed>;
-    readonly w: ReadonlyArray<Aimed>;
-    readonly m: ReadonlyArray<Aimed>;
-    readonly n: ReadonlyArray<Aimed>;
+    readonly w: ReadonlyArray<Unheld>;
+    readonly m: ReadonlyArray<Unheld>;
+    readonly n: ReadonlyArray<Unheld>;
   };
   /** The targets a comment posts on: (a), (b) and (c). */
   readonly held: ReadonlyArray<Aimed>;
   /** The targets a comment is refused on: (w), (m) and (n). */
-  readonly unheld: ReadonlyArray<Aimed>;
+  readonly unheld: ReadonlyArray<Unheld>;
   /** (t1) to (t5). */
   readonly texts: ReadonlyArray<Texted>;
   /** The text of (t1), for a law that needs one text. */
@@ -173,7 +178,7 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     issues: [issueId(here, n + 10), issueId(here, n + 7), issueId(there, n + 5), issueId(there, n + 20)],
   };
 
-  const targets = {
+  const targets: CommentWorld["targets"] = {
     a: [
       { label: "(a) a Draft", on: onChangeRequest(here, n) },
       { label: "(a) an Open", on: onChangeRequest(here, n + 1) },
@@ -186,16 +191,20 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
       { label: "(c) a change request here, an issue there", on: onChangeRequest(here, n + 5) },
     ],
     w: [
-      { label: "(w) an issue asked of a change request's number", on: onIssue(here, n + 1) },
-      { label: "(w) a change request asked of an issue's number", on: onChangeRequest(here, n + 10) },
+      { label: "(w) an issue asked of a change request's number", on: onIssue(here, n + 1), refused: "kind" },
+      { label: "(w) a change request asked of an issue's number", on: onChangeRequest(here, n + 10), refused: "kind" },
     ],
     m: [
-      { label: "(m) an issue held in the look-alike only", on: onIssue(here, n + 20) },
-      { label: "(m) a change request held in the look-alike only", on: onChangeRequest(here, n + 30) },
+      { label: "(m) an issue held in the look-alike only", on: onIssue(here, n + 20), refused: "missing" },
+      {
+        label: "(m) a change request held in the look-alike only",
+        on: onChangeRequest(here, n + 30),
+        refused: "missing",
+      },
     ],
     n: [
-      { label: "(n) an issue held nowhere", on: onIssue(here, n + 99) },
-      { label: "(n) a change request held nowhere", on: onChangeRequest(here, n + 99) },
+      { label: "(n) an issue held nowhere", on: onIssue(here, n + 99), refused: "missing" },
+      { label: "(n) a change request held nowhere", on: onChangeRequest(here, n + 99), refused: "missing" },
     ],
   };
 
@@ -213,7 +222,11 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     unheld: [...targets.w, ...targets.m, ...targets.n],
     texts,
     line: texts[0]?.text ?? commentText(world.marker),
-    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({}), new Errors.HostUnreadable({})],
+    troubles: [
+      new Errors.HostUnavailable({}),
+      new Errors.HostRefused({ reason: "denied" }),
+      new Errors.HostUnreadable({}),
+    ],
     unclear: [true, false],
   };
 };

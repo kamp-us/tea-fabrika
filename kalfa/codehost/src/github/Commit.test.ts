@@ -5,7 +5,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import { SEED } from "../CodeHost.test-support.ts";
+import { failureWord, SEED } from "../CodeHost.test-support.ts";
 import * as CodeHostTest from "../CodeHostTest.ts";
 import {
   commitOf,
@@ -52,7 +52,7 @@ it("GC0 scenario: the shared host commit laws ran to their end on GitHub", () =>
   );
 });
 
-const COMMIT_FIELDS = ["id", "path", "holds", "ref", "other"] as const;
+const COMMIT_FIELDS = ["id", "path", "holds", "ref", "other", "reason"] as const;
 
 /** What a commit gave: the word for a commit, or its failure's tag and the fields a law reads. */
 const told = (answer: Result.Result<unknown, { readonly _tag: string }>): unknown =>
@@ -69,6 +69,10 @@ const told = (answer: Result.Result<unknown, { readonly _tag: string }>): unknow
 
 const tagOf = (answer: Result.Result<unknown, { readonly _tag: string }>): string =>
   Result.isSuccess(answer) ? "a commit" : answer.failure._tag;
+
+/** What a commit gave: the word for a commit, or its failure's tag and a refusal's reason. */
+const wordOf = (answer: Result.Result<unknown, { readonly _tag: string }>): string =>
+  Result.isSuccess(answer) ? "a commit" : failureWord(answer.failure);
 
 /** The steps a run sent, in order. */
 const stepsOf = (requests: ReadonlyArray<GitHub.Request>) =>
@@ -280,9 +284,10 @@ it.effect.prop(
 );
 
 // GC4. Plant: send `force: true` (a forced move goes through); map every 422 at the ref step to `RefMoved`; read a failed read after a
-// 422 as nothing there; map a failed read again to `WriteMayHaveApplied`; map an unreadable lease read to `HostUnavailable`.
+// 422 as nothing there; map a failed read again to `WriteMayHaveApplied`; map an unreadable lease read to `HostUnavailable`; refuse an
+// unexplained 422 as `missing`.
 it.effect.prop(
-  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, a read after a 422 that fails gives that read's error, one that cannot be read gives HostUnreadable, and no other ref moved",
+  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused denied, a read after a 422 that fails gives that read's error, one that cannot be read gives HostUnreadable, and no other ref moved",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -328,9 +333,10 @@ const hiddenCause = (failure: unknown): unknown =>
     : undefined;
 
 // GC5. Plant: use `writeError` for the blob post (5xx red); use the read mapping at the PATCH (5xx red); drop the cause; map an
-// `Undecodable` answer before the ref write to `HostUnavailable`; drop the cause from a `HostUnreadable`.
+// `Undecodable` answer before the ref write to `HostUnavailable`; drop the cause from a `HostUnreadable`; refuse an object post's 404 as
+// `missing`; refuse a read's 404 as `denied`.
 it.effect.prop(
-  "GC5 each failure at each step: every client failure at each read, object and ref step gives the error of the plan's table, HostUnreadable for an answer it cannot read, a read or object step never gives WriteMayHaveApplied, no later step is sent after it, and each error made from it holds that very failure as its hidden cause",
+  "GC5 each failure at each step: every client failure at each read, object and ref step gives the error and the refusal's reason of the plan's table, an object post's 4xx refused as a write's, HostUnreadable for an answer it cannot read, a read or object step never gives WriteMayHaveApplied, no later step is sent after it, and each error made from it holds that very failure as its hidden cause",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -350,7 +356,7 @@ it.effect.prop(
           gitDataFailingAt(start, route, each.failure.answers(route, ok)),
         );
 
-        expect(tagOf(answer), `${each.label}: the error of the table`).toBe(each.expected);
+        expect(wordOf(answer), `${each.label}: the error of the table`).toBe(each.expected);
 
         if (each.kind !== "ref") {
           expect(tagOf(answer), `${each.label}: nothing anyone can reach changed`).not.toBe("WriteMayHaveApplied");
@@ -534,9 +540,9 @@ const REACHED = {
 const AGAIN = { postCommit: undefined, patch: "ref", postRef: "matching" } as const;
 
 // GC10. Plant: read a 404 at the PATCH as RefMoved; read a 422 at a ref write as RefMoved without reading again; map a 4xx at a ref
-// write to WriteMayHaveApplied; drop the cause of a refused commit post.
+// write to WriteMayHaveApplied; drop the cause of a refused commit post; refuse the commit post's 404 as `missing`.
 it.effect.prop(
-  "GC10 a workflow file GitHub refuses: a new file under .github/workflows/ on a branch or a new one, answered 403, 404 or 422 at the commit post or the ref write, reaches that request, gives HostRefused holding that very ClientError (its route, status and message) as its hidden cause, moves no ref, and sends nothing after it but the read again a 422 at a ref write asks",
+  "GC10 a workflow file GitHub refuses: a new file under .github/workflows/ on a branch or a new one, answered 403, 404 or 422 at the commit post or the ref write, reaches that request, gives HostRefused denied, never missing, holding that very ClientError (its route, status and message) as its hidden cause, moves no ref, and sends nothing after it but the read again a 422 at a ref write asks",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -558,7 +564,7 @@ it.effect.prop(
         expect(stepsOf(after.sent.slice(0, at + 1)).join(" "), `${each.label}: every earlier check passed`).toMatch(
           REACHED[each.step],
         );
-        expect(tagOf(answer), `${each.label}: HostRefused`).toBe("HostRefused");
+        expect(wordOf(answer), `${each.label}: HostRefused denied`).toBe("HostRefused denied");
         expect(
           Schema.is(GitHub.GitHubError)(cause) && Predicate.isTagged(cause.reason, "ClientError")
             ? { operation: cause.operation, status: cause.reason.status, message: cause.reason.message }

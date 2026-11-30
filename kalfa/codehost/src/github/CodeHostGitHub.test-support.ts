@@ -506,9 +506,9 @@ export const unreadables = Arbitrary.all({
 // (E): each failure of the client
 // ---------------------------------------------------------------------------------------------------------
 
-type Expected = "HostUnavailable" | "HostRefused" | "HostUnreadable";
+type Expected = "HostUnavailable" | `HostRefused ${Errors.HostRefused["reason"]}` | "HostUnreadable";
 
-/** One failure of the client, how a fake makes it on each route, and what each kind of read gives: an error's tag, or none. */
+/** One failure of the client, how a fake makes it on each route, and what each kind of read gives: an error's tag and a refusal's reason, or none. */
 interface ClientFailure {
   readonly label: string;
   readonly answers: (route: GitHub.RouteName) => Layer.Layer<GitHub.GitHub>;
@@ -527,12 +527,17 @@ const failingWith =
 
 /** Every class of (E), with GitHub's text drawn around its words. */
 export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray<ClientFailure> => {
-  const refused = (status: number, message: string | undefined): ClientFailure => ({
-    label: `ClientError ${status}${message === undefined ? " with no message" : `: ${message}`}`,
-    answers: replying(status, message === undefined ? {} : { message, documentation_url: "https://docs.github.com" }),
-    one: "HostRefused",
-    list: "HostRefused",
-  });
+  // A 401 is the login not taken, a 410 is gone, and any other 4xx is GitHub's own no.
+  const refused = (status: number, message: string | undefined): ClientFailure => {
+    const why = status === 401 ? "login" : status === 410 ? "missing" : "denied";
+
+    return {
+      label: `ClientError ${status}${message === undefined ? " with no message" : `: ${message}`}`,
+      answers: replying(status, message === undefined ? {} : { message, documentation_url: "https://docs.github.com" }),
+      one: `HostRefused ${why}`,
+      list: `HostRefused ${why}`,
+    };
+  };
   const unavailable = (label: string, answers: ClientFailure["answers"]): ClientFailure => ({
     label,
     answers,
@@ -559,7 +564,12 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
       "403, a secondary rate limit",
       replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
     ),
-    { label: "ClientError 404", answers: replying(404, { message: "Not Found" }), one: "none", list: "HostRefused" },
+    {
+      label: "ClientError 404",
+      answers: replying(404, { message: "Not Found" }),
+      one: "none",
+      list: "HostRefused missing",
+    },
     refused(410, `Gone ${word}`),
     refused(422, `Validation Failed ${word}`),
     unavailable("429", replying(429, { message: `Too many requests ${word}` })),
@@ -585,16 +595,20 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
     {
       label: "Undecodable, side input",
       answers: failingWith((route) => github(route, new GitHub.Undecodable({ side: "input", message: word }))),
-      one: "HostRefused",
-      list: "HostRefused",
+      one: "HostRefused login",
+      list: "HostRefused login",
     },
     // A login that failed when its token was asked again: an outage under it is the host unavailable, any other cause is
     // access that is missing.
     ...(
       [
-        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
-        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
+        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused login"],
+        [
+          "ClientError 401",
+          new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }),
+          "HostRefused login",
+        ],
+        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused login"],
         ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
         ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
       ] as const
