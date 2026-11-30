@@ -74,7 +74,7 @@ it.effect.prop(
         });
 
         if (accepted.label === NUMBERED && Exit.isSuccess(exit)) {
-          const names = exit.value.jobs.map((job) => job.name);
+          const names = exit.value.jobs.map((job): string => job.name);
 
           expect(names.indexOf("7"), "7, an array index, comes before the names as written").toBeLessThan(
             names.indexOf("constructor"),
