@@ -57,6 +57,8 @@ import { diff } from "../runtime/Patch.ts";
 import { linkTimer } from "../transport/Link.ts";
 import { type WindowModel, type WindowMsg, windowMachineFor } from "./WindowMachine.ts";
 
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+ *  A law hands over only the fields it reads, so a case holds the key alone. */
 export const Tag = Schema.TaggedUnion({
   add: {},
   admitted: {},
