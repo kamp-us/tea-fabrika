@@ -35,14 +35,18 @@ merge queue land it. No agent approves a pull request or answers a question the 
 ## Checks
 
 ```sh
-pnpm format                                                            # first: formats and applies safe fixes, in place
-pnpm lint                                                              # changes nothing; a warning fails it too
-nice -n 15 pnpm exec vitest run <test file> ... --maxWorkers=3         # test files by path while you work
-nice -n 15 pnpm exec turbo run test --affected -- --maxWorkers=3       # once at the end: the tests your change reaches
-pnpm check                                                             # once at the end: the whole-repo tests
-pnpm typecheck                                                         # once, last
+pnpm format                                                  # first: formats and applies safe fixes, in place
+pnpm lint                                                    # changes nothing; a warning fails it too
+nice -n 15 pnpm exec vitest run <test file> ...              # test files by path while you work
+nice -n 15 pnpm exec turbo run test --filter=<package>       # one package's tests
+nice -n 15 pnpm exec turbo run test typecheck --affected     # once at the end: every package your change reaches
+pnpm check                                                   # once at the end: the whole-repo tests
 ```
 
+Every machine runs these same commands; its limits and its cache come from its own environment. The laptop sets
+`TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
+A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_REMOTE_CACHE_READ_ONLY=1`), so
+its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
 Run the narrowest check that covers the change; prose no program reads needs only `pnpm lint`. Fix a lint finding in
 the code, never by switching its rule off. Never run a test on the laptop that sends a real signal, calls `launchctl` or
 starts Electron.

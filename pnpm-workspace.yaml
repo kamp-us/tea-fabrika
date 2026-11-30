@@ -145,6 +145,15 @@ savePrefix: ''
 # so the round is lost (ticket 614). A box is made with a full install, and so is the next one.
 verifyDepsBeforeRun: warn
 
+# Every package's `typecheck` is in one concurrency group, `tsc`, counted across every pnpm process on the machine,
+# every worktree's included. The file sets no limit, so CI and the agent boxes run as many as turbo starts. A machine
+# that must run one compiler at a time sets its own: `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'`. Measured on a cloud
+# box, 2026-11-30, two worktrees' `turbo run typecheck` at once over six packages: up to 8 compilers at once with no
+# limit, never more than 1 with that value.
+tasks:
+  typecheck:
+    concurrencyGroup: tsc
+
 allowBuilds:
   esbuild: true
   workerd: true
