@@ -1,11 +1,11 @@
 // What the grant laws share: throwaway keys, the settings file a draw writes, GitHub's answers, the generators, and the world one ask runs in.
 // The world is the real thing everywhere but at its two edges: the settings group starts from a settings file held in memory, the ledger is
 // `@kalfa/ledger/memory` (wrapped where a law makes it fail), Secrets reads the real Cloudflare store over a plain env object, and GitHub is
-// the `HttpClient` stand-in of `github-wire.test-support.ts`, below the real App login. Every key and token here is made when this file loads
+// `GitHubTest.httpClient` with the answers of `github-answers.test-support.ts`, below the real App login. Every key and token here is made when this file loads
 // or drawn by a law: none is a real one.
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import { SettingGroup } from "@kalfa/config";
-import type * as GitHubTest from "@kalfa/github/test";
+import * as GitHubTest from "@kalfa/github/test";
 import { type Entry, type Failure, type Refusal, RemoteLedger, Revision, TooBig, Unreachable } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { RelationshipStore } from "@kalfa/permissions";
@@ -40,7 +40,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { type Seen, wire } from "./github-wire.test-support.ts";
+import { type Seen, seenBy } from "./github-answers.test-support.ts";
 import * as Grant from "./Grant.ts";
 import { Commit } from "./Health.ts";
 import { type Record as Kept, RecordJson, STREAM } from "./Record.ts";
@@ -314,7 +314,7 @@ export {
   REASON,
   TOKEN_ROUTE,
   USER_ROUTE,
-} from "./github-wire.test-support.ts";
+} from "./github-answers.test-support.ts";
 
 // ---- the world
 
@@ -397,11 +397,11 @@ type Needs =
 /** Runs `program` in `world`, under a recording tracer and logger, and gives what happened. */
 const within = <A>(
   world: World,
-  program: (seen: ReadonlyArray<Seen>) => Effect.Effect<A, never, Needs>,
+  program: () => Effect.Effect<A, never, Needs>,
   answer: (value: A) => Effect.Effect<Pick<Run, "status" | "headers" | "body" | "failures">>,
 ): Effect.Effect<Run> =>
   Effect.gen(function* () {
-    const github = wire(world.answers);
+    const github = GitHubTest.httpClient(world.answers);
     const count = { n: 0 };
     const spans: Array<Tracer.Span> = [];
     const logs: Array<string> = [];
@@ -437,7 +437,7 @@ const within = <A>(
       Layer.provide(ledger),
     );
 
-    const value = yield* program(github.seen).pipe(
+    const value = yield* program().pipe(
       Effect.provide(
         Layer.mergeAll(
           settings,
@@ -462,7 +462,7 @@ const within = <A>(
       ...answered,
       entries,
       records: entries.filter((entry) => entry.stream === STREAM).map((entry) => decodeRecord(entry)),
-      seen: [...github.seen],
+      seen: seenBy(github),
       appends: count.n,
       reads: reads.n,
       spans,

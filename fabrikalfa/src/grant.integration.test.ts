@@ -16,7 +16,7 @@ import {
   INSTALLATION_TOKEN,
   KEY_VARIABLE,
   REPOSITORY,
-} from "./github-wire.test-support.ts";
+} from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import * as Settings from "./Settings.ts";
 

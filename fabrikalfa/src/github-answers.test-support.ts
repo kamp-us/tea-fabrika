@@ -1,13 +1,10 @@
-// GitHub for the grant laws, below the login: an `HttpClient` that carries each request the live client sends to the first answer made with
-// `@kalfa/github/test` whose route text fits its method and path, and records what it saw. `@kalfa/github/test`'s own Layer replaces the
-// whole `GitHub` service, so no caller could run the real App login over it; this one sits where `FetchHttpClient.layer` goes, so auth-app
-// really signs each JWT and the live client really sends. It imports nothing of Node's, so the workerd test Worker uses it too.
-import * as GitHub from "@kalfa/github";
+// GitHub for the grant laws: the answers GitHub gives in each case a law draws, the constants of the workerd laws' Worker, and what a law
+// reads of each request `GitHubTest.httpClient` was sent. The client itself is `@kalfa/github/test`'s, under the real App login, so
+// auth-app really signs each JWT and the live client really sends. This file imports nothing of Node's, so the workerd test Worker uses it too.
 import type * as GitHubTest from "@kalfa/github/test";
-import { Effect, Layer, Predicate, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Predicate, Redacted } from "effect";
 
-/** One request the stand-in was sent: its route text, its path, its body as text, and the token it carried, if any. */
+/** One request GitHub was sent, as a law reads it: its route text, its path, its body as JSON text, and the token it carried, if any. */
 export interface Seen {
   readonly route: string;
   readonly path: string;
@@ -15,81 +12,14 @@ export interface Seen {
   readonly token: string | undefined;
 }
 
-/** The path's values for a route's `{name}` parts, or none when the path is not the route's. */
-const fill = (template: string, path: string): Readonly<Record<string, string>> | undefined => {
-  const want = template.split("/");
-  const got = path.split("/");
-
-  if (want.length !== got.length) {
-    return undefined;
-  }
-
-  const params: Record<string, string> = {};
-
-  for (const [index, part] of want.entries()) {
-    const value = got[index] ?? "";
-    const name = /^\{(\w+)\}$/u.exec(part)?.[1];
-
-    if (name === undefined) {
-      if (part !== value) {
-        return undefined;
-      }
-    } else {
-      params[name] = decodeURIComponent(value);
-    }
-  }
-
-  return params;
-};
-
-const decoder = new TextDecoder();
-
-/**
- * The stand-in over `answers`, and the list it records each request in, in order. A request no answer covers answers 599 with a body that
- * names it, so a law that forgot one sees it fail.
- */
-export const wire = (
-  answers: ReadonlyArray<GitHubTest.Answer>,
-): { readonly seen: ReadonlyArray<Seen>; readonly layer: Layer.Layer<HttpClient.HttpClient> } => {
-  const seen: Array<Seen> = [];
-
-  const client = HttpClient.make((request, url) =>
-    Effect.sync(() => {
-      const body = request.body._tag === "Uint8Array" ? decoder.decode(request.body.body) : "";
-      const token = /^Bearer (.+)$/u.exec(request.headers.authorization ?? "")?.[1];
-      const found = answers.flatMap((answer) => {
-        const [method, template] = answer.route.split(" ");
-        const params = method === request.method && template !== undefined ? fill(template, url.pathname) : undefined;
-
-        return params === undefined ? [] : [{ answer, params }];
-      })[0];
-
-      seen.push({ route: found?.answer.route ?? `${request.method} ${url.pathname}`, path: url.pathname, body, token });
-
-      if (found === undefined) {
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(`no answer covers ${request.method} ${url.pathname}`, { status: 599 }),
-        );
-      }
-
-      const asked: GitHub.Request = {
-        route: found.answer.route,
-        method: Schema.decodeUnknownSync(GitHub.Method)(request.method),
-        path: url.pathname,
-        params: found.params,
-        query: Object.fromEntries(url.searchParams),
-        ...(body === "" ? {} : { body: JSON.parse(body) }),
-        auth: { _tag: "None" },
-      };
-      const reply = found.answer.reply(asked);
-
-      return HttpClientResponse.fromWeb(request, new Response(reply.body === "" ? null : reply.body, reply));
-    }),
-  );
-
-  return { seen, layer: Layer.succeed(HttpClient.HttpClient, client) };
-};
+/** What `GitHubTest.httpClient` was sent, as the laws read it. */
+export const seenBy = (client: GitHubTest.Client): ReadonlyArray<Seen> =>
+  client.sent().map((request) => ({
+    route: request.route,
+    path: request.path,
+    body: request.body === undefined ? "" : JSON.stringify(request.body),
+    token: request.auth._tag === "Token" ? Redacted.value(request.auth.token) : undefined,
+  }));
 
 // ---- GitHub's answers, the same in Node and in workerd
 
