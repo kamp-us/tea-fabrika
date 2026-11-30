@@ -59,7 +59,9 @@ LedgerTest.spans("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_
 const remoteWrappedMemory: LedgerTest.RemoteSubject<never> = {
   ledger: (settings) =>
     LedgerMiddleware.wrapRemote().pipe(
-      Layer.provide(Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(MemoryLedger.layer(settings)))),
+      Layer.provide(
+        Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(MemoryLedger.layer(settings))),
+      ),
     ),
 };
 

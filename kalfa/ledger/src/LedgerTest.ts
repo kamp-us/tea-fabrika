@@ -163,6 +163,7 @@ import {
   metadataShapes,
 } from "./Ledger.test-support.ts";
 import { Ledger, RemoteLedger, type Step, type Transaction } from "./Ledger.ts";
+import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import {
   BAD_PREFIXES,
   handlesTexture,
@@ -203,7 +204,6 @@ import {
   waitTexture,
   WRITTEN,
 } from "./Wait.test-support.ts";
-import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 
 /** A kind of Ledger, as the laws reach it: a provider that gives the Ledger gives the RemoteLedger too, as the same ledger. */
 export interface Subject<E> {
@@ -3457,7 +3457,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
   /** The subject's ledger as a stub over a connection gives it: the RemoteLedger alone. */
   const remoteOnly = (bytes: number = ROOMY): Layer.Layer<RemoteLedger, E> =>
-    Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(subject.ledger(settingsWithLimit(bytes))));
+    Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(
+      Layer.provide(subject.ledger(settingsWithLimit(bytes))),
+    );
 
   /**
    * The three ways a writer reaches a stamped ledger: the Ledger and the RemoteLedger of `wrap` over the subject, and `wrapRemote` over the RemoteLedger alone.
@@ -3594,7 +3596,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                     );
                   }
                 }),
-              () => ({ wrap: LedgerMiddleware.wrap(Left, Right), wrapRemote: LedgerMiddleware.wrapRemote(Left, Right) }),
+              () => ({
+                wrap: LedgerMiddleware.wrap(Left, Right),
+                wrapRemote: LedgerMiddleware.wrapRemote(Left, Right),
+              }),
               () => leftRight(pair.left, pair.right).layer,
             );
 
