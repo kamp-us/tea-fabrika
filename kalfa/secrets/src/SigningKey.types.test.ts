@@ -77,9 +77,9 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
 
   expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<Secrets.Secrets>();
 
-  // A generated key asks for a library's kind of key too, and carries the proof key of its rotation.
+  // A generated key asks for a library's kind of key too, and its rotate is a call that needs the proof key of its rotation.
   expectTypeOf(appLogin(Rotating, "1")).toExtend<Effect.Effect<unknown, unknown, MaySignWith | Secrets.Secrets>>();
-  expectTypeOf(Rotating.rotate).toEqualTypeOf<Context.Key<MayRotate, { readonly object: string }>>();
+  expectTypeOf<Effect.Services<typeof Rotating.rotate>>().toEqualTypeOf<MayRotate | Secrets.Secrets>();
 
   // The public keys are public: they need `Secrets` and no proof key.
   expectTypeOf<Effect.Services<typeof AppKey.publicKey>>().toEqualTypeOf<Secrets.Secrets>();

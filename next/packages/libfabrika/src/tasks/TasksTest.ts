@@ -48,11 +48,11 @@ export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
 // Generated values, shared with the pure laws beside this file. Nothing here is key material: a
 // key is named by a made-up fingerprint, made when the law runs.
 
-const B32 = "[0-9a-hjkmnp-tv-z]";
+const typeIds = new Map<string, fc.Arbitrary<string>>();
 
-/** A canonical UUIDv7 TypeID for `prefix`, as `Id.make(prefix)` accepts it. */
+/** A canonical UUIDv7 TypeID for `prefix`, as `Id.make(prefix)` accepts it. One arbitrary per prefix: making one is the slow part. */
 export const fcTypeId = (prefix: string): fc.Arbitrary<string> =>
-  fc.stringMatching(new RegExp(`^${prefix}_[0-7]${B32}{9}[ef]${B32}{2}[89abrstv]${B32}{12}$`));
+  typeIds.get(prefix) ?? typeIds.set(prefix, fc.stringMatching(Id.pattern(prefix))).get(prefix)!;
 
 const fcWord = fc.stringMatching(/^[a-z][a-z0-9-]{0,11}$/);
 

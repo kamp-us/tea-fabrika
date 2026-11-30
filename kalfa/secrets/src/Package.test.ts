@@ -127,8 +127,8 @@ it("P1 scenario: the manifest is a private package with three dependencies, the 
 });
 
 // E1. Plant: leave `Recorder` out of the root; export the stores' failure and not the recorder's; export a copy of `Store` and not the module itself;
-// leave `SecretsRefused` out of the root.
-it("E1 scenario: the root entry point gives the Store and Recorder modules, the two failures and the refusal, the very ones their files make", () => {
+// leave `SecretsRefused` out of the root; leave `NameTaken` or `StoreCannot` out of the root.
+it("E1 scenario: the root entry point gives the Store and Recorder modules, the two failures, the refusal, and the two errors of generate and rotate, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Secrets.Store, "the store's ports").toBe(Store);
   expect(Secrets.Recorder, "the recorder").toBe(Recorder);
@@ -136,6 +136,10 @@ it("E1 scenario: the root entry point gives the Store and Recorder modules, the 
   expect(Secrets.RecordFailed, "a recorder that cannot write").toBe(Errors.RecordFailed);
   expect(Errors.SecretsRefused, "the refusal is a class its file makes").toBeTypeOf("function");
   expect(Secrets.SecretsRefused, "a use the ledger refused").toBe(Errors.SecretsRefused);
+  expect(Errors.NameTaken, "the name's item is taken: a class its file makes").toBeTypeOf("function");
+  expect(Secrets.NameTaken, "a generate on an item that holds something").toBe(Errors.NameTaken);
+  expect(Errors.StoreCannot, "the store will not: a class its file makes").toBeTypeOf("function");
+  expect(Secrets.StoreCannot, "a store that will not make the key").toBe(Errors.StoreCannot);
 });
 
 // E4. Plant: drop `PublicKeys` from `index.ts`; export a copy of `Signer` and not the module itself; leave `Signature` out; drop `publicKeys` from `/memory`.

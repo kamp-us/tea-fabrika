@@ -1,6 +1,6 @@
 /**
- * What `Secrets` does with a declaration: the checks that come before any store is asked, the fetch, the sign and the two reads of a
- * public key.
+ * What `Secrets` does with a declaration: the checks that come before any store is asked, the fetch, the sign, the two reads of a
+ * public key, and the generate and rotate of a generated key.
  */
 import { Context, Effect, Match, Redacted } from "effect";
 import * as Errors from "../Errors.ts";
@@ -50,11 +50,20 @@ const secretRoute = (world: World, declaration: Declaration) => {
     : Effect.die(`${declaration.name} is not declared`);
 };
 
-/** The route of a declared signing key, as `secretRoute` has it. */
+/** The route of a declared signing key, given or generated, as `secretRoute` has it. */
 const keyRoute = (world: World, declaration: Declaration) => {
   const routed = world.routed.get(declaration);
 
-  return routed !== undefined && Routed.$is("Key")(routed)
+  return routed !== undefined && (Routed.$is("Key")(routed) || Routed.$is("Generated")(routed))
+    ? Effect.succeed(routed)
+    : Effect.die(`${declaration.name} is not declared`);
+};
+
+/** The route of a declared generated key, with its store's port that makes keys, as `secretRoute` has it. */
+const generatedRoute = (world: World, declaration: Declaration) => {
+  const routed = world.routed.get(declaration);
+
+  return routed !== undefined && Routed.$is("Generated")(routed)
     ? Effect.succeed(routed)
     : Effect.die(`${declaration.name} is not declared`);
 };
@@ -167,7 +176,7 @@ export const sign = (world: World) =>
             yield* world.recorder.record(new Recorder.Rotated({ name, store, version }));
           }
 
-          yield* world.publicKeys.keep(name, publicKey);
+          yield* world.publicKeys.keep(name, store, publicKey);
         }
       }).pipe(Effect.mapError(fromSlot)),
     );
@@ -235,4 +244,101 @@ export const publicKeys = (world: World) =>
     }
 
     return all;
+  });
+
+/**
+ * Makes a declared generated key at its routed item for a proof, and gives its public key. The checks are a sign's. `Generated` is recorded,
+ * then the key is kept, and only then the public key comes back. A failure after the store answered gives no public key, and its reason says
+ * which side failed: a slot's failure means the key was made and not recorded.
+ */
+export const generate = (world: World) =>
+  Effect.fn("secrets.generate")(function* (
+    key: SigningKey.Generated<string, Signature.Algorithm, any, any>,
+    proof: Name.Proof,
+  ) {
+    const routed = yield* generatedRoute(world, key);
+
+    yield* prove(key, proof);
+
+    const { name, store, unavailable, fromSlot } = about(key, routed);
+
+    yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
+
+    const answer = yield* ask(
+      () => routed.generates.generate(routed.item, name, key.algorithm),
+      world.context,
+      unavailable,
+    );
+
+    if (answer instanceof Store.Taken) {
+      return yield* new Errors.NameTaken({ secret: name, store, item: routed.text });
+    }
+
+    if (answer instanceof Store.Cannot) {
+      return yield* new Errors.StoreCannot({ secret: name, store, reason: answer.reason });
+    }
+
+    const made = answer.value;
+
+    yield* Effect.annotateCurrentSpan("kalfa.secrets.version", made.version);
+
+    // Outside the name's lock: a sign of this version that wins the lock keeps the key, and `Generated` is still recorded once.
+    yield* world.recorder
+      .record(new Recorder.Generated({ name, store, version: made.version }))
+      .pipe(Effect.mapError(fromSlot));
+    yield* world.kept.once(
+      name,
+      made.version,
+      world.publicKeys.keep(name, store, made).pipe(Effect.mapError(fromSlot)),
+    );
+
+    return made;
+  });
+
+/**
+ * Makes a new version of a declared generated key for a proof, and gives its public key. The checks are a sign's. Under the name's lock,
+ * `Rotated` is recorded and the new key kept, so a first sign of the new version that wins the lock records the same `Rotated`, and the
+ * name gets one, never two. Only then the public key comes back.
+ */
+export const rotate = (world: World) =>
+  Effect.fn("secrets.rotate")(function* (
+    key: SigningKey.Generated<string, Signature.Algorithm, any, any>,
+    proof: Name.Proof,
+  ) {
+    const routed = yield* generatedRoute(world, key);
+
+    yield* prove(key, proof);
+
+    const { name, store, unavailable, fromSlot, missing } = about(key, routed);
+
+    yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
+
+    const answer = yield* ask(
+      () => routed.generates.rotate(routed.item, name, key.algorithm),
+      world.context,
+      unavailable,
+    );
+
+    if (answer instanceof Store.Missing) {
+      return yield* missing(answer.reason);
+    }
+
+    if (answer instanceof Store.Cannot) {
+      return yield* new Errors.StoreCannot({ secret: name, store, reason: answer.reason });
+    }
+
+    const made = answer.value;
+
+    yield* Effect.annotateCurrentSpan("kalfa.secrets.version", made.version);
+
+    yield* world.kept.once(
+      name,
+      made.version,
+      Effect.gen(function* () {
+        yield* world.recorder.record(new Recorder.Rotated({ name, store, version: made.version }));
+        yield* world.publicKeys.keep(name, store, made);
+      }).pipe(Effect.mapError(fromSlot)),
+    );
+
+    return made;
   });

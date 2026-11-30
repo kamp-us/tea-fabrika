@@ -15,7 +15,8 @@ import { Path } from "@kalfa/git/Tree";
 //
 // It asks three grants and keeps what GitHub opened, then makes commits on a throwaway branch `try/codehost-2665-<8 hex>` with a
 // grant of `push` alone, checks each outcome the plan expects with `expect.soft`, reads the commits back, and deletes the branch
-// whatever happened. At the end it writes one JSON summary with Vitest's `annotate`: actions, outcomes, commit ids, branch and file
+// whatever happened. For a workflow file (steps 8 and 8b) it expects nothing and records what GitHub said: once with the grant, and
+// once with an installation token that also holds `workflows: write`. No workflow runs on a push to a branch other than `main`. At the end it writes one JSON summary with Vitest's `annotate`: actions, outcomes, commit ids, branch and file
 // names, the account name and true or false. It holds no token, no key and no expiry time, and a check before it is written holds
 // that. The key and the id are read from the environment and handed only to `Login.App`, as a `Redacted`.
 import * as GitHub from "@kalfa/github";
@@ -44,6 +45,7 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 import * as CodeHostSettings from "../Settings.ts";
 import * as Write from "../Write.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { RepoInstallation } from "./Routes.ts";
 
 const APP_ID = process.env["KALFA_TRY_APP_ID"];
 const APP_KEY = process.env["KALFA_TRY_APP_KEY"];
@@ -132,6 +134,48 @@ const outcomeOf = (answer: Result.Result<CommitId, { readonly _tag: string }>): 
         ),
       };
 
+/** A ClientError's status and GitHub's message, when `reason` is one. */
+const clientError = (reason: unknown): Readonly<Record<string, unknown>> =>
+  Schema.is(GitHub.ClientError)(reason) ? { status: reason.status, message: reason.message } : {};
+
+/**
+ * What GitHub said under a write's failure: the route that failed, the reason's tag, and for a ClientError its status and GitHub's
+ * message; for a refused login, what refused it. It reads the hidden cause on purpose, as `Client.ts` allows, and a failure that is
+ * the client's own (a login that failed as the layer was built) the same way. GitHub's message names a file or an App, never a token,
+ * and the summary's check for secrets runs over it.
+ */
+const causeOf = (failure: unknown): Readonly<Record<string, unknown>> => {
+  const cause =
+    Predicate.hasProperty(failure, "cause") && Redacted.isRedacted(failure.cause)
+      ? Redacted.value(failure.cause)
+      : failure;
+
+  if (Schema.is(GitHub.RateLimited)(cause)) {
+    return { operation: cause.operation, reason: "RateLimited" };
+  }
+
+  if (!Schema.is(GitHub.GitHubError)(cause)) {
+    return {};
+  }
+
+  const { operation, reason } = cause;
+  const login = Schema.is(GitHub.LoginFailed)(reason)
+    ? {
+        login: reason.login,
+        ...(Predicate.hasProperty(reason.cause, "_tag") ? { loginCause: String(reason.cause._tag) } : {}),
+        ...(Schema.is(GitHub.GitHubError)(reason.cause) ? clientError(reason.cause.reason) : {}),
+      }
+    : {};
+
+  return { operation, reason: reason._tag, ...clientError(reason), ...login };
+};
+
+/** A write's outcome and, when it failed, what GitHub said under it. */
+const recorded = (answer: Result.Result<CommitId, { readonly _tag: string }>): Readonly<Record<string, unknown>> => ({
+  ...outcomeOf(answer),
+  ...(Result.isFailure(answer) ? causeOf(answer.failure) : {}),
+});
+
 describe.skipIf(MISSING)(
   `T1 the owner's try on the real GitHub${MISSING ? ": set KALFA_TRY_APP_ID and KALFA_TRY_APP_KEY to run the try" : ""}`,
   () => {
@@ -143,16 +187,30 @@ describe.skipIf(MISSING)(
         const slash = repository.indexOf("/");
         const where = { owner: repository.slice(0, slash), repo: repository.slice(slash + 1) };
         const key = Redacted.make(APP_KEY ?? "");
+        const settings = {
+          apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)("https://api.github.com"),
+          pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
+          redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
+          // Well inside the 5 minute cut: a rate limit longer than this fails the step, and the branch is still deleted.
+          longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("1 minute"),
+        };
         const live = GitHubLive.layer({
           login: new GitHub.Login.App({ appId: Number(APP_ID), key }),
-          settings: {
-            apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)("https://api.github.com"),
-            pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
-            redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
-            // Well inside the 5 minute cut: a rate limit longer than this fails the step, and the branch is still deleted.
-            longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("1 minute"),
-          },
+          settings,
         }).pipe(Layer.provide(FetchHttpClient.layer), Layer.orDie);
+        // Step 8b's login: one installation, this repository, and `workflows: write` beside `contents: write`. Its token lives inside
+        // the layer, and the try never reads it. A login GitHub refuses fails the step, and is recorded.
+        const withWorkflows = (installationId: number) =>
+          GitHubLive.layer({
+            login: new GitHub.Login.Installation({
+              appId: Number(APP_ID),
+              key,
+              installationId,
+              repositories: [where.repo],
+              permissions: { contents: "write", workflows: "write" },
+            }),
+            settings,
+          }).pipe(Layer.provide(FetchHttpClient.layer));
         const grantValues = { lasts: Schema.decodeUnknownSync(CodeHostSettings.Lasts)("1 hour"), wider: true };
         const secrets: Array<string> = [];
         // Set by the release, once the branch is gone: it runs after the steps, whether they passed, failed or were cut short.
@@ -326,9 +384,34 @@ describe.skipIf(MISSING)(
               const eighth = yield* commit(
                 ask(onTip, [[workflow, Uint8Array.from([...text, ...encoder.encode("# try 2665\n")])]]),
               );
-              steps.push({ label: "8 a workflow file replaced", expected: "recorded", ...outcomeOf(eighth) });
+              steps.push({ label: "8 a workflow file replaced", expected: "recorded", ...recorded(eighth) });
 
-              const now2 = Result.isSuccess(eighth) ? eighth.success : tip;
+              // 8b. The same file, changed again, with a token that also holds `workflows: write`: a commit says the App holds
+              // Workflows and GitHub opens the file with it; a refused login says the installation was never given Workflows.
+              const tip8 = Result.isSuccess(eighth) ? eighth.success : tip;
+              const eighthB = yield* GitHub.call(RepoInstallation, { params: where }).pipe(
+                Effect.flatMap((found) =>
+                  CodeHost.CommitWriter.use((writer) =>
+                    writer.write(
+                      Write.Write.commit(
+                        ask(new HostCommit.OnBranch({ branch: name, parent: tip8 }), [
+                          [workflow, Uint8Array.from([...text, ...encoder.encode("# try 2809\n")])],
+                        ]),
+                      ),
+                    ),
+                  ).pipe(
+                    Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provide(withWorkflows(found.id)))),
+                  ),
+                ),
+                Effect.result,
+              );
+              steps.push({
+                label: "8b the workflow file with workflows: write",
+                expected: "recorded",
+                ...recorded(eighthB),
+              });
+
+              const now2 = Result.isSuccess(eighthB) ? eighthB.success : tip8;
 
               // 9. A person moves the branch back to main, by force: the lease refuses the next write.
               yield* GitHub.call(

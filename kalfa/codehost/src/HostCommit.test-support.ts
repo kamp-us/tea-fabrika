@@ -51,10 +51,11 @@ export interface Seed {
   readonly repositories: ReadonlyArray<SeedRepository>;
 }
 
-/** How the next commit writes fail: the host is down, it says no, or it does not answer clearly and the write applies or not. */
+/** How the next commit writes fail: the host is down, it says no, it answers what cannot be read, or it does not answer clearly and the write applies or not. */
 export type Trouble =
   | Errors.HostUnavailable
   | Errors.HostRefused
+  | Errors.HostUnreadable
   | { readonly _tag: "Unclear"; readonly applies: boolean };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -223,7 +224,7 @@ export interface CommitWorld {
     readonly pathInTheWay: ReadonlyArray<Ask & { readonly path: Path; readonly other: Path }>;
     readonly twoRules: ReadonlyArray<Ask & { readonly fails: string }>;
   };
-  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused>;
+  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>;
   readonly unclear: ReadonlyArray<boolean>;
 }
 
@@ -509,7 +510,7 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
         { label: "(s) the empty edit on a stale branch", ask: ask(on(branches.back, c1), []), fails: "NoChange" },
       ],
     },
-    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({})],
+    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({}), new Errors.HostUnreadable({})],
     unclear: [true, false],
   };
 };
@@ -702,7 +703,12 @@ export const reachedCommits = (world: CommitWorld): string => {
         asks.twoRules.some((each) => each.fails === fails),
       ),
     ],
-    ["t", ["HostUnavailable", "HostRefused"].every((tag) => world.troubles.some((each) => each._tag === tag))],
+    [
+      "t",
+      ["HostUnavailable", "HostRefused", "HostUnreadable"].every((tag) =>
+        world.troubles.some((each) => each._tag === tag),
+      ),
+    ],
     ["u", world.unclear.includes(true) && world.unclear.includes(false)],
     [
       "w",
@@ -790,7 +796,10 @@ export interface Calls {
 
 /** An adapter's commit function that answers `answer` every time, and keeps each ask it was handed. */
 export const countingCommits =
-  (answer: Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>, calls: Calls): Adapter<"commit"> =>
+  (
+    answer: Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError>,
+    calls: Calls,
+  ): Adapter<"commit"> =>
   (ask) =>
     Effect.suspend(() => {
       calls.asks.push(ask);

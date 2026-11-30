@@ -13,7 +13,8 @@
  * 4. For `OnBranch` the branch is at `parent`, else `RefMoved` (it is elsewhere, or gone). For `NewBranch` the branch does not exist, else `RefMoved`, and no branch is in its way, else `RefInTheWay`.
  * 5. One new commit with the one parent `parent`, those files and the message byte for byte; the branch points at it, and the write answers its id.
  *
- * A failure in steps 1 to 4 changes nothing.
+ * A failure in steps 1 to 4 changes nothing. A host may also fail `HostUnavailable`, `HostRefused` or `HostUnreadable`, each changing
+ * nothing, or `WriteMayHaveApplied`.
  */
 import type { NoChange } from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";

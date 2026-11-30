@@ -6,6 +6,7 @@ import type { IdReused, RemoteLedger } from "@kalfa/ledger";
 import { Effect, type Layer } from "effect";
 import type * as Errors from "./Errors.ts";
 import * as SecretsLedger from "./LedgerSlots.ts";
+import type * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import type * as Recorder from "./Recorder.ts";
 import type * as Secrets from "./Secrets.ts";
@@ -62,4 +63,17 @@ const ledgerTypes = (use: Secrets.Use, sign: ReturnType<Secrets.Use["sign"]>) =>
 it("L12 type: the ledger slots need exactly the RemoteLedger, the keeping slots nothing until connect, a fetch and a sign may be refused and the public keys may not, and a refusal is caught by its reason", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(ledgerTypes).toBeFunction();
+});
+
+// L16. Plant: make `store` optional (`store?:`); put it last.
+const keepTypes = () => {
+  // A kept key comes with the store it came from, second, and never without it.
+  expectTypeOf<Parameters<PublicKeys.PublicKeys["Service"]["keep"]>>().toEqualTypeOf<
+    [typeof Name.SecretName.Type, typeof Name.StoreId.Type, typeof PublicKeys.PublicKey.Type]
+  >();
+};
+
+it("L16 type: keep takes the name, the store the key came from, and the key, in that order, and the store is required", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(keepTypes).toBeFunction();
 });

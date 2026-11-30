@@ -1,7 +1,7 @@
 // The values and generators the laws of `@kalfa/codehost/github` share: GitHub's own JSON for a change request, a fake GitHub
 // that answers from a cell of held change requests (the subject the shared suite runs on), a recorder of the requests the layer
-// sends, the generators (A) to (I) of the plan, and for comments a fake that holds change requests, issues and comments (the subject the comment
-// suite runs on) and the client failures (e1) to (e9) and (g) at each step of a comment. Text, numbers, branches and commit ids come from the core's `scene`, so each
+// sends, the generators (A) to (I) of the plan, and for comments the routes, a plain fake and the client failures (e1) to (e9) and (g) at each
+// step of a comment. The comment suite's subject is in `CommentSubject.test-support.ts`. Text, numbers, branches and commit ids come from the core's `scene`, so each
 // run is new data.
 //
 // The fake routes below are declared here, with GitHub's own route text, and not imported from the entry point: a law reads
@@ -13,10 +13,8 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Arbitrary, Context, DateTime, Duration, Effect, Hash, Layer, Match, Option, Ref, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { between, changeId, scene, withMost, type World, worldFrom } from "../CodeHost.test-support.ts";
+import { between, changeId, scene, type World, worldFrom } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
-import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
-import * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
 import type * as Read from "../Read.ts";
@@ -52,11 +50,11 @@ export const raw = (
   reply: () => ({ status, headers: { ...JSON_HEADERS, ...headers }, body }),
 });
 
-const POLL = Duration.seconds(30);
+export const POLL = Duration.seconds(30);
 
 // The fake waits out a rate limit by default, as the live client does; these classes test a limit the client gave up on, so it
 // fails at once.
-const NEVER_WAIT = { longestWait: "0 seconds" } as const;
+export const NEVER_WAIT = { longestWait: "0 seconds" } as const;
 
 /** A `GitHub` service that fails every request with this error, as a live client or a rate limit does. */
 const failing = (error: GitHub.GitHubError | GitHub.RateLimited): Layer.Layer<GitHub.GitHub> =>
@@ -97,7 +95,7 @@ const otherCase = (text: string): string =>
 const MERGED_AT = "2026-11-29T10:00:00Z";
 
 /** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path. */
-const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
+export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
   const own = { id: repositoryId(changeRequest.id.repository), full_name: otherCase(changeRequest.id.repository) };
   const fork = changeRequest.source.repository !== changeRequest.id.repository;
   const merged = changeRequest._tag === "Merged";
@@ -138,7 +136,7 @@ interface Held {
 /** The cell the subject's fake GitHub answers from, and its controls. */
 class Hosted extends Context.Service<Hosted, Ref.Ref<Held>>()("@kalfa/codehost/github/test/Hosted") {}
 
-const asked = (request: GitHub.Request): string => `${request.params["owner"]}/${request.params["repo"]}`;
+export const asked = (request: GitHub.Request): string => `${request.params["owner"]}/${request.params["repo"]}`;
 
 const inState = (state: GitHub.QueryValue | undefined, changeRequest: ChangeRequest.ChangeRequest): boolean =>
   state === "open"
@@ -750,13 +748,8 @@ export const PostAComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{iss
   success: Schema.Struct({ id: Schema.Int }),
 });
 
-const Posted = Schema.Struct({ body: Schema.String });
-
-/** GitHub's own ids of comments start far past 2^32, as they do today. */
-const FIRST_COMMENT = 7_300_000_000;
-
 /** GitHub's JSON of a pull request read as an issue: its number, and the `pull_request` key that says it is one. */
-const pullAsIssue = (repository: string, number: number) => ({
+export const pullAsIssue = (repository: string, number: number) => ({
   number,
   title: "a pull request",
   pull_request: {
@@ -766,118 +759,6 @@ const pullAsIssue = (repository: string, number: number) => ({
     patch_url: `https://github.com/${repository}/pull/${number}.patch`,
   },
 });
-
-// ---------------------------------------------------------------------------------------------------------
-// The comment subject: a fake GitHub over a cell of change requests, issues and comments
-// ---------------------------------------------------------------------------------------------------------
-
-interface Commented {
-  readonly seed: CodeHostTest.CommentSeed;
-  readonly comments: ReadonlyArray<CodeHostTest.HeldComment>;
-  readonly trouble: Option.Option<CodeHostTest.Trouble>;
-}
-
-/** The cell the comment subject's fake GitHub answers from and posts into. */
-class Commenting extends Context.Service<Commenting, Ref.Ref<Commented>>()("@kalfa/codehost/github/test/Commenting") {}
-
-/** The answer GitHub gives one request, from what the cell holds now, and the cell after it: only a post that lands changes it. */
-type Response = readonly [ReadonlyArray<GitHubTest.Answer>, Commented];
-
-const respond = (now: Commented, request: GitHub.Request): Response => {
-  const repository = asked(request);
-  const number = Number(request.params["pull_number"] ?? request.params["issue_number"]);
-  const pull = now.seed.changeRequests.find((each) => each.id.repository === repository && each.id.number === number);
-  const issue = now.seed.issues.find((each) => each.repository === repository && each.number === number);
-  const notFound = (op: GitHub.AnyRoute) => [GitHubTest.refuse(op, { status: 404, message: "Not Found" })];
-
-  switch (request.route) {
-    case OnePull.route:
-      return [pull === undefined ? notFound(OnePull) : [GitHubTest.answer(OnePull, () => toPull(pull))], now];
-    case OneIssue.route:
-      return [
-        pull !== undefined
-          ? [GitHubTest.answer(OneIssue, () => pullAsIssue(repository, number))]
-          : issue !== undefined
-            ? [GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" }))]
-            : notFound(OneIssue),
-        now,
-      ];
-    case PostAComment.route: {
-      // GitHub's one number list: the number is a pull request's or an issue's, and the comment lands on that one.
-      const on: Option.Option<Comment.Target> =
-        pull !== undefined
-          ? Option.some(onChangeRequest(pull.id.repository, number))
-          : issue !== undefined
-            ? Option.some(onIssue(issue.repository, number))
-            : Option.none();
-
-      if (Option.isNone(on)) {
-        return [notFound(PostAComment), now];
-      }
-
-      const serial = FIRST_COMMENT + now.comments.length + 1;
-      const id = Schema.decodeUnknownSync(Comment.CommentId)(serial);
-      const text = Schema.decodeUnknownSync(Posted)(request.body).body;
-      const held: Commented = { ...now, comments: [...now.comments, { id, on: on.value, text }] };
-      const kind = pull === undefined ? "issues" : "pull";
-      const posted = () => ({
-        id: serial,
-        html_url: `https://github.com/${repository}/${kind}/${number}#issuecomment-${id}`,
-        body: text,
-      });
-
-      return Option.match(now.trouble, {
-        onNone: (): Response => [[GitHubTest.answer(PostAComment, posted, { status: 201 })], held],
-        onSome: (trouble) =>
-          Match.valueTags(trouble, {
-            HostUnavailable: (): Response => [
-              [raw(PostAComment.route, 429, JSON.stringify({ message: "Too many requests" }))],
-              now,
-            ],
-            HostRefused: (): Response => [
-              [GitHubTest.refuse(PostAComment, { status: 403, message: "Resource not accessible by integration" })],
-              now,
-            ],
-            // GitHub answers 502 though the comment may be up: it is, exactly when the trouble says it applies.
-            Unclear: ({ applies }): Response => [[raw(PostAComment.route, 502, "")], applies ? held : now],
-          }),
-      });
-    }
-    default:
-      return [[], now];
-  }
-};
-
-/** A `GitHub` service that answers each request from the comment cell, through `GitHubTest.layer`. */
-const fromComments: Layer.Layer<GitHub.GitHub, never, Commenting> = Layer.effect(
-  GitHub.GitHub,
-  Commenting.use((cell) =>
-    Effect.succeed(
-      GitHub.GitHub.of({
-        send: (request) =>
-          Effect.flatMap(
-            Ref.modify(cell, (now) => respond(now, request)),
-            (answers) =>
-              GitHub.GitHub.use((fake) => fake.send(request)).pipe(
-                Effect.provide(GitHubTest.layer(answers, NEVER_WAIT)),
-              ),
-          ),
-        poll: POLL,
-      }),
-    ),
-  ),
-);
-
-/** The comment suite's subject: the layer under test over a fake GitHub that holds these change requests and issues. */
-export const commentSubject: CodeHostTest.CommentSubject<Commenting> = {
-  host: (seed) =>
-    CodeHostGitHub.layer(withMost(1000)).pipe(
-      Layer.provide(fromComments),
-      Layer.provideMerge(Layer.effect(Commenting, Ref.make<Commented>({ seed, comments: [], trouble: Option.none() }))),
-    ),
-  comments: Commenting.use((cell) => Effect.map(Ref.get(cell), (now) => now.comments)),
-  trouble: (trouble) => Commenting.use((cell) => Ref.update(cell, (now) => ({ ...now, trouble }))),
-};
 
 // ---------------------------------------------------------------------------------------------------------
 // Comments over a plain fake, and the failures at each step
