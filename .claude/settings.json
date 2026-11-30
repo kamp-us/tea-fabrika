@@ -11,7 +11,6 @@
       "Bash(CI=true pnpm exec vitest:*)",
       "Bash(pnpm lint:*)",
       "Bash(pnpm typecheck:*)",
-      "Bash(node .agents/skills/mutation/scripts/survivors.ts:*)",
       "mcp__claude-code-remote__create_session",
       "mcp__claude-code-remote__list_events",
       "mcp__claude-code-remote__send_later",

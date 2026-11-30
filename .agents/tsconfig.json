@@ -49,41 +49,9 @@
   "include": ["raw.d.ts", "skills/**/*.ts"],
   "exclude": [
     // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
-    // TS7006 x3, TS2307 x2
-    "skills/mutation/scripts/depth.arbitrary.ts",
-    // TS2322
-    "skills/mutation/scripts/depth.ts",
-    // TS2345
-    "skills/mutation/scripts/gatecache.test.ts",
-    // schemaNumber
-    "skills/mutation/scripts/outside.setup.test.ts",
-    // TS2460
-    "skills/mutation/scripts/outside.setup.ts",
-    // TS7053
-    "skills/mutation/scripts/outside.test.ts",
-    // preferTypedSchemaDecoder x2
-    "skills/mutation/scripts/recheck.ts",
-    // TS2379 x3, TS2353
-    "skills/mutation/scripts/run.test.ts",
-    // TS2345 x4, TS18046 x2, TS2322 x2, TS2769, TS2532
-    "skills/mutation/scripts/sample.test.ts",
-    // preferTypedSchemaDecoder x3
-    "skills/mutation/scripts/sample.ts",
-    // TS2741
-    "skills/mutation/scripts/survivors.scope.test.ts",
     // TS2769 x6
     "skills/plan/scripts/plancheck.draft.test.ts",
     // TS2769 x2
-    "skills/plan/scripts/plancheck.test.ts",
-    //
-    // Clean itself, but imports a file above. tsc checks an excluded file once a root file imports it, and reports its
-    // errors at that file's own path, so the importer has to be left out too.
-    // Delete its line once the file it names is fixed.
-    // imports depth.ts
-    "skills/mutation/scripts/depth.config.ts",
-    // imports depth.ts
-    "skills/mutation/scripts/depth.test.ts",
-    // imports recheck.ts
-    "skills/mutation/scripts/recheck.test.ts"
+    "skills/plan/scripts/plancheck.test.ts"
   ]
 }

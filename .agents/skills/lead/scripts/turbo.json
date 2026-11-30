@@ -5,7 +5,6 @@
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/.agents/skills/mutation/scripts/**",
         "$TURBO_ROOT$/.agents/skills/plan/scripts/exam.py",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/pnpm-lock.yaml",
@@ -15,10 +14,6 @@
         "$TURBO_ROOT$/exam-paths.json",
         "$TURBO_ROOT$/.oxlintrc.json",
         "$TURBO_ROOT$/packages/pipeline/package.json",
-        "$TURBO_ROOT$/.github/workflows/mutation.yaml",
-        "$TURBO_ROOT$/.github/workflows/mutation-heartbeat.yaml",
-        "$TURBO_ROOT$/.github/ci/mutation-runs.mjs",
-        "$TURBO_ROOT$/.github/ci/plants.ts",
         "$TURBO_ROOT$/apps/fabrika/src/launch.ts"
       ]
     }
