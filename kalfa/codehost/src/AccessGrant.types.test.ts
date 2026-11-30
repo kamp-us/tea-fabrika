@@ -60,6 +60,9 @@ type Members<V, Path extends string, D, K> = K extends keyof V ? PathsBelow<V[K]
  */
 type ProofKeyPaths<M> = Members<M, "", 4, keyof M>;
 
+/** A type that must be `never`: when it is not, the compiler's error prints it, so a red line names each path it found. */
+type MustBeNever<T extends never> = T;
+
 /** A reader of an ask's proof key, the shape `readProof` has. */
 type Reader = <I>(ask: AccessGrant.Ask<I>) => Context.Key<I, AccessGrant.Proof>;
 
@@ -85,6 +88,12 @@ declare class MethodFixture {
   leak<I>(ask: AccessGrant.Ask<I>): { readonly key: Context.Key<I, AccessGrant.Proof> };
 }
 
+/** A function with two call signatures, the reader first: a return read by `infer` sees only the last one. */
+interface Overloaded {
+  <I>(ask: AccessGrant.Ask<I>): Context.Key<I, AccessGrant.Proof>;
+  (asked: AccessGrant.Actions): AccessGrant.Actions;
+}
+
 /** One place for each way to hang a reader, so the walk is seen to find each, and only those. */
 interface Fixtures {
   readonly f: Reader;
@@ -98,9 +107,15 @@ interface Fixtures {
   readonly i: typeof MethodFixture;
   readonly g: { get key(): Context.Key<StandInProof, AccessGrant.Proof> };
   readonly y: { readonly [leak]: Reader };
+  readonly ov: Overloaded;
+  readonly n: { readonly deep: Overloaded };
+  readonly k: { readonly 0: Reader };
 }
 
-/** What must not count: `any`, a key with an `any` or `never` service, a key whose service is no proof, and what yielding a key gives. */
+/**
+ * What must not count: `any`, a key with an `any` or `never` service, a key whose service is no proof, what yielding a key gives, and a function
+ * from an ask that returns `any`, `never` or a key with a `never` service.
+ */
 interface LookAlikes {
   readonly a: any;
   readonly sa: Context.Key<unknown, any>;
@@ -108,6 +123,9 @@ interface LookAlikes {
   readonly w: typeof AccessGrant.AccessGrants;
   readonly x: typeof NoObject;
   readonly r: Effect.Effect<AccessGrant.Proof, never, StandInProof>;
+  readonly fa: (ask: AccessGrant.Ask<StandInProof>) => any;
+  readonly fn: (ask: AccessGrant.Ask<StandInProof>) => never;
+  readonly fk: (ask: AccessGrant.Ask<StandInProof>) => Context.Key<StandInProof, never>;
 }
 
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
@@ -116,7 +134,8 @@ interface LookAlikes {
 // file; drop or rename any export. Each of these turns the module's walk red with its path: hang the reader as a static on `AccessGrant`, `Given`,
 // `Asked` or `AccessGrants`, as a static getter, under a symbol key, or in an object static; put it on `object` as a property; give `AccessGrant` a
 // method that returns the key, or the key wrapped in an object; add a static that wraps it, or one that takes `Ask<unknown>`; retype `exactly` into a
-// reader. Break the walk (no function branch, no symbol keys, no `any` or `never` guard) and the fixtures' line goes red.
+// reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static. Break the walk (no function branch, no
+// reader read by assignability, no symbol or number keys, no `any` or `never` guard) and the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -191,9 +210,12 @@ const grantTypes = (
     | ".i.prototype.leak().key"
     | ".g.key"
     | ".y.[symbol]()"
+    | ".ov()"
+    | ".n.deep()"
+    | ".k.0()"
   >();
-  expectTypeOf<ProofKeyPaths<LookAlikes>>().toEqualTypeOf<never>();
-  expectTypeOf<ProofKeyPaths<typeof AccessGrant>>().toEqualTypeOf<never>();
+  expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
+  expectTypeOf<MustBeNever<ProofKeyPaths<typeof AccessGrant>>>().toEqualTypeOf<never>();
 
   // The failures of a grant: a refusal and the three host failures, no list's TooMany and no write's WriteMayHaveApplied.
   expectTypeOf<Errors.GrantError>().toEqualTypeOf<
