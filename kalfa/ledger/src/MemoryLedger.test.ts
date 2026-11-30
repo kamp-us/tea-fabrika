@@ -31,11 +31,11 @@ LedgerTest.suite("memory", memory, { runs: 200, timeout: 60_000 });
 // scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws.
 LedgerTest.transactions("memory", memory, { runs: 200, timeout: 60_000 });
 
-LedgerTest.spans("memory", memory, { runs: 100, timeout: 60_000 });
+LedgerTest.spans("memory", memory, { runs: 200, timeout: 60_000 });
 
-LedgerTest.waits("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.waits("memory", memory, { runs: 300, timeout: 60_000 });
 
-LedgerTest.streams("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.streams("memory", memory, { runs: 300, timeout: 60_000 });
 
 /** Settings as a caller from JavaScript may write them: a limit of any value. */
 interface CastSettings {
