@@ -1,19 +1,22 @@
-// D1 and D2, the Ledger's calls: what `append` and `read` take and answer, and how their options may be written. They are checked by the compiler
+// D1, D2 and D7, the Ledger's calls: what `append`, `read`, `wait` and `streams` take and answer, what the RemoteLedger has, and how their options may be written. They are checked by the compiler
 // (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake the plan names, and it must stay a compile error.
 // The helpers hold the laws' lines and take their values as parameters, so no value is declared out of thin air, and each `it` only names its helper,
 // so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import type { Array as Arr, Effect, Option, Result, Stream } from "effect";
+import type { Array as Arr, Effect, Layer, Option, Result, Stream } from "effect";
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
-import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, TooBig } from "./Errors.ts";
+import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, RevisionConflict, TooBig } from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
+import type * as LedgerTest from "./LedgerTest.ts";
+import type * as MemoryLedger from "./MemoryLedger.ts";
 
 type Service = Ledger.Ledger["Service"];
 
 // D1 (amended). Plant: add an overload of `append` with no id (the no-id line compiles); type the id as `string` (the plain-string line compiles); widen `read`'s error to
 // `Refusal | Failure`; leave `EmptyTypes` out of `read`'s error (the exact-type line fails); put `EmptyTypes` in `append`'s error; give `append` an error of `unknown`; add a fourth call to the service;
-// type `after` as `number` (the plain-number line compiles); type `transaction`'s answer as `Effect<A, Refusal>` (the exact-type lines fail); add `options` to `transaction` (the parameters line fails).
+// type `after` as `number` (the plain-number line compiles); type `transaction`'s answer as `Effect<A, Refusal>` (the exact-type lines fail); add `options` to `transaction` (the parameters line fails);
+// give `wait` the error `EmptyTypes | Failure`; type `wait`'s `after` as `number` (its plain-number line compiles); answer `Stream<string, never>` from `streams`; leave `wait` off the service.
 const callTypes = (
   ledger: Service,
   stream: string,
@@ -54,8 +57,21 @@ const callTypes = (
     Effect.Effect<Ledger.Head, Refusal | Failure>
   >();
 
-  // The service has exactly the three calls of this slice.
-  expectTypeOf<keyof Service>().toEqualTypeOf<"append" | "read" | "transaction">();
+  // A wait answers a revision or a failure, and a list gives names or a failure.
+  expectTypeOf(ledger.wait(stream, after)).toEqualTypeOf<Effect.Effect<Revision, Failure>>();
+  expectTypeOf(ledger.streams(plain)).toEqualTypeOf<Stream.Stream<string, Failure>>();
+  expectTypeOf<Parameters<Service["wait"]>>().toEqualTypeOf<[stream: string, after: Revision]>();
+  expectTypeOf<Parameters<Service["streams"]>>().toEqualTypeOf<[prefix: string]>();
+
+  // @ts-expect-error a revision to wait after is a `Revision`, never a plain number
+  const numberWait = ledger.wait(stream, count);
+  // @ts-expect-error a wait names the revision it waits past
+  const noAfter = ledger.wait(stream);
+  // @ts-expect-error a list names its prefix, the empty one for every stream
+  const noPrefix = ledger.streams();
+
+  // The service has exactly the five calls.
+  expectTypeOf<keyof Service>().toEqualTypeOf<"append" | "read" | "wait" | "streams" | "transaction">();
   expectTypeOf<Parameters<Service["transaction"]>["length"]>().toEqualTypeOf<1>();
   expectTypeOf<Parameters<Service["transaction"]>[0]>().parameters.toEqualTypeOf<[tx: Ledger.Transaction]>();
   expectTypeOf<Parameters<Service["append"]>>().toEqualTypeOf<
@@ -65,10 +81,10 @@ const callTypes = (
     [stream: string, after: Revision, options?: Ledger.ReadOptions | undefined]
   >();
 
-  return [noId, textId, swapped, numberAfter, noStream];
+  return [noId, textId, swapped, numberAfter, noStream, numberWait, noAfter, noPrefix];
 };
 
-it("D1 type: append takes a stream, an id and an entry and answers a Placed or a refusal or a failure, read answers entries or an empty-types error or a failure, transaction answers what its step returns or a refusal or a failure, and a call with no id or a plain-text id is no call", () => {
+it("D1 type: append takes a stream, an id and an entry and answers a Placed or a refusal or a failure, read answers entries or an empty-types error or a failure, wait answers a revision or a failure, streams gives names or a failure, transaction answers what its step returns or a refusal or a failure, and a call with no id, a plain-text id, a plain-number after, no after or no prefix is no call", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(callTypes).toBeFunction();
 });
@@ -213,4 +229,53 @@ const stepTypes = <B>(ledger: Service, step: Ledger.Step<B>, count: number) => {
 it("T11 type: Step<A> is the type of a transaction's step, so a helper generic in its step's answer and typed with Step hands the step to transaction and answers what the step does, and a step that answers a Promise is still refused through it", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(stepTypes).toBeFunction();
+});
+
+// D7, the RemoteLedger: the Ledger without the transaction. Plant: add `transaction` to the RemoteLedger's type (the expect-error line compiles); type its `read` error
+// as `Failure` (the same-type line fails); type `layer` as `Layer<Ledger>` (the layer line fails); type the Subject's layer as `Layer<Ledger, E>` (the Subject lines fail).
+const remoteTypes = (
+  remote: Ledger.RemoteLedger["Service"],
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  head: Revision,
+  onlyLedger: Layer.Layer<Ledger.Ledger>,
+) => {
+  type Remote = Ledger.RemoteLedger["Service"];
+
+  // Exactly the four calls a client reaches, each the same type as the Ledger's.
+  expectTypeOf<keyof Remote>().toEqualTypeOf<"append" | "read" | "wait" | "streams">();
+  expectTypeOf<Remote["append"]>().toEqualTypeOf<Service["append"]>();
+  expectTypeOf<Remote["read"]>().toEqualTypeOf<Service["read"]>();
+  expectTypeOf<Remote["wait"]>().toEqualTypeOf<Service["wait"]>();
+  expectTypeOf<Remote["streams"]>().toEqualTypeOf<Service["streams"]>();
+
+  // Its append takes the expected revision, and may answer a RevisionConflict.
+  expectTypeOf(remote.append(stream, id, entry, { expectedRevision: head })).toEqualTypeOf<
+    Effect.Effect<Placed, Refusal | Failure>
+  >();
+  expectTypeOf<RevisionConflict>().toExtend<Refusal>();
+  expectTypeOf(remote.read(stream, head)).toEqualTypeOf<Stream.Stream<Entry, EmptyTypes | Failure>>();
+
+  // @ts-expect-error a RemoteLedger has no transaction
+  const noTransaction = remote.transaction(() => 1);
+
+  // The Ledger is a RemoteLedger, and the memory ledger gives both.
+  expectTypeOf<Service>().toExtend<Remote>();
+  expectTypeOf<ReturnType<typeof MemoryLedger.layer>>().toEqualTypeOf<
+    Layer.Layer<Ledger.Ledger | Ledger.RemoteLedger>
+  >();
+
+  // A provider that gives only the Ledger is no Subject, and a Subject is a RemoteSubject.
+  // @ts-expect-error a Subject gives the RemoteLedger too
+  const onlyFull: LedgerTest.Subject<never> = { ledger: () => onlyLedger };
+
+  expectTypeOf<LedgerTest.Subject<never>>().toExtend<LedgerTest.RemoteSubject<never>>();
+
+  return [noTransaction, onlyFull];
+};
+
+it("D7 type: the RemoteLedger has exactly append, read, wait and streams with the Ledger's types and no transaction, the Ledger is one, the memory ledger gives both, a layer of the Ledger alone is no Subject, and a Subject is a RemoteSubject", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(remoteTypes).toBeFunction();
 });
