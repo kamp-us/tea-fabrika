@@ -7,6 +7,7 @@ import * as Diff from "../Diff.ts";
 import * as Ref from "../Ref.ts";
 import * as Repository from "../Repository.ts";
 import { Entry, Path, TreeId } from "../Tree.ts";
+import { latin1 } from "./bytes.ts";
 import { byBytes, OBJECT_ID } from "./object.ts";
 
 const NEWLINE = 0x0a;
@@ -266,7 +267,7 @@ const commit = (id: CommitId, body: Uint8Array): Result.Result<Commit.Commit, Re
 
     // A header that continues on the next line (a signature) starts that line with a space, and is not read.
     if (key.length > 0) {
-      const name = String.fromCharCode(...key);
+      const name = latin1(key);
 
       if (name === "tree") {
         // Git writes one `tree` line, and writes it first.
@@ -274,9 +275,9 @@ const commit = (id: CommitId, body: Uint8Array): Result.Result<Commit.Commit, Re
           return Result.fail(bad("header"));
         }
 
-        tree = String.fromCharCode(...value);
+        tree = latin1(value);
       } else if (name === "parent") {
-        parents.push(String.fromCharCode(...value));
+        parents.push(latin1(value));
       } else if (name === "author" || name === "committer") {
         if (idents.has(name)) {
           return Result.fail(bad("header"));
@@ -360,7 +361,7 @@ export const batch = (
 
     for (let start = 0; start < output.length;) {
       const end = output.indexOf(NEWLINE, start);
-      const match = end === -1 ? null : OBJECT.exec(String.fromCharCode(...output.subarray(start, end)));
+      const match = end === -1 ? null : OBJECT.exec(latin1(output.subarray(start, end)));
       const [, name, detail] = match ?? [];
 
       if (name === undefined || detail === undefined) {
@@ -539,7 +540,7 @@ export const changes = (output: Uint8Array): Result.Result<ReadonlyArray<Change>
         unreadable("git printed a path that is not UTF-8"),
       );
 
-      read.push(yield* change(String.fromCharCode(...output.subarray(start, middle)), path));
+      read.push(yield* change(latin1(output.subarray(start, middle)), path));
       start = end + 1;
     }
 
@@ -660,8 +661,7 @@ const sections = (
       const lines: Array<Printed> = [];
 
       for (let row = printed[at]; row !== undefined && startsWith(row, "@@ "); row = printed[at]) {
-        const [, oldStart, oldCount, newStart, newCount] =
-          HUNK.exec(String.fromCharCode(...row.subarray(0, HEADER_BYTES))) ?? [];
+        const [, oldStart, oldCount, newStart, newCount] = HUNK.exec(latin1(row.subarray(0, HEADER_BYTES))) ?? [];
 
         if (oldStart === undefined || newStart === undefined) {
           return yield* Result.fail(unreadable("a hunk header has an unexpected form"));
@@ -826,7 +826,7 @@ export const listing = (output: Uint8Array): Result.Result<ReadonlyArray<Listed>
       }
 
       const line = output.subarray(start, end);
-      const head = LISTED_HEAD.exec(String.fromCharCode(...line.subarray(0, HEAD_BYTES)));
+      const head = LISTED_HEAD.exec(latin1(line.subarray(0, HEAD_BYTES)));
 
       if (head === null) {
         return yield* Result.fail(unreadable("a listing entry has an unexpected head"));
