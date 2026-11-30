@@ -202,38 +202,41 @@ const isPlainAnswer = (answer: unknown): boolean => {
 /** What a step calling its own ledger dies with, the call inside and the transaction around it. */
 const CALLED_INSIDE = "a transaction's step may not call the ledger it runs in: it uses the handle it is given";
 
-/** What an admission calling its own ledger dies with, the call inside and the append around it. */
-const ADMISSION_CALLED_INSIDE = "an admission may not call the ledger it runs in: it uses the handle it is given";
-
 /**
- * Whether a step of one ledger is running, and whether that ledger was called while it ran. A plain cell, not a `Ref`: a step is plain and synchronous, so a call it
- * makes (through `Effect.runSync`) runs and comes back before the step goes on, and the cell must be read in that same moment.
+ * Whether a step or an append's admissions of one ledger are running, and how many times that ledger was called while they ran. A plain cell, not a `Ref`: a step
+ * and an admission are plain and synchronous, so a call one makes (through `Effect.runSync`) runs and comes back before it goes on, and the cell must be read in
+ * that same moment. Counting the calls lets an admission's handle say whether its own admission was the one that called.
  */
 class Gate {
-  private running: { called: boolean } | undefined = undefined;
+  private running: { calls: number } | undefined = undefined;
 
   /** Runs `body` as a step's time, and answers what it gave and whether the ledger was called meanwhile. */
   during<A>(body: () => A): { readonly answer: A; readonly called: boolean } {
-    const watch = { called: false };
+    const watch = { calls: 0 };
 
     this.running = watch;
 
     try {
-      return { answer: body(), called: watch.called };
+      return { answer: body(), called: watch.calls > 0 };
     } finally {
       this.running = undefined;
     }
   }
 
-  /** Whether a step is running now; it also marks that step as having called the ledger. */
+  /** Whether a step is running now; it also counts a call of the ledger for that step. */
   entered(): boolean {
     if (this.running === undefined) {
       return false;
     }
 
-    this.running.called = true;
+    this.running.calls += 1;
 
     return true;
+  }
+
+  /** How many times the ledger was called so far while the running step ran: none when nothing runs. */
+  calls(): number {
+    return this.running?.calls ?? 0;
   }
 }
 
@@ -252,7 +255,12 @@ interface Draft {
  * A handle over a draft. Every call reads and writes `draft.state`, and works only until `close`: a call after it throws an `Error` naming the call and saying
  * why, from `closed`. Its appends keep through `keep`.
  */
-const handle = (draft: Draft, settings: Settings, keep: Keep, closed: string): Admissions.Opened => {
+const handle = (
+  draft: Draft,
+  settings: Settings,
+  keep: Keep,
+  closed: string,
+): { readonly tx: Transaction; readonly close: () => void } => {
   let open = true;
 
   const guard = (call: string) => {
@@ -348,7 +356,8 @@ type Entered = Result.Result<Answer, IdReused | RevisionConflict | AdmissionRefu
  * entry is kept after their charges. A refusal or a broken admission keeps nothing, the charges included.
  */
 const enter = (
-  held: ReadonlyArray<Admissions.Held>,
+  rules: ReadonlyArray<Admissions.Rule>,
+  gate: Gate,
   state: State,
   checked: Checks.Checked,
   now: number,
@@ -357,16 +366,22 @@ const enter = (
   const first = place(state, checked, now);
   const [decided] = first;
 
-  if (held.length === 0 || Result.isFailure(decided) || decided.success.answer === "resent") {
+  if (rules.length === 0 || Result.isFailure(decided) || decided.success.answer === "resent") {
     return first;
   }
 
   const draft: Draft = { state };
   const plain: Keep = (current, each) => place(current, each, now);
 
-  const admitted = Admissions.run(held, checked, () =>
-    handle(draft, settings, plain, "its admission's admit returned"),
-  );
+  // Each admission's handle, and whether this ledger was called between its opening and the question, so the admission that called it is the one named.
+  const admitted = Admissions.run(rules, checked, () => {
+    const before = gate.calls();
+
+    return {
+      ...handle(draft, settings, plain, "its admission's admit returned"),
+      called: () => gate.calls() > before,
+    };
+  });
 
   if (Result.isFailure(admitted)) {
     return [Result.fail(admitted.failure), state];
@@ -380,7 +395,8 @@ const enter = (
  * refused or broke on one of its appends. The step is plain and synchronous, so nothing else runs while it does, and the draft belongs to this one call.
  */
 const run = <A>(
-  held: ReadonlyArray<Admissions.Held>,
+  rules: ReadonlyArray<Admissions.Rule>,
+  gate: Gate,
   current: State,
   step: Step<A>,
   now: number,
@@ -389,11 +405,23 @@ const run = <A>(
   const draft: Draft = { state: current };
   // What an admission did to one of the step's appends: once set, the transaction fails with it, whatever the step then does.
   let marked: AdmissionRefused | Admissions.Broke | undefined = undefined;
-  let opened: Admissions.Opened | undefined = undefined;
+  let opened: { readonly tx: Transaction; readonly close: () => void } | undefined = undefined;
 
-  // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect.
+  // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect. Whatever else
+  // throws out of it breaks the transaction too, so a step that catches it keeps nothing.
   const admitting: Keep = (state, checked) => {
-    const [entered, next] = enter(held, state, checked, now, settings);
+    const tried = Result.try(() => enter(rules, gate, state, checked, now, settings));
+
+    if (Result.isFailure(tried)) {
+      const defect = new Error("an append of the step broke while its admissions ran", { cause: tried.failure });
+
+      marked = new Admissions.Broke({ defect });
+      opened?.close();
+
+      throw defect;
+    }
+
+    const [entered, next] = tried.success;
 
     if (Result.isSuccess(entered)) {
       return [Result.succeed(entered.success), next];
@@ -474,7 +502,7 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
         return yield* Effect.die(new Error("settings: limits.bytes must be a whole number of 1 or more"));
       }
 
-      const held = yield* Admissions.hold(admissions ?? []);
+      const rules = yield* Admissions.hold(admissions ?? []);
       const state = yield* SubscriptionRef.make(EMPTY);
       const gate = new Gate();
 
@@ -517,17 +545,12 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
 
         const now = yield* Clock.currentTimeMillis;
 
-        // The admissions run under the gate, as a step does: one that calls this ledger breaks, and the append keeps nothing.
-        const decided = yield* SubscriptionRef.modify(state, (current): readonly [Entered, State] => {
-          const watched = gate.during(() => enter(held, current, checked.success, now, settings));
-          const [entered] = watched.answer;
-
-          if (!watched.called || (Result.isFailure(entered) && Predicate.isTagged(entered.failure, "Broke"))) {
-            return watched.answer;
-          }
-
-          return [Result.fail(new Admissions.Broke({ defect: new Error(ADMISSION_CALLED_INSIDE) })), current];
-        });
+        // The admissions run under the gate, as a step does: one that calls this ledger breaks, named by its handle, and the append keeps nothing.
+        const decided = yield* SubscriptionRef.modify(
+          state,
+          (current): readonly [Entered, State] =>
+            gate.during(() => enter(rules, gate, current, checked.success, now, settings)).answer,
+        );
 
         if (Result.isFailure(decided)) {
           const failure = decided.failure;
@@ -616,7 +639,7 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
 
         // A step that called this ledger keeps nothing, whatever it then did: the call died, and the draft may hold what it read before it.
         const ran = yield* SubscriptionRef.modify(state, (current) => {
-          const watched = gate.during(() => run(held, current, step, now, settings));
+          const watched = gate.during(() => run(rules, gate, current, step, now, settings));
 
           const [ran] = watched.answer;
 

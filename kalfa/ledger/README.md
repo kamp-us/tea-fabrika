@@ -222,12 +222,13 @@ const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
 ```
 
 - **A tag** is a plain `Context.Service<Self, LedgerAdmission.LedgerAdmission>`, keyed as a package keys its tags (`"@kalfa/<package>/<file>.<Name>"`). Its
-  service is `{ admit }`, and its layer is plain `Layer.succeed` or `Layer.effect`: there is no tag maker and no layer helper.
+  service is `{ admit }`, and its layer is plain `Layer.succeed` or `Layer.effect`: there is no tag maker and no layer helper. `admit` is called on the
+  service, so a class whose `admit` is a method reading `this` works as written.
 - **`admit(entry, tx)`** is synchronous and answers a `Result`: `Result.void` lets the entry in, and `Result.fail(reason)` refuses it. `entry` is an
   `Incoming`: the stream, id, type, body and metadata the entry will be kept with, read back from the checked text, and a new copy for each admission, so no
   admission can change what is kept or what the next one sees. It has no revision, position or arrival yet: an admission runs before the entry has a place,
   and what it appends is placed first (the plan's doubt D1, `.kalfa/quests/kalfa-ledger-2085-PLAN.md`).
-- **The list is the layer's second parameter**, `layer(settings, [A, B])`, a `Layer<Ledger, never, A | B>`: the app gives each admission's layer, so one left
+- **The list is the layer's second parameter**, `layer(settings, [A, B])`, a `Layer<Ledger | RemoteLedger, never, A | B>`: the app gives each admission's layer, so one left
   out does not compile. The admissions run in the list's order, and the order changes only which refusal comes back. A list that holds one tag twice dies
   when the layer is built, naming the key. An empty list, or none, admits every entry and changes nothing.
 - **Every admission runs on every entry** a writer appends, plain or inside a transaction's step, whatever its metadata says. It reads its own slots as the
@@ -244,7 +245,8 @@ const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
   `IdReused`. The transaction fails with that refusal and keeps nothing, also when the step catches it: every later call of the handle throws an `Error`, and
   the step's answer is dropped (the plan's doubt D3). An admission inside a step sees the step's earlier appends.
 - **A broken admission** is a defect of its package: one that throws (a thrown refusal too, since an admission refuses by its answer), answers no `Result` of
-  text (a `Promise`, an `Effect`, `undefined`, an object shaped as one), appends to the stream it admits, or calls the ledger it runs in. The append dies
+  text (a `Promise`, an `Effect`, `undefined`, an object shaped as one, a reason that reads as text once and as something else after), appends to the
+  stream it admits, or calls the ledger it runs in, also when it catches what that call throws. The append dies
   with a defect that names the admission, and keeps nothing; inside a step, the transaction dies, also when the step catches.
 - **No span of its own.** An admission and its appends make no span. A refused append's `ledger.append` span sets `error.type` `AdmissionRefused` and
   `kalfa.ledger.admission` to the key, ends failed, and has no answer, revision or position; a refused transaction's `ledger.transaction` span sets the same

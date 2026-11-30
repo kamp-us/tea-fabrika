@@ -11,13 +11,13 @@
 import { Context, Data, Effect, Predicate, Result } from "effect";
 import { AdmissionRefused } from "../Errors.ts";
 import type { Transaction } from "../Ledger.ts";
-import type { Admit, AnyAdmission, Incoming } from "../LedgerAdmission.ts";
+import type { AnyAdmission, Incoming, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as Checks from "./checks.ts";
 
-/** One admission as a provider holds it: its name, the key of its tag, and its rule. */
-export interface Held {
+/** One admission as a provider keeps it: its name, the key of its tag, and the service its layer gave, whose `admit` is called on it, so a method keeps its `this`. */
+export interface Rule {
   readonly name: string;
-  readonly admit: Admit;
+  readonly service: LedgerAdmission;
 }
 
 /**
@@ -27,7 +27,7 @@ export interface Held {
  */
 export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
   admissions: A,
-): Effect.Effect<ReadonlyArray<Held>, never, A[number]["Identifier"]> =>
+): Effect.Effect<ReadonlyArray<Rule>, never, A[number]["Identifier"]> =>
   Effect.gen(function* () {
     const twice = admissions.map((tag) => tag.key).find((key, at, all) => all.indexOf(key) !== at);
 
@@ -37,7 +37,7 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
 
     const context = yield* Effect.context<A[number]["Identifier"]>();
 
-    return admissions.map((tag) => ({ name: tag.key, admit: Context.getUnsafe(context, tag).admit }));
+    return admissions.map((tag) => ({ name: tag.key, service: Context.getUnsafe(context, tag) }));
   });
 
 /**
@@ -60,39 +60,44 @@ export const incoming = (checked: Checks.Checked): Incoming => ({
  */
 export class Broke extends Data.TaggedClass("Broke")<{ readonly defect: Error }> {}
 
-/** A handle a provider made over its draft, and how it ends that handle. */
+/** A handle a provider made over its draft, how it ends that handle, and whether its own ledger was called while the handle was open. */
 export interface Opened {
   readonly tx: Transaction;
   readonly close: () => void;
+  readonly called: () => boolean;
 }
 
+/** What an admission's answer says: let the entry in, refuse it, or no answer at all. */
+type Verdict = "in" | AdmissionRefused | "none";
+
 /**
- * What an admission answered, read as a caller from JavaScript may have written it: let in, refused with a reason, or no answer at all. A Promise is let go
- * here, so a rejection of it is heard and does not end the process. Reading the answer may throw, from a getter or a Proxy: that answer is no answer either.
+ * What the admission `name` answered, read as a caller from JavaScript may have written it. Each part is read once, and the refusal is made from that one read,
+ * inside the same guard: a getter or a Proxy that throws, or that answers text once and something else after, is no answer. A Promise is let go here, so a
+ * rejection of it is heard and does not end the process.
  */
-const verdict = (answer: unknown): Result.Result<Result.Result<void, string>, "none"> => {
-  const read = Result.try(() => {
+const verdict = (name: string, answer: unknown): Verdict => {
+  const read = Result.try((): Verdict => {
     if (Predicate.isPromiseLike(answer)) {
       // oxlint-disable-next-line fabrika/no-promises -- edge: an admission answered a Promise past its types, and this is the only way to hear its rejection.
       answer.then(undefined, () => undefined);
 
-      return Result.fail("none" as const);
+      return "none";
     }
 
     if (!Result.isResult(answer)) {
-      return Result.fail("none" as const);
+      return "none";
     }
 
     if (Result.isSuccess(answer)) {
-      return Result.succeed(Result.void);
+      return "in";
     }
 
-    return Predicate.isString(answer.failure)
-      ? Result.succeed(Result.fail(answer.failure))
-      : Result.fail("none" as const);
+    const reason = answer.failure;
+
+    return Predicate.isString(reason) ? new AdmissionRefused({ admission: name, reason }) : "none";
   });
 
-  return Result.isSuccess(read) ? read.success : Result.fail("none");
+  return Result.isSuccess(read) ? read.success : "none";
 };
 
 /**
@@ -142,7 +147,7 @@ const guarded = (opened: Opened, admitted: string) => {
     opened.close();
   };
 
-  return { tx, close, misused: () => state.misused };
+  return { tx, close, misused: () => state.misused, called: opened.called };
 };
 
 /** The defect of an admission that broke, naming it. */
@@ -151,21 +156,25 @@ const broke = (name: string, what: string, cause?: unknown): Broke =>
 
 /**
  * Step 11: each admission in order, each with a handle `open` makes for it and closes after. The first refusal answers `AdmissionRefused` with the admission's
- * name and reason, and no later admission runs. A throw, a Promise, an Effect, any other answer that is no `Result` of text, or an append to the stream being
- * admitted answers `Broke` naming the admission. The provider keeps its draft only on success.
+ * name and reason, and no later admission runs. A throw, a Promise, an Effect, any other answer that is no `Result` of text, an append to the stream being
+ * admitted, or a call of the provider's own ledger while its handle was open answers `Broke` naming the admission. The provider keeps its draft only on success.
  *
  * @category constructors
  */
 export const run = (
-  held: ReadonlyArray<Held>,
+  rules: ReadonlyArray<Rule>,
   checked: Checks.Checked,
   open: () => Opened,
 ): Result.Result<void, AdmissionRefused | Broke> => {
-  for (const each of held) {
+  for (const each of rules) {
     const handle = guarded(open(), checked.stream);
-    const answered = Result.try(() => each.admit(incoming(checked), handle.tx));
+    const answered = Result.try(() => each.service.admit(incoming(checked), handle.tx));
 
     handle.close();
+
+    if (handle.called()) {
+      return Result.fail(broke(each.name, "called the ledger it runs in: an admission uses the handle it is given"));
+    }
 
     if (handle.misused()) {
       return Result.fail(broke(each.name, `appended to the stream it admits, ${JSON.stringify(checked.stream)}`));
@@ -177,16 +186,16 @@ export const run = (
       );
     }
 
-    const read = verdict(answered.success);
+    const read = verdict(each.name, answered.success);
 
-    if (Result.isFailure(read)) {
+    if (read === "none") {
       return Result.fail(
         broke(each.name, "answered no Result: admit is synchronous and answers Result.void or Result.fail(reason)"),
       );
     }
 
-    if (Result.isFailure(read.success)) {
-      return Result.fail(new AdmissionRefused({ admission: each.name, reason: read.success.failure }));
+    if (read !== "in") {
+      return Result.fail(read);
     }
   }
 
