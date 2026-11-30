@@ -109,19 +109,16 @@ const encodeRecord = Schema.encodeSync(RuntimeRecord);
 
 /**
  * What the store holds for a process before a save, measured in SQLite so no checkpoint text
- * leaves it: no row yet, one whole row, or an empty head with the text split across parts.
+ * leaves it: no row yet, or a checkpoint of this many UTF-8 bytes, whole or split.
  */
 const Stored = Schema.TaggedUnion({
   none: {},
-  whole: { size: Schema.Int },
-  split: { size: Schema.Int, parts: Schema.Int },
+  some: { size: Schema.Int },
 });
 
 const decodeSize = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int }));
 
-const decodeSplit = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int, parts: Schema.Int }));
-
-/** The old checkpoint's UTF-8 size and shape. `octet_length` reads a row's size without its text. */
+/** The old checkpoint's UTF-8 size. `octet_length` reads a row's size without its text. */
 const measure = (sql: Sql, process: string): typeof Stored.Type => {
   const [head] = sql.exec("SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?", process);
 
@@ -132,52 +129,27 @@ const measure = (sql: Sql, process: string): typeof Stored.Type => {
   const { size } = decodeSize(head);
 
   // An empty head names a checkpoint split across rows; a whole checkpoint is JSON, never empty.
-  return size > 0
-    ? Stored.cases.whole.make({ size })
-    : Stored.cases.split.make(
-        decodeSplit(
+  return Stored.cases.some.make(
+    size > 0
+      ? { size }
+      : decodeSize(
           sql.exec(
-            "SELECT count(*) AS parts, coalesce(sum(octet_length(checkpoint)), 0) AS size FROM process_checkpoint_parts WHERE process=?",
+            "SELECT coalesce(sum(octet_length(checkpoint)), 0) AS size FROM process_checkpoint_parts WHERE process=?",
             process,
           )[0],
         ),
-      );
+  );
 };
 
-/**
- * Whether the new parts are the stored text. Equal text has equal size and, at the store's fixed
- * width, the same parts, so content is compared only then, inside SQLite, one part at a time. A
- * build that changed the width would split the same text differently: its first save is charged
- * one write where the text did not change, and the byte difference stays exact.
- */
-const unchanged = (
-  sql: Sql,
-  process: string,
-  stored: typeof Stored.Type,
-  parts: ReadonlyArray<string>,
-  size: number,
-): boolean =>
-  Stored.match(stored, {
-    none: () => false,
-    whole: (old) =>
-      old.size === size &&
-      parts.length === 1 &&
-      sql.exec("SELECT 1 AS same FROM process_state WHERE process=? AND checkpoint=?", process, parts[0] ?? "")
-        .length === 1,
-    split: (old) =>
-      old.size === size &&
-      old.parts === parts.length &&
-      Arr.every(
-        parts,
-        (text, part) =>
-          sql.exec(
-            "SELECT 1 AS same FROM process_checkpoint_parts WHERE process=? AND part=? AND checkpoint=?",
-            process,
-            part,
-            text,
-          ).length === 1,
-      ),
-  });
+// Each write skips itself inside SQLite when the stored text is the same, and answers one row per row
+// it wrote, so no checkpoint text comes back to be compared.
+const WRITE_HEAD =
+  "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
+
+const WRITE_PART =
+  "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?) ON CONFLICT (process, part) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
+
+const DROP_PARTS = "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
 
 type ProcessStorage = {
   /** The same store for another process id, over the same SQL and ledger. */
@@ -421,41 +393,31 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
                 const isRecovery = account !== undefined && recovering(sql);
 
                 // Only an account reads anything, and then sizes, not text: without one, a save only writes.
-                if (account !== undefined) {
-                  const stored = measure(sql, options.process);
+                // The byte charge needs the old size, so it is read before the rows change.
+                const charged = account === undefined ? undefined : { account, stored: measure(sql, options.process) };
+                const split = parts.length > 1;
+                const written =
+                  sql.exec(WRITE_HEAD, options.process, split ? "" : text).length +
+                  (split
+                    ? Arr.reduce(
+                        parts,
+                        0,
+                        (count, checkpoint, part) =>
+                          count + sql.exec(WRITE_PART, options.process, part, checkpoint).length,
+                      )
+                    : 0) +
+                  // A whole checkpoint keeps no parts; a split one keeps exactly its own.
+                  sql.exec(DROP_PARTS, options.process, split ? parts.length : 0).length;
+
+                if (charged !== undefined) {
                   const size = bytes(text);
-                  const old = Stored.match(stored, {
-                    none: () => 0,
-                    whole: (row) => row.size,
-                    split: (row) => row.size,
+                  const [old, key] = Stored.match(charged.stored, {
+                    // The first save also stores the process's key.
+                    none: () => [0, bytes(options.process)],
+                    some: (row) => [row.size, 0],
                   });
-                  // The first save also stores the process's key.
-                  const key = Stored.isAnyOf(["none"])(stored) ? bytes(options.process) : 0;
-                  account.change(
-                    "checkpoint",
-                    unchanged(sql, options.process, stored, parts, size) ? 0 : 1,
-                    size - old + key,
-                    at,
-                    isRecovery,
-                  );
-                }
-
-                sql.exec("DELETE FROM process_checkpoint_parts WHERE process=?", options.process);
-                sql.exec(
-                  "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint",
-                  options.process,
-                  parts.length > 1 ? "" : text,
-                );
-
-                if (parts.length > 1) {
-                  for (const [part, checkpoint] of parts.entries()) {
-                    sql.exec(
-                      "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?)",
-                      options.process,
-                      part,
-                      checkpoint,
-                    );
-                  }
+                  // One checkpoint write when any row changed: equal text has equal rows at the store's width.
+                  charged.account.change("checkpoint", written > 0 ? 1 : 0, size - old + key, at, isRecovery);
                 }
 
                 for (const { id, rev, pos } of placed) {
