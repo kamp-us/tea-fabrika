@@ -85,6 +85,7 @@ import {
 import { HandsInput } from "./Hands.ts";
 import { HandsTasks } from "./HandsTasks.ts";
 import { crashWord, fromFailure } from "./internal/exitReason.ts";
+import { handOver, Turn } from "./internal/handoff.ts";
 import { handsDelivery, Replied } from "./internal/handsDelivery.ts";
 import { type Failure, type Phase, Policy, type Receipt, Work } from "./internal/recovery.ts";
 import { firstPast, found, type Found, otherWriter } from "./internal/resend.ts";
@@ -220,9 +221,6 @@ const Dispatched = Schema.Union([
 type Dispatched = typeof Dispatched.Type;
 
 const decodeDispatched = Schema.decodeUnknownResult(Schema.Array(Dispatched));
-
-/** The turn a crash may cut: an input stepped and about to be appended. */
-const Turn = Schema.TaggedUnion({ prepared: { id: Schema.NonEmptyString } });
 
 /** The runtime's own events and lifecycle events a program may never write, even if declared. */
 const RESERVED = new Set<string>([
@@ -1077,30 +1075,8 @@ export class ProgramRunner extends Context.Service<
               case "checkpointing": {
                 const previous = yield* rootStore.select(j.after);
                 const next = yield* rootStore.select(j.process);
-                const checkpoint = yield* previous.load;
 
-                if (j.origin._tag === "manual" && checkpoint !== null) {
-                  // Keep the accepted turn in the index without carrying its rejected model.
-                  const prepared = Schema.decodeUnknownOption(Turn)(checkpoint.turn);
-
-                  if (Option.isSome(prepared) && (yield* previous.placedByAny(prepared.value.id)) === null) {
-                    const accepted = yield* Stream.runHead(
-                      mailbox
-                        .read(s.name, checkpoint.saved.after)
-                        .pipe(Stream.filter((letter) => letter.id === prepared.value.id)),
-                    );
-
-                    if (Option.isSome(accepted)) {
-                      const { id, rev, pos } = accepted.value;
-                      yield* previous.save(checkpoint, [{ id, rev, pos }]);
-                    }
-                  }
-                } else if (j.origin._tag === "crash" && (yield* next.load) === null) {
-                  // The turn is the acceptance marker until its letter is indexed.
-                  if (checkpoint !== null) {
-                    yield* next.save({ ...checkpoint, cmds: [] });
-                  }
-                }
+                yield* handOver(j.origin, previous, next, (after) => mailbox.read(s.name, after));
 
                 yield* fault("after_checkpoint");
                 const status = yield* p.status(s.name);
@@ -1621,13 +1597,15 @@ export class ProgramRunner extends Context.Service<
           }
 
           const letters = yield* Stream.runCollect(mailbox.read(process.name, state.after));
-          const saved = yield* store.load;
 
           if (letters.length === 0 && options.dirty !== true) {
             // SAFETY: with no letter read and nothing dirty there is nothing to fold, and this empty
             // literal holds no element, so naming its element type Dispatched cannot be wrong.
             return { state, fresh: [] as ReadonlyArray<Dispatched>, mine: Option.none<History>() };
           }
+
+          // Read only for a fold: an empty call leaves the checkpoint unread.
+          const saved = yield* store.load;
 
           if (saved === null) {
             yield* store.save(checkpoint(state, null));

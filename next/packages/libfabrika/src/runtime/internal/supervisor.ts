@@ -58,7 +58,7 @@ const Origin = Schema.TaggedUnion({
   manual: { request: RestartRequest },
 });
 
-type Origin = typeof Origin.Type;
+export type Origin = typeof Origin.Type;
 
 const StartTiming = Schema.TaggedUnion({ immediate: {}, scheduled: { until: Millis } });
 

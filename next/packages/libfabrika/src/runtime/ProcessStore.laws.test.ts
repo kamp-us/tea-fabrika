@@ -464,7 +464,7 @@ const takeWritten = (raw: Sql): ReadonlyArray<string> => {
   return Arr.sort(rows, Order.String);
 };
 
-type Law = "L1" | "L2" | "L3" | "T2997 L1" | "T2997 L2" | "T2997 L3";
+type Law = "L1" | "L2" | "L3" | "T2997 L1" | "T2997 L2" | "T2997 L3" | "T2996 L2";
 
 const logsRows = (law: Law) => law.startsWith("T2997");
 
@@ -531,6 +531,20 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
       }
 
       expect(yield* charged.load, `load after ${label}`).toEqual(checkpointOf(pad));
+    }
+
+    if (law === "T2996 L2") {
+      // Every process saved so far, the one just saved among them, and one never saved.
+      for (const name of [...pads.keys(), `${PID}_never`]) {
+        const store = yield* free.select(name);
+        answers.length = 0;
+        const exists = yield* store.exists;
+        const strings = Arr.flatMap(answers, ({ rows }) =>
+          Arr.filter(Arr.flatMap(rows, Object.values), (value) => typeof value === "string"),
+        );
+        expect(strings, `strings exists read for ${name} after ${label}`).toEqual([]);
+        expect(exists, `exists for ${name} after ${label}`).toBe((yield* store.load) !== null);
+      }
     }
 
     if (logsRows(law)) {
@@ -687,4 +701,11 @@ it.effect("scenario: T2906 L2 and L3, two processes with the same split text", (
     yield* checkSteps(sharedSplit, "L2");
     yield* checkSteps(sharedSplit, "L3");
   }),
+);
+
+it.effect.prop(
+  "T2996 L2: exists answers exactly whether load finds a checkpoint, for every process, and no row it reads holds a string",
+  { steps: Steps2997 },
+  ({ steps }) => checkSteps(steps, "T2996 L2"),
+  sizeOptions,
 );

@@ -238,7 +238,7 @@
     { "files": ["next/packages/libfabrika/src/runtime/RunnerHandsTest.ts"], "rules": { "max-lines": ["error", 1285] } },
     {
       "files": ["next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts"],
-      "rules": { "max-lines": ["error", 2423] }
+      "rules": { "max-lines": ["error", 2483] }
     },
     { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
     { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
