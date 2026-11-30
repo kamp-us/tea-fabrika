@@ -40,7 +40,9 @@ export const APP_ROUTES: ReadonlyArray<string> = [APP_ROUTE, INSTALLATION_ROUTE,
 export const HOST = [
   "good",
   "installation-404",
+  "installation-401",
   "token-422",
+  "token-403",
   "token-5xx",
   "narrower",
   "wider",
@@ -50,15 +52,23 @@ export const HOST = [
 
 export type Host = (typeof HOST)[number];
 
-/** The record's reason for each failing answer. */
-export const REASON: { readonly [H in Exclude<Host, "good">]: string } = {
-  "installation-404": "host_refused",
-  "token-422": "host_refused",
-  "token-5xx": "host_unavailable",
-  narrower: "narrower",
-  wider: "wider",
-  "other-repository": "repositories",
-  "letter-case": "host_refused",
+/**
+ * Why the record says each failing answer gave no grant: its reason, and for a refusal by the host, which of codehost's `HostRefused`
+ * reasons it was. A 404 on a read is `missing`, a 401 is `login`, any other 4xx is `denied`, and a repository in another letter case is
+ * `letter_case`.
+ */
+export const WHY: {
+  readonly [H in Exclude<Host, "good">]: { readonly reason: string; readonly refused?: string };
+} = {
+  "installation-404": { reason: "host_refused", refused: "missing" },
+  "installation-401": { reason: "host_refused", refused: "login" },
+  "token-422": { reason: "host_refused", refused: "denied" },
+  "token-403": { reason: "host_refused", refused: "denied" },
+  "token-5xx": { reason: "host_unavailable" },
+  narrower: { reason: "narrower" },
+  wider: { reason: "wider" },
+  "other-repository": { reason: "repositories" },
+  "letter-case": { reason: "host_refused", refused: "letter_case" },
 };
 
 /**
@@ -90,13 +100,19 @@ export const answers = (options: {
     reply: () =>
       options.host === "installation-404"
         ? json({ message: "Not Found" }, 404)
-        : json({ id: 7, app_slug: "fabrikalfa" }),
+        : options.host === "installation-401"
+          ? json({ message: "A JSON web token could not be decoded" }, 401)
+          : json({ id: 7, app_slug: "fabrikalfa" }),
   },
   {
     route: TOKEN_ROUTE,
     reply: (asked) => {
       if (options.host === "token-422") {
         return json({ message: "The permissions requested are not granted to this installation." }, 422);
+      }
+
+      if (options.host === "token-403") {
+        return json({ message: "Resource not accessible by integration" }, 403);
       }
 
       if (options.host === "token-5xx") {

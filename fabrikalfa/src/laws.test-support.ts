@@ -309,7 +309,7 @@ export {
   HOST,
   type Host,
   INSTALLATION_ROUTE,
-  REASON,
+  WHY,
   REVOKE_ROUTE,
   REVOKED,
   TOKEN_ROUTE,

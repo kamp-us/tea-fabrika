@@ -1,12 +1,12 @@
 // The law of fabrikalfa's records: every kind goes onto the ledger and comes back the same, and none can hold a secret's field.
 import { expect, it } from "@effect/vitest";
-import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
+import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
 import { RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
 import * as Law from "./laws.test-support.ts";
-import { GrantFailed, keep, type Record, RecordJson, STREAM } from "./Record.ts";
+import { keep, type Record, RecordJson, STREAM } from "./Record.ts";
 
 /** The names no record's encoding may hold, at any depth. */
 const SECRET_KEYS = ["secret", "token", "key", "jwt"];
@@ -38,7 +38,20 @@ const common = Arbitrary.all({
     id: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1e9 }))),
     name: Law.askerName,
   }),
-  reason: Law.pick(GrantFailed.fields.reason.literals),
+  // Every reason a GrantFailed may give, a host refusal once for each of codehost's own reasons.
+  why: Law.pick([
+    ...[
+      "repositories",
+      "narrower",
+      "wider",
+      "expired",
+      "host_unavailable",
+      "host_unreadable",
+      "key_missing",
+      "login",
+    ].map((reason) => ({ reason })),
+    ...Errors.HostRefused.fields.reason.literals.map((refused) => ({ reason: "host_refused", refused })),
+  ]),
   result: Law.pick(["allowed", "refused"] as const),
   subject: Law.askerName,
 });
@@ -72,7 +85,7 @@ const kinds = common.pipe(
           expires: fields.at,
         },
       },
-      { _tag: "GrantFailed", ...fields, for: wanted, reason: drawn.reason },
+      { _tag: "GrantFailed", ...fields, for: wanted, why: drawn.why },
     ].map((encoded) => decode(encoded));
   }),
 );

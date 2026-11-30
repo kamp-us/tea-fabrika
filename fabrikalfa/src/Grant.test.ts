@@ -227,9 +227,9 @@ it.effect.prop(
   runs(20, 100),
 );
 
-// Plants: keep nothing on a failure; map every failure to `host_refused`; skip the revoke of a refused token.
+// Plants: keep nothing on a failure; map every failure to `host_refused`; skip the revoke of a refused token; keep one refusal reason for all.
 it.effect.prop(
-  "G4: a host that refuses, fails or answers another grant than asked gives one GrantFailed with its reason, after the decisions, and a token it gave is revoked with that token; 502",
+  "G4: a host that refuses, fails or answers another grant than asked gives one GrantFailed with its reason, and for a host refusal codehost's own reason, after the decisions, and a token it gave is revoked with that token; 502",
   { drawn: draw, host: Law.pick(Law.HOST.filter((host) => host !== "good")) },
   ({ drawn, host }) =>
     Effect.gen(function* () {
@@ -244,7 +244,8 @@ it.effect.prop(
         "Decided",
         "GrantFailed",
       ]);
-      expect(last?._tag === "GrantFailed" && last.reason).toBe(Law.REASON[host]);
+      // Which refusal it was is kept, as codehost's own word, and only for a refusal by the host.
+      expect(last?._tag === "GrantFailed" && last.why).toEqual(Law.WHY[host]);
 
       // A token nobody will hold is ended at once, with that token and never a JWT; a host that gave none is sent no revoke.
       const revokes = run.seen.filter((seen) => seen.route === Law.REVOKE_ROUTE);
@@ -385,7 +386,7 @@ it.effect.prop(
 
       expect(missing.status, missing.body).toBe(503);
       expect(missing.records.map((record) => record._tag)).toEqual(tags);
-      expect(missing.records.at(-1)).toMatchObject({ reason: "key_missing" });
+      expect(missing.records.at(-1)).toMatchObject({ why: { reason: "key_missing" } });
       expect(missing.seen).toEqual([]);
 
       const bad = Law.unsignable(Law.keyAt(drawn.key).pkcs8, broken);
@@ -393,7 +394,7 @@ it.effect.prop(
 
       expect(login.status, login.body).toBe(502);
       expect(login.records.map((record) => record._tag)).toEqual(tags);
-      expect(login.records.at(-1)).toMatchObject({ reason: "login" });
+      expect(login.records.at(-1)).toMatchObject({ why: { reason: "login" } });
       expect(leaks(login, Law.windows(Law.pemBody(bad)))).toEqual([]);
     }),
   runs(10, 50),
