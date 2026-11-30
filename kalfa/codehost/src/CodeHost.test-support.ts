@@ -535,6 +535,9 @@ export const pathRefused = (p: string): ReadonlyArray<readonly [label: string, t
   ["DEL", `a${p}\u007F/b`],
   ["a lone high surrogate", `a${p}\uD800/b`],
   ["a lone low surrogate", `a${p}/b\uDC00`],
+  ["a colon", `a${p}:x/b`],
+  ["a hash", `a${p}#x/b`],
+  ["U+FEFF", `a${p}\uFEFF/b`],
 ];
 
 /** Every character of a Unicode class, read off the standard's own property: the classes below are in the Basic Multilingual Plane. */
@@ -549,10 +552,24 @@ export const CONTROLS = charactersMatching(/^\p{Cc}$/u);
 /** The whole of the White_Space property: the space, the tab and the other line breaks, U+0085, U+00A0, U+2028, U+2029, U+3000 and the rest. */
 export const WHITE_SPACE = charactersMatching(/^\p{White_Space}$/u);
 
+/**
+ * Every character a Permissions reference id refuses, written as Permissions' own law writes it: each code unit a regular expression's `\s` matches
+ * under the `u` flag (U+FEFF among them), then `#` and `:`.
+ */
+export const REFERENCE_REFUSED: ReadonlyArray<string> = [...charactersMatching(/^\s$/u), "#", ":"];
+
+/** A Permissions reference id, as Permissions' rule writes it: not empty, and no `\s` character, `#` or `:`. */
+export const REFERENCE_ID = /^[^\s#:]+$/u;
+
 /** The line breaks past ASCII, which Cc or White_Space alone could each miss. */
 const LINE_BREAKS = ["\u0085", "\u2028", "\u2029"] as const;
 
-export const WHOLE_CLASSES = ["a Unicode Cc character", "a White_Space character", "a line break past ASCII"] as const;
+export const WHOLE_CLASSES = [
+  "a Unicode Cc character",
+  "a White_Space character",
+  "a line break past ASCII",
+  "a character a Permissions reference id refuses",
+] as const;
 
 /** Where in a path a character of a whole class stands. */
 export const placement: Arbitrary.Arbitrary<"inside" | "start" | "end"> = pick(["inside", "start", "end"]);
@@ -567,6 +584,7 @@ const wholeClasses: ReadonlyArray<readonly [label: string, members: ReadonlyArra
   [WHOLE_CLASSES[0], CONTROLS],
   [WHOLE_CLASSES[1], WHITE_SPACE],
   [WHOLE_CLASSES[2], LINE_BREAKS],
+  [WHOLE_CLASSES[3], REFERENCE_REFUSED],
 ];
 
 /** Every member of every whole class, each put in a path at a drawn place, with the class it belongs to. */

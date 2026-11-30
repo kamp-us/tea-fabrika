@@ -3,7 +3,20 @@
 // expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
 // the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Duration, Effect, Equal, Exit, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  DateTime,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   answerOf,
@@ -617,4 +630,32 @@ it.prop(
     }
   },
   RUNS,
+);
+
+// V10. Plant: `Actions` back to the filter (lengths 5 to 8 red, and Asked and Given a SampleError while the path has no pattern); the link with no
+// `ordered` transform (unordered draws refused, lengths 5 to 8 red); drop the pattern from `RepositoryPath` (Asked and Given a SampleError).
+it.effect(
+  "V10 drawn actions and records: Actions draws its own values, each one it accepts, reaching every length 1 to 8 and every action, and Asked and Given each draw values their own Schema accepts",
+  () =>
+    Effect.gen(function* () {
+      const drawn = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Actions), { count: 500, seed: SEED });
+      const isActions = Schema.is(AccessGrant.Actions);
+
+      for (const actions of drawn) {
+        expect(isActions(actions), `${JSON.stringify(actions)}: Actions accepts what it draws`).toBe(true);
+      }
+
+      expect(new Set(drawn.map((actions) => actions.length)), "every length 1 to 8").toEqual(
+        new Set([1, 2, 3, 4, 5, 6, 7, 8]),
+      );
+      expect(new Set(drawn.flat()), "every action").toEqual(new Set(AccessGrant.ACTIONS));
+
+      const asked = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Asked), { count: 200, seed: SEED });
+      const given = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Given), { count: 200, seed: SEED });
+
+      expect(asked.length, "Asked: every draw").toBe(200);
+      expect(given.length, "Given: every draw").toBe(200);
+      expect(asked.every(Schema.is(AccessGrant.Asked)), "Asked accepts what it draws").toBe(true);
+      expect(given.every(Schema.is(AccessGrant.Given)), "Given accepts what it draws").toBe(true);
+    }),
 );
