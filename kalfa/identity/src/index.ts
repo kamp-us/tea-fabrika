@@ -4,8 +4,9 @@
  *
  * **Details**
  *
- * `Project.created`, `project.apply` and `SignIn.check` are plain calls that answer a `Result`; `apply` takes a `Kept` change, so the time an invite is
- * accepted at comes with it. `Signed.make`, `Signed.accept` and `SignIn.prove` are Effects whose error and needs are the signers'.
+ * `Project.created`, `project.apply`, `SignIn.check` and `Sheet.signer` are plain calls that answer a `Result`; `apply` takes a `Kept` change, so the time
+ * an invite is accepted at comes with it. `Signed.make`, `Signed.accept` and `SignIn.prove` are Effects whose error and needs are the signers'. `Sheet.make`
+ * is the one call that draws random bytes: a human's recovery sheet, its words and its key.
  * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
  * every log passes.
  */
@@ -42,6 +43,12 @@ export {
    * @category refusals
    */
   UnknownKey,
+  /**
+   * Typed words that are no sheet: not 12 words, a word off the list, or a checksum that fails. No word is in it.
+   *
+   * @category refusals
+   */
+  WordsRefused,
 } from "./Errors.ts";
 
 export {
@@ -167,6 +174,13 @@ export {
    */
   Sender,
 } from "./Sender.ts";
+
+/**
+ * The recovery sheet: its label, `make` for a new sheet's words and key, and `signer` for the signer typed words give.
+ *
+ * @category models
+ */
+export * as Sheet from "./Sheet.ts";
 
 /**
  * Sign-in: the challenge, the proof a client makes with `prove`, and the pure `check` that finds its sender.
