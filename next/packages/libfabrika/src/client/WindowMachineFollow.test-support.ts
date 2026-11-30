@@ -12,6 +12,12 @@ import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { ExitReason } from "../processes/ExitReason.ts";
 import { clientInbox, Down, inSignalSpace, NoProc, Recipient, signalId } from "../processes/Process.ts";
+import {
+  CRASH_WORDS,
+  type DownBody,
+  type RestartedBody,
+  restartReason,
+} from "../processes/RestartReason.test-support.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
   type Answer,
@@ -108,28 +114,6 @@ type Follow = World & {
   /** Each ended brain life's exit, by pid. */
   exits: Map<string, ExitReason>;
 };
-
-/** The supervisor's word for a restart: a person's `restart`, or the crash's own phase (its `crashReason`). */
-type RestartReason = "restart" | Extract<ExitReason, { readonly _tag: "crashed" }>["phase"];
-
-/** A brain `restarted` fact's body, so `place` can write no reason but a `RestartReason`. */
-type RestartedBody = {
-  readonly process: string;
-  readonly after: string;
-  readonly name: string;
-  readonly reason: RestartReason;
-  readonly build: string;
-};
-
-const restartReason = (exit: ExitReason, asked: boolean): RestartReason =>
-  asked
-    ? "restart"
-    : ExitReason.match(exit, {
-        normal: (): RestartReason => "restart",
-        shutdown: (): RestartReason => "restart",
-        kill: (): RestartReason => "restart",
-        crashed: ({ phase }) => phase,
-      });
 
 const followChoice = fc.record({
   move: fc.nat(),
@@ -305,7 +289,12 @@ const brainStep = (w: Follow, c: FollowChoice) => {
           _tag: "down",
           by: BRAIN_BY,
           id: JSON.stringify(["down", pid, w.rev]),
-          body: { process: pid, reason: "too_many", crashes: 1, until: 0 },
+          body: {
+            process: pid,
+            reason: CRASH_WORDS[c.ms % CRASH_WORDS.length]!,
+            crashes: 1,
+            until: 0,
+          } satisfies DownBody,
         })),
       ),
     );
