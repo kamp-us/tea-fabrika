@@ -510,7 +510,11 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
         { label: "(s) the empty edit on a stale branch", ask: ask(on(branches.back, c1), []), fails: "NoChange" },
       ],
     },
-    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({}), new Errors.HostUnreadable({})],
+    troubles: [
+      new Errors.HostUnavailable({}),
+      new Errors.HostRefused({ reason: "denied" }),
+      new Errors.HostUnreadable({}),
+    ],
     unclear: [true, false],
   };
 };

@@ -2,7 +2,7 @@
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
   "globalDependencies": ["tsconfig.base.json", ".oxfmtrc.json"],
-  "globalEnv": ["FABRIKA_TEST_DEPTH"],
+  "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
   "globalPassThroughEnv": ["CI", "VITEST_MAX_WORKERS", "PNPM_CONFIG_CONCURRENCY_GROUPS"],
   "tasks": {
     "transit": { "dependsOn": ["^transit"] },

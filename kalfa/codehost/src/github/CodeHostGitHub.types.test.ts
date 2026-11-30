@@ -4,6 +4,7 @@ import type { CommitId } from "@kalfa/git/CommitId";
 // commit, a comment and a grant over them have, and a ref move that cannot be forced. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a
 // mistake the plan names, and it must stay a compile error. The helper holds the law's lines, and its `it` only names it.
 import * as GitHub from "@kalfa/github";
+import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, type Layer, type Option } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
@@ -14,8 +15,9 @@ import type * as HostCommit from "../HostCommit.ts";
 import * as Read from "../Read.ts";
 import type * as Settings from "../Settings.ts";
 import * as Write from "../Write.ts";
+import type { PullJson } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
-import { UpdateRef } from "./Routes.ts";
+import { GetPull, ListPulls, UpdateRef } from "./Routes.ts";
 
 /** A stand-in for the app's proof key. */
 class Proof extends Context.Service<Proof, AccessGrant.Proof>()("@kalfa/codehost/github/test/TypesProof") {}
@@ -97,4 +99,20 @@ const layerTypes = (
 it("H9 type: the layer is a Layer of CodeHost, the commit writer and the comment writer that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a commit over it with HostCommit.Failure, HostUnreadable and WriteError, a comment over it with HostUnreadable and WriteError, a ref move with force true does not compile, and a bare number for most does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(layerTypes).toBeFunction();
+});
+
+// P1. Plant: add a key GitHub's description lacks to `PullJson`, such as `nodeId` (both fake lines fail).
+type Described = Omit<PullJson, "user" | "head"> & {
+  readonly user: NonNullable<PullJson["user"]>;
+  readonly head: Omit<PullJson["head"], "repo"> & { readonly repo: NonNullable<PullJson["head"]["repo"]> };
+};
+
+const pullFixtures = (pull: Described) => [
+  GitHubTest.answer(GetPull, () => pull),
+  GitHubTest.pages(ListPulls, [[pull]]),
+];
+
+it("P1 type: the pull JSON the fakes send, less its nulls for a gone fork and author, is an exact fake of the one-pull and the list route, so a field GitHub's description lacks does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(pullFixtures).toBeFunction();
 });

@@ -3,16 +3,7 @@
 // brain serves every embedded window file from the one copied brain.mjs.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -91,7 +82,7 @@ describe("P16 real browser from a copied one-file build", () => {
           })
           .map((v) => Arr.join(v, "")),
         async (text) => {
-          const home = mkdtempSync("/tmp/fh."),
+          const home = await Effect.runPromise(SuiteRoot.provided.pipe(Effect.flatMap((root) => root.folder("fh.")))),
             oldHome = process.env.FABRIKA_HOME;
 
           process.env.FABRIKA_HOME = home;
@@ -167,10 +158,12 @@ describe("P16 real browser from a copied one-file build", () => {
             );
 
             const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x!;
-            const { localInstance } = await import("../src/local-instance.ts");
             const { localState } = await import("alchemy/State/LocalState");
+            const root = await Effect.runPromise(SuiteRoot.provided);
 
-            const instance = await Effect.runPromise(
+            // Through the suite root, which notes its workerd so main Vitest's sweep ends it if this
+            // worker is killed.
+            const { instance } = await Effect.runPromise(
               RecordWireTest.startupFixture({
                 home,
                 name: "p16-browser",
@@ -179,7 +172,7 @@ describe("P16 real browser from a copied one-file build", () => {
                 window: null,
                 port,
               }).pipe(
-                Effect.flatMap((fixture) => localInstance({ ...built, brain: join(alone, "brain.mjs") }, fixture)),
+                Effect.flatMap((fixture) => root.instance({ ...built, brain: join(alone, "brain.mjs") }, fixture)),
                 Effect.provideService(Scope.Scope, scope),
                 Effect.provide(
                   localState().pipe(
@@ -426,10 +419,9 @@ const servedCounter = Effect.gen(function* () {
   // (finalizers run in reverse).
   const { port } = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
   const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x!;
-  const { localInstance } = yield* Effect.promise(() => import("../src/local-instance.ts"));
   const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
 
-  const instance = yield* owned(
+  const { instance } = yield* owned(
     "server",
     RecordWireTest.startupFixture({
       home,
@@ -439,14 +431,15 @@ const servedCounter = Effect.gen(function* () {
       window: null,
       port,
     }).pipe(
-      Effect.flatMap((fixture) => localInstance(built, fixture)),
+      Effect.flatMap((fixture) => root.instance(built, fixture)),
       Effect.provide(
         localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
       ),
     ),
-    // localInstance registers its own release on this scope; the instance's port is what must close.
+    // The instance registers its own release on this scope; its port and its workerd are what must end.
+    // The workerd is noted in the suite root, so main Vitest's sweep ends it if this worker is killed.
     () => Effect.void,
-    (s) => ({ port: Number(new URL(s.url).port) }),
+    (s) => ({ port: Number(new URL(s.instance.url).port), pid: s.workerd()[0] }),
   );
 
   // Headless always: the fixture opens no visible window.

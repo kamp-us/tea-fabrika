@@ -11,7 +11,9 @@ import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } fro
 import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
+  accountTexts,
   byNumber,
+  failureWord,
   hostErrors,
   modelList,
   plain,
@@ -141,7 +143,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
   describe(`${name}: the shared laws of a code host adapter`, () => {
     // Plant: answer by number alone (f); answer by repository alone (g); lose `mergedAs` in the held value (c); give a fork's source the target's
-    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b).
+    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b); `/github` fails a gone fork or author (e2, l2), or reads a
+    // gone fork as the asked repository (e2).
     it.effect.prop(
       "C1 one read: each held change request of every class is read back equal to what was held, and an id not held gives none, never an error",
       { drawn: scene },
@@ -280,7 +283,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
       run,
     );
 
-    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q).
+    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q); `matches` takes a gone repository as any (q2).
     it.effect.prop(
       "C4 filters: a list read gives exactly the held change requests the filter passes, ordered by number",
       { drawn: scene },
@@ -504,8 +507,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             ...world.held.flatMap((each) => [
               ...forms(each.title),
               ...forms(each.description),
-              ...forms(each.author.name),
-              String(each.author.id),
+              ...accountTexts(each.author),
             ]),
             world.marker,
             world.scene.other,
@@ -1068,8 +1070,8 @@ const commentOn = (on: Comment.Target, text: Comment.Text) =>
 
 type CommentAnswer = Result.Result<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
 
-/** What a comment gave, as a law compares it: the word for a comment, or the tag of its failure. */
-const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : answer.failure._tag);
+/** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
+const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure));
 
 export const comments = <R>(name: string, subject: CommentSubject<R>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
@@ -1181,20 +1183,14 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
     );
 
     // Plant: `/github` skips the check ((w) red); `/memory` looks a number up in every repository ((m) red); `Unclear` hides the rule's failure
-    // ((y) red).
+    // ((y) red); `/memory` gives `missing` for every target it does not hold ((w) red); `/github` drops the read after the pulls route's 404.
     it.effect.prop(
-      "W3 a target that is not there: a target not held as its kind in its repository fails HostRefused and posts nothing anywhere, under no trouble and under an unclear one that applies",
+      "W3 a target that is not there: a target not held as its kind in its repository fails HostRefused, kind for one held as the other kind and missing for one not held, and posts nothing anywhere, under no trouble and under an unclear one that applies",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = commentWorld(drawn);
           expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
-
-          const [text] = world.texts;
-
-          if (text === undefined) {
-            return yield* Effect.die("the world holds texts");
-          }
 
           for (const trouble of [Option.none<Trouble>(), Option.some<Trouble>({ _tag: "Unclear", applies: true })]) {
             const seen = yield* onHost(
@@ -1204,7 +1200,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
                 const answers = [];
 
                 for (const target of world.unheld) {
-                  answers.push({ target, answer: yield* commentOn(target.on, text.text) });
+                  answers.push({ target, answer: yield* commentOn(target.on, world.line) });
                 }
 
                 return { answers, held: yield* subject.comments };
@@ -1214,7 +1210,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
             const under = Option.isSome(trouble) ? "under an unclear trouble" : "under no trouble";
 
             for (const { target, answer } of seen.answers) {
-              expect(said(answer), `${target.label}, ${under}: refused`).toBe("HostRefused");
+              expect(said(answer), `${target.label}, ${under}: refused`).toBe(`HostRefused ${target.refused}`);
             }
 
             expect(asked(seen.held), `${under}: nothing posted anywhere`).toEqual([]);
@@ -1225,9 +1221,9 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
       run,
     );
 
-    // Plant: `/memory` posts before it checks the trouble, or maps `HostUnreadable` to `HostRefused`.
+    // Plant: `/memory` posts before it checks the trouble, or maps `HostUnreadable` to `HostRefused`; `/github` refuses a 403 as `login`.
     it.effect.prop(
-      "W4 host failures: HostUnavailable, HostRefused and HostUnreadable set on comment writes fail a comment on (a) and (b) with that error and post nothing, and after none the same comment posts",
+      "W4 host failures: HostUnavailable, HostRefused and HostUnreadable set on comment writes fail a comment on (a) and (b) with that error, a refusal with its reason, and post nothing, and after none the same comment posts",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -1257,7 +1253,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
                 }),
               );
 
-              expect(said(seen.failing), `${label}: fails with it`).toBe(trouble._tag);
+              expect(said(seen.failing), `${label}: fails with it`).toBe(said(Result.fail(trouble)));
               expect(asked(seen.between), `${label}: nothing posted`).toEqual([]);
               expect(said(seen.again), `${label}: after none, the same comment posts`).toBe("a comment");
               expect(asked(seen.held), `${label}: and the host holds it`).toEqual([

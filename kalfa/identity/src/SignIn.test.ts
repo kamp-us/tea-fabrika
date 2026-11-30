@@ -13,6 +13,7 @@ import {
   finalFixture,
   fold,
   historyFor,
+  kept,
   type Model,
   modelAfter,
   N,
@@ -50,7 +51,7 @@ import * as SignIn from "./SignIn.ts";
 /** The project after a history, and the model it must match. */
 const afterHistory = (steps: ReturnType<typeof historyFor>["steps"], ctx: Ctx): Project =>
   steps.reduce((project, step) => {
-    const applied = project.apply(step.signed);
+    const applied = project.apply(kept(step.signed));
 
     return Result.isSuccess(applied) ? applied.success : project;
   }, startProject(ctx));
@@ -256,7 +257,7 @@ it.effect.prop(
         expect(isChallenge(body), `a change text is no challenge: ${body.slice(0, 30)}`).toBe(false);
 
         const proof = yield* SignIn.prove(ctx.project, pastSchema(body), device);
-        const landed = project.apply(new Signed.Signed({ key: device.key, body, signature: proof.signature }));
+        const landed = project.apply(kept(new Signed.Signed({ key: device.key, body, signature: proof.signature })));
 
         expect(answer(landed), `the proof's signature does not land as the change: ${body.slice(0, 30)}`).not.toBe(
           "ok",
@@ -266,7 +267,7 @@ it.effect.prop(
       // (q9): a sign-in text signed by a key of kind human that is in, as a signed change, to apply and to a Membership that holds the project.
       const q9 = signInAsChange(device, ctx.project, challenge);
 
-      expect(answer(project.apply(q9)), "(q9) apply").toBe("NotAChange");
+      expect(answer(project.apply(kept(q9))), "(q9) apply").toBe("NotAChange");
 
       const { inner, membership } = yield* serviceOver((log) => log);
 
@@ -274,11 +275,11 @@ it.effect.prop(
         yield* membership.submit(each);
       }
 
-      const kept = (yield* inner.read(Ids.Revision.make(0))).length;
+      const before = (yield* inner.read(Ids.Revision.make(0))).length;
       const error = yield* Effect.flip(membership.submit(q9));
 
       expect(error._tag === "ChangeRefused" ? error.reason : error._tag, "(q9) submit").toBe("NotAChange");
-      expect((yield* inner.read(Ids.Revision.make(0))).length, "(q9) nothing kept").toBe(kept);
+      expect((yield* inner.read(Ids.Revision.make(0))).length, "(q9) nothing kept").toBe(before);
 
       // (q6): a proof over a change text.
       const overChange = badProof(ctx, "(q6) a change text", ctx.world(N.W), device, challenge, otherChallenge);
@@ -410,7 +411,7 @@ it.effect.prop(
       let project = startProject(ctx);
 
       for (const [index, step] of steps.entries()) {
-        const applied = project.apply(step.signed);
+        const applied = project.apply(kept(step.signed));
         project = Result.isSuccess(applied) ? applied.success : project;
 
         expect([...underOut(project), ...outWithSender(project)], `step ${index} ${JSON.stringify(step.move)}`).toEqual(

@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
+import { Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
@@ -95,7 +96,7 @@ it.effect(
       const log = yield* MemoryLog.make;
 
       for (const [index, entry] of entries.slice(0, 100).entries()) {
-        yield* log.append(entry, Ids.Revision.make(index));
+        yield* log.append(new Kept({ signed: entry, keptAt: 0 }), Ids.Revision.make(index));
       }
 
       const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));

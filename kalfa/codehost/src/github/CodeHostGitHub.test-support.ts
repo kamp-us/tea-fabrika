@@ -1,7 +1,7 @@
 // The values and generators the laws of `@kalfa/codehost/github` share: GitHub's own JSON for a change request, a fake GitHub
 // that answers from a cell of held change requests (the subject the shared suite runs on), a recorder of the requests the layer
-// sends, the generators (A) to (I) of the plan, and for comments the routes, a plain fake and the client failures (e1) to (e9) and (g) at each
-// step of a comment. The comment suite's subject is in `CommentSubject.test-support.ts`. Text, numbers, branches and commit ids come from the core's `scene`, so each
+// sends, the generators (A) to (K) of the plan, and for comments the routes. A comment's plain fake and its failures at each step are in
+// `CommentSteps.test-support.ts`, and the comment suite's subject is in `CommentSubject.test-support.ts`. Text, numbers, branches and commit ids come from the core's `scene`, so each
 // run is new data.
 //
 // The fake routes below are declared here, with GitHub's own route text, and not imported from the entry point: a law reads
@@ -70,7 +70,7 @@ interface RepositoryJson {
 }
 
 /** A pull request as GitHub sends it: the fields Code hosting reads, and a few it does not, which the layer must drop. */
-interface PullJson {
+export interface PullJson {
   readonly number: number;
   readonly state: "open" | "closed";
   readonly draft?: boolean;
@@ -78,8 +78,13 @@ interface PullJson {
   readonly merge_commit_sha: string | null;
   readonly title: string;
   readonly body: string | null;
-  readonly user: { readonly id: number; readonly login: string };
-  readonly head: { readonly ref: string; readonly sha: string; readonly label: string; readonly repo: RepositoryJson };
+  readonly user: { readonly id: number; readonly login: string } | null;
+  readonly head: {
+    readonly ref: string;
+    readonly sha: string;
+    readonly label: string;
+    readonly repo: RepositoryJson | null;
+  };
   readonly base: { readonly ref: string; readonly sha: string; readonly repo: RepositoryJson };
   readonly locked: boolean;
   readonly node_id: string;
@@ -94,10 +99,37 @@ const otherCase = (text: string): string =>
 
 const MERGED_AT = "2026-11-29T10:00:00Z";
 
-/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path. */
+/** Pages of pulls: at least one, since GitHub answers an empty list with one page of `[]`. */
+type PullPages = readonly [ReadonlyArray<PullJson>, ...Array<ReadonlyArray<PullJson>>];
+
+const numbers = (page: ReadonlyArray<PullJson>) => page.map((pull) => ({ number: pull.number }));
+
+/**
+ * One pull, as JSON text. GitHub sends `head.repo: null` for a gone fork past its own description on both pull routes, and `user: null` past it
+ * on this one, where the description's user is never null; the typed fake checks the description. P1 keeps every other field exact.
+ */
+export const onePull = (pull: PullJson): GitHubTest.Answer => raw(OnePull.route, 200, JSON.stringify(pull));
+
+/**
+ * Pulls in pages, as JSON text, since a gone fork's `head.repo: null` is past the description here too; a `user: null` is within it on the list.
+ * `GitHubTest.pages` writes each page's links, and the body is that page's pulls.
+ */
+export const pullPages = (list: PullPages): GitHubTest.Answer => {
+  const [first, ...rest] = list;
+  const paged = GitHubTest.pages(ManyPulls, [numbers(first), ...rest.map(numbers)]);
+
+  return {
+    route: ManyPulls.route,
+    reply: (request) => ({
+      ...paged.reply(request),
+      body: JSON.stringify(list[Number(request.query["page"] ?? 1) - 1]),
+    }),
+  };
+};
+
+/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path, and `null` for a gone part. */
 export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
   const own = { id: repositoryId(changeRequest.id.repository), full_name: otherCase(changeRequest.id.repository) };
-  const fork = changeRequest.source.repository !== changeRequest.id.repository;
   const merged = changeRequest._tag === "Merged";
 
   return {
@@ -109,14 +141,18 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
     merge_commit_sha: changeRequest._tag === "Merged" ? changeRequest.mergedAs : changeRequest.newest,
     title: changeRequest.title,
     body: changeRequest.description === "" ? null : changeRequest.description,
-    user: { id: changeRequest.author.id, login: changeRequest.author.name },
+    user: Option.match(changeRequest.author, {
+      onNone: () => null,
+      onSome: (author) => ({ id: author.id, login: author.name }),
+    }),
     head: {
       ref: changeRequest.source.name,
       sha: changeRequest.newest,
       label: `x:${changeRequest.source.name}`,
-      repo: fork
-        ? { id: repositoryId(changeRequest.source.repository), full_name: changeRequest.source.repository }
-        : own,
+      repo: Option.match(changeRequest.source.repository, {
+        onNone: () => null,
+        onSome: (path) => (path === changeRequest.id.repository ? own : { id: repositoryId(path), full_name: path }),
+      }),
     },
     base: { ref: changeRequest.target, sha: changeRequest.newest, repo: own },
     locked: false,
@@ -184,10 +220,10 @@ const answersFor = (now: Held, request: GitHub.Request): ReadonlyArray<GitHubTes
       ? failure(OnePull.route, one)
       : found === undefined
         ? GitHubTest.refuse(OnePull, { status: 404, message: "Not Found" })
-        : GitHubTest.answer(OnePull, () => toPull(found)),
+        : onePull(toPull(found)),
     many !== undefined
       ? failure(ManyPulls.route, many)
-      : GitHubTest.pages(ManyPulls, chunked(listed.map(toPull), Number(request.query["per_page"] ?? 30))),
+      : pullPages(chunked(listed.map(toPull), Number(request.query["per_page"] ?? 30))),
   ];
 };
 
@@ -290,7 +326,7 @@ interface Written {
   readonly mergedAs: string;
   readonly title: string;
   readonly description: string;
-  readonly author: HostAccount.HostAccount;
+  readonly author: Option.Option<HostAccount.HostAccount>;
 }
 
 const written = (spec: Written): ChangeRequest.ChangeRequest => {
@@ -343,10 +379,13 @@ const CLASSES: ReadonlyArray<{
 /** The bodies of (C): GitHub's `null`, its empty text, and a text. */
 const BODIES = ["null", "empty", "text"] as const;
 
-/** The sources of (B): the repository itself, which GitHub spells in another case, and a fork's, by id. */
-const SOURCES = ["own", "fork"] as const;
+/** The sources of (B): the repository itself, which GitHub spells in another case, a fork's, by id, and a fork that is gone (B3). */
+const SOURCES = ["own", "fork", "gone"] as const;
 
-/** Every pull of (A) by (B) by (C), each with the change request written by hand for it, numbered from `from` in `repository`. */
+/** The authors of (K): an account, and one that is gone (K1). */
+const AUTHORS = ["account", "gone"] as const;
+
+/** Every pull of (A) by (B) by (C) by (K), each with the change request written by hand for it, numbered from `from` in `repository`. */
 export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
   const { repository, other } = world;
   const [one, two] = world.scene.branches;
@@ -359,57 +398,67 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
     name: `${world.marker} ${world.scene.words[0]}`,
   });
 
+  const FROM = { own: "the repository itself", fork: "a fork", gone: "a fork that is gone" } as const;
+
   return CLASSES.flatMap((each, c) =>
     SOURCES.flatMap((source, s) =>
-      BODIES.map((body, b): Case => {
-        const number = from + c * SOURCES.length * BODIES.length + s * BODIES.length + b;
-        const name = `${source === "own" ? one : two}-${number}`;
-        const text = `${world.marker} ${world.scene.words[(c + b) % 3]}\n\n${world.scene.words[(s + 1) % 3]}`;
-        const title = `${world.marker} ${world.scene.words[c % 3]} 设`;
+      BODIES.flatMap((body, b) =>
+        AUTHORS.map((by, a): Case => {
+          const number = from + ((c * SOURCES.length + s) * BODIES.length + b) * AUTHORS.length + a;
+          const name = `${source === "own" ? one : two}-${number}`;
+          const text = `${world.marker} ${world.scene.words[(c + b) % 3]}\n\n${world.scene.words[(s + 1) % 3]}`;
+          const title = `${world.marker} ${world.scene.words[c % 3]} 设`;
 
-        const spec: Written = {
-          tag: each.tag,
-          id: changeId(repository, number),
-          source: new ChangeRequest.SourceBranch({
-            repository: source === "own" ? repository : other,
-            name: branch(name),
-          }),
-          target: "main",
-          newest,
-          mergedAs,
-          title,
-          description: body === "text" ? text : "",
-          author,
-        };
-
-        return {
-          spec,
-          label: `${each.label}, from ${source === "own" ? "the repository itself" : "a fork"}, body ${body}`,
-          pull: {
-            number,
-            state: each.state,
-            ...(each.draft === undefined ? {} : { draft: each.draft }),
-            merged_at: each.merged ? MERGED_AT : null,
-            merge_commit_sha: each.sha ? mergedAs : null,
+          const spec: Written = {
+            tag: each.tag,
+            id: changeId(repository, number),
+            source: new ChangeRequest.SourceBranch({
+              repository:
+                source === "own" ? Option.some(repository) : source === "fork" ? Option.some(other) : Option.none(),
+              name: branch(name),
+            }),
+            target: "main",
+            newest,
+            mergedAs,
             title,
-            body: body === "null" ? null : body === "empty" ? "" : text,
-            user: { id: author.id, login: author.name },
-            head: { ref: name, sha: newest, label: `x:${name}`, repo: source === "own" ? own : fork },
-            base: { ref: "main", sha: newest, repo: own },
-            locked: false,
-            node_id: `PR_${number}`,
-          },
-          expected: written(spec),
-        };
-      }),
+            description: body === "text" ? text : "",
+            author: by === "account" ? Option.some(author) : Option.none(),
+          };
+
+          return {
+            spec,
+            label: `${each.label}, from ${FROM[source]}, body ${body}, by ${by === "account" ? "an account" : "a gone account"}`,
+            pull: {
+              number,
+              state: each.state,
+              ...(each.draft === undefined ? {} : { draft: each.draft }),
+              merged_at: each.merged ? MERGED_AT : null,
+              merge_commit_sha: each.sha ? mergedAs : null,
+              title,
+              body: body === "null" ? null : body === "empty" ? "" : text,
+              user: by === "account" ? { id: author.id, login: author.name } : null,
+              head: {
+                ref: name,
+                sha: newest,
+                label: `x:${name}`,
+                repo: source === "own" ? own : source === "fork" ? fork : null,
+              },
+              base: { ref: "main", sha: newest, repo: own },
+              locked: false,
+              node_id: `PR_${number}`,
+            },
+            expected: written(spec),
+          };
+        }),
+      ),
     ),
   );
 };
 
-/** The classes (A), (B) and (C) a list of cases reaches, each read off GitHub's JSON, in the plan's order. */
+/** The classes (A), (B), (C) and (K) a list of cases reaches, each read off GitHub's JSON, in the plan's order. */
 export const reachedCases = (cases: ReadonlyArray<Case>, world: World): string => {
   const pulls = cases.map((each) => each.pull);
-  const ownRepo = (pull: PullJson) => pull.head.repo.id === pull.base.repo.id;
+  const ownRepo = (pull: PullJson) => pull.head.repo !== null && pull.head.repo.id === pull.base.repo.id;
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
     ["A1", pulls.some((p) => p.state === "open" && p.draft === true)],
@@ -420,15 +469,17 @@ export const reachedCases = (cases: ReadonlyArray<Case>, world: World): string =
     ["A6", pulls.some((p) => p.state === "open" && p.merge_commit_sha !== null)],
     ["A7", pulls.some((p) => p.state === "closed" && p.merged_at !== null && p.merge_commit_sha !== null)],
     ["B1", pulls.some((p) => ownRepo(p) && p.base.repo.full_name !== world.repository)],
-    ["B2", pulls.some((p) => !ownRepo(p))],
+    ["B2", pulls.some((p) => p.head.repo !== null && !ownRepo(p))],
+    ["B3", pulls.some((p) => p.head.repo === null)],
     ["C1", pulls.some((p) => p.body === null)],
     ["C2", pulls.some((p) => p.body === "")],
+    ["K1", pulls.some((p) => p.user === null)],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
-export const REACHED_CASES = "A1 A2 A3 A4 A5 A6 A7 B1 B2 C1 C2";
+export const REACHED_CASES = "A1 A2 A3 A4 A5 A6 A7 B1 B2 B3 C1 C2 K1";
 
 /** One drawn world, from the core's scene. */
 export const worlds: Arbitrary.Arbitrary<World> = scene.pipe(Arbitrary.map(worldFrom));
@@ -471,8 +522,6 @@ export const unreadable = (
   const { [required]: _left, ...missing } = json;
 
   return [
-    { label: "a fork that is gone (head.repo null)", json: headWith("repo", null) },
-    { label: "an account that is gone (user null)", json: { ...json, user: null } },
     {
       label: "merged with no merge commit",
       json: { ...json, state: "closed", merged_at: MERGED_AT, merge_commit_sha: null },
@@ -493,7 +542,7 @@ export const unreadable = (
   ];
 };
 
-export const UNREADABLE_CLASSES = 9;
+export const UNREADABLE_CLASSES = 7;
 
 /** A drawn world, a number and the required field (D) leaves out. */
 export const unreadables = Arbitrary.all({
@@ -506,9 +555,9 @@ export const unreadables = Arbitrary.all({
 // (E): each failure of the client
 // ---------------------------------------------------------------------------------------------------------
 
-type Expected = "HostUnavailable" | "HostRefused" | "HostUnreadable";
+type Expected = "HostUnavailable" | `HostRefused ${Errors.HostRefused["reason"]}` | "HostUnreadable";
 
-/** One failure of the client, how a fake makes it on each route, and what each kind of read gives: an error's tag, or none. */
+/** One failure of the client, how a fake makes it on each route, and what each kind of read gives: an error's tag and a refusal's reason, or none. */
 interface ClientFailure {
   readonly label: string;
   readonly answers: (route: GitHub.RouteName) => Layer.Layer<GitHub.GitHub>;
@@ -527,12 +576,17 @@ const failingWith =
 
 /** Every class of (E), with GitHub's text drawn around its words. */
 export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray<ClientFailure> => {
-  const refused = (status: number, message: string | undefined): ClientFailure => ({
-    label: `ClientError ${status}${message === undefined ? " with no message" : `: ${message}`}`,
-    answers: replying(status, message === undefined ? {} : { message, documentation_url: "https://docs.github.com" }),
-    one: "HostRefused",
-    list: "HostRefused",
-  });
+  // A 401 is the login not taken, a 410 is gone, and any other 4xx is GitHub's own no.
+  const refused = (status: number, message: string | undefined): ClientFailure => {
+    const why = status === 401 ? "login" : status === 410 ? "missing" : "denied";
+
+    return {
+      label: `ClientError ${status}${message === undefined ? " with no message" : `: ${message}`}`,
+      answers: replying(status, message === undefined ? {} : { message, documentation_url: "https://docs.github.com" }),
+      one: `HostRefused ${why}`,
+      list: `HostRefused ${why}`,
+    };
+  };
   const unavailable = (label: string, answers: ClientFailure["answers"]): ClientFailure => ({
     label,
     answers,
@@ -559,7 +613,12 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
       "403, a secondary rate limit",
       replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
     ),
-    { label: "ClientError 404", answers: replying(404, { message: "Not Found" }), one: "none", list: "HostRefused" },
+    {
+      label: "ClientError 404",
+      answers: replying(404, { message: "Not Found" }),
+      one: "none",
+      list: "HostRefused missing",
+    },
     refused(410, `Gone ${word}`),
     refused(422, `Validation Failed ${word}`),
     unavailable("429", replying(429, { message: `Too many requests ${word}` })),
@@ -585,16 +644,20 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
     {
       label: "Undecodable, side input",
       answers: failingWith((route) => github(route, new GitHub.Undecodable({ side: "input", message: word }))),
-      one: "HostRefused",
-      list: "HostRefused",
+      one: "HostRefused login",
+      list: "HostRefused login",
     },
     // A login that failed when its token was asked again: an outage under it is the host unavailable, any other cause is
     // access that is missing.
     ...(
       [
-        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
-        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
+        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused login"],
+        [
+          "ClientError 401",
+          new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }),
+          "HostRefused login",
+        ],
+        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused login"],
         ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
         ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
       ] as const
@@ -704,7 +767,7 @@ export const filtersOf = (
   withSource: boolean,
 ): ReadonlyArray<ChangeRequest.Filter> => {
   const source = withSource
-    ? { source: new ChangeRequest.SourceBranch({ repository: world.repository, name: world.shared }) }
+    ? { source: new ChangeRequest.SourceBranch({ repository: Option.some(world.repository), name: world.shared }) }
     : {};
   const kinds: ReadonlyArray<ReadonlyArray<Tag> | undefined> = [
     undefined,
@@ -759,209 +822,6 @@ export const pullAsIssue = (repository: string, number: number) => ({
     patch_url: `https://github.com/${repository}/pull/${number}.patch`,
   },
 });
-
-// ---------------------------------------------------------------------------------------------------------
-// Comments over a plain fake, and the failures at each step
-// ---------------------------------------------------------------------------------------------------------
-
-/** A fake that holds every number asked, as the kind asked, and answers the post with this id and a link of the asked path. */
-export const anyTarget = (id: number): Layer.Layer<GitHub.GitHub> =>
-  GitHubTest.layer([
-    GitHubTest.answer(OnePull, ({ params }) => ({ number: Number(params["pull_number"]) })),
-    GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
-    GitHubTest.answer(PostAComment, ({ params }) => ({ id, html_url: linkOf(params, id) }), { status: 201 }),
-  ]);
-
-/** The link GitHub writes for a comment: the asked owner, repository and number. */
-export const linkOf = (params: Readonly<Record<string, string>>, id: number): string =>
-  `https://github.com/${params["owner"]}/${params["repo"]}/issues/${params["issue_number"]}#issuecomment-${id}`;
-
-/** A `GitHub` service whose answers to one route come from `failing`, and to every other from `happy`. */
-export const steppedOver = (
-  route: GitHub.RouteName,
-  failingLayer: Layer.Layer<GitHub.GitHub>,
-  happy: Layer.Layer<GitHub.GitHub>,
-): Layer.Layer<GitHub.GitHub> =>
-  Layer.effect(
-    GitHub.GitHub,
-    Effect.gen(function* () {
-      const bad = yield* GitHub.GitHub.use(Effect.succeed).pipe(Effect.provide(failingLayer));
-      const good = yield* GitHub.GitHub.use(Effect.succeed).pipe(Effect.provide(happy));
-
-      return GitHub.GitHub.of({
-        send: (request) => (request.route === route ? bad.send(request) : good.send(request)),
-        poll: good.poll,
-      });
-    }),
-  );
-
-/** What a comment gives on GitHub: a comment, or the tag of a core error. */
-type CommentOutcome = "a comment" | "HostUnavailable" | "HostRefused" | "HostUnreadable" | "WriteMayHaveApplied";
-
-/** One failure of the client, how a fake makes it on a route answered with a 2xx of `ok`, and what a comment gives when it is at the check and at the post. */
-interface StepFailure {
-  readonly label: string;
-  readonly answers: (route: GitHub.RouteName, ok: number) => Layer.Layer<GitHub.GitHub>;
-  readonly check: CommentOutcome;
-  readonly post: CommentOutcome;
-}
-
-/** (e1) to (e7) and (e9), with GitHub's text drawn around its words. */
-export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<StepFailure> => {
-  const always =
-    (
-      label: string,
-      answers: (route: GitHub.RouteName, ok: number) => Layer.Layer<GitHub.GitHub>,
-      check: CommentOutcome,
-      post: CommentOutcome,
-    ) =>
-    (): StepFailure => ({ label, answers, check, post });
-  const replying =
-    (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
-    (route: GitHub.RouteName) =>
-      GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)], NEVER_WAIT);
-  const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
-    failing(new GitHub.GitHubError({ operation: route, reason }));
-
-  return [
-    ...(["primary", "secondary"] as const).map((limit) =>
-      always(
-        `(e1) RateLimited ${limit}`,
-        (route) => failing(new GitHub.RateLimited({ operation: route, until, limit })),
-        "HostUnavailable",
-        "HostUnavailable",
-      )(),
-    ),
-    always("(e2) 429", replying(429, { message: `Too many ${word}` }), "HostUnavailable", "HostUnavailable")(),
-    always(
-      "(e2) 403, a primary rate limit",
-      replying(
-        403,
-        { message: `API rate limit exceeded for installation ID ${word}.` },
-        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
-      ),
-      "HostUnavailable",
-      "HostUnavailable",
-    )(),
-    // The client reads a limit from GitHub's headers, never its text: the primary limit's words alone are a 403 like any other.
-    always(
-      "(e3) ClientError 403, the primary limit's text and no header",
-      replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
-      "HostRefused",
-      "HostRefused",
-    )(),
-    always(
-      "(e2) 403, a secondary rate limit",
-      replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
-      "HostUnavailable",
-      "HostUnavailable",
-    )(),
-    ...[
-      [403, `Resource not accessible by integration ${word}`],
-      [404, "Not Found"],
-      [410, `Gone ${word}`],
-      [422, `Validation Failed ${word}`],
-    ].map(([status, message]) =>
-      always(
-        `(e3) ClientError ${status}`,
-        replying(Number(status), { message: String(message) }),
-        "HostRefused",
-        "HostRefused",
-      )(),
-    ),
-    ...[500, 502, 503].map((status) =>
-      always(`(e4) ServerError ${status}`, replying(status, {}), "HostUnavailable", "WriteMayHaveApplied")(),
-    ),
-    always(
-      "(e5) Unavailable, may have applied",
-      throwing(new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) })),
-      "HostUnavailable",
-      "WriteMayHaveApplied",
-    )(),
-    always(
-      "(e5) Unavailable, never left",
-      throwing(new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error(word) })),
-      "HostUnavailable",
-      "HostUnavailable",
-    )(),
-    always(
-      "(e6) Undecodable input",
-      throwing(new GitHub.Undecodable({ side: "input", message: word })),
-      "HostRefused",
-      "HostRefused",
-    )(),
-    // (e9) A login that failed when its token was asked again, before the request went out: nothing was posted, so the
-    // check and the post give the read's error, an outage under it unavailable and any other cause refused.
-    ...(
-      [
-        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
-        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
-        ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
-        ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
-      ] as const
-    ).map(([name, cause, expected]) =>
-      always(
-        `(e9) LoginFailed, ${name}`,
-        throwing(new GitHub.LoginFailed({ login: "installation", cause })),
-        expected,
-        expected,
-      )(),
-    ),
-    always(
-      "(e7) Undecodable answer, a body that is no JSON",
-      (route, ok) => GitHubTest.layer([raw(route, ok, `{ ${word}`)]),
-      "HostUnreadable",
-      "WriteMayHaveApplied",
-    )(),
-    always(
-      "(e7) Undecodable answer, a status the client does not read",
-      (route) => GitHubTest.layer([raw(route, 302, "")]),
-      "HostUnreadable",
-      "WriteMayHaveApplied",
-    )(),
-    always(
-      "(e7) Undecodable answer, from the service",
-      throwing(new GitHub.Undecodable({ side: "answer", message: word })),
-      "HostUnreadable",
-      "WriteMayHaveApplied",
-    )(),
-  ];
-};
-
-export const STEP_FAILURE_CLASSES = 24;
-
-/** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
-export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
-  ["(e8) a 201 with no id", { html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
-  ["(e8) a 201 with the id 0", { id: 0, html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
-  ["(e8) a 201 with an http link", { id, html_url: `http://github.com/o/r/issues/1#issuecomment-${id}` }],
-];
-
-/** (g) and its kin: a 2xx at the check that is not about the target asked. Each is refused, and nothing is posted. */
-export const wrongChecks = (
-  number: number,
-): ReadonlyArray<{
-  readonly label: string;
-  readonly kind: "issue" | "change request";
-  readonly answer: GitHubTest.Answer;
-}> => [
-  {
-    label: "(g) an issue answer of another number, a transfer",
-    kind: "issue",
-    answer: GitHubTest.answer(OneIssue, () => ({ number: number + 1 })),
-  },
-  {
-    label: "(g) a pull answer of another number",
-    kind: "change request",
-    answer: GitHubTest.answer(OnePull, () => ({ number: number + 1 })),
-  },
-  {
-    label: "(w) an issue answer that is a pull request",
-    kind: "issue",
-    answer: GitHubTest.answer(OneIssue, () => pullAsIssue("o/r", number)),
-  },
-];
 
 /** Every failure the client gives a call, built for this route, each holding the word in GitHub's own text or its cause. */
 export const clientErrors = (

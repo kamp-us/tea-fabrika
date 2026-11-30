@@ -11,8 +11,9 @@ import * as MemoryHost from "../MemoryHost.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { type Recorded, recordingComments } from "../Write.test-support.ts";
 import type * as Write from "../Write.ts";
-import { anyTarget, PostAComment, sent } from "./CodeHostGitHub.test-support.ts";
+import { PostAComment, sent } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { anyTarget } from "./CommentSteps.test-support.ts";
 import { gitData, recordingCommits, seededData, type GitData } from "./GitData.test-support.ts";
 import { grantOf } from "./Grants.test-support.ts";
 

@@ -5,6 +5,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { Effect, Option, Result } from "effect";
 import { Base64Url } from "effect/encoding";
 import * as Change from "./Change.ts";
+import { holdings, throws } from "./Frozen.test-support.ts";
 import {
   agentFor,
   agentsFor,
@@ -13,35 +14,37 @@ import {
   contextFor,
   created,
   createdSigned,
-  fixedScene,
   finalFixture,
+  fixedScene,
   fold,
-  FORMS,
   formed,
+  FORMS,
   GRANT_KINDS,
   granted,
   type GrantKind,
-  revoked,
   historyFor,
   judge,
-  keysHeld,
+  kept,
   keysFor,
+  keysHeld,
   livesIn,
   misnamed,
+  type Model,
   modelAfter,
   modelCreated,
+  type Move,
   N,
+  revoked,
   type Scene,
   sceneTexture,
   signedMove,
   signText,
   startProject,
   succeeded,
-  type Model,
-  type Move,
 } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
-import { Origin, State } from "./Key.ts";
+import { inviteFixture } from "./Invite.test-support.ts";
+import { Join, Origin, State } from "./Key.ts";
 import { between, bytes, looseOnlySignature, NON_CANONICAL, notAPoint, SEED, utf8 } from "./Keys.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
@@ -97,7 +100,7 @@ it.effect.prop(
 
       expect(project.id, "the project's id").toBe(ctx.project);
       expect(project.humans, "one human, from created").toEqual([
-        { id: ctx.human, origin: Origin.cases.created.make({}) },
+        { id: ctx.human, joins: [Join.cases.created.make({})] },
       ]);
       expect(keysHeld(project), "the device and the sheet, in and from created").toEqual(keysFor(ctx, modelCreated));
       expect(
@@ -299,7 +302,7 @@ it.effect.prop(
       const before = keysHeld(project);
 
       for (const each of probes) {
-        expect(answer(project.apply(each.signed)), `${each.cls} ${each.note}`).toBe(each.reason);
+        expect(answer(project.apply(kept(each.signed))), `${each.cls} ${each.note}`).toBe(each.reason);
       }
 
       expect(keysHeld(project), "refusals changed nothing").toEqual(before);
@@ -322,10 +325,10 @@ it.effect.prop(
       );
 
       expect(
-        answer(other.apply(signedMove(ctx, { _: "other", signer: N.D, target: 300 }))),
+        answer(other.apply(kept(signedMove(ctx, { _: "other", signer: N.D, target: 300 })))),
         "(j) the grant is valid in the project it names",
       ).toBe("ok");
-      expect(answer(project.apply(grantBy(N.D))), "and a plain grant by a human key is taken").toBe("ok");
+      expect(answer(project.apply(kept(grantBy(N.D)))), "and a plain grant by a human key is taken").toBe("ok");
     }),
   { arbitrary: { runs: 60, seed: SEED } },
 );
@@ -347,12 +350,14 @@ it("A2.1 vector: a grant signed by a human key that is in, whose R is the identi
       ed25519.verify(signature, utf8(body), Ids.publicKey(device.key), { zip215: true }),
       "a loose check takes it",
     ).toBe(true);
-    expect(answer(project.apply(new Signed.Signed({ key: device.key, body, signature }))), "the project does not").toBe(
-      "BadSignature",
-    );
-    expect(answer(project.apply(signText(body, device))), "and takes the same grant signed as RFC 8032 signs").toBe(
-      "ok",
-    );
+    expect(
+      answer(project.apply(kept(new Signed.Signed({ key: device.key, body, signature })))),
+      "the project does not",
+    ).toBe("BadSignature");
+    expect(
+      answer(project.apply(kept(signText(body, device)))),
+      "and takes the same grant signed as RFC 8032 signs",
+    ).toBe("ok");
   }
 });
 
@@ -368,7 +373,7 @@ it.effect.prop(
       for (const signer of [N.D, N.L]) {
         for (const [index, kind] of GRANT_KINDS.entries()) {
           const target = 200 + index;
-          const next = project.apply(signedMove(ctx, grant(signer, target, kind)));
+          const next = project.apply(kept(signedMove(ctx, grant(signer, target, kind))));
 
           const key = {
             id: pair(target).key,
@@ -391,7 +396,7 @@ it.effect.prop(
       for (const [index, kind] of GRANT_KINDS.entries()) {
         const move: Move = { _: "grant", signer: N.D, target: 400 + index, kind };
         const verdict = judge(fixture.model, move);
-        const next = project.apply(signedMove(ctx, move));
+        const next = project.apply(kept(signedMove(ctx, move)));
 
         expect(answer(next), `a grant of kind ${kind}`).toBe("ok");
         expect(verdict._, `the model takes it`).toBe("ok");
@@ -400,11 +405,15 @@ it.effect.prop(
 
       // (m): a key that is in. (n): a key that is out.
       for (const n of livesIn(fixture.model)) {
-        expect(answer(project.apply(signedMove(ctx, grant(N.D, n)))), `(m) key ${n} is in: KeyKnown`).toBe("KeyKnown");
+        expect(answer(project.apply(kept(signedMove(ctx, grant(N.D, n))))), `(m) key ${n} is in: KeyKnown`).toBe(
+          "KeyKnown",
+        );
       }
 
       for (const n of fixture.model.rows.filter((row) => row.out !== undefined).map((row) => row.n)) {
-        expect(answer(project.apply(signedMove(ctx, grant(N.L, n)))), `(n) key ${n} is out: KeyKnown`).toBe("KeyKnown");
+        expect(answer(project.apply(kept(signedMove(ctx, grant(N.L, n))))), `(n) key ${n} is out: KeyKnown`).toBe(
+          "KeyKnown",
+        );
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },
@@ -432,7 +441,7 @@ it.effect.prop(
         agent,
       });
       const lands = (move: Extract<Move, { readonly _: "grant" }>, label: string) => {
-        const next = project.apply(signedMove(ctx, move));
+        const next = project.apply(kept(signedMove(ctx, move)));
         const agent = move.agent ?? agentFor(move.target);
 
         expect(answer(next), `${label}: taken`).toBe("ok");
@@ -458,9 +467,10 @@ it.effect.prop(
         if (verdict._ === "ok") {
           lands(move, `key ${signer} grants a drawn agent`);
         } else {
-          expect(answer(project.apply(signedMove(ctx, move))), `key ${signer}, a drawn agent the model refuses`).toBe(
-            verdict.reason,
-          );
+          expect(
+            answer(project.apply(kept(signedMove(ctx, move)))),
+            `key ${signer}, a drawn agent the model refuses`,
+          ).toBe(verdict.reason);
         }
 
         lands(agentGrant(signer, 610 + signer, { id: id("f"), name: name("f") }), `key ${signer} grants a fresh agent`);
@@ -472,14 +482,14 @@ it.effect.prop(
         ["out", N.R2],
       ] as const) {
         expect(
-          answer(project.apply(signedMove(ctx, agentGrant(N.D, 620, { id: agentFor(n).id, name: name("n1") })))),
+          answer(project.apply(kept(signedMove(ctx, agentGrant(N.D, 620, { id: agentFor(n).id, name: name("n1") }))))),
           `(n1) the id of an agent whose key is ${label}`,
         ).toBe("AgentKnown");
       }
 
       // (n2): A's name, A in.
       expect(
-        answer(project.apply(signedMove(ctx, agentGrant(N.L, 621, { id: id("n2"), name: agentFor(N.A).name })))),
+        answer(project.apply(kept(signedMove(ctx, agentGrant(N.L, 621, { id: id("n2"), name: agentFor(N.A).name }))))),
         "(n2) the name of an agent whose key is in",
       ).toBe("NameTaken");
 
@@ -491,18 +501,18 @@ it.effect.prop(
 
       // (n4): an agent field that does not fit the kind, signed validly by the device.
       for (const { id: label, body } of misnamed(ctx, 623)) {
-        expect(answer(project.apply(signText(body, pair(N.D)))), `(n4) ${label}`).toBe("NotAChange");
+        expect(answer(project.apply(kept(signText(body, pair(N.D))))), `(n4) ${label}`).toBe("NotAChange");
       }
 
       // A revoke of A frees its name, and never its id.
-      const freed = succeeded(project.apply(signedMove(ctx, revoke(N.D, N.A))));
+      const freed = succeeded(project.apply(kept(signedMove(ctx, revoke(N.D, N.A)))));
 
       expect(
-        answer(freed.apply(signedMove(ctx, agentGrant(N.D, 624, { id: id("n5"), name: agentFor(N.A).name })))),
+        answer(freed.apply(kept(signedMove(ctx, agentGrant(N.D, 624, { id: id("n5"), name: agentFor(N.A).name }))))),
         "A's name, once A is out",
       ).toBe("ok");
       expect(
-        answer(freed.apply(signedMove(ctx, agentGrant(N.D, 625, { id: agentFor(N.A).id, name: name("n5") })))),
+        answer(freed.apply(kept(signedMove(ctx, agentGrant(N.D, 625, { id: agentFor(N.A).id, name: name("n5") }))))),
         "A's id, once A is out",
       ).toBe("AgentKnown");
     }),
@@ -531,7 +541,7 @@ it.effect.prop(
       counted("case");
 
       for (const [index, step] of steps.entries()) {
-        const result = project.apply(step.signed);
+        const result = project.apply(kept(step.signed));
         const label = `step ${index} ${JSON.stringify(step.move)}`;
 
         counted(`move ${step.move._}`);
@@ -618,7 +628,7 @@ it.effect.prop(
       // The sole key of kind human, and the last one a history left: neither revokes itself.
       const selfRevokes = (from: Project, model: Model, label: string) => {
         for (const row of model.rows.filter((each) => each.kind === "human" && each.out === undefined)) {
-          const result = from.apply(signedMove(ctx, revoke(row.n, row.n)));
+          const result = from.apply(kept(signedMove(ctx, revoke(row.n, row.n))));
 
           expect(
             Result.isSuccess(result) ? holds(result.success) : [],
@@ -632,8 +642,8 @@ it.effect.prop(
       for (const [index, step] of steps.entries()) {
         const before = keysHeld(project);
         const humans = [...project.humans];
-        const first = project.apply(step.signed);
-        const second = project.apply(step.signed);
+        const first = project.apply(kept(step.signed));
+        const second = project.apply(kept(step.signed));
 
         expect(answer(second), `step ${index}: the same answer twice`).toBe(answer(first));
         expect(keysHeld(project), `step ${index}: the project is as it was`).toEqual(before);
@@ -651,38 +661,11 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-/** Each value a project holds that untyped code could change: the three lists, every key, each key's origin and state, and every agent and its key. */
-const holdings = (project: Project): ReadonlyArray<readonly [string, object]> => [
-  ["keys", project.keys],
-  ["humans", project.humans],
-  ["agents", project.agents],
-  ...project.agents.flatMap((agent, index) => [
-    [`agent ${index}`, agent] as const,
-    [`agent ${index} key`, agent.key] as const,
-  ]),
-  ...project.humans.map((human, index) => [`human ${index}`, human] as const),
-  ...project.keys.flatMap((key, index) => [
-    [`key ${index}`, key] as const,
-    [`key ${index} origin`, key.origin] as const,
-    [`key ${index} state`, key.state] as const,
-  ]),
-];
-
-/** Whether a change made by untyped code throws, which it does in a module (strict mode) on a frozen value. */
-const throws = (change: () => void): boolean => {
-  try {
-    change();
-
-    return false;
-  } catch {
-    return true;
-  }
-};
-
 // A5. Plant: drop the freeze of each `Key` (an assignment to a key's state goes through); drop the token check (the construct line makes a project); drop the freeze of
-// `agents` (a push to the agents goes through); don't freeze an agent's key (an assignment to its value goes through, and the agent's sender is lost).
+// `agents` (a push to the agents goes through); don't freeze an agent's key (an assignment to its value goes through, and the agent's sender is lost); drop the
+// freeze of `invites` (a push to the invites goes through).
 it.effect.prop(
-  "A5 frozen: after any accepted history, and in a project with agents in and out, the keys, the humans, the agents, every key, its origin and its state, and every agent and its key are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
+  "A5 frozen: after any accepted history, in a project with agents in and out, and in one with a second human and invites open, accepted and granted, the keys, the humans, the invites, the agents, every key, its origin and its state, every human, its joins and each join, every invite, what it brings, its state and its sheet, and every agent and its key are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -691,7 +674,7 @@ it.effect.prop(
 
       for (const step of steps) {
         const last = projects.at(-1) ?? startProject(ctx);
-        const next = last.apply(step.signed);
+        const next = last.apply(kept(step.signed));
 
         if (Result.isSuccess(next)) {
           projects.push(next.success);
@@ -700,7 +683,8 @@ it.effect.prop(
 
       const project = projects.at(-1) ?? startProject(ctx);
       const withAgents = finalFixture(scene).project;
-      projects.push(withAgents);
+      const withInvites = inviteFixture(scene, scene.picks[0] ?? 0).project;
+      projects.push(withAgents, withInvites);
       const stranger = {
         id: ctx.world(N.Z).key,
         kind: "human",
@@ -773,6 +757,19 @@ it.effect.prop(
         "an assignment to an agent's key",
       ).toBe(true);
       expect(agentsHeld(withAgents), "and the agents are as they were").toEqual(agentsBefore);
+
+      const invites: Array<unknown> = Object(withInvites.invites);
+      const inviteState: Record<string, unknown> = Object(withInvites.invites[0]?.state);
+
+      expect(withInvites.invites.length, "the invite fixture holds invites").toBeGreaterThan(0);
+      expect(
+        throws(() => invites.push(withInvites.invites[0])),
+        "a push to the invites",
+      ).toBe(true);
+      expect(
+        throws(() => (inviteState["_tag"] = "open")),
+        "an assignment to an invite's state",
+      ).toBe(true);
       expect(
         withAgents.keys.map((key) => withAgents.sender(key.id)),
         "and every key's sender is as it was",
@@ -937,7 +934,7 @@ it.effect.prop(
 
       // One expectation for the lot: a `Result` for each, and the ones that answered another reason.
       const wrong = [
-        ...forApply.map((each) => ({ ...each, entry: "apply", answered: answer(project.apply(each.signed)) })),
+        ...forApply.map((each) => ({ ...each, entry: "apply", answered: answer(project.apply(kept(each.signed))) })),
         ...forCreated.map((each) => ({ ...each, entry: "created", answered: answer(Project.created(each.signed)) })),
       ]
         .filter((each) => each.answered !== each.reason)
@@ -963,7 +960,7 @@ it.effect.prop(
 
       for (const step of steps) {
         const before = project.revision;
-        const applied = project.apply(step.signed);
+        const applied = project.apply(kept(step.signed));
 
         expect(project.revision, "apply never changes the project it is called on").toBe(before);
 

@@ -3,18 +3,18 @@
  *
  * **Details**
  *
- * It keeps each change as its one text (`Signed.Json`) and decodes it on the way out, as the memory ledger keeps JSON text, so a caller that changes a signed
- * value after `append`, or the list `read` gave, changes nothing kept. `append` compares the revision it was given with the head and keeps the change in one
+ * It keeps each change and its time as one text (`Kept.Json`) and decodes it on the way out, as the memory ledger keeps JSON text, so a caller that changes a
+ * kept value after `append`, or the list `read` gave, changes nothing kept. `append` compares the revision it was given with the head and keeps the change in one
  * step. Its calls never fail. It imports no kalfa package.
  */
 import { Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect";
 import { Revision } from "./Ids.ts";
+import * as Kept from "./Kept.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
-import * as Signed from "./Signed.ts";
 
-const encode = Schema.encodeSync(Signed.Json);
+const encode = Schema.encodeSync(Kept.Json);
 
-const decode = Schema.decodeSync(Signed.Json);
+const decode = Schema.decodeSync(Kept.Json);
 
 /**
  * A new, empty membership log.
@@ -27,12 +27,12 @@ export const make: Effect.Effect<MembershipLog["Service"]> = Effect.gen(function
   return MembershipLog.of({
     read: (after) =>
       SubscriptionRef.get(ref).pipe(Effect.map((texts) => texts.slice(after).map((text) => decode(text)))),
-    append: (signed, expected) =>
+    append: (kept, expected) =>
       SubscriptionRef.modify(
         ref,
         (texts): readonly [Result.Result<Revision, RevisionConflict>, ReadonlyArray<string>] =>
           texts.length === expected
-            ? [Result.succeed(Revision.make(expected + 1)), [...texts, encode(signed)]]
+            ? [Result.succeed(Revision.make(expected + 1)), [...texts, encode(kept)]]
             : [Result.fail(new RevisionConflict({ expected, actual: Revision.make(texts.length) })), texts],
       ).pipe(Effect.flatMap(Effect.fromResult)),
     wait: (after) =>

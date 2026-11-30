@@ -16,7 +16,8 @@ import {
 } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { raw, stepFailures } from "./CodeHostGitHub.test-support.ts";
+import { raw } from "./CodeHostGitHub.test-support.ts";
+import { STEP_FAILURE_CLASSES, stepFailures } from "./CommentSteps.test-support.ts";
 import {
   Body,
   type GitData,
@@ -46,7 +47,7 @@ interface AtStep {
   readonly kind: "read" | "object" | "ref";
   readonly ask: HostCommit.HostCommit;
   readonly failure: ReturnType<typeof stepFailures>[number];
-  /** The tag the plan's table gives. */
+  /** The tag the plan's table gives, and for a refusal its reason. */
   readonly expected: string;
 }
 
@@ -211,7 +212,9 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
   const steps = stepKinds.flatMap(([step, kind, asked]) =>
     stepFailures(scene.word, until).map((failure): AtStep => {
       const notFound = failure.label === "(e3) ClientError 404";
-      const before = failure.check;
+      // A read refuses as the comment's check does. An object post refuses as a write does, since GitHub answers a workflow file a token
+      // may not change with a 404 too, and fails otherwise as a read does: nothing anyone can reach changed.
+      const before = kind === "object" && failure.check.startsWith("HostRefused") ? failure.post : failure.check;
       const expected =
         notFound && step === "commit"
           ? "NoSuchCommit"
@@ -311,7 +314,7 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ...data,
         refusals: new Map([[ROUTES.patch, unprocessable(ROUTES.patch, "Repository rule violations found")]]),
       }),
-      expected: { _tag: "HostRefused" },
+      expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
     },
     {
@@ -321,7 +324,7 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ...data,
         refusals: new Map([[ROUTES.postRef, unprocessable(ROUTES.postRef, "Repository rule violations found")]]),
       }),
-      expected: { _tag: "HostRefused" },
+      expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
     },
   ];
@@ -503,7 +506,7 @@ export const reachedGitData = (world: GitDataWorld): string => {
     [
       "c2",
       new Set(world.steps.map((each) => each.step)).size === Object.keys(ROUTES).length &&
-        world.steps.length === Object.keys(ROUTES).length * 24,
+        world.steps.length === Object.keys(ROUTES).length * STEP_FAILURE_CLASSES,
     ],
     [
       "c3",

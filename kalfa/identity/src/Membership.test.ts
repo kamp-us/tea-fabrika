@@ -201,7 +201,7 @@ it.effect(
       expect(Exit.isSuccess(landed) && landed.value, "a conflict that clears on the 8th try lands").toBe(1);
       expect(seven.append, "on the 8th append").toBe(8);
       expect(
-        (yield* cleared.inner.read(MemoryLogHead)).map((each) => bytesOf(each)),
+        (yield* cleared.inner.read(MemoryLogHead)).map((each) => bytesOf(each.signed)),
         "kept once",
       ).toEqual([bytesOf(signed)]);
     }),

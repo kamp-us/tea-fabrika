@@ -1,4 +1,4 @@
-import { RuntimeLifecycle } from "@alchemy.run/cloudflare-runtime/core/Runtime";
+import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import type { BrainEvent } from "@kampus/libfabrika/brain-event";
@@ -6,7 +6,7 @@ import { ProcessIdGenerator } from "@kampus/libfabrika/processes/ProcessIdGenera
 import * as Declarations from "@kampus/libfabrika/settings/Declarations";
 import type { settings } from "@kampus/libfabrika/workers/runtime";
 import { runsFor } from "@kampus/vitest";
-import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Match, Predicate, Schema } from "effect";
+import { Array as Arr, Context, Deferred, Effect, Fiber, FileSystem, Layer, Match, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 
@@ -334,4 +334,76 @@ it.live.prop(
       expect(kill).not.toHaveBeenCalled();
     }),
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 10 }) } },
+);
+
+it.live.prop(
+  "W2 a caller's RuntimeLifecycle listener hears the workerd start beside libfabrika's, which still starts the brain, even when the caller's listener throws",
+  // The stand-in deployment sends one event, the start of pid 27001; W1 holds every kind. What varies
+  // is whether the caller's listener throws on it.
+  { throws: Schema.Boolean },
+  ({ throws }) =>
+    Effect.gen(function* () {
+      const folder = yield* sandbox;
+      // localInstance sets these two for Alchemy; stubbed first, so the scope gives the old values back.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.stubEnv("DO_NOT_TRACK", process.env.DO_NOT_TRACK);
+          vi.stubEnv("ALCHEMY_HOME", process.env.ALCHEMY_HOME);
+        }),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      const events: Array<typeof BrainEvent.Type> = [];
+
+      const fetched = yield* spyOnFetch(async (_url, options) => {
+        // SAFETY: as in the laws above, each control body is the JSON dev.ts's dial writes, and a "brain"
+        // call carries the flushed BrainEvent as `args[0]`.
+        const call = JSON.parse(bodyText(options)) as { method: string; args: Array<typeof BrainEvent.Type> };
+
+        if (call.method === "brain") {
+          events.push(call.args[0]!);
+        }
+
+        return Response.json({ value: call.method === "info" ? [] : null });
+      });
+
+      const kill = yield* spyOnKill;
+      const { localInstance } = yield* Effect.promise(() => import("./local-instance.ts"));
+      const heard: Array<RuntimeEvent> = [];
+
+      const fixture = yield* RecordWireTest.startupFixture({
+        home: folder,
+        name: "life-contract",
+        person: "person-test",
+        founder: "public-test-key",
+        window: null,
+        port: 18787,
+      });
+
+      yield* localInstance({ build: "w2", brain: "unused.mjs", programs: {} }, fixture).pipe(
+        Effect.provideService(RuntimeLifecycle, (event) => {
+          heard.push(event);
+
+          if (throws) {
+            throw new Error("the caller's listener broke");
+          }
+        }),
+        // libfabrika's start waits for its own listener's event: a listener put in its place hangs here.
+        Effect.timeout("30 seconds"),
+        Effect.scoped,
+        Effect.provide(FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetched)))),
+        Effect.provide(SecureRandom.layerWebCrypto),
+        Effect.provide(quietMemory),
+        Effect.provide(filesWithoutSync),
+      );
+
+      expect(heard, "the caller's listener heard the start").toEqual([
+        { type: "start", worker: "fabrika", pid: 27001 },
+      ]);
+      expect(
+        Arr.map(events, (event) => event._tag),
+        "libfabrika's listener started the brain",
+      ).toContain("started");
+      expect(kill).not.toHaveBeenCalled();
+    }),
+  { arbitrary: { seed: 119120, runs: runsFor({ fast: 4, full: 8 }) } },
 );
