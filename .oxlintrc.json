@@ -297,6 +297,15 @@
                 "name": "@kalfa/codehost",
                 "importNames": ["AccessGrant"],
                 "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/github/live",
+                "message": "Only fabrikalfa/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/github",
+                "importNames": ["Login"],
+                "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               }
             ],
             "patterns": [
@@ -359,6 +368,15 @@
                 "name": "@kalfa/codehost",
                 "importNames": ["AccessGrant"],
                 "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/github/live",
+                "message": "Only fabrikalfa/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/github",
+                "importNames": ["Login"],
+                "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               }
             ],
             "patterns": [

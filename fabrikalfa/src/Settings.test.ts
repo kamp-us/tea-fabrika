@@ -109,3 +109,80 @@ it.effect.prop(
     }),
   runs(20, 100),
 );
+
+/** The app's own settings, each as the environment and the user file would write a value of it that would start if it were read. */
+const OWN = (file: Law.SettingsFile) => {
+  const asker = Arr.getUnsafe(file.askers, 0);
+  const row = Law.holds(asker.name, "read", "o/r");
+
+  return [
+    {
+      setting: "github-app.id",
+      variable: "FABRIKALFA_GITHUB_APP_ID",
+      env: String(file.appId + 1),
+      user: `[github-app]\nid = ${file.appId + 1}\n`,
+      repo: Law.tomlOf(file, { appId: null }),
+      read: (values: Settings.Values) => values.id,
+      kept: file.appId,
+    },
+    {
+      setting: "askers",
+      variable: "FABRIKALFA_ASKERS",
+      env: JSON.stringify([{ name: asker.name, "token-sha256": "ASKER_OTHER_SHA256" }]),
+      user: `[[askers]]\nname = ${JSON.stringify(asker.name)}\ntoken-sha256 = "ASKER_OTHER_SHA256"\n`,
+      repo: Law.tomlOf(file, { omit: ["askers"] }),
+      read: (values: Settings.Values) => values.askers.map((each) => each["token-sha256"]),
+      kept: file.askers.map((each) => each.binding),
+    },
+    {
+      setting: "relationships",
+      variable: "FABRIKALFA_RELATIONSHIPS",
+      env: JSON.stringify([row]),
+      user: `[[relationships]]\nsubject = ${JSON.stringify(row.subject)}\nrelation = "reader"\nobject = ${JSON.stringify(row.object)}\n`,
+      repo: Law.tomlOf(file, { omit: ["relationships"] }),
+      read: (values: Settings.Values) => values.relationships,
+      kept: file.rows,
+    },
+  ] as const;
+};
+
+// Plants: drop `Setting.fileOnly` from `askers` or `relationships` (the environment's value is read); drop `Setting.files(["repo"])` (the user
+// file's value is read).
+it.effect.prop(
+  "S3: the App id, the askers and the relationships come from the repo file only: a variable naming one stops the start for its place, and a value in the user file stops the start or is never read, whether the repo file holds one or not",
+  { file: valid },
+  ({ file }) =>
+    Effect.gen(function* () {
+      for (const own of OWN(file)) {
+        for (const [where, options] of [
+          ["the environment", { env: { [own.variable]: own.env } }],
+          ["the user file", { user: own.user }],
+        ] as const) {
+          // With no value in the repo file, the other source's value must not start the app.
+          const alone = yield* Settings.group.pipe(Effect.provide(Law.settingsLayer(own.repo, options)), Effect.exit);
+
+          expect(Exit.isFailure(alone), `${own.setting} from ${where} alone`).toBe(true);
+
+          // A variable is refused for where it is, whatever its text: a list cannot be written in one, so a failed decode proves nothing.
+          if (where === "the environment") {
+            const error = Exit.isFailure(alone) ? Option.getOrUndefined(Cause.findErrorOption(alone.cause)) : undefined;
+
+            expect(error?.message, `${own.setting} from ${where}`).toContain(
+              `${own.variable}: ${own.setting} may be set only in`,
+            );
+          }
+
+          // Beside the repo file's value, it stops the start or is never read.
+          const beside = yield* Settings.group.pipe(
+            Effect.provide(Law.settingsLayer(Law.tomlOf(file), options)),
+            Effect.exit,
+          );
+
+          if (Exit.isSuccess(beside)) {
+            expect(own.read(beside.value), `${own.setting} from ${where} beside the repo's`).toEqual(own.kept);
+          }
+        }
+      }
+    }),
+  runs(10, 50),
+);

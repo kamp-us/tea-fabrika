@@ -227,7 +227,10 @@ export const bindingOf = (name: string): string => `ASKER_${name.toUpperCase().r
 const quoted = (text: string): string => JSON.stringify(text);
 
 /** A settings file's text. `longest-wait` is 0, so a 5xx fails at once. */
-export const tomlOf = (file: SettingsFile, options?: { readonly appId?: string | null }): string =>
+export const tomlOf = (
+  file: SettingsFile,
+  options?: { readonly appId?: string | null; readonly omit?: ReadonlyArray<"askers" | "relationships"> },
+): string =>
   [
     "[github-app]",
     ...(options?.appId === null ? [] : [`id = ${options?.appId ?? String(file.appId)}`]),
@@ -235,13 +238,13 @@ export const tomlOf = (file: SettingsFile, options?: { readonly appId?: string |
     "[github]",
     'longest-wait = "0 seconds"',
     "",
-    ...file.askers.flatMap((asker) => [
+    ...(options?.omit?.includes("askers") === true ? [] : file.askers).flatMap((asker) => [
       "[[askers]]",
       `name = ${quoted(asker.name)}`,
       `token-sha256 = ${quoted(asker.binding)}`,
       "",
     ]),
-    ...file.rows.flatMap((row) => [
+    ...(options?.omit?.includes("relationships") === true ? [] : file.rows).flatMap((row) => [
       "[[relationships]]",
       `subject = ${quoted(row.subject)}`,
       `relation = ${quoted(row.relation)}`,
@@ -258,22 +261,45 @@ export const tomlOf = (file: SettingsFile, options?: { readonly appId?: string |
 /** Where the settings file is, for a start whose repo folder is `/work`. */
 export const FILE = "/work/.fabrikalfa/fabrikalfa.toml";
 
-/** A file system that holds only the settings file, and no home: so no user file is read. */
-export const settingsLayer = (text: string) =>
-  SettingGroup.layer(Settings.group, { version: "0.0.0", repo: "/work" }).pipe(
+/** Where the user file is, for a start whose `FABRIKALFA_HOME` is `/people`. */
+export const USER_FILE = "/people/fabrikalfa.toml";
+
+/**
+ * A file system that holds the settings file and, when given, a user file, with an environment of `env` and nothing else: with no user
+ * file there is no home, so none is read.
+ */
+export const settingsLayer = (
+  text: string,
+  options?: { readonly user?: string; readonly env?: Readonly<Record<string, string>> },
+) => {
+  const files: Readonly<Record<string, string>> = {
+    [FILE]: text,
+    ...(options?.user === undefined ? {} : { [USER_FILE]: options.user }),
+  };
+
+  return SettingGroup.layer(Settings.group, { version: "0.0.0", repo: "/work" }).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(FileSystem.FileSystem)(
           FileSystem.makeNoop({
-            readFileString: (path) =>
-              path === FILE ? Effect.succeed(text) : FileSystem.makeNoop({}).readFileString(path),
+            readFileString: (path) => {
+              const found = files[path];
+
+              return found === undefined ? FileSystem.makeNoop({}).readFileString(path) : Effect.succeed(found);
+            },
           }),
         ),
         Path.layer,
-        ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            ...(options?.user === undefined ? {} : { FABRIKALFA_HOME: "/people" }),
+            ...options?.env,
+          }),
+        ),
       ),
     ),
   );
+};
 
 // ---- GitHub's answers
 
@@ -500,10 +526,11 @@ export const grantDirect = (
       }),
   );
 
-/** The text a span holds: its name, its attributes and its events. */
+/** The text a span holds: its name, its attributes, its events, and the cause it ended with, if it failed. */
 export const spanText = (span: Tracer.Span): string =>
   [
     span.name,
+    span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? Cause.pretty(span.status.exit.cause) : "",
     ...[...span.attributes].map(
       ([key, value]) => `${key}=${Predicate.isString(value) ? value : JSON.stringify(value)}`,
     ),
@@ -564,6 +591,9 @@ export const wanted = Arbitrary.all({
   repository: pick(REPOSITORIES),
   actions: Arbitrary.array(pick(ACTIONS), { minLength: 1, maxLength: 4 }),
 });
+
+/** An instant on the app's clock, in milliseconds since 1970: after 1970 and before any grant the stand-in gives runs out (2099). */
+export const instant = between(1, 4_000_000_000_000);
 
 /** An App id. */
 export const appId = between(1, 9_999_999);

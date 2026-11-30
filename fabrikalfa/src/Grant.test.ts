@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import * as Law from "./laws.test-support.ts";
 
 const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
@@ -15,6 +16,7 @@ const draw = Arbitrary.all({
   appId: Law.appId,
   key: Law.pick([0, 1]),
   installationToken: Law.token,
+  at: Law.instant,
 });
 
 type Draw = typeof draw extends Arbitrary.Arbitrary<infer A> ? A : never;
@@ -39,6 +41,39 @@ const worldOf = (
   ...(options?.breaks === undefined ? {} : { breaks: options.breaks }),
 });
 
+/** Asks in a draw's world with the app's clock set to the draw's instant, so every record's `at` must be that instant. */
+const askNow = (drawn: Draw, world: Law.World) =>
+  Effect.andThen(TestClock.setTime(drawn.at), Law.ask(world, askerOf(drawn), drawn.wanted));
+
+/**
+ * What every record of an ask must say of itself: the asker, the clock's instant, and its `for`. An action's decision names the asker, the
+ * action and the asked repository; the fetch's names the app, `fetch` and the key; a grant's names the repository and the asked actions, each
+ * once, in order.
+ */
+const expectPinned = (run: Law.Run, drawn: Draw) => {
+  const asker = askerOf(drawn);
+  const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.includes(action));
+
+  for (const record of run.records) {
+    expect(record.asker, record._tag).toBe(asker.name);
+    expect(record.at.epochMilliseconds, record._tag).toBe(drawn.at);
+
+    if (record._tag === "Decided") {
+      expect(record.for).toEqual(
+        record.for.permission === "fetch"
+          ? { subject: "app:fabrikalfa", permission: "fetch", object: "secret:github/app-key" }
+          : {
+              subject: `asker:${asker.name}`,
+              permission: record.for.permission,
+              object: `repository:${drawn.wanted.repository}`,
+            },
+      );
+    } else {
+      expect(record.for, record._tag).toEqual({ repository: drawn.wanted.repository, actions: asked });
+    }
+  }
+};
+
 /** Every row an asker needs for the ask, with the unrelated rows of the draw and the app's fetcher row. */
 const allowed = (drawn: Draw): ReadonlyArray<Law.Row> => {
   const asker = askerOf(drawn);
@@ -59,9 +94,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const asker = askerOf(drawn);
       const gives = Law.givesOf(drawn.wanted.actions);
-      const run = yield* Law.ask(worldOf(drawn, allowed(drawn)), asker, drawn.wanted);
+      const run = yield* askNow(drawn, worldOf(drawn, allowed(drawn)));
 
       expect(run.status, run.body).toBe(200);
+      expectPinned(run, drawn);
       expect(run.records.map((record) => record._tag)).toEqual([...gives.map(() => "Decided"), "Decided", "Granted"]);
       expect(
         run.records.flatMap((record) => (record._tag === "Decided" ? [[record.for.permission, record.result]] : [])),
@@ -155,21 +191,15 @@ it.effect.prop(
   { c: partnerless, d: lacking },
   ({ c, d }) =>
     Effect.gen(function* () {
-      const partner = yield* Law.ask(
-        worldOf(c.drawn, without(c.drawn, c.missing, "none")),
-        askerOf(c.drawn),
-        c.drawn.wanted,
-      );
+      const partner = yield* askNow(c.drawn, worldOf(c.drawn, without(c.drawn, c.missing, "none")));
 
       expectRefused(partner, c.drawn, c.missing);
+      expectPinned(partner, c.drawn);
 
-      const lacks = yield* Law.ask(
-        worldOf(d.drawn, without(d.drawn, d.missing, d.how)),
-        askerOf(d.drawn),
-        d.drawn.wanted,
-      );
+      const lacks = yield* askNow(d.drawn, worldOf(d.drawn, without(d.drawn, d.missing, d.how)));
 
       expectRefused(lacks, d.drawn, d.missing);
+      expectPinned(lacks, d.drawn);
     }),
   runs(20, 100),
 );
@@ -204,10 +234,11 @@ it.effect.prop(
   ({ drawn, host }) =>
     Effect.gen(function* () {
       const gives = Law.givesOf(drawn.wanted.actions);
-      const run = yield* Law.ask(worldOf(drawn, allowed(drawn), { host }), askerOf(drawn), drawn.wanted);
+      const run = yield* askNow(drawn, worldOf(drawn, allowed(drawn), { host }));
       const last = run.records.at(-1);
 
       expect(run.status, run.body).toBe(502);
+      expectPinned(run, drawn);
       expect(run.records.map((record) => record._tag)).toEqual([
         ...gives.map(() => "Decided"),
         "Decided",
@@ -277,9 +308,10 @@ it.effect.prop(
       const rows = allowed(drawn).flatMap((row) =>
         row !== Law.FETCHER ? [row] : how === "missing" ? [] : [{ ...row, object: "secret:github/other-key" }],
       );
-      const run = yield* Law.ask(worldOf(drawn, rows), askerOf(drawn), drawn.wanted);
+      const run = yield* askNow(drawn, worldOf(drawn, rows));
 
       expect(run.status, run.body).toBe(403);
+      expectPinned(run, drawn);
       expect(
         run.records.map((record) => (record._tag === "Decided" ? [record.for.permission, record.result] : record._tag)),
       ).toEqual([...gives.map((action) => [action, "allowed"]), ["fetch", "refused"]]);

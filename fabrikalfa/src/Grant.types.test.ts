@@ -1,5 +1,5 @@
 // T1, the types of the grant: the key of its proof cannot be named outside `Grant.ts`, a plain `{ object, actions }` is no proof, a program
-// that asks for a grant with a key of its own cannot be the Worker's handler, the App's key needs `MayFetch`'s proof, and `grant` needs
+// that asks for a grant with a key of its own cannot be the Worker's handler, the App's key and its fetch check cannot be named, and `grant` needs
 // nothing it does not name. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake, and it must stay a compile error. The helper holds the law's lines and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
@@ -8,8 +8,13 @@ import { Context, Effect } from "effect";
 import type { HttpServerResponse } from "effect/http";
 // @ts-expect-error The key of the grant's proof is not exported: no other module can provide it.
 import type { Checked } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
+// @ts-expect-error The App's key is not exported: no other module can fetch it, even with a check of its own.
+import type { AppKey } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
+// @ts-expect-error The permission to fetch the key lives inside Grant.ts, unexported.
+import type { MayFetch } from "./Grant.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import * as Grant from "./Grant.ts";
-import type { MayFetch } from "./Model.ts";
+// @ts-expect-error Model.ts holds no permission to fetch a secret: no module outside Grant.ts can check one.
+import type { MayFetch as ModelMayFetch } from "./Model.ts"; // oxlint-disable-line no-unused-vars -- the import is the law: it must not compile
 import type * as Routes from "./Routes.ts";
 
 /** A key whose proof has the grant's own shape. */
@@ -46,9 +51,6 @@ const grantTypes = () => {
   // The handler's needs hold no grant service and no proof key: the route provides the only proof inside `Grant.ts`.
   expectTypeOf<Extract<Effect.Services<Handler>, AccessGrant.AccessGrants | OwnKey>>().toEqualTypeOf<never>();
 
-  // The App's key, run with no check's proof, keeps `MayFetch` in its needs.
-  expectTypeOf<Extract<Effect.Services<typeof Grant.AppKey>, MayFetch>>().toEqualTypeOf<MayFetch>();
-
   // `grant` needs what it names, and no proof key.
   expectTypeOf(Grant.grant).returns.toEqualTypeOf<
     Effect.Effect<Grant.Outcome, Grant.GrantStopped, Effect.Services<ReturnType<typeof Grant.grant>>>
@@ -60,6 +62,6 @@ const grantTypes = () => {
   return [literal, handler];
 };
 
-it("T1: the grant's proof key cannot be named or filled outside Grant.ts, a program with its own key is no handler, the key needs MayFetch's proof, and grant's needs are its own", () => {
+it("T1: the grant's proof key cannot be named or filled outside Grant.ts, a program with its own key is no handler, the App's key and its fetch check cannot be named outside Grant.ts, and grant's needs are its own", () => {
   expectTypeOf(grantTypes).toBeFunction();
 });
