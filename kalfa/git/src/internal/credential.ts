@@ -21,7 +21,6 @@ import { fit } from "./bytes.ts";
 export const HELPER =
   '!f() { if [ "$1" != get ]; then cat >/dev/null; return 0; fi; ' +
   "rp=; rh=; " +
-  // oxlint-disable-next-line eslint/no-template-curly-in-string -- shell text: `${l#protocol=}` is the shell's own parameter expansion, never a JavaScript placeholder
   'while IFS= read -r l && [ -n "$l" ]; do case $l in protocol=*) rp=${l#protocol=} ;; host=*) rh=${l#host=} ;; esac; done; ' +
   'IFS= read -r p <&3 && IFS= read -r h <&3 && [ "$rp" = "$p" ] && [ "$rh" = "$h" ] && cat <&3; }; f';
 

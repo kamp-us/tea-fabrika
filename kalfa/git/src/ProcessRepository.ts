@@ -943,7 +943,7 @@ const calls = (
         );
         yield* Effect.mapError(disk.fs.writeFileString(`${fresh}/objects/info/alternates`, `${objects}\n`), unreadable);
 
-        // What a login needs: the bytes for descriptor 3, the values to scrub from git's stderr, and the helper that reads the descriptor.
+        // What a credential needs: the bytes for descriptor 3, the values to scrub from git's stderr, and the helper that reads the descriptor.
         const secret = Option.map(credential, (each) => ({
           bytes: piped(url, each),
           values: secrets(each),
