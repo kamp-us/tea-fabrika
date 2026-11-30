@@ -1,4 +1,4 @@
-// What the listing laws share (N1 to N3, G1 and S5): the stream names a run writes, the prefixes it asks for, the streams whose every append is refused, and a
+// What the listing laws share (N1 to N5, G1, S5 and S6): the stream names a run writes, the prefixes it asks for, the streams whose every append is refused, and a
 // list sent to a RemoteLedger past the types. Each law applies, to each value it draws, one value made for every class the plan names, so every class is reached
 // in every run.
 import { Arbitrary, Array as Arr, Effect, Stream } from "effect";

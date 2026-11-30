@@ -1,5 +1,5 @@
-// Q4, Q8 to Q11, Q13, Q14 and Q15, the SQLite ledger's own laws (tickets 2087 and 2832) but its failures: a port past its types, a database in UTF-16, a file closed and opened
-// again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832). The failures (Q5, Q6, Q7 and Q12) are
+// Q4, Q8 to Q11, Q13 to Q16, the SQLite ledger's own laws (tickets 2087, 2832 and 2901) but its failures: a port past its types, a database in UTF-16, a file closed and opened
+// again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832), and a list that takes one page of names at a time (2901). The failures (Q5, Q6, Q7 and Q12) are
 // `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `/test` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
 // files run side by side. Only Q8 writes to disk, inside a temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -8,6 +8,7 @@ import { TestClock } from "effect/testing";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { pageSize } from "./internal/pages.ts";
+import { countClassesOf, NAME_PAGE_LIMITS, namePageOf, namePageTexture, writeStreams } from "./laws/name-pages.ts";
 import { lengthsOf, pageTexture } from "./laws/pages.ts";
 import {
   answered,
@@ -658,6 +659,66 @@ it.effect.prop(
                     given.map((entry) => entry.revision),
                     `a page of ${p}, ${each.id}, ${each.removed} removed`,
                   ).toEqual(upTo(each.length).filter((revision) => revision <= p || !each.gone(revision)));
+                }
+              }),
+            );
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    ),
+  run(50),
+);
+
+// ---- Q16: a list takes one page of names at a time
+
+// Q16. Plant: NAMES with no LIMIT, sliced to `count` in the draft. No law that reads answers can see this: only the port sees the rows.
+it.effect.prop(
+  "Q16 a list takes one page of names from the database: on either driver, under either page size, no run of the database during a list of a prefix whose names fill any number of pages, the first of them holding more entries than a page, answers more rows than one page, and the list gives every name",
+  { driver: driverTexture, texture: namePageTexture },
+  ({ driver, texture }) =>
+    Effect.forEach(
+      NAME_PAGE_LIMITS,
+      (bytes) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* opened(driver);
+            const p = namePageOf(bytes);
+            const classes = countClassesOf(texture, p);
+            const counting = { listing: false, most: 0 };
+            const port: SqliteLedger.Database = {
+              run: (query, params) => {
+                const rows = db.port.run(query, params);
+
+                if (counting.listing) {
+                  counting.most = Math.max(counting.most, rows.length);
+                }
+
+                return rows;
+              },
+              transaction: (body) => db.port.transaction(body),
+            };
+
+            yield* on(SqliteLedger.layer(port, settingsWithLimit(bytes)), (ledger) =>
+              Effect.gen(function* () {
+                yield* writeStreams(
+                  ledger,
+                  texture,
+                  classes.flatMap((each) => each.names),
+                );
+
+                for (const each of classes) {
+                  counting.most = 0;
+                  counting.listing = true;
+                  const given = yield* Stream.runCollect(ledger.streams(each.prefix));
+                  counting.listing = false;
+
+                  expect(Array.from(given).toSorted(), `a page of ${p}, ${each.id}: every name`).toEqual(
+                    each.names.map((named) => named.name).toSorted(),
+                  );
+                  expect(
+                    counting.most,
+                    `a page of ${p}, ${each.id}: at most one page from the database`,
+                  ).toBeLessThanOrEqual(p);
                 }
               }),
             );
