@@ -2,14 +2,18 @@
 // `DELETE /installation/token` with that very token, once; a failure before the token step sends none; and a revoke that fails leaves the
 // refusal and the error as they were. It runs in memory on every pull request, on the test clock, over the fake GitHub of
 // Grants.test-support.ts.
+//
+// P7: an interrupt during a grant on GitHub leaves no token live. It stops the installation step at once, waits for the token request's
+// reply, and stops the bot step at once; every token GitHub handed out is revoked with itself.
 import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
-import { DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
+import { Cause, DateTime, Duration, Effect, Exit, Option, Redacted, Result } from "effect";
 import { askOf, GRANT_REACHED, grantScene, grantWorld, reachedGrants } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import { SEED } from "../CodeHost.test-support.ts";
 import {
   causeOf,
+  grantInterrupted,
   grantWith,
   leastOpened,
   permissionsOf,
@@ -18,6 +22,7 @@ import {
   seen,
   stepFailures,
   STEPS,
+  TOKEN_ROUTE,
   USER_ROUTE,
   without,
 } from "./Grants.test-support.ts";
@@ -227,6 +232,72 @@ it.effect.prop(
           "user step (f9)",
           "(rt)",
         ].toSorted(),
+      );
+    }),
+  RUNS,
+);
+
+/** How long the slow route of P7 waits before it replies; the test interrupts at half of it. */
+const SLOW = Duration.seconds(2);
+
+// P7. Plant: today's core ((s2) red: handed, never revoked); no `restore` on the installation lookup ((s1) red: ends late, a token is sent and
+// revoked); `restore` around the token request ((s2) red: handed, never revoked); `onError` inside `restore` in place of outside it ((s2) red);
+// no `restore` on the steps after the token ((s3) red: ends at the bot reply, not at the interrupt).
+it.effect.prop(
+  "P7 test: an interrupt during the installation step, (s1), stops it at once, sends no token request and revokes nothing; one during the token request, (s2), waits for GitHub's reply, sends no bot step, and revokes that very token once with DELETE /installation/token; one during the bot step, (s3), stops it at once and revokes the token once; under an exact answer and (w), wider false and true, every token GitHub handed out is revoked and the grant ends interrupted",
+  { drawn: grantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn);
+      expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+      const reached = new Set<string>();
+      const ask = askOf(world, world.asks.b);
+      const outside = AccessGrant.ACTIONS.filter((action) => !leastOpened(ask.actions).includes(action));
+      const extra = outside[drawn.add % Math.max(outside.length, 1)];
+      const seeds: ReadonlyArray<readonly [label: string, seed: Parameters<typeof grantInterrupted>[4]]> = [
+        ["exact", {}],
+        ...(extra === undefined ? [] : [["(w)", { opens: Option.some([...ask.actions, extra]) }] as const]),
+      ];
+      const half = Duration.toMillis(Duration.divideUnsafe(SLOW, 2));
+      const routes: ReadonlyArray<
+        readonly [label: string, route: string, sent: ReadonlyArray<string>, tokens: number, ended: number]
+      > = [
+        ["(s1) the installation step slow", STEPS[0], [STEPS[0]], 0, half],
+        ["(s2) the token request slow", TOKEN_ROUTE, [STEPS[0], TOKEN_ROUTE, REVOKE_ROUTE], 1, Duration.toMillis(SLOW)],
+        ["(s3) the bot step slow", USER_ROUTE, [...STEPS, REVOKE_ROUTE], 1, half],
+      ];
+
+      for (const [kind, route, sent, tokens, ended] of routes) {
+        for (const [answer, seed] of seeds) {
+          for (const wider of [false, true]) {
+            reached.add(kind.slice(0, 4));
+            reached.add(answer);
+            const label = `${kind} ${answer} wider ${wider}`;
+            const run = yield* grantInterrupted(world, ask, wider, [route, SLOW], seed);
+            const handed = run.now.handed.map(Redacted.value);
+
+            expect(
+              Exit.isFailure(run.exit) && Cause.hasInterruptsOnly(run.exit.cause),
+              `${label}: the grant ends interrupted, no error, no defect`,
+            ).toBe(true);
+            expect(
+              run.now.sent.map((request) => request.route),
+              `${label}: the requests sent, in order`,
+            ).toEqual(sent);
+            expect(handed.length, `${label}: the tokens GitHub handed out`).toBe(tokens);
+            expect(run.now.revoked.map(Redacted.value), `${label}: each of them revoked`).toEqual(handed);
+            expect(
+              run.now.sent.filter((request) => request.route === REVOKE_ROUTE).map(sentWith),
+              `${label}: one revoke for each, sent with that very token`,
+            ).toEqual(handed);
+            expect(run.ended, `${label}: when the grant ended`).toBe(ended);
+          }
+        }
+      }
+
+      expect([...reached].toSorted(), "every class is reached").toEqual(
+        ["(s1)", "(s2)", "(s3)", "exact", ...(extra === undefined ? [] : ["(w)"])].toSorted(),
       );
     }),
   RUNS,

@@ -16,7 +16,7 @@ import type { Sql } from "../Sql.ts";
 import { Receipt } from "./internal/recovery.ts";
 import { recoveryStore, Storage } from "./RecoveryStore.ts";
 
-/** The key of each Msg these laws write, made by a schema (0569, 0562). */
+/** The key of each Msg these laws write, made by a schema. */
 const Tag = Schema.TaggedUnion({
   save: {},
 });

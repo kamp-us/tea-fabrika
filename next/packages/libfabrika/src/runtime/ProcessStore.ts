@@ -107,6 +107,78 @@ const decodeRecord = Schema.decodeUnknownResult(RuntimeRecord);
 
 const encodeRecord = Schema.encodeSync(RuntimeRecord);
 
+/**
+ * What the store holds for a process before a save, measured in SQLite so no checkpoint text
+ * leaves it: no row yet, one whole row, or an empty head with the text split across parts.
+ */
+const Stored = Schema.TaggedUnion({
+  none: {},
+  whole: { size: Schema.Int },
+  split: { size: Schema.Int, parts: Schema.Int },
+});
+
+const decodeSize = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int }));
+
+const decodeSplit = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int, parts: Schema.Int }));
+
+/** The old checkpoint's UTF-8 size and shape. `octet_length` reads a row's size without its text. */
+const measure = (sql: Sql, process: string): typeof Stored.Type => {
+  const [head] = sql.exec("SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?", process);
+
+  if (head === undefined) {
+    return Stored.cases.none.make({});
+  }
+
+  const { size } = decodeSize(head);
+
+  // An empty head names a checkpoint split across rows; a whole checkpoint is JSON, never empty.
+  return size > 0
+    ? Stored.cases.whole.make({ size })
+    : Stored.cases.split.make(
+        decodeSplit(
+          sql.exec(
+            "SELECT count(*) AS parts, coalesce(sum(octet_length(checkpoint)), 0) AS size FROM process_checkpoint_parts WHERE process=?",
+            process,
+          )[0],
+        ),
+      );
+};
+
+/**
+ * Whether the new parts are the stored text. Equal text has equal size and, at the store's fixed
+ * width, the same parts, so content is compared only then, inside SQLite, one part at a time. A
+ * build that changed the width would split the same text differently: its first save is charged
+ * one write where the text did not change, and the byte difference stays exact.
+ */
+const unchanged = (
+  sql: Sql,
+  process: string,
+  stored: typeof Stored.Type,
+  parts: ReadonlyArray<string>,
+  size: number,
+): boolean =>
+  Stored.match(stored, {
+    none: () => false,
+    whole: (old) =>
+      old.size === size &&
+      parts.length === 1 &&
+      sql.exec("SELECT 1 AS same FROM process_state WHERE process=? AND checkpoint=?", process, parts[0] ?? "")
+        .length === 1,
+    split: (old) =>
+      old.size === size &&
+      old.parts === parts.length &&
+      Arr.every(
+        parts,
+        (text, part) =>
+          sql.exec(
+            "SELECT 1 AS same FROM process_checkpoint_parts WHERE process=? AND part=? AND checkpoint=?",
+            process,
+            part,
+            text,
+          ).length === 1,
+      ),
+  });
+
 type ProcessStorage = {
   /** The same store for another process id, over the same SQL and ledger. */
   readonly select: (process: string) => Effect.Effect<ProcessStorage>;
@@ -344,36 +416,30 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
               }
 
               sql.transaction(() => {
-                const [old] = sql.exec("SELECT checkpoint FROM process_state WHERE process=?", options.process);
-
-                // A split checkpoint keeps an empty head; charge its whole saved text.
-                const oldText =
-                  old === undefined
-                    ? undefined
-                    : old.checkpoint === ""
-                      ? Arr.join(
-                          Arr.map(
-                            sql.exec(
-                              "SELECT checkpoint FROM process_checkpoint_parts WHERE process=? ORDER BY part",
-                              options.process,
-                            ),
-                            (part) => String(part.checkpoint ?? ""),
-                          ),
-                          "",
-                        )
-                      : String(old.checkpoint);
-
+                const account = options.accounting;
                 // Only an account reads the flag: without one, the journal row is not read at all.
-                const isRecovery = options.accounting !== undefined && recovering(sql);
-                options.accounting?.change(
-                  "checkpoint",
-                  oldText === text ? 0 : 1,
-                  bytes(text) -
-                    (oldText === undefined ? 0 : bytes(oldText)) +
-                    (old === undefined ? bytes(options.process) : 0),
-                  at,
-                  isRecovery,
-                );
+                const isRecovery = account !== undefined && recovering(sql);
+
+                // Only an account reads anything, and then sizes, not text: without one, a save only writes.
+                if (account !== undefined) {
+                  const stored = measure(sql, options.process);
+                  const size = bytes(text);
+                  const old = Stored.match(stored, {
+                    none: () => 0,
+                    whole: (row) => row.size,
+                    split: (row) => row.size,
+                  });
+                  // The first save also stores the process's key.
+                  const key = Stored.isAnyOf(["none"])(stored) ? bytes(options.process) : 0;
+                  account.change(
+                    "checkpoint",
+                    unchanged(sql, options.process, stored, parts, size) ? 0 : 1,
+                    size - old + key,
+                    at,
+                    isRecovery,
+                  );
+                }
+
                 sql.exec("DELETE FROM process_checkpoint_parts WHERE process=?", options.process);
                 sql.exec(
                   "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint",
@@ -393,14 +459,13 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
                 }
 
                 for (const { id, rev, pos } of placed) {
-                  const [known] = sql.exec(
-                    "SELECT id FROM process_letters WHERE process=? AND id=?",
-                    options.process,
-                    id,
-                  );
-
-                  if (known === undefined) {
-                    options.accounting?.change(
+                  // The lookup feeds only the charge, so it runs only with an account.
+                  if (
+                    account !== undefined &&
+                    sql.exec("SELECT id FROM process_letters WHERE process=? AND id=?", options.process, id).length ===
+                      0
+                  ) {
+                    account.change(
                       "checkpoint",
                       1,
                       bytes(JSON.stringify({ process: options.process, id, rev, pos })),

@@ -13,7 +13,12 @@ import { BuildId, type JobName, Report } from "./Build.ts";
 import type { HostError } from "./Errors.ts";
 
 /**
- * The host says a build is running, from `at`.
+ * The host says a build is running, from `at`: when it started.
+ *
+ * **Details**
+ *
+ * `at` does not move while the build runs: no progress, no repeated `start` and no passing time moves it, and `list` and `changes` give the same `at`. It
+ * moves only when the host learns the build started again, as on a GitHub re-run; `changes` then reports the build again at the new time.
  *
  * @category models
  */

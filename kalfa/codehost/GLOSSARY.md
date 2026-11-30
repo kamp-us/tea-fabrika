@@ -234,7 +234,7 @@ _Avoid_: times out, revoked, invalid
 
 **Revoke**:
 To end an access grant's secret at the host before it expires, so the host takes it no more. The core revokes every answer it refuses,
-at once; a grant it gives is not revoked here.
+or that an interrupt keeps from the caller, at once; a grant it gives is not revoked here.
 _Avoid_: cancel, delete, invalidate, expire, kill
 
 **Wider**:
