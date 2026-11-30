@@ -3,11 +3,15 @@
 Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
 commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-The package holds two things that do not meet:
+The package holds three things:
 
 - **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
   `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
   `@kalfa/ci/memory`, and the laws every build host passes are `@kalfa/ci/test`.
+- **The GitHub host** (`@kalfa/ci/github`): a build host over `@kalfa/github`, described below. It imports the core,
+  the GitHub client, and two of the core's own dependencies (Configuration for its settings, Source control for the
+  commit type); the core imports nothing of it. `@kalfa/github` is an optional peer, so a user of the core alone
+  installs no GitHub client.
 - **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
 The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
@@ -96,7 +100,7 @@ one build only inside that host, so two repositories never share a host.
 |---|---|
 | `holds(commit)` | whether the host holds the commit, so a build of it can run |
 | `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id |
-| `cancel(build)` | cancels a build; a running one is then `HostCanceled` |
+| `cancel(build)` | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
 | `list(since)` | each build whose last change is at or after `since`, once, as it is now |
 | `changes` | every change after the reader joined, in order |
 
@@ -110,6 +114,59 @@ calls asked, in order, each start with the jobs it was asked to run. A failing `
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
 host that holds some commits, and how that host holds one more commit and ends a build.
+
+## The GitHub host
+
+`@kalfa/ci/github` runs builds on GitHub Actions. `layer({ repository, settings })` is a `BuildHost` that needs any
+`GitHub` service from `@kalfa/github`, and names no login.
+
+- **Start.** `start` looks for a push run of the workflow on CI's branch for the build (`<prefix>/<build id>`, written
+  so git takes it). When there is none, it makes that branch at the commit, and the push starts the run. A repeat finds
+  the run, or the branch at the same commit, and starts nothing; CI's branch at another commit fails `HostError`. A run
+  found puts its id on the start's span as `kalfa.ci.github.run`, the one link from a build to its run until 2165.
+- **Holds.** `holds` reads the commit by its id, so a commit kept only on a candidate ref is held too.
+- **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
+  default), and reports each run on CI's branches that changed after the reader joined. The ticket's `watch` waits on
+  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection, or
+  a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
+  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads the
+  push runs created since `since` minus the look-back.
+- **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
+  `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
+  canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as
+  the note `has exceeded the maximum execution time of`. Otherwise it is a cancel, which CI keeps as canceled by a
+  person. CI's branch is deleted at the poll after its ending was reported.
+- **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
+- **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
+  `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
+
+What the app must give it:
+
+- **A login that may start a run.** A push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app logs in
+  as a person or as an installation, such as `GitHubLive.layer({ login: <an installation login>, settings })`. The
+  login is the app's wiring, never this host's.
+- **These permissions:** contents, to read a commit and make and delete a branch; actions, to read runs and jobs (and,
+  from 2165, to cancel one); checks, to read a job's notes; workflows, when a commit to build changes a workflow file.
+- **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
+  `cancelled`, and only its note tells it from a cancel.
+
+| Setting | Value | Default |
+|---|---|---|
+| `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
+| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
+| `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
+| `ci.github.lookback` | how far before `since` a list reads runs, as `6 hours` | `6 hours` |
+
+An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
+
+| Span | Attributes |
+|---|---|
+| `ci.github.holds` | `vcs.ref.head.revision` |
+| `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list` |
+| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
+
+`@kalfa/github`'s `github.call` and `github.pages` spans are their children.
 
 ## The values
 
