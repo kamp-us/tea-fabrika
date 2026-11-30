@@ -1699,7 +1699,7 @@ export class ProgramRunner extends Context.Service<
             const folded = accepted
               ? yield* stepped(
                   yield* step("saved", letter.id, () => state.loaded.execution.fold(model, m)),
-                  "saved_letter",
+                  crashWord("saved"),
                 )
               : yield* receive(state, model, letter.id, letter.m);
 
