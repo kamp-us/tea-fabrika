@@ -100,6 +100,9 @@ PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", obj
   A denied or unavailable check never runs the step.
 - **`provide(proof)`** runs a step with a proof a check of this class made. Any other value is a defect,
   `library/MayEdit was handed a proof no check of it made`, and the step never runs.
+- **Only `provide` and `guard` check the seal.** The class is an Effect service key, so Effect's own
+  `Effect.provideService(step, MayEdit, value)` puts any value of the proof's type in the slot. A value no check made only gets there
+  through a cast (`forged as never`, or an `any`), and nothing checks it at run time. Hand a proof to a step with `MayEdit.provide`.
 
 ## Record a decision
 

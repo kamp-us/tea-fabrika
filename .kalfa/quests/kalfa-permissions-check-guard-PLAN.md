@@ -445,6 +445,9 @@ most likely to grow. One laws-and-build agent, about 4 to 6 agent hours; one rev
 - Nothing was built or probed in this session. The type lines are the earlier build's, which type-checked on its
   branch with the same Effect; the `Proof<P>` change (no `Id`) and the class-keyed seal are new and unproven until C1,
   G2 and F2 run.
+- A cast past the proof's type skips the seal: `Effect.provideService(step, MayEdit, forged as never)` fills the slot, since the
+  class is an Effect service key. Only `provide` and `guard` check the seal at run time (review of
+  https://github.com/kamp-us/tea-fabrika/pull/2674, fix round 1).
 - A wrong class in `Permission<Other>()` still compiles (the first plan's Finding 2): Effect's `classSelfMismatch`
   holds Effect's own factories only. Nothing here closes it.
 - Whether reading every relationship per check is fast enough on a real store: 2096 times it.
