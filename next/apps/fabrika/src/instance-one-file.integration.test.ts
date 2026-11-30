@@ -738,7 +738,7 @@ describe("P16 copied-file real instance, serial", () => {
           );
 
           const { build } = await import("./build.ts"),
-            { localInstance } = await import("./local-instance.ts"),
+            { SuiteRoot } = await import("../e2e/suite-root.test-support.ts"),
             { localState } = await import("alchemy/State/LocalState");
 
           const built = await Effect.runPromise(
@@ -778,7 +778,7 @@ describe("P16 copied-file real instance, serial", () => {
                 afterChildrenStop(
                   Effect.scoped(
                     Effect.gen(function* () {
-                      const instance = yield* localInstance(
+                      const { instance } = yield* SuiteRoot.instance(
                         { ...built, brain: path.join(alone, "brain.mjs") },
                         yield* RecordWireTest.startupFixture({
                           home: h,
@@ -876,7 +876,7 @@ describe("P16 copied-file real instance, serial", () => {
             key = await Effect.runPromise(SshsigTest.identity);
 
           const { build } = await import("./build.ts"),
-            { localInstance } = await import("./local-instance.ts");
+            { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
           const built = await Effect.runPromise(
             build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(Effect.provide(NodeServices.layer)),
@@ -891,14 +891,14 @@ describe("P16 copied-file real instance, serial", () => {
             }),
           );
 
-          const options = (port: number) => ({
+          const fixture = {
             home: h,
             name: "p16-instance",
             person: "person_01m6v5270hf3c8x2q7w9z4k5mn",
             founder: key.line,
             window: key.raw,
-            port,
-          });
+          };
+          const startup = (port: number) => RecordWireTest.startupFixture({ ...fixture, port });
 
           const copied = { ...built, brain: path.join(alone, "brain.mjs") };
 
@@ -912,7 +912,7 @@ describe("P16 copied-file real instance, serial", () => {
               afterChildrenStop(
                 Effect.scoped(
                   Effect.gen(function* () {
-                    const runtime = yield* localInstance(copied, yield* RecordWireTest.startupFixture(options(port)));
+                    const { instance: runtime } = yield* SuiteRoot.instance(copied, yield* startup(port));
                     yield* Effect.tryPromise({
                       try: async () => {
                         const a = new Client(runtime.url, key, "a"),
