@@ -1,10 +1,12 @@
 # @kalfa/identity
 
-A project's keys and agents, each change signed over exact bytes, one pure value that applies them in order, sign-in and the sender
-it finds, and the `Membership` service that keeps the changes in a membership log. The first slice is
+A project's keys, agents and links to accounts on other sites, each change signed over exact bytes, one pure value that applies them
+in order, sign-in and the sender it finds, the `Membership` service that keeps the changes in a membership log, and the `Accounts` port
+that authorizes our app on another site. The first slice is
 https://github.com/kamp-us/tea-fabrika/issues/2110, the service https://github.com/kamp-us/tea-fabrika/issues/2111, sign-in
 https://github.com/kamp-us/tea-fabrika/issues/2112, invites https://github.com/kamp-us/tea-fabrika/issues/2113, the recovery sheet
-https://github.com/kamp-us/tea-fabrika/issues/2114, a client rotating its own key https://github.com/kamp-us/tea-fabrika/issues/2115. The words are in
+https://github.com/kamp-us/tea-fabrika/issues/2114, a client rotating its own key https://github.com/kamp-us/tea-fabrika/issues/2115, a human's link to an outside account
+https://github.com/kamp-us/tea-fabrika/issues/2117. The words are in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
@@ -48,11 +50,15 @@ const next = Result.flatMap(started, (project) => project.apply(kept)); // Resul
 - **`project.agentsFor(human)`** lists the agents of that human that are here, keyed and summoned, in the order they came.
   **`project.agent(human, name)`** gives the sender of that human's agent of that name that is here, or none: a keyed agent's holds
   its key, the very sender `project.sender(key)` gives, and a summoned agent's holds none. Both are plain calls, with no Effect.
+- **`project.links`** lists every link in the order it came, here or gone: the account, the human and the key that signed its
+  `linked`. **`project.behind(account)`** gives the human of the link that is here for that account, or none.
+  **`project.accounts(human)`** lists that human's accounts whose links are here, at most one per site, in the order they came. Both are
+  plain calls, with no Effect.
 - **`project.humans`** lists every human, each with its `joins`, oldest first: `created`, or `invited` with the invite, who invited
   and who granted. A human who started over has one more join. `project.human(id)` finds one.
 - **`project.invites`** lists every invite in the order it came, open, accepted or granted, and never removes one.
 - **A project is frozen.** The project, its lists, every key, its origin and its state, every human and its joins, every invite, what
-  it brings and its state, and every agent are frozen, and the constructor takes a token only `Project.ts` holds. So even code past
+  it brings and its state, every agent, and every link and its account are frozen, and the constructor takes a token only `Project.ts` holds. So even code past
   the types cannot add a key that no change let in.
 
 ## Agent grants
@@ -87,6 +93,49 @@ its key is in. A **summoned** agent is brought in by a key of kind `human` with 
   lands.
 - A summoning key is of kind `human`, and that kind never rotates, so nothing follows a summoner. A rotate of a window or an agent's key
   makes no summoned agent leave.
+
+## Links
+
+A human links an account on another site, such as GitHub, by authorizing our app there. The human's own device runs
+`Accounts.authorize`, reads the account's number, and signs one change with its key of kind `human`:
+
+```text
+{"_tag":"linked","project":"p1","account":{"site":"github","id":583231}}\n   // signed by a key of kind human: the link goes to its human
+```
+
+- The account is the site's short name and the site's own number for it, 1 to 2^53 - 1. Never a login name, which can change and be
+  reused, and never a token. A body with a `login`, `token`, `human` or `agent` field is `NotAChange`, so a `linked` names no human:
+  the link goes to the signer's. A key of kind `agent` that signs one is `NotHuman`, so no link ever names an agent.
+- A link is here while the key that signed its `linked` is in (decision 0070's rule for a device's agents). So a revoke, by either
+  human, a start-over and a recovery each take that key's links away with no code of their own. The account and the site are then free
+  to link again, from a key that is in. An old device's good links go with it, and the human links again from another device.
+- An account is in at most one link that is here, of any human: a second is `AccountKnown`, never a replace. A human has at most one
+  link here on each site: a second account on that site is `SiteLinked`. There is no unlink yet.
+- Identity cannot ask the site: a replay has no site to ask, and the token is gone by then. So a `linked` is what a human key says,
+  as a revoke is. A check at the door, if the app wants one, goes in the app and changes no bytes here.
+- A `linked` moves no key, so it is no change to a human's keys: an `added` whose `seen` is before one still lands.
+
+## Accounts
+
+`Accounts` is the port an adapter per site fills, one site per service. Its `authorize` is a stream: `show` (the code, hidden from
+every printed form, and the address to type it at), then `authorized` (the account), then the end. It fails `NotAuthorized` (the
+person said no, or the code ran out: run it again) or `AccountsUnavailable` (unreachable, or rate limited: a retry may help), each with
+the site and the reason.
+
+```ts
+const accounts = yield* Accounts;
+yield* Stream.runForEach(accounts.authorize, (step) => (step._tag === "show" ? print(step) : sign(step.account)));
+```
+
+- The adapter holds the site's token inside its own run, reads the account's number with it, and drops it before it answers. No value
+  the port gives, and so no change, project, span or error, has a token field.
+- **`Accounts.make(adapter)`** wraps every adapter the same way: one `identity.authorize` span per run; exactly one `show`, then
+  exactly one `authorized` of the adapter's own site, then the end; each value read again through its schema, so a token hung on it
+  is dropped; each failure made again from its site and reason. Anything else is a bug in the adapter, and the stream dies; the
+  defect names the fault, never the value.
+- `@kalfa/identity/memory` gives `accounts(site)`, a memory site, and `MemorySite`, whose `script` queues what it answers next: an
+  authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`. `@kalfa/identity/test` gives
+  `accounts(name, subject, options)`, the laws every adapter passes, beside `suite`.
 
 ## Invites
 
@@ -247,12 +296,13 @@ cause is written as `<redacted>`.
 
 | Span | Attributes |
 |---|---|
-| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.agent` (the agent's id) for a `joined` and a `left`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
+| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.agent` (the agent's id) for a `joined` and a `left`, `kalfa.identity.site` and `kalfa.identity.account` (the account's number) for a `linked`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
 | `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
 | `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
 | `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
 | `identity.accept` | `kalfa.identity.project`, `kalfa.identity.key` (the accepting key) and `kalfa.identity.invite`; the invite signer's span and `identity.sign` are its children |
 | `identity.sheet` | `kalfa.identity.key`, the new sheet's public key, and nothing else: no label, no word |
+| `identity.authorize` | one per run of `Accounts.authorize`: `kalfa.identity.site`; `kalfa.identity.answer`, `authorized`, `denied`, `expired`, `unreachable` or `rateLimited`; `kalfa.identity.account` (the number) when authorized. Never the code, the address or a token |
 
 `SignIn.check` and `project.sender` make no span: they are plain calls, and the gateway's span is the app's.
 
@@ -388,6 +438,8 @@ never disagree. The check has three steps, in order:
 13. A `left`: the project has an agent of this id, else `UnknownAgent`; it is summoned, else `NotSummoned`; it acts for the signer's
     human, else `OtherHuman`; it is here, else `AgentLeft` (it left already, or the key that summoned it is out). Its `leftBy` is the
     signer.
+14. A `linked`: the account is in no link that is here, of any human, else `AccountKnown`; the signer's human has no link here on the
+    account's site, else `SiteLinked`. The link goes last on `links`, for the signer's human, linked by the signer. No key moves.
 
 **The accept path**, for an `accepted` signed by a key the project does not have. The two signatures come first, so nobody without
 the link learns whether an invite exists, is taken or is out of time:
@@ -450,6 +502,9 @@ the device and the signature checks against it), then `KeyKnown` when the device
 | The replaced key and the new key (public) | `rotated`, `Signed.key`, the project's keys, the state `rotated { next }`, the span's `kalfa.identity.key` and `kalfa.identity.replaces` | nowhere it is secret: they are public |
 | The new key's signature over the `rotated` text | `Signed.signature` only | the project, `ChangeRefused`, a span |
 | The stamp (`Sender`) | `Kept.sentBy`, so the log | a span, `ChangeRefused` |
+| A site's token | inside the adapter's own run of `authorize` only | any value Identity makes or keeps, the port's values, a change, the project, the ledger, a span, a log, an error |
+| The code an authorize shows, and its address | `show`, the code as `Redacted`, and the person's screen | a span, a log, an error, the project, a change |
+| An outside account (the site and its number) | `linked`, so `Signed.body`, the project's links, `authorized`, the spans' `kalfa.identity.site` and `kalfa.identity.account` | nowhere it is secret: the site shows it to anyone |
 
 2111 and 2118 keep `Signed` whole when they store a change: `grantedBy` comes from `Signed.key`, which is outside the signed body, so
 a log of bodies alone could never rebuild the cascade.
