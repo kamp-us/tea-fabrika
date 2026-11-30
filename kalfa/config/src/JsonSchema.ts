@@ -51,6 +51,15 @@ const ajv = new Ajv2020({ strict: true, strictTypes: false });
 /** The writers `rule` made: the only hand forms the writer trusts. */
 const made = new WeakSet<object>();
 
+/** The keys that point at a place in a document. Written into a file's schema, a form's pointer would name a place the file does not hold. */
+const POINTERS = ["$ref", "$dynamicRef", "$id", "$anchor", "$defs"];
+
+/** Whether a form, at any depth, holds a key that points at a place in a document. */
+const points = (form: unknown): boolean =>
+  Predicate.isObjectOrArray(form) &&
+  ((!Array.isArray(form) && POINTERS.some((key) => Object.hasOwn(form, key))) ||
+    (Array.isArray(form) ? form : Rec.values(form)).some(points));
+
 /**
  * A check written as JSON Schema: the start runs `form` with ajv, and the editor's JSON Schema holds `form`, so the two take exactly the same values.
  *
@@ -61,7 +70,9 @@ const made = new WeakSet<object>();
  *
  * **Gotchas**
  *
- * On a node of another type the writer refuses it, since the form would be read against another type.
+ * On a node of another type the writer refuses it, since the form would be read against another type. On a node that holds an encoding
+ * it is refused too, since the rule reads the decoded value and the editor the file's text. A form that holds `$ref`, `$dynamicRef`, `$id`,
+ * `$anchor` or `$defs` throws when the rule is made.
  *
  * @category constructors
  */
@@ -70,6 +81,10 @@ export const rule = <T>(
   form: EffectJsonSchema.JsonSchema,
   annotations: RuleAnnotations,
 ): SchemaAST.Filter<T> => {
+  if (points(form)) {
+    throw new Error(`A rule's form cannot hold ${POINTERS.join(", ")}: write the form out in full.`);
+  }
+
   const validate = ajv.compile({ type, ...form });
   const write = (at: { readonly type?: string | undefined }) => (at.type === type ? form : ([form, true] as const));
 
@@ -125,6 +140,46 @@ const loose = (node: unknown, seen: Set<unknown>, type?: string): boolean => {
   return (Array.isArray(node) ? node : Rec.values(node)).some((value) => loose(value, seen, inner));
 };
 
+/** Whether a check is a rule's, or a group holding one. */
+const ruled = (check: unknown): boolean =>
+  Predicate.isObject(check) &&
+  ((Predicate.isObject(check.annotations) &&
+    Predicate.isFunction(check.annotations.toJsonSchema) &&
+    made.has(check.annotations.toJsonSchema)) ||
+    (Array.isArray(check.checks) && check.checks.some(ruled)));
+
+/** Whether a node, or any node inside it, is decoded from another form, so a check on it reads a value other than the file's. */
+const encodes = (node: unknown, seen: Set<unknown>): boolean => {
+  if (!Predicate.isObjectOrArray(node) || seen.has(node)) {
+    return false;
+  }
+
+  seen.add(node);
+
+  return (
+    (!Array.isArray(node) && node.encoding !== undefined) ||
+    (Array.isArray(node) ? node : Rec.values(node)).some((value) => encodes(value, seen))
+  );
+};
+
+/**
+ * Whether a schema's JSON codec holds a rule on a node that holds an encoding. The rule's check reads the decoded value, and the editor reads
+ * the encoded one, so the two could differ. Read from the AST, since the representation keeps only the encoded side.
+ */
+const misread = (ast: unknown, seen: Set<unknown>): boolean => {
+  if (!Predicate.isObjectOrArray(ast) || seen.has(ast)) {
+    return false;
+  }
+
+  seen.add(ast);
+
+  if (!Array.isArray(ast) && Array.isArray(ast.checks) && ast.checks.some(ruled) && encodes(ast, new Set())) {
+    return true;
+  }
+
+  return (Array.isArray(ast) ? ast : Rec.values(ast)).some((value) => misread(value, seen));
+};
+
 /**
  * Writes the JSON Schema document for a settings file's schema.
  *
@@ -134,12 +189,14 @@ const loose = (node: unknown, seen: Set<unknown>, type?: string): boolean => {
  *
  * **Gotchas**
  *
- * Throws an `Error` when any part of the schema would be written looser than it decodes: an opaque declaration, a check with no exact JSON Schema form, or a check whose form is a hand claim rather than Effect's own or a `rule`'s.
+ * Throws an `Error` when any part of the schema would be written looser than it decodes: an opaque declaration, a check with no exact JSON Schema form, a check whose form is a hand claim rather than Effect's own or a `rule`'s, or a rule on a node that holds an encoding.
  *
  * @category constructors
  */
 export const make = (schema: Schema.Top) => {
-  if (loose(Schema.toRepresentation(Schema.toCodecJson(schema)), new Set())) {
+  const json = Schema.toCodecJson(schema);
+
+  if (loose(Schema.toRepresentation(json), new Set()) || misread(json.ast, new Set())) {
     throw new Error(
       "A setting's schema cannot be written as JSON Schema without loosening it. Write a rule Effect has no check for with JsonSchema.rule.",
     );
