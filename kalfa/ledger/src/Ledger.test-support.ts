@@ -2350,7 +2350,7 @@ const springTrap = (): never => {
 };
 
 /** A value past the types whose every look throws: reading a key, asking for one, listing them or its prototype. Only `typeof` reads it without a throw. */
-const sprung: unknown = new Proxy(
+export const sprung: unknown = new Proxy(
   {},
   {
     get: springTrap,
@@ -2366,9 +2366,12 @@ export const refusedCalls = (
   texture: Drawn<typeof guardTexture>,
 ): { readonly streams: ReadonlyArray<Sample<unknown>>; readonly ids: ReadonlyArray<Sample<unknown>> } => ({
   streams: [...refusedStreams(texture.shape), { id: "(e) a stream whose every read throws", value: sprung }],
-  ids: shapes(texture.shape)
-    .filter((shape) => shape.part === "id")
-    .map((shape) => ({ id: shape.id, value: shape.entryId })),
+  ids: [
+    ...shapes(texture.shape)
+      .filter((shape) => shape.part === "id")
+      .map((shape) => ({ id: shape.id, value: shape.entryId })),
+    { id: "an id whose every read throws", value: sprung },
+  ],
 });
 
 // ---- outcomes: the plan's class (n), transactions that keep none, one and many, and end three ways
