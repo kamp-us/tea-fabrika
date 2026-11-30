@@ -25,7 +25,7 @@ The public name of a secret or a signing key. It is safe to write anywhere, and 
 _Avoid_: key, id, ref, handle
 
 **Fetch**:
-Getting a secret's value by its name. The value comes back hidden from logs. A name that does not exist is an error, never an empty value. Only a secret can be fetched. Permissions decides whether a sender may, and the allowance must be for this secret and no other. The ledger records each fetch before the value comes back: the name, the sender, and when, never the value.
+Getting a secret's value by its name. The value comes back hidden from logs. A name that does not exist is an error, never an empty value. Only a secret can be fetched. Permissions decides whether a sender may, and the allowance must be for this secret and no other. Secrets records each fetch before the value comes back: the name, the store and the version, never the value. The app records who asked, as its permission decision.
 _Avoid_: get, read, load, resolve
 
 **Sign**:
