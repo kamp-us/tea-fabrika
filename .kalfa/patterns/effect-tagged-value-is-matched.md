@@ -49,9 +49,8 @@ branches on a tagged value uses them, in this order.
    - `Union.matchOrElse(value, {...}, orElse)`: some cases, then the rest
      (`Schema.ts:6502`). The fallback gets the value narrowed to the cases that have no key.
    - `Union.isAnyOf([...])`: a yes or no for a subset of cases, which also narrows
-     (`Schema.ts:6543`). A check for one case is a subset of one, which is the decision writer's
-     reading and not the owner's words (0567 says so).
-   - One of Effect's own types uses its own module, by the same reading: `Exit.match` and `Exit.isSuccess`
+     (`Schema.ts:6543`). A check for one case is a subset of one.
+   - One of Effect's own types uses its own module: `Exit.match` and `Exit.isSuccess`
      (`Exit.ts:776`, `:406`), `Option.match` and `Option.isSome` (`Option.ts:418`, `:385`),
      `Result.match` and `Result.isSuccess` (`Result.ts:1218`, `:744`). In use at
      `next/packages/libfabrika/src/transport/Answer.ts:94`.
@@ -72,7 +71,7 @@ branches on a tagged value uses them, in this order.
 
 A sketch, not on main. It is the merge machine's `reduce` and `refuse`
 (`next/programs/pipeline/src/Merger.ts:262` and `:408` today), rewritten and type-checked against
-effect 4.1.2 and tea 0.25.0 for the decision. Its own 12 laws pass against it.
+effect 4.1.2 and tea 0.25.0 when this doc was written. Its own 12 laws pass against it.
 
 ```ts
     return Match.valueTags(s, {                      // point 2: `s` is narrowed, `idle` is gone
