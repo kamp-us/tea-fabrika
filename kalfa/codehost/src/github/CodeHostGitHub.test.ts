@@ -930,10 +930,14 @@ it.effect.prop(
   RUNS,
 );
 
-// K4. Plant: export `writerOf` from `/github`.
-it("K4 scenario: the /github entry point gives its layer and nothing else", () => {
+// K4. Plant: export `writerOf` from `/github`; export `Permissions.needs` from it.
+it("K4 scenario: the /github entry point gives its layer, grants and granted, and nothing else", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
-  expect(Object.keys(CodeHostGitHub).toSorted(), "/github: the layer alone, and no writerOf").toEqual(["layer"]);
+  expect(Object.keys(CodeHostGitHub).toSorted(), "/github: the three layers, and no writerOf").toEqual([
+    "granted",
+    "grants",
+    "layer",
+  ]);
 });
 
 // ---------------------------------------------------------------------------------------------------------

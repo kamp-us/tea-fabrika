@@ -35,6 +35,7 @@
   ],
   "exports": {
     ".": "./src/GitHub.ts",
+    "./AccessToken": "./src/AccessToken.ts",
     "./Settings": "./src/Settings.ts",
     "./live": "./src/GitHubLive.ts",
     "./test": "./src/TestGitHub.ts",
@@ -45,6 +46,10 @@
       ".": {
         "types": "./dist/GitHub.d.ts",
         "default": "./dist/GitHub.js"
+      },
+      "./AccessToken": {
+        "types": "./dist/AccessToken.d.ts",
+        "default": "./dist/AccessToken.js"
       },
       "./Settings": {
         "types": "./dist/Settings.d.ts",
