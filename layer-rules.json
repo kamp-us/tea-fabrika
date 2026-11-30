@@ -450,6 +450,12 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-secrets-ledger",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Ledger*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-secrets-cloudflare",
       "layer": 3,
       "paths": ["kalfa/secrets/src/CloudflareStore*.ts"],
@@ -459,7 +465,7 @@
       "name": "kalfa-secrets",
       "layer": 2,
       "paths": ["kalfa/secrets/src"],
-      "imports": ["kalfa-config", "kalfa-diagnostics"]
+      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-ledger"]
     },
     {
       "name": "kalfa-codehost",
