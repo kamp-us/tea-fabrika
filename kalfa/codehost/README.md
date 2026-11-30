@@ -473,9 +473,9 @@ fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast fo
 
 A failure before the ref write changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no ref
 points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write, or
-one about something else, is `HostUnreadable`: nothing moved, and a retry gets the same answer. An answer this side refuses is a folder GitHub cut (`truncated`), an
-entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), or an answer about another
-commit or ref.
+one about something else, is `HostUnreadable`: nothing moved, and a retry gets the same answer. An answer this side refuses is a folder
+GitHub cut (`truncated`), an entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), a
+branch name git refuses, or an answer about another commit or ref.
 
 **Every error holds its cause.** An error the layer makes from a failure of the client, on a read, a commit or a comment, holds that very
 `GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
