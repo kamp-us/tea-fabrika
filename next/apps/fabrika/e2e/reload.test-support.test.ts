@@ -5,7 +5,8 @@
 // R1 holds that the copy never needs the root's packages. R2 to R4 hold that the wait ends when
 // dev's stdout ends, and names how dev ended and its stderr. R5 holds that dev's last stderr lines,
 // read after its exit code arrives (Node's `exit` comes before its pipes are read to the end), are
-// still named, and that the wait for them is bounded, since a process dev started can hold the pipe. None of these laws starts a process;
+// still named, and that the wait for them is bounded, since a process dev started can hold the pipe.
+// R6 holds that the stderr reader cli uses says it has ended only once its stream has ended. None of these laws starts a process;
 // R1 builds the real fixture, which writes only a scoped folder that is given back when it ends.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
@@ -21,17 +22,19 @@ import {
   Fiber,
   FileSystem,
   Option,
+  Order,
   Path,
   Queue,
   Ref,
   Schema,
+  Stream,
   String as Str,
   pipe,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { parseSync } from "oxc-parser";
 
-import { APP, DevExited, DevSilent, STDERR_GRACE, fixture, heard } from "./reload.test-support.ts";
+import { APP, DevExited, DevSilent, STDERR_GRACE, fixture, heard, readStderr } from "./reload.test-support.ts";
 
 const SEED = 119120;
 
@@ -198,15 +201,17 @@ describe("the wait for one of dev's lines", () => {
   );
 
   it.effect.prop(
-    "R4: dev still runs and prints no wanted line: DevSilent at the deadline, with stderr's tail",
+    "R4: dev still runs and prints no wanted line, with its stdout open or ended: DevSilent at the deadline, with stderr's tail",
     {
       lines: Arbitrary.array(other, { maxLength: 5 }),
+      // dev can close its stdout and still never exit; the wait on its exit stays inside the deadline.
+      ended: Arbitrary.schema(Schema.Boolean),
       errors,
       ms: deadline,
     },
-    ({ lines, errors, ms }) =>
+    ({ lines, ended, errors, ms }) =>
       Effect.gen(function* () {
-        const queue = yield* stdout(lines, false);
+        const queue = yield* stdout(lines, ended);
         // dev still runs, so its stderr reader never ends either.
         const fiber = yield* Effect.forkChild(
           heard(queue, Effect.never, { text: Effect.succeed(stderrText(errors)), closed: Effect.never }, ms)(accept),
@@ -272,6 +277,66 @@ describe("the wait for one of dev's lines", () => {
           after: Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf([...early, ...late]) }))),
         });
       }),
+    options,
+  );
+});
+
+/** Text that survives a trip through UTF-8, as dev's stderr does. */
+const written = Arbitrary.schema(Schema.String.check(Schema.isMaxLength(40))).pipe(
+  Arbitrary.filter((text) => new TextDecoder().decode(new TextEncoder().encode(text)) === text),
+);
+
+/** The text read so far, once it holds `whole`, or as it stands after the reader had many turns. Every
+ *  other fiber gets at least one turn first, even when nothing is left to read. */
+const readUpTo = Effect.fnUntraced(function* (text: Effect.Effect<string>, whole: string) {
+  for (let turn = 0; turn < 1_000; turn++) {
+    yield* Effect.yieldNow;
+
+    if ((yield* text) === whole) {
+      break;
+    }
+  }
+
+  return yield* text;
+});
+
+describe("the reader of dev's stderr", () => {
+  it.effect.prop(
+    "R6: closed ends only once the stream ends or fails, and text then holds every byte, cut at any point",
+    {
+      parts: Arbitrary.array(written, { maxLength: 8 }),
+      cuts: Arbitrary.array(between(0, 400), { maxLength: 8 }),
+      fails: Arbitrary.schema(Schema.Boolean),
+    },
+    ({ parts, cuts, fails }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const whole = Arr.join(parts, "");
+          const bytes = new TextEncoder().encode(whole);
+          // The bytes arrive in chunks cut anywhere, a character's bytes split across two chunks too.
+          const at = pipe(
+            [0, ...Arr.map(cuts, (cut) => Math.min(cut, bytes.length)), bytes.length],
+            Arr.sort(Order.Number),
+            Arr.dedupe,
+          );
+          const chunks = Arr.map(Arr.zip(at, Arr.drop(at, 1)), ([from, to]) => bytes.slice(from, to));
+
+          const queue = yield* Queue.unbounded<Uint8Array, Cause.Done | string>();
+          const stderr = yield* readStderr(Stream.fromQueue(queue));
+          yield* Queue.offerAll(queue, chunks);
+          const closed = yield* Effect.forkChild(stderr.closed);
+          const open = { text: yield* readUpTo(stderr.text, whole), closed: closed.pollUnsafe() !== undefined };
+
+          if (fails) {
+            yield* Queue.fail(queue, "the pipe broke");
+          } else {
+            yield* Queue.end(queue);
+          }
+          yield* Fiber.join(closed);
+
+          expect({ open, ended: yield* stderr.text }).toEqual({ open: { text: whole, closed: false }, ended: whole });
+        }),
+      ),
     options,
   );
 });
