@@ -27,10 +27,8 @@ import {
   Layer,
   Match,
   Path,
-  Ref,
   Schedule,
   Schema,
-  Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -38,6 +36,8 @@ import { ChildProcess } from "effect/process";
 
 import * as fc from "fast-check";
 import { rolldown } from "rolldown";
+import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
@@ -511,12 +511,16 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   ),
 );
 
-/** One dev.ts in its own scoped home, its output collected as it comes. Scope close kills it. */
+/** One dev.ts in its own home in the suite root, its output read as it comes. Scope close kills it.
+ *  Its home and its pid are the suite root's, so main Vitest sweeps both if this worker is killed. */
 const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<string, string>>) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
-  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t664-dev-" });
+  const root = yield* SuiteRoot.provided;
+  const folder = yield* Effect.acquireRelease(root.folder("t664-dev-"), (dir) =>
+    fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+  );
   const app = path.resolve(import.meta.dirname, "..");
   const key = yield* SshsigTest.identity;
 
@@ -550,15 +554,17 @@ const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<st
       forceKillAfter: "3 seconds",
     },
   );
-
-  const output = yield* Ref.make("");
-  yield* child.all.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((text) => Ref.update(output, (o) => o + text)),
-    Effect.forkScoped,
+  // Released first (scopes undo in reverse): stop dev.ts, then drop the note, so a dev.ts that
+  // outlives its release stays noted for the sweep.
+  yield* Effect.acquireRelease(root.note(child.pid), () =>
+    child.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.ignore, Effect.andThen(root.forget(child.pid))),
   );
 
-  return { child, output: Ref.get(output) };
+  // stdout and stderr together, read as they come.
+  const output = yield* readOutput(child.all);
+
+  // Its exit code, then its output once the reader has read the last byte, bounded after the exit.
+  return { child, output: output.text, ended: afterExit(child.exitCode, output) };
 });
 
 describe("L12, startup uses the selected port, and a taken port stops naming instance.port", () => {
@@ -582,10 +588,8 @@ describe("L12, startup uses the selected port, and a taken port stops naming ins
       expect(answer.status).toBe(200);
 
       const second = yield* dev(port, { UNRELATED_TOKEN: word });
-      expect(yield* second.child.exitCode).not.toBe(0);
-      // The output stream may still be draining after the exit.
-      yield* Effect.sleep("200 millis");
-      const said = yield* second.output;
+      const { exit: code, text: said } = yield* second.ended;
+      expect(code).not.toBe(0);
       expect(said).toContain("instance.port");
       // It never takes another port in its place.
       expect(said).not.toContain('{"ready":');
