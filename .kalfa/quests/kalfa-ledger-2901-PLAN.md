@@ -333,6 +333,9 @@ stream pulls), window, slice
 - Whether SQLite walks the `(stream, revision)` index for this statement. The plan expects it from the `stream >= ?`
   range and the `ORDER BY stream`; no law reads the query plan. Rows walked are at most what today's single query walks.
 - How many lines the platform buffers between the object and its caller, as in 2832; N5 through workerd cannot tell.
+- Whether `stream >= ?` stays in `NAMES`. It changes no answer, only where SQLite starts the index, so no law turns red
+  without it (N1 to N5, Q10 and Q16 stay green). The review measured it: on 200,000 rows under `a/` plus `z/1`, the
+  first page of `z/` went from 0.013 ms to 16.6 ms without it, with the same EXPLAIN plan either way.
 
 ## Open questions
 

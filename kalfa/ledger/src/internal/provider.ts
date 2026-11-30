@@ -80,7 +80,7 @@ export interface Draft {
    * At most `count` names of the streams that start with `prefix` and hold an entry at or under the position `upTo`, each once, all after `after` in the
    * provider's own order, in that order. `after` undefined starts from the first name.
    */
-  readonly names: (page: NamesPage) => ReadonlyArray<string>;
+  readonly names: (page: NamesAsked) => ReadonlyArray<string>;
 }
 
 /**
@@ -88,7 +88,7 @@ export interface Draft {
  *
  * @category models
  */
-export interface NamesPage {
+export interface NamesAsked {
   readonly prefix: string;
   readonly after: string | undefined;
   readonly upTo: Position;
@@ -189,7 +189,7 @@ class Watch implements Draft {
     this.count += 1;
   };
 
-  names = (page: NamesPage) => this.through(() => this.draft.names(page));
+  names = (page: NamesAsked) => this.through(() => this.draft.names(page));
 }
 
 /** The stream's head, as the draft holds it: a stream name no append would take has none. */

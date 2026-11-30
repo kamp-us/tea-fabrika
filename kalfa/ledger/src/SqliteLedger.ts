@@ -174,6 +174,7 @@ const KEEP = `INSERT INTO ledger_entries (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, 
  * a NUL, so the prefix's byte count is bound. For text with no lone surrogate, which is all a name can be, a byte prefix is a character prefix. The page walks
  * the names in byte order (the `BINARY` collation of a UTF-8 database) from the prefix itself, after the last name given, among rows at or under the log's last
  * position at the list's first page. A name is never empty, so `stream > ''` holds for every one and the first page needs no statement of its own.
+ * `stream >= ?` changes no answer: it is there only so SQLite starts the index at the prefix, not at the first name of the log.
  */
 const NAMES = `SELECT DISTINCT stream FROM ledger_entries
   WHERE stream >= ? AND stream > ? AND position <= ? AND substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)
