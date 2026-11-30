@@ -46,6 +46,22 @@ _Avoid_: founding, founded, init, setup, bootstrap
 One signed fact about a project's members and keys: created, granted or revoked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
+**Membership**:
+The one service an app reads a project from and submits signed changes to.
+_Avoid_: registry, directory, roster, members
+
+**Membership log**:
+Where a project's accepted changes are kept, in order, one per revision. It checks nothing itself: what is in it was accepted.
+_Avoid_: history, journal, event store, stream (the Ledger's)
+
+**Revision**:
+A change's place in the membership log, counting up from 1 with no gaps, as the Ledger's word means. A project's revision is its newest change's.
+_Avoid_: version, seq, count, height
+
+**Resend**:
+The same signed change, byte for byte, sent again. It gets its first answer and is kept once.
+_Avoid_: retry, duplicate, replay
+
 **Signer**:
 What a client hands over to sign a change: a key id and a function that signs bytes with that key. Identity calls the function and never holds the private key. Secrets has a Signer service of its own, which signs with a private key it holds; the two live in different packages.
 _Avoid_: sender (Identity's, who an input came from), key, credential
