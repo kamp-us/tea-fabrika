@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * One call each: `get` takes a `Read` and `write` takes a `Write`, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write. An adapter is an entry point of this package, and it hands `make` its `Reads`, provides the internal write file's `writer` as its `Writer` and provides the adapter service of each kind of write it fills.
+ * One call each: `get` takes a `Read` and `write` takes a `Write`, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write. An adapter is an entry point of this package, and it hands `make` its `Reads`, provides `writerOver` its own adapter values as its `Writer` and provides the adapter service of each kind of write it fills.
  */
 import { Context, Effect } from "effect";
 import type { ReadError, WriteError } from "./Errors.ts";

@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, reads it and takes a step on it. The controls sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
+ * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, reads it and takes a step on it. The controls sit on `MemoryHost` and never on `CodeHost` or `Writer`; a program that forges `MemoryHost`'s key string reaches them, and they reach only this memory host. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -41,7 +41,7 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
-import { Comments, CommentsAdapter, Commits, CommitsAdapter, writer } from "./internal/write.ts";
+import { Comments, CommentsAdapter, Commits, CommitsAdapter, writerOver } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -605,10 +605,11 @@ export const layer = (
           }).pipe(Effect.flatMap(Effect.fromResult)),
       };
 
+      const adapters = Context.make(Commits, commits).pipe(Context.add(Comments, comments));
+
       return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
-        Context.add(CodeHost.Writer, writer),
-        Context.add(Commits, commits),
-        Context.add(Comments, comments),
+        Context.add(CodeHost.Writer, writerOver(adapters)),
+        Context.merge(adapters),
         Context.add(MemoryHost, controls),
       );
     }),

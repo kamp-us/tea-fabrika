@@ -1,6 +1,6 @@
 /**
  * Every part of a write that product code never reaches: the adapter services, one for each kind of write, the values they hold, `Write`
- * and `writer`, the one way a write is carried out. No entry point exports this file; `Write.ts` exports `Write` and the services as types.
+ * and `writerOver`, which makes a layer's `Writer` over its own adapter values. No entry point exports this file; `Write.ts` exports `Write` and the services as types.
  *
  * **Details**
  *
@@ -166,18 +166,25 @@ export class Write<A, out E, out R> {
 }
 
 /**
- * The one way a write is carried out: one span `codehost.<name>` for each write, with the write's attributes, and what `answered` gives of the answer only on success. It hands the adapter each write once and never retries, since only the caller knows if a retry is safe. An adapter provides it as its `Writer`; no entry point exports it, so a program writes only through the `Writer` its context holds.
+ * A layer's `Writer`, over the layer's own adapter values: one span `codehost.<name>` for each write, with the write's attributes, and what `answered` gives of the answer only on success. It hands the adapter each write once and never retries, since only the caller knows if a retry is safe.
  *
  * **Details**
+ *
+ * The write is carried out with exactly `adapters`, never with an adapter of the caller's context: the caller's `Commits` and `Comments` are taken out and the layer's own put in. So a `Writer` taken from one layer writes only to that layer's host, wherever it runs. A kind the layer does not offer is not in `adapters`; a program that writes it still names it in its requirements, and the write dies with the service missing when it runs. No entry point exports this, so a program writes only through the `Writer` its context holds.
  *
  * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text or file content is ever an attribute.
  *
  * @category constructors
  */
-export const writer: Writer["Service"] = {
-  write: (write) =>
+export const writerOver = <Kinds extends Commits | Comments>(adapters: Context.Context<Kinds>): Writer["Service"] => ({
+  write: <A, E, R>(write: Write<A, E, R>) =>
     carry(write).pipe(
+      // The caller's context with its adapters swapped for this layer's. `makeUnsafe` keeps the write's own `R`: where the layer lacks a
+      // kind the write names, that kind is gone from the context, and the write dies with it missing instead of using the caller's.
+      Effect.updateContext((caller: Context.Context<R>) =>
+        Context.makeUnsafe<R>(Context.merge(Context.omit(Commits, Comments)(caller), adapters).mapUnsafe),
+      ),
       Effect.tap((answer) => Effect.annotateCurrentSpan(write.answered(answer))),
       Effect.withSpan(`codehost.${write.name}`, { attributes: write.attributes }),
     ),
-};
+});

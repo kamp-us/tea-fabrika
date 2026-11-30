@@ -16,7 +16,7 @@ import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as Comment from "../Comment.ts";
 import { HostRefused, HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
-import { Comments, CommentsAdapter, writer } from "../internal/write.ts";
+import { Comments, CommentsAdapter, writerOver } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
@@ -252,10 +252,12 @@ export const layer = (
     GitHub.GitHub.use((github) => {
       const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
+      const adapters = Context.make(Comments, new CommentsAdapter((on, text) => ask(comment(on, text))));
+
       return Effect.succeed(
         Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask), settings)).pipe(
-          Context.add(CodeHost.Writer, writer),
-          Context.add(Comments, new CommentsAdapter((on, text) => ask(comment(on, text)))),
+          Context.add(CodeHost.Writer, writerOver(adapters)),
+          Context.merge(adapters),
         ),
       );
     }),

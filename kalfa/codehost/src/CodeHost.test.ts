@@ -1,9 +1,9 @@
 // G1 to G4: the guards of the core, on stand-in adapters. Whatever adapter fills `Reads`, `get` checks the answer is about the ask and counts a list
-// itself (G1, G2); whatever adapter service a kind of write has, `writer.write` hands it each write once and gives its answer unchanged (G3 for a
+// itself (G1, G2); whatever adapter service a kind of write has, a layer's `Writer` (`writerOver`) hands it each write once and gives its answer unchanged (G3 for a
 // host commit, G4 for a comment). They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Context, Effect, Option, Predicate, Result, Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   byNumber,
@@ -43,7 +43,7 @@ import {
   reachedCommits,
 } from "./HostCommit.test-support.ts";
 import type * as HostCommit from "./HostCommit.ts";
-import { Comments, Commits, writer } from "./internal/write.ts";
+import { Comments, Commits, writerOver } from "./internal/write.ts";
 import * as Read from "./Read.ts";
 import * as Write from "./Write.ts";
 
@@ -242,11 +242,12 @@ it.effect.prop(
 
       for (const { label, answer, expected } of answers) {
         const calls: Calls = { asks: [] };
+        const adapter = countingCommits(answer, calls);
 
         const found = yield* Effect.result(
-          writer
+          writerOver(Context.make(Commits, adapter))
             .write(Write.Write.commit(world.asks.a))
-            .pipe(Effect.provideService(Commits, countingCommits(answer, calls))),
+            .pipe(Effect.provideService(Commits, adapter)),
         );
 
         expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([world.asks.a]);
@@ -295,12 +296,13 @@ it.effect.prop(
         for (const { label, answer } of answers) {
           const place = `${target.label}, ${label}`;
           const calls: CommentCalls = { asks: [] };
+          const adapter = countingComments(Effect.fromResult(answer), calls);
 
           const { answer: found, spans } = yield* traced(
             Effect.result(
-              writer
+              writerOver(Context.make(Comments, adapter))
                 .write(Write.Write.comment(target.on, text.text))
-                .pipe(Effect.provideService(Comments, countingComments(Effect.fromResult(answer), calls))),
+                .pipe(Effect.provideService(Comments, adapter)),
             ),
           );
 
