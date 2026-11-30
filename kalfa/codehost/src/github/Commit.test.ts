@@ -280,9 +280,9 @@ it.effect.prop(
 );
 
 // GC4. Plant: send `force: true` (a forced move goes through); map every 422 at the ref step to `RefMoved`; read a failed read after a
-// 422 as nothing there.
+// 422 as nothing there; map a failed read again to `WriteMayHaveApplied`; map an unreadable lease read to `HostUnavailable`.
 it.effect.prop(
-  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, a read after a 422 that fails gives that read's error, and no other ref moved",
+  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, a read after a 422 that fails gives that read's error, one that cannot be read gives HostUnreadable, and no other ref moved",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -327,9 +327,10 @@ const hiddenCause = (failure: unknown): unknown =>
     ? Redacted.value(failure.cause)
     : undefined;
 
-// GC5. Plant: use `writeError` for the blob post (5xx red); use the read mapping at the PATCH (5xx red); drop the cause.
+// GC5. Plant: use `writeError` for the blob post (5xx red); use the read mapping at the PATCH (5xx red); drop the cause; map an
+// `Undecodable` answer before the ref write to `HostUnavailable`; drop the cause from a `HostUnreadable`.
 it.effect.prop(
-  "GC5 each failure at each step: every client failure at each read, object and ref step gives the error of the plan's table, a read or object step never gives WriteMayHaveApplied, no later step is sent after it, and each error made from it holds that very failure as its hidden cause",
+  "GC5 each failure at each step: every client failure at each read, object and ref step gives the error of the plan's table, HostUnreadable for an answer it cannot read, a read or object step never gives WriteMayHaveApplied, no later step is sent after it, and each error made from it holds that very failure as its hidden cause",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -362,7 +363,7 @@ it.effect.prop(
 
         if (
           Result.isFailure(answer) &&
-          ["HostUnavailable", "HostRefused", "WriteMayHaveApplied"].includes(answer.failure._tag)
+          ["HostUnavailable", "HostRefused", "HostUnreadable", "WriteMayHaveApplied"].includes(answer.failure._tag)
         ) {
           const cause = hiddenCause(answer.failure);
 
@@ -381,9 +382,10 @@ it.effect.prop(
 );
 
 // GC6. Plant: read an unknown mode as a file; trust the PATCH's answer without its sha; take a branch read of another name; take a
-// matching-refs answer outside the asked first part.
+// matching-refs answer outside the asked first part; keep `HostUnavailable` for an answer about something else; map `pointsAt` to
+// `HostUnreadable`.
 it.effect.prop(
-  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit, a branch read of another branch and a matching-refs page outside the asked first part give HostUnavailable, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
+  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit, a branch read of another branch, a matching-refs page outside the asked first part and one with a branch name git refuses give HostUnreadable and send no ref write, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -399,7 +401,7 @@ it.effect.prop(
 
         expect(tagOf(answer), `${each.label}: refused`).toBe(each.expected);
 
-        if (each.expected === "HostUnavailable") {
+        if (each.expected === "HostUnreadable") {
           expect(
             writesOf(after.sent).filter((step) => step === "patch" || step === "postRef"),
             `${each.label}: no ref write`,

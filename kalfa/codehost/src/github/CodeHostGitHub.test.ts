@@ -49,7 +49,6 @@ import {
   badPosts,
   CLIENT_ERROR_CLASSES,
   clientErrors,
-  commentSubject,
   failingWithError,
   linkOf,
   OneIssue,
@@ -82,6 +81,7 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { commentSubject } from "./CommentSubject.test-support.ts";
 import { held, seededData, stepOf } from "./GitData.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };

@@ -127,8 +127,8 @@ export interface CommentWorld {
   readonly texts: ReadonlyArray<Texted>;
   /** The text of (t1), for a law that needs one text. */
   readonly line: Comment.Text;
-  /** (u) and (r). */
-  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused>;
+  /** (f): the host is down, says no, or answers what cannot be read. */
+  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>;
   /** (y) and (z): whether an unclear comment applies. */
   readonly unclear: ReadonlyArray<boolean>;
 }
@@ -213,7 +213,7 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     unheld: [...targets.w, ...targets.m, ...targets.n],
     texts,
     line: texts[0]?.text ?? commentText(world.marker),
-    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({})],
+    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({}), new Errors.HostUnreadable({})],
     unclear: [true, false],
   };
 };
@@ -279,12 +279,18 @@ export const reachedComments = (world: CommentWorld): string => {
     ],
     ["t4", t4 !== undefined && /^\s/u.test(t4) && /\s$/u.test(t4) && t4.includes("\r\n") && /\r(?!\n)/u.test(t4)],
     ["t5", t5 !== undefined && codePoints(t5).length >= 10_000 && codePoints(t5).length <= 20_000],
+    [
+      "f",
+      ["HostUnavailable", "HostRefused", "HostUnreadable"].every((tag) =>
+        world.troubles.some((each) => each._tag === tag),
+      ),
+    ],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
-export const COMMENT_REACHED = "a b c m n w t1 t2 t3 t4 t5";
+export const COMMENT_REACHED = "a b c m n w t1 t2 t3 t4 t5 f";
 
 // ---------------------------------------------------------------------------------------------------------
 // Blank texts (k)

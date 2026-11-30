@@ -19,12 +19,15 @@ class Other extends Context.Service<Other, { readonly label: string }>()("@kalfa
 // D6. Plant: take only the item in a read's parameters, and the parameters line fails; type `Store.Needs` as `never`, and the union line fails; type `Missing`'s reason as `string`, and the refused-reason line compiles;
 // type `Found`'s value as a plain text, and the plain-text line compiles; let `Store.make` keep only `string` as an id, and the literal lines fail;
 // widen `Place` by a word, and the place lines fail; type the read's error as `unknown`, and the read line fails; drop `RSigns` from `Store.make`'s result,
-// and the signs-needs lines fail; give `signingFromHeld` no `Signer` in its needs, and its line fails; give the memory store's `signs` a `yield* Signer`, and
-// the `Contents` line fails.
+// and the signs-needs lines fail; give `signingFromHeld` no `Signer` in its needs, and its line fails; type the memory store's `read`, `sign` or `current` as
+// needing the `Signer`, and its contents-needs line fails (only its key-making calls need one); drop `RGenerates` from `Store.make`'s result, and the generates-needs lines fail; leave the memory store's `generates` out, or bundle
+// the `Signer` into it, and its `Contents | Signer` line fails; type `Cannot`'s reason as `string`, and the refused-reason line compiles.
 const storeTypes = (
   absent: Store.Missing,
   answered: Store.Found<Store.Signing> | Store.Missing,
   current: Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing,
+  madeOrTaken: Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken | Store.Cannot,
+  rotated: Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing | Store.Cannot,
 ) => {
   const needsDep = Store.make({
     id: "env",
@@ -129,7 +132,48 @@ const storeTypes = (
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsOther>>().toEqualTypeOf<Dep | Other>();
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsNothing>>().toEqualTypeOf<Dep>();
   expectTypeOf<Store.Needs<typeof needsNothing>>().toEqualTypeOf<never>();
-  expectTypeOf<Store.Needs<typeof MemoryStore.store>>().toEqualTypeOf<MemoryStore.Contents>();
+  expectTypeOf<Store.Needs<typeof MemoryStore.store>>().toEqualTypeOf<MemoryStore.Contents | Signer.Signer>();
+
+  // The memory store needs the `Signer` only to make keys: a read, a sign and a current-key read of its contents need nothing.
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["read"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["sign"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["current"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Effect.Services<ReturnType<MemoryStore.Contents["Service"]["generate"]>>
+  >().toEqualTypeOf<Signer.Signer>();
+
+  // A store that makes keys has its third port's needs in its needs, joined with the other two's.
+  const allPorts = Store.make({
+    id: "keychain",
+    item: Schema.String,
+    place: "store",
+    holds: { read: (_item: string) => Effect.as(Other, absent) },
+    signs: { sign: (_item: string) => Effect.succeed(answered), current: (_item: string) => Effect.succeed(current) },
+    generates: {
+      generate: (_item: string) => Effect.as(Dep, madeOrTaken),
+      rotate: (_item: string) => Effect.as(Dep, rotated),
+    },
+  });
+
+  expectTypeOf(allPorts).toEqualTypeOf<Store.Store<"keychain", string, Dep | Other>>();
+  expectTypeOf<Store.Needs<typeof allPorts>>().toEqualTypeOf<Dep | Other>();
+
+  // A generate and a rotate take the item, the name and the algorithm, answer only a public key or why not, and fail with StoreFailed.
+  expectTypeOf<Parameters<Store.Generates<string, Dep>["generate"]>>().toEqualTypeOf<
+    [item: string, name: typeof Name.SecretName.Type, algorithm: Signature.Algorithm]
+  >();
+  expectTypeOf<ReturnType<Store.Generates<string, Dep>["generate"]>>().toEqualTypeOf<
+    Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken | Store.Cannot, Errors.StoreFailed, Dep>
+  >();
+  expectTypeOf<ReturnType<Store.Generates<string, Dep>["rotate"]>>().toEqualTypeOf<
+    Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing | Store.Cannot, Errors.StoreFailed, Dep>
+  >();
+  expectTypeOf<Store.Cannot["reason"]>().toEqualTypeOf<"login" | "algorithm">();
+
+  // @ts-expect-error a store answers that it cannot only for its login or the algorithm
+  const strayCannot: Store.Cannot["reason"] = "other";
+
+  expectTypeOf(strayCannot).toBeString();
 
   // Any store is a `Store.Any`, whatever it needs.
   expectTypeOf(needsDep).toExtend<Store.Any>();
@@ -184,7 +228,7 @@ const storeTypes = (
   expectTypeOf([strayReason, hiddenOnly, strayPlace, bareAnswer, textRead]).toBeArray();
 };
 
-it("D6 type: Store.make takes its id and needs from what it is given, holds and signs ports alike, signingFromHeld adds the Signer to the needs and keeps the id, a list of stores needs what each needs, and a read answers Found with a hidden value or Missing for one of three reasons", () => {
+it("D6 type: Store.make takes its id and needs from what it is given, holds, signs and generates ports alike, signingFromHeld adds the Signer to the needs and keeps the id, a list of stores needs what each needs, and a read answers Found with a hidden value or Missing for one of three reasons", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(storeTypes).toBeFunction();
 });

@@ -64,7 +64,7 @@ const program = Effect.gen(function* () {
     message: "Update the readme\n",
   });
   return yield* writer.write(Write.Write.commit(ask)); // the CommitId of the new commit
-}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommitWriter>
+}); // Effect<CommitId, HostCommit.Failure | HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommitWriter>
 ```
 
 - **A host commit** is one commit the host makes on `on.parent` with the edit applied. `OnBranch` moves the branch to it only if the branch
@@ -76,7 +76,8 @@ const program = Effect.gen(function* () {
   said (`RefMoved`), and a new one has no branch in its way (`RefInTheWay`). These are Source control's own errors. Each means nothing
   changed. A replaced file keeps its mode, a new file is `100644`, and the message is kept byte for byte.
 - **Failures every write shares** are `WriteError`: `HostUnavailable`, `HostRefused` and `WriteMayHaveApplied`. Only `WriteMayHaveApplied`
-  means the write may have applied: read back before a retry. A read never fails with it.
+  means the write may have applied: read back before a retry. A read never fails with it. A commit adds one failure of its own,
+  `HostUnreadable`: an answer of the host before the branch moved could not be read, and nothing changed.
 - **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, made by `Write.Write.commit` or
   `Write.Write.comment`. Its kind gives its answer and its failures. It holds its own copy of its ask, as data, and nothing a program can
   call; its name, attributes and `answered` are made from that copy when the write is made, and the write is frozen then, so no program
@@ -268,7 +269,7 @@ const reads: Read.Reads = {
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
   // One writer for each kind of write the host offers, over its own function, which no program reaches: one span for each write. Check an
   // edit with git's own rule, so every host refuses the same paths.
-  Context.add(CodeHost.CommitWriter, writerOf<"commit">((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)),
+  Context.add(CodeHost.CommitWriter, writerOf<"commit">((ask) => /* Effect<CommitId, HostCommit.Failure | HostUnreadable | WriteError> */)),
   Context.add(CodeHost.CommentWriter, writerOf<"comment">(({ on, text }) => /* Effect<Comment, HostUnreadable | WriteError> */)),
 );
 ```
@@ -295,8 +296,8 @@ and gives an empty list for a repository it holds nothing for. It offers every k
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
-branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`, or
-`Unclear({ applies })`, which fails `WriteMayHaveApplied` and keeps the commit only if `applies`. A write the rule refuses gives its own
+branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`,
+`HostUnreadable`, or `Unclear({ applies })`, which fails `WriteMayHaveApplied` and keeps the commit only if `applies`. A write the rule refuses gives its own
 failure even then, since the host answered that clearly. `clear` makes writes answer again. A new commit's id is the 40-hex text of how many
 commits the host has made, skipping any id it already holds.
 
@@ -461,18 +462,20 @@ fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast fo
 | parent read | 404 | `NoSuchCommit` |
 | branch read | 404 | `RefMoved` |
 | a read or an object post | any other `ClientError`, `Undecodable` input | `HostRefused` |
-| a read or an object post | `ServerError` (5xx), `Unavailable`, `Undecodable` answer, or an answer this side refuses | `HostUnavailable` |
+| a read or an object post | `ServerError` (5xx), `Unavailable` | `HostUnavailable` |
+| a read or an object post | `Undecodable` answer, or an answer this side refuses | `HostUnreadable` |
 | ref write | 422, read again | `RefMoved` or `RefInTheWay` when the read says so, else `HostRefused` (a rule or a protection) |
+| ref write, read again after a 422 | an answer it cannot read | `HostUnreadable` |
 | ref write | any other `ClientError`, `Undecodable` input | `HostRefused` |
 | ref write | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied` |
 | any | `LoginFailed`: nothing was sent | `HostUnavailable` or `HostRefused`, as on a read |
 | commit post or ref write | a 4xx for a file under `.github/workflows/`, with no `workflows` permission | `HostRefused`, nothing moved |
 
 A failure before the ref write changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no ref
-points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write is
-`HostUnavailable`, since a commit's failures hold no `HostUnreadable`. An answer this side refuses is a folder GitHub cut (`truncated`), an
-entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), or an answer about another
-commit or ref.
+points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write, or
+one about something else, is `HostUnreadable`: nothing moved, and a retry gets the same answer. An answer this side refuses is a folder
+GitHub cut (`truncated`), an entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), a
+branch name git refuses, or an answer about another commit or ref.
 
 **Every error holds its cause.** An error the layer makes from a failure of the client, on a read, a commit or a comment, holds that very
 `GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
