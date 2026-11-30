@@ -13,6 +13,7 @@ import {
   pipe,
   Array as Arr,
   Effect,
+  Fiber,
   FileSystem,
   Formatter,
   Option,
@@ -178,17 +179,20 @@ const tail = (text: string) =>
     Arr.join("\n"),
   );
 
+/** What dev wrote to stderr, as the wait reads it. */
+export interface DevStderr {
+  /** Everything read so far. */
+  readonly text: Effect.Effect<string>;
+  /** Ends once the reader has read the last byte, or failed. Never ends while any process holds the pipe. */
+  readonly closed: Effect.Effect<void>;
+}
+
 /** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
  *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
  *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
  *  tail of dev's stderr. */
 export const heard =
-  <E>(
-    lines: Queue.Dequeue<string, Cause.Done>,
-    exit: Effect.Effect<number, E>,
-    stderr: Effect.Effect<string>,
-    ms = 60_000,
-  ) =>
+  <E>(lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number, E>, stderr: DevStderr, ms = 60_000) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
     Effect.gen(function* () {
       while (true) {
@@ -208,12 +212,12 @@ export const heard =
             }),
           );
 
-          return yield* DevExited.make({ end, stderr: tail(yield* stderr) });
+          return yield* DevExited.make({ end, stderr: tail(yield* stderr.text) });
         }),
       ),
       Effect.timeoutOrElse({
         duration: ms,
-        orElse: () => Effect.flatMap(stderr, (text) => DevSilent.make({ stderr: tail(text) })),
+        orElse: () => Effect.flatMap(stderr.text, (text) => DevSilent.make({ stderr: tail(text) })),
       }),
     );
 
@@ -294,7 +298,7 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
       Stream.runIntoQueue(lines),
     ),
   );
-  yield* Effect.forkScoped(
+  const reader = yield* Effect.forkScoped(
     Stream.runForEach(Stream.decodeText(child.stderr), (text) => Effect.sync(() => stderr.push(text))),
   );
 
@@ -302,7 +306,7 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
     lines,
     // A signal ends dev with no exit code: exitCode fails then, and the wait names that failure.
     child.exitCode.pipe(Effect.map(Number)),
-    Effect.sync(() => Arr.join(stderr, "")),
+    { text: Effect.sync(() => Arr.join(stderr, "")), closed: Effect.asVoid(Fiber.await(reader)) },
   );
 
   yield* nextLine((line) => pipe(line, Str.startsWith('{"ready":')));

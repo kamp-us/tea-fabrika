@@ -156,7 +156,7 @@ describe("the wait for one of dev's lines", () => {
       Effect.gen(function* () {
         const queue = yield* stdout(lines, true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, exitOf(end), Effect.succeed(stderrText(errors)), ms)(accept),
+          heard(queue, exitOf(end), { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
         );
         const settled = yield* settledAfter(fiber, 0);
         yield* Fiber.interrupt(fiber);
@@ -180,7 +180,7 @@ describe("the wait for one of dev's lines", () => {
       Effect.gen(function* () {
         const queue = yield* stdout([...before, line, ...after], true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, exitOf(end), Effect.succeed(stderrText(errors)), ms)(accept),
+          heard(queue, exitOf(end), { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
         );
         const settled = yield* settledAfter(fiber, ms - 1);
         yield* Fiber.interrupt(fiber);
@@ -201,7 +201,7 @@ describe("the wait for one of dev's lines", () => {
       Effect.gen(function* () {
         const queue = yield* stdout(lines, false);
         const fiber = yield* Effect.forkChild(
-          heard(queue, Effect.never, Effect.succeed(stderrText(errors)), ms)(accept),
+          heard(queue, Effect.never, { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
         );
         const early = yield* settledAfter(fiber, ms - 1);
         const late = yield* settledAfter(fiber, 1);
