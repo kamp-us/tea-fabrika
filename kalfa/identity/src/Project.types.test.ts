@@ -1,4 +1,4 @@
-// Y2, the project's types: what `created`, `apply` and `sender` answer, what `apply` takes, the constructor nobody can call, the thirty-five reasons and the keys' two unions. They are checked by the compiler
+// Y2, the project's types: what `created`, `apply` and `sender` answer, what `apply` takes, the constructor nobody can call, the thirty-six reasons and the keys' two unions. They are checked by the compiler
 // (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake the plan names, and it must stay a compile error. The helper holds the law's lines and
 // takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
@@ -46,11 +46,12 @@ type Reasons =
   | "NotSummoned"
   | "AgentLeft"
   | "AccountKnown"
-  | "SiteLinked";
+  | "SiteLinked"
+  | "NotAdmitted";
 
-// Y2. Plant: make `apply` answer an Effect (the answer lines fail); make the constructor public (the `new` line compiles); add a reason of `string` (the thirty-five
+// Y2. Plant: make `apply` answer an Effect (the answer lines fail); make the constructor public (the `new` line compiles); add a reason of `string` (the thirty-six
 // reasons line fails); make `revokedBy` optional (the out line compiles); make `sender` answer a `Sender | undefined` (the sender line fails); let `apply` take a
-// `Signed` (the `Signed` line compiles); drop `SiteLinked` (the thirty-five reasons line fails).
+// `Signed` (the `Signed` line compiles); drop `SiteLinked` or `NotAdmitted` (the thirty-six reasons line fails).
 const projectTypes = (
   signed: Signed,
   kept: Kept,
@@ -70,7 +71,7 @@ const projectTypes = (
   // @ts-expect-error a signed change with no time is no kept change
   const untimed = project.apply(signed);
 
-  // The refusal says its reason, one of thirty-five, and nothing else.
+  // The refusal says its reason, one of thirty-six, and nothing else.
   expectTypeOf<ChangeRefused["reason"]>().toEqualTypeOf<Reasons>();
 
   // A key's sender is an Option of a Sender.
@@ -110,7 +111,7 @@ const projectTypes = (
   return [inState, outState, noRevoker, noNamed, noGranter, made, untimed];
 };
 
-it("Y2 type: Project.created and apply answer a Result with no Effect or Promise, apply takes a Kept and a Signed does not compile there, sender answers an Option of a Sender, the constructor is private, a refusal's reason is one of thirty-five, and a key's origin and state are unions that name who", () => {
+it("Y2 type: Project.created and apply answer a Result with no Effect or Promise, apply takes a Kept and a Signed does not compile there, sender answers an Option of a Sender, the constructor is private, a refusal's reason is one of thirty-six, and a key's origin and state are unions that name who", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(projectTypes).toBeFunction();
 });

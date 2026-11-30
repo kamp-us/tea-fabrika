@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./memory": "./src/Memory.ts",
     "./test": "./src/Test.ts",
+    "./ledger": "./src/MembershipLedger.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {

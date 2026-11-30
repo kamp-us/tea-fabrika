@@ -14,7 +14,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId, Site } from "./Ids.ts";
 
 /**
- * The thirty-five reasons a change is refused.
+ * The thirty-six reasons a change is refused: the project's thirty-five, and `NotAdmitted`, an admission of a log on the Ledger said no.
  *
  * @category models
  */
@@ -54,6 +54,7 @@ export const Reason = Schema.Literals([
   "KeysChanged",
   "NoSender",
   "OtherSender",
+  "NotAdmitted",
 ]);
 
 export type Reason = typeof Reason.Type;
