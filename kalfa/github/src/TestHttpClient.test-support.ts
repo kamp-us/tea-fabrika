@@ -3,21 +3,7 @@
 // it for every class, so every class is reached in every run. The JWTs a law aims at a check are made here with `node:crypto`,
 // from a good one the real auth-app signed; the product never imports Node.
 import { createHmac, createSign } from "node:crypto";
-import {
-  Arbitrary,
-  Cause,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Predicate,
-  Redacted,
-  References,
-  Result,
-  Schema,
-  Stream,
-  Tracer,
-} from "effect";
+import { Arbitrary, Cause, Effect, Exit, Layer, Predicate, Redacted, Result, Schema, Stream } from "effect";
 import {
   between,
   CancelRun,
@@ -25,6 +11,7 @@ import {
   failure,
   ListCheckRuns,
   Readme,
+  recordedRun,
   spanText,
   textVariants,
   untyped,
@@ -457,42 +444,9 @@ export const appDraws = Arbitrary.all({
 
 // ---- what a run shows
 
-/** What a run showed: how it ended, every span's text and every log line. */
-interface Shown<A, E> {
-  readonly exit: Exit.Exit<A, E>;
-  readonly spans: ReadonlyArray<string>;
-  readonly logs: ReadonlyArray<string>;
-}
-
-/** Runs `effect` under a recording tracer and a logger at every level, and reads back what it showed. */
-export const shown = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<Shown<A, E>, never, R> =>
-  Effect.gen(function* () {
-    const spans: Array<Tracer.Span> = [];
-    const logs: Array<string> = [];
-    const delegate = yield* Tracer.Tracer;
-
-    const tracer = Tracer.make({
-      span(options) {
-        const span = delegate.span(options);
-        spans.push(span);
-
-        return span;
-      },
-    });
-
-    const logger = Logger.map(Logger.formatStructured, (entry) => {
-      logs.push(JSON.stringify(entry));
-    });
-
-    const exit = yield* effect.pipe(
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
-      Effect.provideService(References.MinimumLogLevel, "All"),
-      Effect.exit,
-    );
-
-    return { exit, spans: spans.map(spanText), logs };
-  });
+/** Runs `effect` under a recording tracer and logger, and reads back how it ended, every span's text and every log line. */
+export const shown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.map(recordedRun(effect), ({ exit, spans, logs }) => ({ exit, spans: spans.map(spanText), logs }));
 
 /** Every 16-character window of a secret text: a text that holds any of them shows part of it. */
 export const windows = (secret: string): ReadonlyArray<string> =>

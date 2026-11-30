@@ -11,18 +11,16 @@ import {
   DateTime,
   type Duration,
   Effect,
-  Logger,
   Option,
   Queue,
   Redacted,
-  References,
   Schema,
   Tracer,
   type Exit,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { between, word } from "./GitHub.test-support.ts";
+import { between, recordedRun, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { logIn, type Sent, type Wire } from "./internal/login.ts";
 import * as Login from "./Login.ts";
@@ -358,29 +356,8 @@ export const observe = <A, E>(
 ): Effect.Effect<Run<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
   Effect.gen(function* () {
     const made = yield* fake(options);
-    const spans: Array<Tracer.Span> = [];
-    const logs: Array<string> = [];
-    const delegate = yield* Tracer.Tracer;
-
-    const tracer = Tracer.make({
-      span(spanOptions) {
-        const span = delegate.span(spanOptions);
-        spans.push(span);
-
-        return span;
-      },
-    });
-
-    const logger = Logger.map(Logger.formatStructured, (entry) => {
-      logs.push(JSON.stringify(entry));
-    });
-
-    const exit = yield* logIn(login, made.wire).pipe(
-      Effect.flatMap((service) => Effect.provideService(program, GitHub.GitHub, service)),
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
-      Effect.provideService(References.MinimumLogLevel, "All"),
-      Effect.exit,
+    const { exit, spans, logs } = yield* recordedRun(
+      logIn(login, made.wire).pipe(Effect.flatMap((service) => Effect.provideService(program, GitHub.GitHub, service))),
     );
 
     return { exit, seen: [...made.seen], at: [...made.at], spans, logs };
