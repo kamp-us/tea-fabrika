@@ -1,8 +1,9 @@
+// What a squash must answer: the squash model, its carrier and the cases checked against git. Part of the history
+// value; History.test-support.ts re-exports what the laws use.
+
 import { type History, type Texture, Draw, type FileSpec, textFile } from "./History.draw.test-support.ts";
 import { commits } from "./History.merges.test-support.ts";
 import { type RebaseAnswer, type RebaseCase, rebaseBranches, nodeAtIndex } from "./History.rebase.test-support.ts";
-// What a squash must answer: the squash model, its carrier and the cases checked against git. Part of the history
-// value; History.test-support.ts re-exports what the laws use.
 import { SIGNATURE_CLASSES, type FlatSignature, signatureVariants, at } from "./History.values.test-support.ts";
 import type { Committer } from "./History.writes.test-support.ts";
 

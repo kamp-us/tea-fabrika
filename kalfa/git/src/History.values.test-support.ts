@@ -1,5 +1,6 @@
 // The small values a history is drawn from: pieces, commit ids, ref names, messages and signatures, tree ids, modes
 // and paths, and settings. Part of the history value; History.test-support.ts re-exports what the laws use.
+
 import { Arbitrary, Schema, Duration } from "effect";
 
 // ---------------------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 // What `diff` must answer: the files of two commits and the change between them as the model names it. Part of the
 // history value; History.test-support.ts re-exports what the laws use.
+
 import { createHash } from "node:crypto";
 import { Predicate, Result, Schema } from "effect";
 import type { FileSpec, History } from "./History.draw.test-support.ts";

@@ -1,3 +1,6 @@
+// What a merge of three commits' trees must answer: the merge model and its carrier. Part of the history value;
+// History.test-support.ts re-exports what the laws use.
+
 import {
   type FileSpec,
   type History,
@@ -9,8 +12,6 @@ import {
   textFile,
   refsFor,
 } from "./History.draw.test-support.ts";
-// What a merge of three commits' trees must answer: the merge model and its carrier. Part of the history value;
-// History.test-support.ts re-exports what the laws use.
 import { byBytes, utf8, PROTOTYPE_NAMES } from "./History.values.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------------------

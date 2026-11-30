@@ -1,3 +1,6 @@
+// What a rebase must answer: the rebase model, its classes, its carrier and the branches both rebase and squash
+// draw from. Part of the history value; History.test-support.ts re-exports what the laws use.
+
 import {
   type FileSpec,
   type History,
@@ -19,8 +22,6 @@ import {
   MERGE_CLASSES,
 } from "./History.merges.test-support.ts";
 import { walkModel } from "./History.model.test-support.ts";
-// What a rebase must answer: the rebase model, its classes, its carrier and the branches both rebase and squash
-// draw from. Part of the history value; History.test-support.ts re-exports what the laws use.
 import { type FlatSignature, messageVariants, signatureVariants, at, utf8 } from "./History.values.test-support.ts";
 import { edgeMessages, nulMessages } from "./History.writes.test-support.ts";
 

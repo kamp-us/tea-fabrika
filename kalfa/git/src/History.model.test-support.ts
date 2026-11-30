@@ -1,7 +1,8 @@
-import { type History, type Node, type Texture, Draw, type Shape, CRISS } from "./History.draw.test-support.ts";
 // The model: what a walk, a merge base, an ancestor question and a ref read must answer, by index, so a law compares
 // an adapter with the model and never with another adapter. Part of the history value; History.test-support.ts
 // re-exports what the laws use.
+
+import { type History, type Node, type Texture, Draw, type Shape, CRISS } from "./History.draw.test-support.ts";
 import { byBytes, type FlatSignature, TREE_ID, utf8 } from "./History.values.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------------------

@@ -1,7 +1,8 @@
-import { type EditCarrier, type EditCase, changeKey, joined, NO_BYTES } from "./History.diffs.test-support.ts";
-import { type Texture, type FileSpec, textFile, type Node, BASE_SECONDS, file } from "./History.draw.test-support.ts";
 // The edits a diff law checks: `EDIT_CLASSES` and the carrier that draws one case of each. Part of the history value;
 // History.test-support.ts re-exports what the laws use.
+
+import { type EditCarrier, type EditCase, changeKey, joined, NO_BYTES } from "./History.diffs.test-support.ts";
+import { type Texture, type FileSpec, textFile, type Node, BASE_SECONDS, file } from "./History.draw.test-support.ts";
 import { at } from "./History.values.test-support.ts";
 
 export const EDIT_CLASSES = [

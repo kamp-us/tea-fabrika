@@ -1,4 +1,5 @@
 // F6, F7 and F8: the credential slot, its secrets and the fetch's span. One group of the laws of fetch: Fetch.test-support.ts's `suite` runs it last.
+
 import { it, expect } from "@effect/vitest";
 import { Effect, Option, Logger, References, Cause, Result, Predicate } from "effect";
 import { credentialArb, CREDENTIAL_CLASSES, credentialFrom } from "./Credential.test-support.ts";

@@ -1,3 +1,6 @@
+// A diff at its limits and a diff over a range: their classes and carriers. Part of the history value;
+// History.test-support.ts re-exports what the laws use.
+
 import { numbered, replaceAt } from "./History.diff-carrier.test-support.ts";
 import { changeKey } from "./History.diffs.test-support.ts";
 import {
@@ -9,8 +12,6 @@ import {
   BASE_SECONDS,
   textFile,
 } from "./History.draw.test-support.ts";
-// A diff at its limits and a diff over a range: their classes and carriers. Part of the history value;
-// History.test-support.ts re-exports what the laws use.
 import { at } from "./History.values.test-support.ts";
 
 export const LIMIT_CLASSES = [

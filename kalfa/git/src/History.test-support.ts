@@ -8,6 +8,7 @@
 //
 // A generator's reach is part of its law: every list named `*_CLASSES` below is a class the laws check in
 // every run, each one applied to the run's drawn value, so a missing class fails a law loudly.
+
 export {
   bytesArb,
   commitIdArb,

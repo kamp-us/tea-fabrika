@@ -1,5 +1,6 @@
 // What `writeCommit` and the ref moves must answer. Part of the history value; History.test-support.ts re-exports
 // what the laws use.
+
 import { Arbitrary } from "effect";
 import { type History, type Texture, Draw, build } from "./History.draw.test-support.ts";
 import {

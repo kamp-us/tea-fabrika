@@ -1,5 +1,6 @@
 // What `readFile` and `readText` must answer: the read model and its carriers. Part of the history value;
 // History.test-support.ts re-exports what the laws use.
+
 import { Result, Schema } from "effect";
 import { strictUtf8 } from "./History.diffs.test-support.ts";
 import {
