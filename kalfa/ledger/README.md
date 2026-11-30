@@ -132,7 +132,7 @@ const post = Effect.gen(function* () {
   it on the way back.
 - **`layer(tag, fill)`** gives the tag's layer. `fill` may need only what the tag declares, and the layer needs exactly that, so an app that leaves out a
   stamp's layer, or what that layer needs, does not compile. Each call runs `fill` in the caller's context merged over the layer's, so a service the caller
-  provides around a call wins, and `Effect.currentSpan` is the caller's span.
+  provides around a call wins. The span the layer was built in is left out, so `Effect.currentSpan` is the caller's span, and none for a call with none.
 - **`wrap(...tags)`** is a `Layer<Ledger>` over a `Ledger`: every `append`, and every `tx.append` inside a `transaction`, carries each tag's slot. The fills
   run once per call, in the order given, before the call: once for a plain append and once for a whole transaction, however many appends its step makes.
   Each tag's function is handed the entry as stamped so far. `read` is not touched. Two tags with one slot, or one tag twice, die when the layer is built,
@@ -140,7 +140,7 @@ const post = Effect.gen(function* () {
 - **A slot belongs to its stamp.** What a writer sent under a stamp's slot is replaced, and removed when the stamp answers none, so a forged value never
   rides through. Every other slot the writer sent stays as it was, and the type and body are not touched.
 - **The caller's entry is read once**, as step 3 of an append reads it. An entry that is no plain object of `type`, `body` and maybe `metadata` is handed
-  on as it came, and one whose metadata is no record of JSON as it was read, unstamped, so the Ledger refuses it naming its part, as it does with no stamp.
+  on as it came. The metadata is read once, as step 6 reads it, and the stamps set their slots on the plain record that read gives. Metadata step 6 would refuse goes on, unstamped, with the type and body as read and metadata the Ledger refuses, so the Ledger refuses it naming its part, as it does with no stamp, and never reads the caller's entry again.
 - **The Ledger checks the stamped entry.** The size counts the stamps' bytes, a resend compares the type and body only (metadata takes no part), and the
   entry keeps its first metadata.
 - **A fill that dies, or a function that throws,** is a defect of its package: the call dies and keeps nothing, and a transaction keeps none of its step's

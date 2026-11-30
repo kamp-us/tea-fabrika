@@ -7,8 +7,8 @@
  * and the tags it wants, in its order. Every append, plain or inside a transaction, then carries each tag's slot, read once per call in the caller's context.
  * A slot belongs to its stamp: what a writer sent under it is replaced, or removed when the stamp has nothing to say. The Ledger itself reads no slot.
  */
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
-import { Metadata, type NewEntry } from "./Entry.ts";
+import { Context, Effect, Layer, Option, type Schema, Tracer } from "effect";
+import type { Metadata, NewEntry } from "./Entry.ts";
 import * as Checks from "./internal/checks.ts";
 import { Ledger, type Step, type Transaction } from "./Ledger.ts";
 
@@ -78,19 +78,25 @@ export const Service =
 
 /**
  * A middleware's Layer. `fill` may need only what the tag declares, and the layer needs exactly that. Each call runs `fill` in the caller's context merged over
- * the layer's, so a service the caller provides wins, and `Effect.currentSpan` is the caller's span.
+ * the layer's, so a service the caller provides wins. The span the layer was built in is left out, so `Effect.currentSpan` is the caller's span, and none when
+ * the call has none.
  *
  * @category layers
  */
 export const layer = <Self, Name extends string, Slot extends string, R>(
   tag: ServiceClass<Self, Name, Slot, R>,
-  fill: Effect.Effect<Fill, never, NoInfer<R>>,
+  fill: Effect.Effect<Fill, never, Exclude<NoInfer<R>, Tracer.ParentSpan>>,
 ): Layer.Layer<Self, never, R> =>
   Layer.effect(
     tag,
-    Effect.map(Effect.context<R>(), (captured) =>
-      tag.of({ fill: Effect.updateContext(fill, (caller: Context.Context<never>) => Context.merge(captured, caller)) }),
-    ),
+    Effect.map(Effect.context<R>(), (built) => {
+      // The span the layer was built in is no span of a call: a call with none of its own must see none.
+      const captured = Context.omit(Tracer.ParentSpan)(built);
+
+      return tag.of({
+        fill: Effect.updateContext(fill, (caller: Context.Context<never>) => Context.merge(captured, caller)),
+      });
+    }),
   );
 
 /** One tag's slot and what its fill answered for this call. */
@@ -99,14 +105,9 @@ interface Filled {
   readonly value: Fill;
 }
 
-const isMetadata = Schema.is(Metadata);
-
-/** The metadata a writer sent, when it is a record of JSON; none when it is not, or when reading it throws. */
+/** The metadata a writer sent, as the checks read it: a plain record made from the text step 6 keeps, or none when step 6 would refuse it. */
 const record = (slots: Checks.Parts["slots"]): Option.Option<Metadata> =>
-  Result.getOrElse(
-    Result.try(() => (isMetadata(slots) ? Option.some(slots) : Option.none())),
-    () => Option.none(),
-  );
+  Option.map(Checks.metadataText(slots), Checks.parsedMetadata);
 
 /** The entry with `slot` set to `value`, or with no `slot` when the value is none. Nothing else changes. */
 const withSlot = (entry: NewEntry, slot: string, value: Option.Option<Schema.Json>): NewEntry => ({
@@ -119,16 +120,22 @@ const withSlot = (entry: NewEntry, slot: string, value: Option.Option<Schema.Jso
 });
 
 /**
- * What the Ledger is handed when nothing can be stamped: the entry as step 3 read it, so the Ledger never reads the caller's entry a second time. Metadata sent
- * as `undefined` has no such copy, and that entry goes on as it came.
+ * What the Ledger is handed when the metadata sent is no record: the type and body as step 3 read them, and metadata of `null`, which step 6 refuses as it
+ * refuses what was sent. The Ledger never reads the caller's entry or its metadata again, so a value that turns as it is read cannot pass on a later read. The
+ * metadata is set as an own key past the types, as a caller from JavaScript can send it: the types have no word for metadata that is no record.
  */
-const asRead = (entry: NewEntry, read: Checks.Parts): NewEntry =>
-  read.slots === undefined ? entry : { type: read.type, body: read.body, metadata: read.slots };
+const refusedAsRead = (read: Checks.Parts): NewEntry =>
+  Object.defineProperty({ type: read.type, body: read.body }, "metadata", {
+    value: null,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 
 /**
  * The stamp of these fills: the caller's entry read once, as the checks read it, then each slot set in order on the entry stamped so far. An entry that is no
- * plain object of `type`, `body` and maybe `metadata` is handed on as it came, and one whose metadata is no record of JSON as it was read, so the Ledger
- * refuses it naming its part.
+ * plain object of `type`, `body` and maybe `metadata` is handed on as it came, and one whose metadata step 6 would refuse with its type and body as read and
+ * metadata the Ledger refuses, so the Ledger refuses it naming its part.
  */
 const stampAll =
   (fills: ReadonlyArray<Filled>): Stamp =>
@@ -137,7 +144,7 @@ const stampAll =
       onNone: () => entry,
       onSome: (read) =>
         Option.match(record(read.slots), {
-          onNone: () => asRead(entry, read),
+          onNone: () => refusedAsRead(read),
           onSome: (slots) =>
             fills.reduce<NewEntry>((stamped, each) => withSlot(stamped, each.slot, each.value(stamped)), {
               type: read.type,

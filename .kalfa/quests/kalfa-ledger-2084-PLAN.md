@@ -105,8 +105,10 @@ The open doubt issues on ledger plans are not touched. https://github.com/kamp-u
   `.kalfa/research/ledger-metadata-prior-art.md` read for how stores treat writer metadata.
 - The 2083 plan (`.kalfa/quests/kalfa-ledger-2083-PLAN.md`) whole, and the old 2086 plan on
   `origin/fabrikalfa/kalfa-ledger-2086` for its law ids (G, N, W, S4, S5) and its `RemoteLedger` tag.
-- The code at main 45e3fbf: every file under `kalfa/ledger/src/`, the README, the glossary and `oxlint.config.ts`. The
-  product override covers `src/**`, so a new `src/LedgerMiddleware.ts` already gets the no-kalfa-import rule (L1, P1).
+- The code at main 45e3fbf: every file under `kalfa/ledger/src/`, the README and the glossary. The package's own
+  `oxlint.config.ts` is gone (#2684), so the no-kalfa-import claim is held by `pnpm lint`'s `lint:boundaries`
+  (`boundary-rules.json` lets kalfa-ledger import only kalfa-diagnostics; a relative import across workspaces fails with
+  B19) and by P1, which refuses a manifest edge, so a bare `@kalfa/...` name does not resolve.
 - Installed versions in `pnpm-lock.yaml`: `effect` 4.1.3 (patched; nothing here leans on the patch), `@effect/vitest`
   4.1.3, `vitest` 5.1.2. `node_modules/effect/AGENTS.md` read whole. Read in Effect 4.1.3: `src/rpc/RpcMiddleware.ts`
   whole (`Service<Self, Config>()(id, options)`, the `[TypeId]` carrier of `requires`, `layerClient`'s
@@ -320,7 +322,7 @@ call of `stamps`. The `stamps` laws wrap the `Subject`'s ledger themselves, so 2
 | M2, the wrapper with no stamp changes nothing: the memory ledger under `wrap()` passes `suite`, `transactions` and `spans` whole, at 100 runs | test | scenario: three calls on the memory ledger under `wrap()`; the suites carry the generated laws | skip the one read and spread the caller's entry: red through B1 and B4 (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice: red through T4 | kalfa/ledger/src/MemoryLedger.test.ts |
 | M1 (amended), the memory ledger itself: it also passes `stamps` | test | scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws | make the memory ledger keep `{}` for every entry's metadata: red through this call (H3) | kalfa/ledger/src/MemoryLedger.test.ts |
 | E1 (amended), the root: `Root.LedgerMiddleware` is the very module `LedgerMiddleware.ts` makes, with `Service`, `layer`, `stamp` and `wrap` | test | scenario: the root entry point at head; no generated input says what a module re-exports | export a copy of `wrap` from the root: red | kalfa/ledger/src/Package.test.ts |
-| L1 and P1 (unchanged), the core imports no kalfa package | lint and test | lint: the package's `src/**` override already covers the new file; P1 reads the manifest | import `@kalfa/telemetry` in `LedgerMiddleware.ts`: red (lint) | kalfa/ledger/oxlint.config.ts, kalfa/ledger/src/Package.test.ts |
+| `lint:boundaries` and P1 (unchanged), the core imports no kalfa package | lint and test | lint: `boundary-rules.json` covers every file of kalfa/ledger; P1 reads the manifest | import `../../config/src/index.ts` in `LedgerMiddleware.ts`: red (B19 relative-import-crosses-workspace); a bare `@kalfa/...` name needs a manifest edge, which P1 refuses | boundary-rules.json, kalfa/ledger/src/Package.test.ts |
 
 Why H5 is a test, not lint: the claim is about what the ledger answers, and any branch on a slot's content that changes
 an answer turns the twin comparison red, wherever it is written. A lint rule could only ban some spellings of a read.
@@ -337,7 +339,7 @@ No law here needs the real machine; 2087 and 2088 run `stamps` on their own prov
 | metadata takes no part in a resend; the entry keeps its first metadata | H6 |
 | a trace-shaped test slot comes back whole | H7 |
 | one `ledger.<call>` span, no slot content in it | H8 |
-| the core imports no kalfa package; the three packages' stamps are not built here | L1, P1; the files table names no other package |
+| the core imports no kalfa package; the three packages' stamps are not built here | `lint:boundaries`, P1; the files table names no other package |
 
 ## Is this a setting?
 
@@ -372,7 +374,7 @@ No law here needs the real machine; 2087 and 2088 run `stamps` on their own prov
 | kalfa/ledger/src/Package.test.ts | tests | tests | E1 amended (shared with 2086) |
 | kalfa/ledger/package.json | none | 0 | no change: the root entry point carries the module, no new dependency |
 | kalfa/ledger/GLOSSARY.md | none | 0 | no change: stamp, slot and metadata are already Ledger's words, and this plan names nothing new a caller sees |
-| kalfa/ledger/oxlint.config.ts | none | 0 | no change: `src/**` covers the new file |
+| boundary-rules.json | none | 0 | no change: kalfa-ledger already imports only kalfa-diagnostics |
 
 Not touched: `Ledger.ts`, `MemoryLedger.ts`, `Entry.ts`, `internal/spans.ts`, `Ledger.types.test.ts`.
 

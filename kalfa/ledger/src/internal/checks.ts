@@ -126,6 +126,14 @@ export const parts = (entry: NewEntry): Option.Option<Parts> => {
     : Option.none();
 };
 
+/**
+ * Step 6's read of the metadata sent: the JSON text kept for it, when it is a record of JSON and that text reads back as a record; none else. No plain-object
+ * check is needed: `isJson` in `written` refuses a Date, a Map and a class instance. A stamp reads the metadata here too, and stamps the record this text reads
+ * back as, so it judges and reads the metadata exactly as the checks do.
+ */
+export const metadataText = (slots: Parts["slots"]): Option.Option<string> =>
+  Option.filter(written(slots, isMetadata), readsBack);
+
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
 const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
   Option.match(Option.fromUndefinedOr(given), {
@@ -196,8 +204,7 @@ export const check = (
     return turned(new BadEntry({ part: "body" }), seen);
   }
 
-  // No plain-object check here: `isJson` in `written` refuses a Date, a Map and a class instance, so it does that work.
-  const metadata = Option.filter(written(slots, isMetadata), readsBack);
+  const metadata = metadataText(slots);
 
   if (Option.isNone(metadata)) {
     return turned(new BadEntry({ part: "metadata" }), seen);
