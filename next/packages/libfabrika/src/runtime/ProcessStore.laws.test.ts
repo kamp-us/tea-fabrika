@@ -173,9 +173,18 @@ const Reach = Schema.Literals([
 /**
  * Generator (a) to (i): one step, with or without an account (a step with none, between charged
  * ones, is class (i)), the class it aims at, a small number the class shapes its text with, and
- * how many new letters the save places.
+ * how many new letters the save places. Many processes share a first checkpoint, and only then does a
+ * read that forgets its process find another process's rows, so with `copy` a `first` step starts its
+ * new process with the text the process before it holds, and any other step runs again in a fresh
+ * process that starts where the first one started.
  */
-const Step = Schema.Struct({ account: Schema.Boolean, reach: Reach, pick: small(63), letters: small(2) });
+const Step = Schema.Struct({
+  account: Schema.Boolean,
+  reach: Reach,
+  pick: small(63),
+  letters: small(2),
+  copy: Schema.Boolean,
+});
 
 const Steps = Arbitrary.array(Arbitrary.schema(Step), { minLength: 1, maxLength: 6 });
 
@@ -240,8 +249,8 @@ const flip = (char: string) => (char === "x" ? "y" : "x");
 /** One step's saves: a first one when the old text does not fit the class, then its own. */
 type Aim = { readonly prep: string | undefined; readonly target: string };
 
-/** What a step saves to reach its class from the pad saved before it. */
-const aim = (step: typeof Step.Type, old: string | undefined, width: number): Aim => {
+/** What a step saves to reach its class from the pad saved before it, and the pad the process before it holds. */
+const aim = (step: typeof Step.Type, old: string | undefined, previous: string | undefined, width: number): Aim => {
   const pick = step.pick;
   // Keeps the old pad when it fits the class; otherwise a first save writes one that does.
   const over = (fits: (pad: string) => boolean, make: () => string, next: (base: string) => string): Aim =>
@@ -254,7 +263,7 @@ const aim = (step: typeof Step.Type, old: string | undefined, width: number): Ai
 
   switch (step.reach) {
     case "first":
-      return { prep: undefined, target: made() };
+      return { prep: undefined, target: step.copy && previous !== undefined ? previous : made() };
     case "same_whole":
       return over(whole, made, (base) => base);
     case "split_resized":
@@ -371,9 +380,11 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
   const answers: Array<Answer> = [];
   const charges: Array<Charge> = [];
   const sql = answering(raw, answers);
-  let process = PID;
-  let charged = yield* storeOver(sql, ledgerAccount(charges));
-  let free = yield* storeOver(sql, undefined);
+  // Every process name has the same length, so the same text splits the same way in each.
+  let process = `${PID}_s0`;
+  let previous: string | undefined = undefined;
+  let charged = yield* (yield* storeOver(sql, ledgerAccount(charges))).select(process);
+  let free = yield* (yield* storeOver(sql, undefined)).select(process);
   // The oracle: the pad of the last text any save wrote, charged or not, per process.
   const pads = new Map<string, string>();
 
@@ -417,21 +428,13 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
     return { oldText, text };
   });
 
-  for (const [index, step] of steps.entries()) {
-    if (step.reach === "first") {
-      process = `${PID}_${index}`;
-      charged = yield* charged.select(process);
-      free = yield* free.select(process);
+  /** A step's saves in the current process, with the checks that it reached its class and split as the rule says. */
+  const play = Effect.fnUntraced(function* (step: typeof Step.Type, index: number, aimed: Aim, width: number) {
+    if (aimed.prep !== undefined) {
+      yield* saveOne(step, index, aimed.prep, 0);
     }
 
-    const width = widthFor(process);
-    const { prep, target } = aim(step, pads.get(process), width);
-
-    if (prep !== undefined) {
-      yield* saveOne(step, index, prep, 0);
-    }
-
-    const { oldText, text } = yield* saveOne(step, index, target, step.letters);
+    const { oldText, text } = yield* saveOne(step, index, aimed.target, step.letters);
     expect(reached(step, oldText, text, width), `class ${step.reach} reached at step ${index + 1}`).toBe(true);
 
     // The rows hold the split the test expects, so a drift in the width rule fails here, not silently.
@@ -442,6 +445,35 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
       expected.length > 1 ? Arr.map(rows, (row) => String(row.checkpoint).length) : [String(head?.checkpoint).length],
       `the store's parts at step ${index + 1}`,
     ).toEqual(expected);
+  });
+
+  const enter = Effect.fnUntraced(function* (name: string) {
+    process = name;
+    charged = yield* charged.select(name);
+    free = yield* free.select(name);
+  });
+
+  for (const [index, step] of steps.entries()) {
+    if (step.reach === "first") {
+      previous = pads.get(process);
+      yield* enter(`${PID}_p${index}`);
+    }
+
+    const width = widthFor(process);
+    const before = pads.get(process);
+    const aimed = aim(step, before, previous, width);
+    yield* play(step, index, aimed, width);
+
+    if (step.copy && step.reach !== "first") {
+      // The same step in a fresh process that holds what this one held: two processes, one text.
+      yield* enter(`${PID}_c${index}`);
+
+      if (before !== undefined) {
+        yield* saveOne(step, index, before, 0);
+      }
+
+      yield* play(step, index, aimed, width);
+    }
   }
 });
 
@@ -469,4 +501,32 @@ it.effect.prop(
   { steps: Steps },
   ({ steps }) => checkSteps(steps, "L3"),
   sizeOptions,
+);
+
+/** A step of a fixed run: charged, no letters, no copy. */
+const charged = (reach: typeof Reach.Type, pick: number): typeof Step.Type => ({
+  account: true,
+  reach,
+  pick,
+  letters: 0,
+  copy: false,
+});
+
+// Review of PR 2995: two processes holding the same text. A compare or a size read that forgets
+// its process meets the other process's rows; drawn runs rarely gave two processes one text.
+const sharedWhole = [charged("first", 5), charged("first", 5), charged("same_whole", 5)];
+const sharedSplit = [charged("first", 5), charged("same_split", 5), charged("first", 5), charged("same_split", 5)];
+
+it.effect("scenario: T2906 L2 and L3, two processes with the same whole text", () =>
+  Effect.gen(function* () {
+    yield* checkSteps(sharedWhole, "L2");
+    yield* checkSteps(sharedWhole, "L3");
+  }),
+);
+
+it.effect("scenario: T2906 L2 and L3, two processes with the same split text", () =>
+  Effect.gen(function* () {
+    yield* checkSteps(sharedSplit, "L2");
+    yield* checkSteps(sharedSplit, "L3");
+  }),
 );
