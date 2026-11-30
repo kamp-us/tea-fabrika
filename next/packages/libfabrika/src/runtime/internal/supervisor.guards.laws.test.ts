@@ -2,6 +2,8 @@
 // rewrite can break one thing, which Msg each journal state takes, so these laws pin it on the real
 // `supervisor` reducer: T2957 L1 (the accept table), L2 (a swapping model keeps its previous build)
 // and L3 (a person's restart, start to finish). They hold on today's code and must stay green after it.
+// Ticket 2958: the runner sends every load's `swapped` and the machine alone decides whether it moves,
+// so T2958 L1 pins that a `swapped` naming the build already held returns the very same model.
 import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -13,7 +15,17 @@ import * as fc from "fast-check";
 import { InputId } from "../../Id.ts";
 import { A, ExitReason, from } from "../../processes/Process.test-support.ts";
 import { Supervision, SupervisorMsg, supervisor } from "./supervisor.ts";
-import { ctx, longTapes, PROGRAM, pid, policies, policy, receiptFor, walk } from "./supervisor.walk.test-support.ts";
+import {
+  ctx,
+  longTapes,
+  PROGRAM,
+  pid,
+  policies,
+  policy,
+  receiptFor,
+  tapes,
+  walk,
+} from "./supervisor.walk.test-support.ts";
 
 const SEED = 119120;
 
@@ -357,4 +369,51 @@ it("T2957 L3: a person's restart exits the live process, starts its successor at
     }),
     { seed: SEED, numRuns: RUNS },
   );
+});
+
+const SWAP_RUNS = 300;
+
+it("T2958 L1: an own-process `swapped` naming the build the model holds returns the very same model; naming another build while idle moves only the build", () => {
+  const seen = new Set<string>();
+
+  fc.assert(
+    fc.property(policies, tapes, (p, tape) => {
+      walk(
+        p,
+        tape,
+        (before, move, after) => {
+          const j = before.journal;
+
+          if (j._tag !== "idle") {
+            return;
+          }
+
+          // Generator: on every idle journal the walk reaches, its own process naming the build it holds.
+          const same: SupervisorMsg = { _tag: "swapped", process: j.process, build: before.build };
+          expect(apply(before, same), "a swap to the build already held").toBe(before);
+          seen.add("swapped_same");
+
+          if (move.name !== "swapped" || move.msg.process !== j.process) {
+            return;
+          }
+
+          if (move.msg.build === before.build) {
+            expect(after, "the walk's swap to the build already held").toBe(before);
+            seen.add("walk_swapped_same");
+          } else {
+            expect(after, "the walk's swap to another build").toStrictEqual({ ...before, build: move.msg.build });
+            seen.add("swapped_moved");
+          }
+        },
+        { swaps: true },
+      );
+    }),
+    { seed: SEED, numRuns: SWAP_RUNS },
+  );
+
+  expect([...seen].toSorted(), "the walk reaches each class").toStrictEqual([
+    "swapped_moved",
+    "swapped_same",
+    "walk_swapped_same",
+  ]);
 });
