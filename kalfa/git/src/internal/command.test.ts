@@ -4,6 +4,7 @@
 // started with, so no list is copied on each chunk, and the read answers the list whole or the files limit at one entry over.
 // F38: the lister stops reading stdout once the list is full (ticket 2913). Its stdout goes on after the list, so a read that does not stop
 // pulls more, and a pull is what the law counts.
+// F37 reads each cut chunk in a pull of its own, as the stand-in gives a list reply (ticket 2950), so a lister that reads only its first pull fails it.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Duration, Effect, PlatformError, Ref, Result, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -139,9 +140,10 @@ const cutAt = (bytes: Uint8Array, places: ReadonlyArray<number>): ReadonlyArray<
 };
 
 // Plant (F37): stop at `2 * entries` NULs, so a list of exactly the cap answers TooMany; keep only the last chunk, so stdout is short; check TooMany with a rule of its own,
-// `nuls > 2 * entries + 2`, so a list one entry over answers a list. Today's lister answers this law too: only its copying is wrong, which F36 holds.
+// `nuls > 2 * entries + 2`, so a list one entry over answers a list; read only the first pull (`Stream.chunks`, `Stream.runHead`, fold `gather` over it).
+// Today's lister answers this law too: only its copying is wrong, which F36 holds.
 it.effect.prop(
-  "F37 lister on the stand-in, with stdout as byte chunks cut anywhere: for n entries and a cap c it answers TooMany { limit: files, most: c } when n > c, and otherwise the exit code, stderr, and stdout equal to all the bytes, joined",
+  "F37 lister on the stand-in, with stdout as byte chunks cut anywhere, each chunk in its own read: for n entries and a cap c it answers TooMany { limit: files, most: c } when n > c, and otherwise the exit code, stderr, and stdout equal to all the bytes, joined",
   {
     paths: Arbitrary.array(wideArb, { minLength: 0, maxLength: 40 }),
     places: Arbitrary.array(int(0, 1_000_000), { minLength: 1, maxLength: 63 }),
