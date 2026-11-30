@@ -17,12 +17,29 @@
           {
             "name": "@kalfa/codehost/memory",
             "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/permissions/memory",
+            "message": "The memory store is a stand-in for tests: real relationships live on the ledger (decision 0025). Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/identity/memory",
+            "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
           }
         ],
         "patterns": [
           {
             "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
             "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            // Folder and name: kalfa/secrets/src/MemoryStore.ts has the same name and is not banned.
+            "regex": "(^|/)permissions/src/MemoryStore(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/permissions/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
           }
         ]
       }
