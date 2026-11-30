@@ -3,15 +3,20 @@ import { Option } from "effect";
 import type { Project } from "./Project.ts";
 
 /**
- * Each value a project holds that untyped code could change: the four lists, every key, each key's origin and state, every human, its joins and each join,
- * every invite, what it brings, its state and the sheet its state names, and every agent, its key and the key that signed its `left`. A key or a `left` that is
- * none is Effect's one shared value, not the project's, so it is listed only when some.
+ * Each value a project holds that untyped code could change: the five lists, every key, each key's origin and state, every human, its joins and each join,
+ * every invite, what it brings, its state and the sheet its state names, every agent, its key and the key that signed its `left`, and every link and its
+ * account. A key or a `left` that is none is Effect's one shared value, not the project's, so it is listed only when some.
  */
 export const holdings = (project: Project): ReadonlyArray<readonly [string, object]> => [
   ["keys", project.keys],
   ["humans", project.humans],
   ["invites", project.invites],
   ["agents", project.agents],
+  ["links", project.links],
+  ...project.links.flatMap((link, index) => [
+    [`link ${index}`, link] as const,
+    [`link ${index} account`, link.account] as const,
+  ]),
   ...project.humans.flatMap((human, index) => [
     [`human ${index} joins`, human.joins] as const,
     ...human.joins.map((join, at) => [`human ${index} join ${at}`, join] as const),

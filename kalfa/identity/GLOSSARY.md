@@ -59,7 +59,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added, rotated, joined or left, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added, rotated, joined, left or linked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:
@@ -196,8 +196,28 @@ An account on another site, such as GitHub, known by its numeric id and never by
 _Avoid_: alias, identity, login, user
 
 **Link**:
-The fact that an outside account belongs to a human, made when the human authorizes our app on that site and the site tells us the account's id. A link never lets a key in.
+The fact that an outside account belongs to a human, made when the human authorizes our app on that site and the site tells us the account's id. A link never lets a key in. It is here while the key that signed its `linked` is in, so it goes when that key goes out.
 _Avoid_: connect, bind, proof
+
+**Linked**:
+The change a key of kind `human` signs to link an outside account to its own human.
+_Avoid_: connected, bound, claimed
+
+**Site**:
+The other site an outside account lives on, by its short name, such as `github`.
+_Avoid_: provider (Chat's, for a room's app), host (Code hosting's), platform, service
+
+**Account id**:
+A site's own number for an account, never its login name.
+_Avoid_: login, username, handle, user id
+
+**Authorize**:
+The human saying yes to our app on the site, which tells us the account's id.
+_Avoid_: log in, sign in (Identity's own), connect, OAuth
+
+**Accounts**:
+The port the core declares, which runs an authorize on one site and answers the account, and never a token.
+_Avoid_: login service, OAuth client, connector
 
 **Presence**:
 Proof that a human was there and approved one message, given with a passkey. An app asks for it only on the acts
