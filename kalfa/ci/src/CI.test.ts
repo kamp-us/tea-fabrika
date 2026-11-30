@@ -2369,9 +2369,10 @@ const STREAM_SPAN_KEYS: Readonly<
   "ci.endings": { always: [], may: ["kalfa.ci.after"] },
 };
 
-// S2. Plant: name the span `ci.wait`: red; put the job list on `ci.verdict`: (i) red; leave `error.type` off a failed watch: (ah) red.
+// S2. Plant: name the span `ci.wait`: red; put the job list on `ci.verdict`: (i) red; leave `error.type` off a failed watch: (ah) red; leave
+// `error.type` off failed endings: (ah) red.
 it.effect.prop(
-  "S2 spans: ci.verdict, ci.watch and ci.endings each have exactly the attribute keys of the Spans table, error.type on a failure, and no body, job list or setting value; a verdict says its result; ci.get of a canceled build has cicd.pipeline.result cancellation; ci.verdict is the parent of its ci.request and its ci.watch",
+  "S2 spans: ci.verdict, ci.watch and ci.endings each have exactly the attribute keys of the Spans table, error.type on a failure, and no body, job list or setting value; a verdict says its result; ci.get of a canceled build has cicd.pipeline.result cancellation; ci.verdict is the parent of its ci.request and its ci.watch; a failed watch and failed endings each say error.type",
   { drawn: askTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -2432,6 +2433,11 @@ it.effect.prop(
           const broken = yield* follow(watchOf(Read.slots));
           yield* settled(() => false, 20);
           yield* broken.stop;
+
+          // The endings under the same failing wait.
+          const brokenEndings = yield* follow(endingsOf(0));
+          yield* settled(() => false, 20);
+          yield* brokenEndings.stop;
           yield* trouble({});
         }),
       ).pipe(Effect.provide(world(values, [commit])), Effect.withTracer(watch.tracer));
@@ -2509,11 +2515,17 @@ it.effect.prop(
       expect(
         ours.filter((span) => span.name === "ci.endings").map((span) => ciAttributes(span)["kalfa.ci.after"]),
         "ci.endings says the number it resumes after, and nothing for none",
-      ).toEqual([undefined, 1]);
+      ).toEqual([undefined, 1, undefined]);
       expect(
         ours.some((span) => span.name === "ci.watch" && errorOf(span) === "CiUnavailable"),
         "the run reaches a failed watch",
       ).toBe(true);
+      expect(
+        ours
+          .filter((span) => span.name === "ci.endings" && errorOf(span) !== undefined)
+          .map((span) => [errorOf(span), ciAttributes(span)["error.type"]]),
+        "the run reaches failed endings, which say error.type",
+      ).toEqual([["CiUnavailable", "CiUnavailable"]]);
     }),
   RUNS,
 );
