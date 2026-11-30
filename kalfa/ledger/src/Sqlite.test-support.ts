@@ -33,7 +33,7 @@ export type Driver = (typeof DRIVERS)[number];
 export const driverTexture: Arbitrary.Arbitrary<Driver> = pick(DRIVERS);
 
 /** One open database: the port the ledger is handed, and how the law closes it. A law reads the table through the same port, healthy. */
-export interface Opened {
+interface Opened {
   readonly port: SqliteLedger.Database;
   readonly close: () => void;
 }
@@ -131,13 +131,10 @@ export const rowsIn = (port: SqliteLedger.Database) =>
 // ---- the port wrappers
 
 /** Where a fault is put: the `n`-th `run` after it is armed, the `transaction` before its body, or the `transaction` after its body, at its commit. */
-export type FaultPoint =
-  | { readonly at: "run"; readonly n: number }
-  | { readonly at: "begin" }
-  | { readonly at: "commit" };
+type FaultPoint = { readonly at: "run"; readonly n: number } | { readonly at: "begin" } | { readonly at: "commit" };
 
 /** A port over a real database that counts its calls and throws once, where it is armed. */
-export interface Faulty {
+interface Faulty {
   readonly port: SqliteLedger.Database;
   /** The `run` and `transaction` calls since the last arming or reset. */
   readonly counted: () => { readonly runs: number; readonly transactions: number };
@@ -212,7 +209,7 @@ export const faultPoints = (counted: {
 ];
 
 /** What a recording port saw: a `transaction` call, or a `run` made inside one or outside. */
-export type Seen = "transaction" | "run inside" | "run outside";
+type Seen = "transaction" | "run inside" | "run outside";
 
 /** A port that records each `transaction` call and each `run`, inside a transaction or outside. */
 export const recorded = (inner: SqliteLedger.Database) => {
@@ -244,9 +241,9 @@ export const recorded = (inner: SqliteLedger.Database) => {
 };
 
 /** How a port wrapper bends one row as it is read: a whole number as a `bigint`, or the body as bytes. */
-export const TWISTS = ["bigint", "bytes"] as const;
+const TWISTS = ["bigint", "bytes"] as const;
 
-export type Twist = (typeof TWISTS)[number];
+type Twist = (typeof TWISTS)[number];
 
 /** A port that hands back the row with this id bent, as a driver set to other modes would: no row the table holds is changed. */
 export const twisted = (inner: SqliteLedger.Database, id: string, twist: Twist): SqliteLedger.Database => ({
@@ -266,13 +263,13 @@ export const twisted = (inner: SqliteLedger.Database, id: string, twist: Twist):
 // ---- the charging admissions
 
 /** The type of a charge. */
-export const CHARGE = "Charged";
+const CHARGE = "Charged";
 
 /** The stream a charging admission charges into: one per admission of a list. */
-export const quotaOf = (place: number): string => `quota/${place}`;
+const quotaOf = (place: number): string => `quota/${place}`;
 
 /** The streams no charging admission charges for: a name that starts with this. */
-export const FREE = "free/";
+const FREE = "free/";
 
 /** An admission that charges every entry it admits, but one in a free stream, into its own quota stream, under the next revision's id, and lets it in. */
 const charging = (place: number): LedgerAdmission => ({
@@ -294,9 +291,9 @@ const charging = (place: number): LedgerAdmission => ({
 
 export class ChargeOne extends Context.Service<ChargeOne, LedgerAdmission>()("@kalfa/ledger/test/ChargeOne") {}
 
-export class ChargeTwo extends Context.Service<ChargeTwo, LedgerAdmission>()("@kalfa/ledger/test/ChargeTwo") {}
+class ChargeTwo extends Context.Service<ChargeTwo, LedgerAdmission>()("@kalfa/ledger/test/ChargeTwo") {}
 
-export class ChargeThree extends Context.Service<ChargeThree, LedgerAdmission>()("@kalfa/ledger/test/ChargeThree") {}
+class ChargeThree extends Context.Service<ChargeThree, LedgerAdmission>()("@kalfa/ledger/test/ChargeThree") {}
 
 /** The three charging tags, in their order, and one layer that gives them all. */
 export const CHARGES = [ChargeOne, ChargeTwo, ChargeThree] as const;
@@ -353,7 +350,7 @@ export const WRITES: ReadonlyArray<Operation> = [
 // ---- (b) a bad row
 
 /** How one stored row is made bad, each within the table's types, and what reaches it. */
-export interface Bad {
+interface Bad {
   readonly id: string;
   /** The SQL that changes the row with id `?2`, given `?1`; none when a port wrapper bends it. */
   readonly change?: { readonly set: string; readonly value: string | number };
@@ -395,7 +392,7 @@ export const BAD_ID = "bad-1";
 // ---- (c) odd text
 
 /** The pieces odd names and types are made of: a NUL, the wildcards of LIKE and GLOB, letters that differ in case, and 2-, 3- and 4-byte characters. */
-export const ODD_PIECES: ReadonlyArray<string> = ["\u0000", "%", "_", "*", "?", "[", "a", "A", "/", "é", "设", "😀"];
+const ODD_PIECES: ReadonlyArray<string> = ["\u0000", "%", "_", "*", "?", "[", "a", "A", "/", "é", "设", "😀"];
 
 export const oddTexture = Arbitrary.all({
   names: Arbitrary.array(Arbitrary.array(pick(ODD_PIECES), { minLength: 1, maxLength: 5 }), {
@@ -409,8 +406,6 @@ export const oddTexture = Arbitrary.all({
   extra: Arbitrary.array(Arbitrary.array(pick(ODD_PIECES), { minLength: 0, maxLength: 4 }), { maxLength: 4 }),
   kept: Arbitrary.array(between(0, 3), { minLength: 1, maxLength: 3 }),
 });
-
-export type OddTexture = Drawn<typeof oddTexture>;
 
 /** Every prefix of a text that ends between two characters: before the first, after each, and so just before, on and after a NUL. */
 export const prefixesOf = (text: string): ReadonlyArray<string> => {
@@ -445,7 +440,7 @@ export const historyTexture = Arbitrary.all({
   back: between(-100_000, 100_000),
 });
 
-export type HistoryTexture = Drawn<typeof historyTexture>;
+type HistoryTexture = Drawn<typeof historyTexture>;
 
 /** The moves of one drawn part of a history, over `streams` streams: a resend sends an id the stream may already hold with its first body. */
 export const movesOf = (drawn: HistoryTexture["before"], streams: number): ReadonlyArray<Move> =>
@@ -482,7 +477,7 @@ export const SHARED_STREAMS: ReadonlyArray<string> = ["both/0", "both/1", "both/
 // ---- (g) one transaction each
 
 /** The kinds of call (g) draws. */
-export const CALLS = [
+const CALLS = [
   "append",
   "resend",
   "refused by the checks",
@@ -492,8 +487,6 @@ export const CALLS = [
   "wait that is past",
   "streams",
 ] as const;
-
-export type CallKind = (typeof CALLS)[number];
 
 export const callsTexture = Arbitrary.all({
   admissions: between(0, 3),
