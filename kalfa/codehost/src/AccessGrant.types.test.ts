@@ -264,8 +264,15 @@ interface Fixtures {
   readonly ok: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): Context.Key<string, never> } };
   readonly ol: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof> } };
   readonly os: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (ask: Ask<unknown>): any } };
-  // The reader in the middle of three: neither the first nor the last signature.
+  // The reader in the middle of three: TS fills slots 1 to 3 from the first signature onward, so this one sits in slot 3.
   readonly om: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any } };
+  // The reader first, then second, of four signatures: slots 1 and 2.
+  readonly p1: {
+    readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any; (y: number): any; (z: boolean): any };
+  };
+  readonly p2: {
+    readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any; (z: boolean): any };
+  };
 }
 
 /**
@@ -476,6 +483,8 @@ const grantTypes = (
     | ".ol.deep()"
     | ".os.deep()"
     | ".om.deep()"
+    | ".p1.deep()"
+    | ".p2.deep()"
   >();
   expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
   // The same walk finds a fill of an ask's key in each form, and only there: a place that, handed an ask, drops its key from a program's needs.
