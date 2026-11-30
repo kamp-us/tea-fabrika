@@ -7,7 +7,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Arbitrary, Array as Arr, Context, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import * as Held from "./cloudflare/internal/held.ts";
 import { Format, Transport } from "./index.ts";
 import {
@@ -352,3 +352,47 @@ it.effect.prop(
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
 );
+
+/** (g) Makes app schemas, asks one live format for each one's codec and writes a value with it, and keeps only weak references. */
+const codecsDropped = (
+  format: Format["Service"],
+  seeds: Parameters<typeof valueClasses>[0],
+  refs: Array<WeakRef<object>>,
+) => {
+  const made = valueClasses(seeds)
+    .flatMap((klass) => klass.values.map((signature) => ({ klass, signature })))
+    .slice(0, DROPPED);
+
+  for (const { klass, signature } of made) {
+    const schema: Plain = Schema.Struct({ key: Schema.String, signature: klass.schema });
+    const codec = format.codecFor(schema);
+    Schema.encodeUnknownSync(codec)({ key: "ed25519:AAAA", signature });
+    refs.push(new WeakRef(schema), new WeakRef(codec));
+  }
+
+  return made.length;
+};
+
+// K5. Plant: a Map in place of the WeakMap of `Format.layerJsonRpc`'s codecs.
+it("K5 a format that lives on keeps nothing for an app schema the app dropped: 200 app schemas whose codecs one JSON-RPC format built, then dropped while the format is still held, are all collected, with their codecs", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc: () => void = runInNewContext("gc");
+  const seeds = await Effect.runPromise(
+    Arbitrary.sampleEffect(seed, { count: Math.ceil(DROPPED / VALUE_CLASSES.length), seed: SEED }),
+  );
+  // One format, built once and held to the end of the law, as an app holds its layer for its whole life.
+  const format = await Effect.runPromise(
+    Effect.scoped(Effect.map(Layer.build(Format.layerJsonRpc), Context.get(Format))),
+  );
+  const refs: Array<WeakRef<object>> = [];
+  const made = codecsDropped(format, seeds, refs);
+
+  // A WeakRef keeps its value alive until the task that made it ends: let it end, then collect.
+  await new Promise((done) => setTimeout(done, 10));
+  gc();
+
+  expect(made, "every app schema is made").toBe(DROPPED);
+  expect(refs.length, "each app schema and its codec are seen").toBe(2 * DROPPED);
+  expect(refs.filter((ref) => ref.deref() !== undefined).length, "none is kept").toBe(0);
+  expect(format.codecFor(Proof), "the format is still held and still caches").toBe(format.codecFor(Proof));
+});
