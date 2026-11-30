@@ -3486,6 +3486,24 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       );
     });
 
+  /**
+   * One move of a run sent to a stamped ledger: every other one with `expectedRevision` the head of its stream, as `heads` counts it, so the stamps meet an
+   * append with options as well as one without.
+   */
+  const sendMove = (
+    ledger: Remote,
+    move: { readonly stream: string; readonly id: string; readonly entry: unknown },
+    at: number,
+    heads: Map<string, number>,
+  ) =>
+    Effect.gen(function* () {
+      const head = heads.get(move.stream) ?? 0;
+      const options = at % 2 === 1 ? { expectedRevision: head } : undefined;
+
+      yield* appendRaw(ledger, { stream: move.stream, id: move.id, entry: move.entry, options });
+      heads.set(move.stream, head + 1);
+    });
+
   /** Every entry a ledger holds, by the streams a run wrote to, as reads of the RemoteLedger give them. */
   const everythingOf = (ledger: Remote, streams: ReadonlyArray<string>) =>
     Effect.map(
@@ -3523,10 +3541,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
     });
 
   describe(`${name}: the stamp laws of a Ledger`, () => {
-    // Plant: hand wrapRemote's append on unstamped (a); give wrap's RemoteLedger as the inner one, unstamped (a); merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
+    // Plant: hand an append with options on unstamped (a); hand wrapRemote's append on unstamped (a); give wrap's RemoteLedger as the inner one, unstamped (a); merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
     // make `stamp` answer `entry => entry` (a).
     it.effect.prop(
-      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; the same appends through wrap's RemoteLedger and through wrapRemote over the RemoteLedger alone carry every slot alike; and stamp(Left), read now, sets left alone",
+      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; the same appends through wrap's Ledger and RemoteLedger and through wrapRemote over the RemoteLedger alone, every other one with expectedRevision the stream's head, carry every slot alike; and stamp(Left), read now, sets left alone",
       { texture: stampedTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -3572,12 +3590,14 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               }
             }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
 
-            // The same appends through wrap's RemoteLedger and through wrapRemote over the RemoteLedger alone: each carries every slot as Left and Right answered.
+            // The same appends through wrap's Ledger and RemoteLedger and through wrapRemote, every other one with expectedRevision: each carries every slot.
             yield* throughEach(
               (ledger, way) =>
                 Effect.gen(function* () {
-                  for (const move of moves) {
-                    yield* appendRaw(ledger, { stream: move.stream, id: move.id, entry: move.entry });
+                  const heads = new Map<string, number>();
+
+                  for (const [at, move] of moves.entries()) {
+                    yield* sendMove(ledger, move, at, heads);
                   }
 
                   const read = (yield* everythingOf(ledger, stampedStreams(moves))).toSorted(
@@ -3645,14 +3665,16 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             }
           }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), counting.layer)));
 
-          // (a) and (b) again through wrap's RemoteLedger and through wrapRemote: each plain append runs each fill once.
+          // (a) and (b) again through wrap's Ledger and RemoteLedger and through wrapRemote, every other append with expectedRevision: each runs each fill once.
           const counted = { fills: () => [0, 0] };
 
           yield* throughEach(
             (ledger, way) =>
               Effect.gen(function* () {
+                const heads = new Map<string, number>();
+
                 for (const [at, move] of moves.entries()) {
-                  yield* appendRaw(ledger, { stream: move.stream, id: move.id, entry: move.entry });
+                  yield* sendMove(ledger, move, at, heads);
 
                   expect(counted.fills(), `${way}, append ${at}: each fill ran once for it`).toEqual([at + 1, at + 1]);
                 }
