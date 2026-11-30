@@ -3,7 +3,9 @@
 // folder's node_modules, then from each parent's. When the root lost its packages (PR 2546), the
 // copy died at load on `@kalfa/config`, and the wait sat out its whole deadline saying nothing.
 // R1 holds that the copy never needs the root's packages. R2 to R4 hold that the wait ends when
-// dev's stdout ends, and names how dev ended and its stderr. None of these laws starts a process;
+// dev's stdout ends, and names how dev ended and its stderr. R5 holds that dev's last stderr lines,
+// read after its exit code arrives (Node's `exit` comes before its pipes are read to the end), are
+// still named, and that the wait for them is bounded, since a process dev started can hold the pipe. None of these laws starts a process;
 // R1 builds the real fixture, which writes only a scoped folder that is given back when it ends.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
@@ -12,6 +14,8 @@ import {
   Arbitrary,
   Array as Arr,
   Cause,
+  Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -19,6 +23,7 @@ import {
   Option,
   Path,
   Queue,
+  Ref,
   Schema,
   String as Str,
   pipe,
@@ -26,7 +31,7 @@ import {
 import { TestClock } from "effect/testing";
 import { parseSync } from "oxc-parser";
 
-import { APP, DevExited, DevSilent, fixture, heard } from "./reload.test-support.ts";
+import { APP, DevExited, DevSilent, STDERR_GRACE, fixture, heard } from "./reload.test-support.ts";
 
 const SEED = 119120;
 
@@ -114,6 +119,8 @@ const exitOf = (end: DevExited["end"]) => (end._tag === "Code" ? Effect.succeed(
 
 const deadline = between(1, 120_000);
 
+const GRACE_MS = Duration.toMillis(STDERR_GRACE);
+
 /** The text dev writes to stderr, one newline after each line. */
 const stderrText = (lines: ReadonlyArray<string>) =>
   Arr.join(
@@ -200,8 +207,9 @@ describe("the wait for one of dev's lines", () => {
     ({ lines, errors, ms }) =>
       Effect.gen(function* () {
         const queue = yield* stdout(lines, false);
+        // dev still runs, so its stderr reader never ends either.
         const fiber = yield* Effect.forkChild(
-          heard(queue, Effect.never, { text: Effect.succeed(stderrText(errors)), closed: Effect.void }, ms)(accept),
+          heard(queue, Effect.never, { text: Effect.succeed(stderrText(errors)), closed: Effect.never }, ms)(accept),
         );
         const early = yield* settledAfter(fiber, ms - 1);
         const late = yield* settledAfter(fiber, 1);
@@ -210,6 +218,58 @@ describe("the wait for one of dev's lines", () => {
         expect({ early, late }).toEqual({
           early: Option.none(),
           late: Option.some(Exit.fail(DevSilent.make({ stderr: tailOf(errors) }))),
+        });
+      }),
+    options,
+  );
+
+  it.effect.prop(
+    "R5: dev's exit code arrives before its last stderr lines: DevExited names them, once the reader ends or STDERR_GRACE after the exit",
+    {
+      lines: Arbitrary.array(other, { maxLength: 5 }),
+      end: ending,
+      exitAt: between(1, 10_000),
+      early: errors,
+      late: Arbitrary.array(other, { minLength: 1, maxLength: 5 }),
+      lateBy: between(1, GRACE_MS - 1),
+      // (e) the reader ends inside the bound, or (f) a process dev started holds the pipe and it never ends.
+      ends: either(Arbitrary.schema(Schema.Literal(true)), Arbitrary.schema(Schema.Literal(false))),
+      extra: between(1, 60_000),
+    },
+    ({ lines, end, exitAt, early, late, lateBy, ends, extra }) =>
+      Effect.gen(function* () {
+        // The deadline always falls after the bound, so only the stderr wait decides when it settles.
+        const ms = exitAt + GRACE_MS + extra;
+        const queue = yield* stdout(lines, true);
+        const text = yield* Ref.make(stderrText(early));
+        const closed = yield* Deferred.make<void>();
+        // dev's last lines land after its exit code, and the reader ends then or never.
+        yield* Effect.forkChild(
+          Effect.gen(function* () {
+            yield* Effect.sleep(exitAt + lateBy);
+            yield* Ref.update(text, (read) => read + stderrText(late));
+
+            if (ends) {
+              yield* Deferred.succeed(closed, undefined);
+            }
+          }),
+        );
+        const fiber = yield* Effect.forkChild(
+          heard(
+            queue,
+            Effect.delay(exitOf(end), exitAt),
+            { text: Ref.get(text), closed: Deferred.await(closed) },
+            ms,
+          )(accept),
+        );
+        const at = ends ? exitAt + lateBy : exitAt + GRACE_MS;
+        const before = yield* settledAfter(fiber, at - 1);
+        const after = yield* settledAfter(fiber, 1);
+        yield* Fiber.interrupt(fiber);
+
+        expect({ before, after }).toEqual({
+          before: Option.none(),
+          after: Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf([...early, ...late]) }))),
         });
       }),
     options,
