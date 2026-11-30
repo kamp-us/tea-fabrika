@@ -4,7 +4,7 @@
  *
  * **Details**
  *
- * An ask names one repository, its actions, and the key of the app's proof. Asking for a grant needs that proof: the key stays in the Effect's
+ * An ask names one repository, its actions, and the key of the app's proof, and is frozen when made. Asking for a grant needs that proof: the key stays in the Effect's
  * needs until the app's permission check gives it, so a program with no check does not run. Only the app, which made the key, can fill it; an ask
  * does not give it back. What the host gives for an ask (`gives`) is known
  * before it is asked: the asked actions and every one it cannot give apart from them. The grant reads the proof's `object`, which must be
@@ -65,6 +65,8 @@ let readProof: <I>(ask: Ask<I>) => Context.Key<I, Proof>;
 
 /**
  * An ask for an access grant: one repository, its actions, the object a proof must name, and the key of the app's proof. Only `ask` makes one.
+ * It is frozen when made, its actions and attributes too, and its class and prototype when the class is defined, so what the guard checked is
+ * what the host is asked.
  *
  * @category models
  */
@@ -76,12 +78,16 @@ export class Ask<I> {
   readonly object: `repository:${string}`;
   readonly attributes: AskAttributes;
 
-  private constructor(repository: RepositoryPath, actions: Actions, proof: Context.Key<I, Proof>) {
+  // Takes the list as given: the copy it keeps is read once through `Actions` and frozen, so no caller's list is frozen or kept.
+  private constructor(repository: RepositoryPath, actions: ReadonlyArray<Action>, proof: Context.Key<I, Proof>) {
+    const owned = Object.freeze(Schema.decodeSync(Actions)(ordered(actions)));
+
     this.repository = repository;
-    this.actions = actions;
+    this.actions = owned;
     this.object = object(repository);
-    this.attributes = { "kalfa.codehost.repository": repository, "kalfa.codehost.grant.asked": actions };
+    this.attributes = Object.freeze({ "kalfa.codehost.repository": repository, "kalfa.codehost.grant.asked": owned });
     this.#proof = proof;
+    Object.freeze(this);
   }
 
   /** An ask of one repository and at least one action. Repeats are dropped and the actions put in the order of `ACTIONS`. */
@@ -90,11 +96,13 @@ export class Ask<I> {
     actions: readonly [Action, ...Array<Action>],
     options: { readonly proof: Context.Key<I, Proof> },
   ): Ask<I> {
-    return new Ask(repository, Schema.decodeSync(Actions)(ordered(actions)), options.proof);
+    return new Ask(repository, actions, options.proof);
   }
 
   static {
     readProof = (ask) => ask.#proof;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
   }
 }
 
