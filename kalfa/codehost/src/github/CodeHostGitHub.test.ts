@@ -45,18 +45,11 @@ import {
   posts,
 } from "./Apps.test-support.ts";
 import {
-  anyTarget,
-  badPosts,
   CLIENT_ERROR_CLASSES,
   clientErrors,
   failingWithError,
-  linkOf,
   OneIssue,
   PostAComment,
-  STEP_FAILURE_CLASSES,
-  stepFailures,
-  steppedOver,
-  wrongChecks,
   casesOf,
   CLIENT_FAILURE_CLASSES,
   clientFailures,
@@ -81,6 +74,15 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import {
+  anyTarget,
+  badPosts,
+  linkOf,
+  STEP_FAILURE_CLASSES,
+  stepFailures,
+  steppedOver,
+  wrongChecks,
+} from "./CommentSteps.test-support.ts";
 import { commentSubject } from "./CommentSubject.test-support.ts";
 import { held, seededData, stepOf } from "./GitData.test-support.ts";
 

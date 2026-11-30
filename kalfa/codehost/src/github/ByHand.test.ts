@@ -21,7 +21,8 @@ import {
 } from "../Write.test-support.ts";
 import * as Write from "../Write.ts";
 import { gitHubApp, gitHubCommitApp } from "./Apps.test-support.ts";
-import { anyTarget, OneIssue, PostAComment, recorded, sent } from "./CodeHostGitHub.test-support.ts";
+import { OneIssue, PostAComment, recorded, sent } from "./CodeHostGitHub.test-support.ts";
+import { anyTarget } from "./CommentSteps.test-support.ts";
 import { held, looseBody, seededData, stepOf } from "./GitData.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };

@@ -36,12 +36,12 @@ import {
   OneIssue,
   OnePull,
   PostAComment,
-  linkOf,
   recorded,
   sent,
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { linkOf } from "./CommentSteps.test-support.ts";
 import { gitData, held as heldGitData, seededData } from "./GitData.test-support.ts";
 import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./GitDataWorld.test-support.ts";
 import {

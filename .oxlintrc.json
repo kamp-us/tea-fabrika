@@ -124,10 +124,6 @@
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
     { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
     { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
-    {
-      "files": ["kalfa/codehost/src/github/CodeHostGitHub.test-support.ts"],
-      "rules": { "max-lines": ["error", 1039] }
-    },
     { "files": ["kalfa/codehost/src/github/CodeHostGitHub.test.ts"], "rules": { "max-lines": ["error", 1526] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },

@@ -16,7 +16,8 @@ import {
 } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { raw, stepFailures } from "./CodeHostGitHub.test-support.ts";
+import { raw } from "./CodeHostGitHub.test-support.ts";
+import { stepFailures } from "./CommentSteps.test-support.ts";
 import {
   Body,
   type GitData,
