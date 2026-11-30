@@ -22,10 +22,11 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import { ACTIONS, Action, ordered } from "./internal/action.ts";
+import { Answered } from "./internal/answered.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 
-export { ACTIONS, Action };
+export { ACTIONS, Action, Answered };
 
 // Each action comes after the one before it in `ACTIONS`: no repeat, and the one order.
 const inOrder = (actions: ReadonlyArray<Action>): boolean =>
@@ -219,7 +220,19 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   const refuse = (reason: GrantRefused["reason"]) =>
     Effect.andThen(
       Effect.annotateCurrentSpan({ "kalfa.codehost.grant.refused": reason }),
-      Effect.fail(new GrantRefused({ reason, asked: ask.actions, opened })),
+      Effect.fail(
+        new GrantRefused({
+          reason,
+          asked: ask.actions,
+          opened,
+          answered: new Answered({
+            account: answer.account,
+            repositories: answer.repositories,
+            actions: answer.actions,
+            expires: answer.expires,
+          }),
+        }),
+      ),
     );
 
   if (!sameRepository(ask, answer)) {

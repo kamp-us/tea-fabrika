@@ -8,6 +8,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
 import { Action } from "./internal/action.ts";
+import { Answered } from "./internal/answered.ts";
 
 // The failure under an error, if it has one: never shown, and written as `"<redacted>"` in JSON.
 const fields = { cause: Schema.optional(Hidden.Cause) };
@@ -77,7 +78,8 @@ export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less or more than was asked, or it is already out of time. It holds the
- * actions asked and the actions the host opened, and never the secret.
+ * actions asked, the actions the host opened, and the host's whole answer but its secret, so a record of the refusal keeps what the host made: the
+ * account, the repositories (`"all"` included), the actions and until when.
  *
  * @category errors
  */
@@ -87,6 +89,7 @@ export class GrantRefused extends Schema.TaggedError<GrantRefused, { readonly br
     reason: Schema.Literals(["repositories", "narrower", "wider", "expired"]),
     asked: Schema.Array(Action),
     opened: Schema.Array(Action),
+    answered: Answered,
   },
 ) {}
 

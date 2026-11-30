@@ -21,6 +21,7 @@ import {
   Layer,
   Match,
   Option,
+  Random,
   Redacted,
   Ref,
   Result,
@@ -106,6 +107,7 @@ export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
  *
  * `installed` holds the repositories it gives grants for, as exact text. `account` is the account every grant acts as. `opens` is the actions every
  * grant opens, or none for exactly the asked ones. `lasts` is the host's own time for a grant. `failing` is the failure every grant gives now, or none.
+ * `handed` is every secret it has handed out, in order, a grant the core refused included, so a test can look for each one.
  *
  * @category models
  */
@@ -115,6 +117,7 @@ export interface Access {
   readonly opens: Option.Option<ReadonlyArray<AccessGrant.Action>>;
   readonly lasts: Duration.Duration;
   readonly failing: Option.Option<GrantTrouble>;
+  readonly handed: ReadonlyArray<Redacted.Redacted<string>>;
 }
 
 /**
@@ -157,6 +160,7 @@ export const empty: Host = {
     opens: Option.none(),
     lasts: Duration.hours(1),
     failing: Option.none(),
+    handed: [],
   },
   changeRequests: HashMap.empty(),
   failing: new Map(),
@@ -651,8 +655,8 @@ export const answerGrants = (host: Host): Host => withAccess(host, { failing: Op
 
 /**
  * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`.
- * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time. The secret is the text
- * `memory-access-grant-<n>`; no key signs anything.
+ * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret it is
+ * handed. No key signs anything.
  *
  * @category constructors
  */
@@ -660,7 +664,7 @@ export const give = (
   host: Host,
   asked: AccessGrant.Asked,
   at: DateTime.Utc,
-  n: number,
+  secret: Redacted.Redacted<string>,
 ): Result.Result<AccessGrant.Answer, GrantTrouble> => {
   const { access } = host;
 
@@ -677,13 +681,27 @@ export const give = (
     repositories: [asked.repository],
     actions: Option.getOrElse(access.opens, () => asked.actions),
     expires: DateTime.addDuration(at, access.lasts),
-    secret: Redacted.make(`memory-access-grant-${n}`),
+    secret,
   });
 };
 
 /**
- * The memory host's access grants, over the host its controls hold, with the settings the core reads. Each build counts its grants from 1, so each
- * grant has its own secret. It needs no key and no Secrets.
+ * Keeps a secret the host handed out, after the ones before it.
+ *
+ * @category constructors
+ */
+export const handOut = (host: Host, secret: Redacted.Redacted<string>): Host =>
+  withAccess(host, { handed: [...host.access.handed, secret] });
+
+// A secret no other grant has: `memory-access-grant-` and 64 random bits as hex, drawn from Effect's `Random`.
+const newSecret = Effect.map(
+  Effect.all([Random.nextIntBetween(0, 0xffffffff), Random.nextIntBetween(0, 0xffffffff)]),
+  (words) => Redacted.make(`memory-access-grant-${words.map((word) => word.toString(16).padStart(8, "0")).join("")}`),
+);
+
+/**
+ * The memory host's access grants, over the host its controls hold, with the settings the core reads. Each grant has a random secret of its own, and
+ * the host keeps every one it hands out in `access.handed`. It needs no key and no Secrets.
  *
  * @category layers
  */
@@ -692,16 +710,19 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
     AccessGrant.AccessGrants,
     Effect.gen(function* () {
       const controls = yield* MemoryHost;
-      const count = yield* Ref.make(0);
 
       return AccessGrant.make(
         (asked) =>
           Effect.gen(function* () {
             const host = yield* controls.get;
             const at = yield* DateTime.now;
-            const n = yield* Ref.updateAndGet(count, (made) => made + 1);
+            const secret = yield* newSecret;
+            const answer = yield* Effect.fromResult(give(host, asked, at, secret));
 
-            return yield* Effect.fromResult(give(host, asked, at, n));
+            // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.
+            yield* Effect.orDie(controls.update((now) => Result.succeed(handOut(now, secret))));
+
+            return answer;
           }),
         settings,
       );
