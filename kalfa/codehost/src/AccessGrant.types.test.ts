@@ -2,7 +2,7 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 import { proven, StandInProof } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -16,23 +16,107 @@ class NoObject extends Context.Service<NoObject, { readonly subject: string }>()
 /** A key whose proof names its object and no actions: not a proof a grant can read either. */
 class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
 
-/**
- * The module's exports that are a function from an ask to its proof key: there must be none. The name list in T7 catches a new export of any shape;
- * this catches an existing name retyped into a reader, such as `exactly` made `<I>(ask: Ask<I>) => readProof(ask)`.
- */
-type ProofReaders = {
-  [K in keyof typeof AccessGrant]: (typeof AccessGrant)[K] extends (
-    ask: AccessGrant.Ask<StandInProof>,
-  ) => Context.Key<StandInProof, AccessGrant.Proof>
-    ? K
+/** True for `any`, which could hold anything: the walk skips it, since Effect's own types hold some. */
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
+/** One step less: `Less[4]` is 3. The walk stops when no step is left, at 0. */
+type Less = [never, 0, 1, 2, 3];
+
+/** `Path` when `V` is a key whose service a grant reads as a proof: a `Context.Key` whose service fits `Proof` and is not `never` or `any`. */
+type KeyHere<V, Path extends string> =
+  V extends Context.Key<unknown, infer S>
+    ? [S] extends [never]
+      ? never
+      : IsAny<S> extends true
+        ? never
+        : [S] extends [AccessGrant.Proof]
+          ? Path
+          : never
     : never;
-}[keyof typeof AccessGrant];
+
+/** The path of one key of a value: its name, or `[symbol]`. */
+type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` : `${Path}.[symbol]`;
+
+/** The paths at or below `V` where a proof key sits, `D` more steps down: `V` itself, what it returns when called, and each of its keys. */
+type PathsBelow<V, Path extends string, D> =
+  IsAny<V> extends true
+    ? never
+    :
+        | KeyHere<V, Path>
+        | ([D] extends [0]
+            ? never
+            :
+                | (V extends (...args: any) => infer R ? PathsBelow<R, `${Path}()`, Less[D & number]> : never)
+                | (V extends object ? Members<V, Path, Less[D & number], keyof V> : never));
+
+// A distributive conditional over the keys, not a mapped type: a mapped type over a tuple such as `ACTIONS` keeps it a tuple, and indexing that by
+// `keyof` drags in the array's methods as junk paths.
+type Members<V, Path extends string, D, K> = K extends keyof V ? PathsBelow<V[K], Step<Path, K>, D> : never;
+
+/**
+ * Every path in a module to a proof key, down to four steps below each export: the export itself, its statics and `prototype` (so its instance
+ * members and getters), a function's own properties, symbol keys, and what anything callable returns. It reads shapes, never Effect's names, so an
+ * Effect upgrade that adds or renames a static cannot turn it red. There must be none in `AccessGrant.ts`.
+ */
+type ProofKeyPaths<M> = Members<M, "", 4, keyof M>;
+
+/** A reader of an ask's proof key, the shape `readProof` has. */
+type Reader = <I>(ask: AccessGrant.Ask<I>) => Context.Key<I, AccessGrant.Proof>;
+
+/** A symbol key a reader could hang on. */
+declare const leak: unique symbol;
+
+/** A real `Schema.Class` with a reader as a static: the walk passes through every Effect static and reaches it. */
+class SchemaFixture extends Schema.Class<SchemaFixture, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/test/SchemaFixture",
+)({ name: Schema.String }) {
+  declare static readonly key: Reader;
+}
+
+/** A real `Context.Service` with a reader as a static: a key itself whose service is no proof, so the walk goes past it into its members. */
+class ServiceFixture extends Context.Service<ServiceFixture, { readonly name: string }>()(
+  "@kalfa/codehost/test/ServiceFixture",
+) {
+  declare static readonly read: Reader;
+}
+
+/** A plain class whose instance method returns the key wrapped in an object: the step-4 path, `.prototype.leak().key`. */
+declare class MethodFixture {
+  leak<I>(ask: AccessGrant.Ask<I>): { readonly key: Context.Key<I, AccessGrant.Proof> };
+}
+
+/** One place for each way to hang a reader, so the walk is seen to find each, and only those. */
+interface Fixtures {
+  readonly f: Reader;
+  readonly u: (ask: AccessGrant.Ask<unknown>) => Context.Key<unknown, AccessGrant.Proof>;
+  readonly o: <I>(ask: AccessGrant.Ask<I>) => { readonly key: Context.Key<I, AccessGrant.Proof> };
+  readonly h: { readonly read: Reader };
+  readonly s: { readonly key: Reader; readonly prototype: { readonly name: string } };
+  readonly e: typeof SchemaFixture;
+  readonly v: typeof ServiceFixture;
+  readonly p: ((repository: string) => string) & { readonly key: Reader };
+  readonly i: typeof MethodFixture;
+  readonly g: { get key(): Context.Key<StandInProof, AccessGrant.Proof> };
+  readonly y: { readonly [leak]: Reader };
+}
+
+/** What must not count: `any`, a key with an `any` or `never` service, a key whose service is no proof, and what yielding a key gives. */
+interface LookAlikes {
+  readonly a: any;
+  readonly sa: Context.Key<unknown, any>;
+  readonly sn: Context.Key<unknown, never>;
+  readonly w: typeof AccessGrant.AccessGrants;
+  readonly x: typeof NoObject;
+  readonly r: Effect.Effect<AccessGrant.Proof, never, StandInProof>;
+}
 
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
 // to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles); keep
-// `get proof()` on `Ask` or add any public member that returns the key; make the reader a public `static`; export the reader, or a `const` function
-// from an ask to its key; export a function that wraps the key in an object, one that takes `Ask<unknown>`, or an object holding a reader; export
-// `readProof` by `export let`, `export default` or `export * from` a new file; drop or rename any export; retype `exactly` into a reader.
+// `get proof()` on `Ask` or add any public member that returns the key; export `readProof` by `export let`, `export default` or `export * from` a new
+// file; drop or rename any export. Each of these turns the module's walk red with its path: hang the reader as a static on `AccessGrant`, `Given`,
+// `Asked` or `AccessGrants`, as a static getter, under a symbol key, or in an object static; put it on `object` as a property; give `AccessGrant` a
+// method that returns the key, or the key wrapped in an object; add a static that wraps it, or one that takes `Ask<unknown>`; retype `exactly` into a
+// reader. Break the walk (no function branch, no symbol keys, no `any` or `never` guard) and the fixtures' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -94,7 +178,22 @@ const grantTypes = (
     | "make"
     | "object"
   >();
-  expectTypeOf<ProofReaders>().toEqualTypeOf<never>();
+  // The walk itself finds a proof key in each place it can hang, and only there; then it finds none in the module.
+  expectTypeOf<ProofKeyPaths<Fixtures>>().toEqualTypeOf<
+    | ".f()"
+    | ".u()"
+    | ".o().key"
+    | ".h.read()"
+    | ".s.key()"
+    | ".e.key()"
+    | ".v.read()"
+    | ".p.key()"
+    | ".i.prototype.leak().key"
+    | ".g.key"
+    | ".y.[symbol]()"
+  >();
+  expectTypeOf<ProofKeyPaths<LookAlikes>>().toEqualTypeOf<never>();
+  expectTypeOf<ProofKeyPaths<typeof AccessGrant>>().toEqualTypeOf<never>();
 
   // The failures of a grant: a refusal and the three host failures, no list's TooMany and no write's WriteMayHaveApplied.
   expectTypeOf<Errors.GrantError>().toEqualTypeOf<
@@ -136,7 +235,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no member, static or exported function from an ask to its key gives the proof key back, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
+it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });
