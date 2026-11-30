@@ -351,6 +351,24 @@
           {
             "property": "makeTempDirectoryScoped",
             "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          // The same makers reached through a default, namespace or `promises` import: fs.mkdtempSync, fsp.mkdtemp, os.tmpdir().
+          {
+            "property": "mkdtemp",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          {
+            "property": "mkdtempSync",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          {
+            "property": "tmpdir",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          // process.getBuiltinModule("node:child_process") loads a module without an import.
+          {
+            "property": "getBuiltinModule",
+            "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
           }
         ]
       }

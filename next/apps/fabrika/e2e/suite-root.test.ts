@@ -56,38 +56,49 @@ it.effect("scenario: under the package's config, main Vitest provides a suite ro
 );
 
 /** How a stand-in child's stop ends: it stops, it had already exited (the kill fails), or the spawn
- *  itself fails and there is no child. A gated stop waits until the law lets it end. */
+ *  itself fails and there is no child. A gated stop waits until the law lets it end. `cwd` and `env`
+ *  are options the caller gives `spawn`, which must reach the spawner unchanged. */
 const Child = Schema.Struct({
   ends: Schema.Literals(["stops", "exited", "unstarted"]),
   gated: Schema.Boolean,
+  cwd: Schema.String,
+  env: Schema.Record(Schema.String, Schema.String),
 });
 
 type Child = typeof Child.Type;
 
-/** One stand-in child: its pid, how its stop ends, the options its kill got, and the law's gate. */
+/** One stand-in child: its pid, how its stop ends, the command the spawner got, the options its kill
+ *  got, the law's gate, and whether its note was still there when its stop ended. */
 interface Kid extends Child {
   readonly name: string;
   readonly pid: number;
+  readonly got: Deferred.Deferred<ChildProcess.StandardCommand>;
   readonly asked: Deferred.Deferred<ChildProcess.KillOptions | undefined>;
   readonly gate: Deferred.Deferred<void>;
+  readonly notedAtStop: Deferred.Deferred<boolean>;
 }
 
 const failure = (method: string, name: string) =>
   PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method, pathOrDescriptor: name });
 
-/** A spawner that plays the kid named by the command's one argument. Its kill records its options,
- *  waits for the gate when the kid is gated, then ends as the kid says. */
-const standIn = (kids: ReadonlyArray<Kid>) =>
+/** A spawner that plays the kid named by the command's one argument, and records the command. Its
+ *  kill records its options, waits for the gate when the kid is gated, records whether the kid's note
+ *  is still there as the stop ends, then ends as the kid says. */
+const standIn = (kids: ReadonlyArray<Kid>, noted: (kid: Kid) => boolean) =>
   ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      const kid =
-        command._tag === "StandardCommand" ? Arr.findFirst(kids, (k) => k.name === command.args[0]) : Option.none();
+      if (command._tag !== "StandardCommand") {
+        return yield* Effect.die("the stand-in plays one command, never a pipeline");
+      }
+
+      const kid = Arr.findFirst(kids, (k) => k.name === command.args[0]);
 
       if (Option.isNone(kid)) {
         return yield* Effect.die("the stand-in plays one named kid per command");
       }
 
       const { value } = kid;
+      yield* Deferred.succeed(value.got, command);
 
       if (value.ends === "unstarted") {
         return yield* failure("spawn", value.name);
@@ -100,6 +111,9 @@ const standIn = (kids: ReadonlyArray<Kid>) =>
         kill: (options) =>
           Deferred.succeed(value.asked, options).pipe(
             Effect.andThen(value.gated ? Deferred.await(value.gate) : Effect.void),
+            // Let any work the release started beside the stop run before the stop looks at its note.
+            Effect.andThen(Effect.forEach(Arr.range(1, 10), () => Effect.yieldNow, { discard: true })),
+            Effect.andThen(Effect.suspend(() => Deferred.succeed(value.notedAtStop, noted(value)))),
             Effect.andThen(value.ends === "exited" ? Effect.fail(failure("kill", value.name)) : Effect.void),
           ),
         stdin: Sink.drain,
@@ -114,7 +128,7 @@ const standIn = (kids: ReadonlyArray<Kid>) =>
   );
 
 it.effect.prop(
-  "R6: SuiteRoot.spawn notes the pid before it returns, keeps the note while the stop runs, forgets it only after the stop ends, stops with the sweep's GRACE, and writes no note when the spawn fails",
+  "R6: SuiteRoot.spawn passes its command and options through, notes the pid before it returns, keeps the note while the stop runs, forgets it only after the stop ends, stops with the sweep's GRACE, and writes no note when the spawn fails",
   {
     children: Schema.Array(Child).check(Schema.isMaxLength(3)),
     // Above 4,000,000: past Linux's largest pid, so a stray note can name no real process.
@@ -138,8 +152,10 @@ it.effect.prop(
               ...child,
               name: `kid-${n}`,
               pid: base + n,
+              got: yield* Deferred.make<ChildProcess.StandardCommand>(),
               asked: yield* Deferred.make<ChildProcess.KillOptions | undefined>(),
               gate: yield* Deferred.make<void>(),
+              notedAtStop: yield* Deferred.make<boolean>(),
             };
 
             return kid;
@@ -149,15 +165,21 @@ it.effect.prop(
         // A failed check leaves a gated stop waiting, and a scope's close cannot be interrupted: open
         // every gate on the way out, so a red case ends red rather than hang.
         yield* Effect.addFinalizer(() => Effect.forEach(kids, (kid) => Deferred.succeed(kid.gate, undefined)));
-        const spawner = standIn(kids);
+        const spawner = standIn(kids, noted);
         const scope = yield* Scope.make();
 
         for (const kid of kids) {
           const started = yield* Effect.exit(
             root
-              .spawn("stand-in", [kid.name])
+              .spawn("stand-in", [kid.name], { cwd: kid.cwd, env: kid.env })
               .pipe(Scope.provide(scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
           );
+
+          const got = yield* Deferred.await(kid.got);
+          expect(
+            { command: got.command, args: got.args, cwd: got.options.cwd, env: got.options.env },
+            `${kid.name}: the spawner got the command and options spawn was given`,
+          ).toEqual({ command: "stand-in", args: [kid.name], cwd: kid.cwd, env: kid.env });
 
           if (kid.ends === "unstarted") {
             expect(Exit.isFailure(started), `${kid.name}: a failed spawn fails`).toBe(true);
@@ -176,6 +198,8 @@ it.effect.prop(
         for (const [n, kid] of Arr.reverse(Arr.map(running, (kid, n) => [n, kid] as const))) {
           if (kid.gated) {
             yield* Deferred.await(kid.asked);
+            // Let any work the release started beside the stop run before the law looks.
+            yield* Effect.forEach(Arr.range(1, 10), () => Effect.yieldNow, { discard: true });
             expect(
               Arr.map(running, noted),
               `while ${kid.name}'s stop runs, only it and the children before it are noted`,
@@ -189,6 +213,7 @@ it.effect.prop(
         expect(Arr.map(kids, noted), "every note is gone after the close").toEqual(Arr.map(kids, () => false));
 
         for (const kid of running) {
+          expect(yield* Deferred.await(kid.notedAtStop), `${kid.name}: still noted as its stop ended`).toBe(true);
           const options = yield* Deferred.await(kid.asked);
           const after = options?.forceKillAfter;
           expect(
