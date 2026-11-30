@@ -20,6 +20,7 @@ import {
   Queue,
   Schema,
   Stream,
+  type Cause,
 } from "effect";
 import { ChildProcess } from "effect/process";
 
@@ -54,11 +55,9 @@ export const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, "package.json"), '{"type":"module"}');
   const pkg = path.join(home, "counter");
   yield* fs.makeDirectory(path.join(pkg, "src"), { recursive: true });
-  yield* fs.makeDirectory(path.join(home, "node_modules"), { recursive: true });
-
-  for (const name of ["effect", "@effect", "@demlik", "@kampus", "@alchemy.run", "react"]) {
-    yield* fs.symlink(path.join(APP, "node_modules", name), path.join(home, "node_modules", name));
-  }
+  // The app's own node_modules, so a copy of dev.ts here resolves each package as dev.ts does in
+  // place (0098), and never needs the root's packages through Node's walk up the parent folders.
+  yield* fs.symlink(path.join(APP, "node_modules"), path.join(home, "node_modules"));
 
   yield* fs.writeFileString(
     path.join(pkg, "package.json"),
@@ -148,6 +147,76 @@ export const nextAnswer = <A>(answers: Queue.Queue<A>, ms = 60_000, accept: (ans
     }
   }).pipe(Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.die("the watcher gave no answer") }));
 
+/** How dev's run ended: its exit code, or no code and the failure that says why, as when a signal
+ *  killed it. */
+const DevEnd = Schema.Union([
+  Schema.TaggedStruct("Code", { code: Schema.Int }),
+  Schema.TaggedStruct("NoCode", { cause: Schema.Defect() }),
+]);
+
+/** dev's stdout ended before it printed the line a law waits for. */
+export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()("DevExited", {
+  /** How dev's run ended. */
+  end: DevEnd,
+  /** The last lines dev wrote to stderr. */
+  stderr: Schema.String,
+}) {}
+
+/** dev still runs but printed no wanted line by the deadline. */
+export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()("DevSilent", {
+  /** The last lines dev wrote to stderr. */
+  stderr: Schema.String,
+}) {}
+
+/** The last 20 lines of what dev wrote to stderr, in order, without the final newline. */
+const tail = (text: string) =>
+  pipe(
+    text,
+    Str.split("\n"),
+    (lines) => (Arr.last(lines).pipe(Option.contains("")) ? Arr.dropRight(lines, 1) : lines),
+    Arr.takeRight(20),
+    Arr.join("\n"),
+  );
+
+/** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
+ *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
+ *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
+ *  tail of dev's stderr. */
+export const heard =
+  <E>(
+    lines: Queue.Dequeue<string, Cause.Done>,
+    exit: Effect.Effect<number, E>,
+    stderr: Effect.Effect<string>,
+    ms = 60_000,
+  ) =>
+  (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
+    Effect.gen(function* () {
+      while (true) {
+        const line = yield* Queue.take(lines);
+
+        if (accept(line)) {
+          return line;
+        }
+      }
+    }).pipe(
+      Effect.catchTag("Done", () =>
+        Effect.gen(function* () {
+          const end = yield* exit.pipe(
+            Effect.match({
+              onSuccess: (code) => DevEnd.members[0].make({ code }),
+              onFailure: (cause) => DevEnd.members[1].make({ cause }),
+            }),
+          );
+
+          return yield* DevExited.make({ end, stderr: tail(yield* stderr) });
+        }),
+      ),
+      Effect.timeoutOrElse({
+        duration: ms,
+        orElse: () => Effect.flatMap(stderr, (text) => DevSilent.make({ stderr: tail(text) })),
+      }),
+    );
+
 /** Runs dev.ts's real CLI and printer, with the fixture's build and watch configuration. */
 export const cli = Effect.fnUntraced(function* (
   copy: Effect.Success<typeof fixture>,
@@ -215,28 +284,26 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
     },
   );
 
-  const lines = yield* Queue.unbounded<string>();
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
   const stdout: Array<string> = [];
   const stderr: Array<string> = [];
   yield* Effect.forkScoped(
-    Stream.runForEach(Stream.splitLines(Stream.decodeText(child.stdout)), (line) =>
-      Effect.sync(() => stdout.push(line)).pipe(Effect.andThen(Queue.offer(lines, line))),
+    Stream.splitLines(Stream.decodeText(child.stdout)).pipe(
+      Stream.tap((line) => Effect.sync(() => stdout.push(line))),
+      Stream.orDie,
+      Stream.runIntoQueue(lines),
     ),
   );
   yield* Effect.forkScoped(
     Stream.runForEach(Stream.decodeText(child.stderr), (text) => Effect.sync(() => stderr.push(text))),
   );
 
-  const nextLine = (accept: (line: string) => boolean) =>
-    Effect.gen(function* () {
-      while (true) {
-        const line = yield* Queue.take(lines);
-
-        if (accept(line)) {
-          return line;
-        }
-      }
-    }).pipe(Effect.timeoutOrElse({ duration: "60 seconds", orElse: () => Effect.die("dev printed no reload answer") }));
+  const nextLine = heard(
+    lines,
+    // A signal ends dev with no exit code: exitCode fails then, and the wait names that failure.
+    child.exitCode.pipe(Effect.map(Number)),
+    Effect.sync(() => Arr.join(stderr, "")),
+  );
 
   yield* nextLine((line) => pipe(line, Str.startsWith('{"ready":')));
 

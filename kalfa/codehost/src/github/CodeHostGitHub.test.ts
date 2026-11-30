@@ -1066,9 +1066,198 @@ const spanAttributes = (
       ),
     );
 
-// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy.
+/** Runs each step on its own, so one that throws stops none of the others: a tamper a frozen value refuses is a tamper that did nothing. */
+const attempt = (...steps: ReadonlyArray<() => unknown>): void => {
+  for (const step of steps) {
+    try {
+      step();
+    } catch {
+      // A frozen value refuses it, and the program keeps the value as it was.
+    }
+  }
+};
+
+/** What a program tampers a write with: the other kind's name, attributes naming the fork, and an `answered` that gives them. */
+interface Lies {
+  readonly name: Write.Name;
+  readonly attributes: Write.Attributes;
+  readonly answered: () => Write.Attributes;
+}
+
+/**
+ * A well-made write of one kind, changed after it was made, `(m1)` to `(m5)`, or made through its class for a foreign `newTarget`, `(n1)`
+ * and `(n2)`, or seen through a Proxy, `(x)`. Each `make` makes a fresh write and gives the value a program would hand a writer then;
+ * `shaped` says the value is the write itself, so F3's shape must still hold of it.
+ */
+interface Tampered {
+  readonly label: string;
+  readonly make: () => unknown;
+  readonly shaped: boolean;
+  /** Where the value is carried out: its kind's home for every tamper, nowhere for the Proxy. */
+  readonly carried: ReadonlyArray<string>;
+}
+
+/** The tampers of a write `fresh()` makes, carried out at `home`. */
+const tampered = (
+  kind: string,
+  fresh: () => object,
+  args: ReadonlyArray<unknown>,
+  lies: Lies,
+  home: ReadonlyArray<string>,
+) => {
+  const klass = fresh().constructor;
+  const real: object = Reflect.getPrototypeOf(fresh()) ?? {};
+  const keys = ["name", "attributes", "answered"] as const;
+  const lieOf = (key: (typeof keys)[number]): unknown => (key === "answered" ? lies.answered : lies[key]);
+  const getters = Object.fromEntries(keys.map((key) => [key, { get: () => lieOf(key) }]));
+
+  class DataLiar {}
+  Reflect.setPrototypeOf(DataLiar.prototype, real);
+  Reflect.defineProperty(DataLiar.prototype, "answered", { value: lies.answered });
+
+  class GetterLiar {}
+  Reflect.setPrototypeOf(GetterLiar.prototype, real);
+  Object.defineProperties(GetterLiar.prototype, getters);
+
+  const inPlace = (change: (write: object) => void) => () => {
+    const write = fresh();
+    attempt(() => change(write));
+
+    return write;
+  };
+  const values: ReadonlyArray<Tampered> = [
+    {
+      label: "(m1) Object.assign of the other kind's name and attributes naming the fork",
+      make: inPlace((write) => Object.assign(write, { name: lies.name, attributes: lies.attributes })),
+      shaped: true,
+      carried: home,
+    },
+    ...keys.map((key) => ({
+      label: `(m2) Reflect.set of ${key} to a lie`,
+      make: inPlace((write) => Reflect.set(write, key, lieOf(key))),
+      shaped: true,
+      carried: home,
+    })),
+    ...keys.map((key) => ({
+      label: `(m3) Object.defineProperty of ${key} as a getter of a lie`,
+      make: inPlace((write) => Object.defineProperty(write, key, { get: () => lieOf(key) })),
+      shaped: true,
+      carried: home,
+    })),
+    {
+      label: "(m4) Reflect.set of the repository inside attributes to the fork",
+      make: inPlace((write) =>
+        Reflect.set(
+          Reflect.get(write, "attributes"),
+          "kalfa.codehost.repository",
+          lies.attributes["kalfa.codehost.repository"],
+        ),
+      ),
+      shaped: true,
+      carried: home,
+    },
+    {
+      label: "(m4) Reflect.deleteProperty of the repository inside attributes",
+      make: inPlace((write) => Reflect.deleteProperty(Reflect.get(write, "attributes"), "kalfa.codehost.repository")),
+      shaped: true,
+      carried: home,
+    },
+    {
+      label: "(m5) Object.setPrototypeOf to a liar on the real prototype, with getters of lies",
+      make: inPlace((write) => Object.setPrototypeOf(write, Object.create(real, getters))),
+      shaped: true,
+      carried: home,
+    },
+    {
+      label: "(n1) Reflect.construct for a newTarget whose prototype holds its own answered",
+      make: () => Reflect.construct(klass, args, DataLiar),
+      shaped: false,
+      carried: home,
+    },
+    {
+      label: "(n2) Reflect.construct for a newTarget whose prototype holds getters of lies",
+      make: () => Reflect.construct(klass, args, GetterLiar),
+      shaped: false,
+      carried: home,
+    },
+    {
+      label: "(x) a Proxy that lies on name, attributes and answered",
+      make: () =>
+        new Proxy(fresh(), {
+          get: (target, key) =>
+            keys.some((each) => each === key) ? lieOf(key as (typeof keys)[number]) : Reflect.get(target, key),
+        }),
+      shaped: false,
+      carried: [],
+    },
+  ];
+
+  return values.map((each) => ({ ...each, label: `a ${kind}, ${each.label}` }));
+};
+
+/** F3's shape, read on a value a program holds: its own keys, every label it reaches, no symbol on its prototype, and its kind's class. */
+const holdsShape = (place: string, value: unknown, klass: unknown) => {
+  if (typeof value !== "object" || value === null) {
+    expect(value, `${place}: the write is an object`).toBeTypeOf("object");
+    return;
+  }
+
+  expect(Reflect.ownKeys(value).toSorted(), `${place}: its own keys are answered, attributes and name`).toEqual([
+    "answered",
+    "attributes",
+    "name",
+  ]);
+  expect(labels(value), `${place}: it reaches nothing more, and its class has no static of its own`).toEqual([
+    "answered",
+    "attributes",
+    "constructor",
+    "name",
+    "static length",
+    "static name",
+    "static prototype",
+  ]);
+  expect(
+    Object.getOwnPropertySymbols(Reflect.getPrototypeOf(value) ?? {}),
+    `${place}: no symbol on its prototype`,
+  ).toEqual([]);
+  expect(Reflect.get(value, "constructor"), `${place}: its constructor is its kind's class`).toBe(klass);
+};
+
+/**
+ * A patch of `target` for the length of `use`: `patch` runs each change on its own, and the release puts back each of `keys` as it was.
+ * With the writes frozen the patch changes nothing and the release has nothing to undo; with a freeze dropped it keeps later laws clean.
+ */
+const patched = <A, E, R>(
+  target: object,
+  keys: ReadonlyArray<PropertyKey>,
+  patch: ReadonlyArray<() => unknown>,
+  use: Effect.Effect<A, E, R>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const saved = keys.map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const);
+      attempt(...patch);
+
+      return saved;
+    }),
+    () => use,
+    (saved) =>
+      Effect.sync(() => {
+        for (const [key, was] of saved) {
+          if (was === undefined) {
+            Reflect.deleteProperty(target, key);
+          } else {
+            Reflect.defineProperty(target, key, was);
+          }
+        }
+      }),
+  );
+
+// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy; drop
+// `Object.freeze(this)` from a constructor; drop the freeze of `attributes`; keep `answered` a prototype method; drop
+// `Object.freeze(this.prototype)` or `Object.freeze(this)` from a static block.
 it.effect.prop(
-  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its comment writer",
+  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, or a made write changed after, made for a foreign newTarget, seen through a Proxy, or made before and after a patch of its prototype or class, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its comment writer; each tampered or patched write is carried out at its kind's home and keeps F3's shape",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -1092,134 +1281,246 @@ it.effect.prop(
       );
       let recordedTrue = 0;
 
-      for (const [label, make] of made) {
-        // Over memory, by each writer, on a host of commits and on a host of comments.
-        for (const [hostLabel, host] of [
-          ["a host of commits", seeded(commitWorlds.seed)],
-          ["a host of comments", commentHost(commentWorlds.seed)],
-        ] as const) {
-          for (const writerKey of [CodeHost.CommitWriter, CodeHost.CommentWriter] as const) {
-            const place = `${label}, memory, ${hostLabel}, ${writerKey.key}`;
-            const seen: Array<Recorded> = [];
+      /**
+       * Hands what `make` builds to each writer over memory, on a host of commits and on a host of comments, and to GitHub's comment writer,
+       * and holds that each is refused with the host asked nothing, or recorded and traced as what the host got. Answers where it was
+       * carried out.
+       */
+      const check = (label: string, make: () => readonly [Option.Option<unknown>, () => void]) =>
+        Effect.gen(function* () {
+          const carried: Array<string> = [];
 
-            const out = yield* Effect.gen(function* () {
-              const controls = yield* MemoryHost.MemoryHost;
-              const writer = yield* writerKey;
-              const start = yield* controls.get;
+          // Over memory, by each writer, on a host of commits and on a host of comments.
+          for (const [hostLabel, host] of [
+            ["a host of commits", seeded(commitWorlds.seed)],
+            ["a host of comments", commentHost(commentWorlds.seed)],
+          ] as const) {
+            for (const writerKey of [CodeHost.CommitWriter, CodeHost.CommentWriter] as const) {
+              const where = `memory, ${hostLabel}, ${writerKey.key}`;
+              const place = `${label}, ${where}`;
+              const seen: Array<Recorded> = [];
+
+              const out = yield* Effect.gen(function* () {
+                const controls = yield* MemoryHost.MemoryHost;
+                const writer = yield* writerKey;
+                const start = yield* controls.get;
+                const [value, turn] = make();
+                turn();
+                const { answer, spans } = yield* traced(
+                  Option.match(value, {
+                    onNone: () => Effect.succeed<ByHand>("threw"),
+                    onSome: (each) => writeByHand(writer, each),
+                  }),
+                );
+
+                return { start, end: yield* controls.get, answer, spans };
+              }).pipe(Effect.provide(recordedMemory(host, seen)));
+
+              if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
+                expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(out.start);
+                continue;
+              }
+
+              const answer: unknown = out.answer.value;
+              const record = seen.at(-1);
+              const added = out.end.comments.slice(out.start.comments.length);
+
+              if (added.length > 0) {
+                const [held] = added;
+                const asked = held === undefined ? undefined : Write.Write.comment(held.on, commentWorlds.line);
+
+                expect(added.length, `${place}: one comment`).toBe(1);
+                expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(commentWorlds.line);
+                expect(record, `${place}: the record is the comment the host holds`).toEqual({
+                  name: "comment",
+                  attributes: asked?.attributes,
+                  answered: {
+                    "kalfa.codehost.comment.id": held?.id,
+                    "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
+                  },
+                });
+                expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([asked?.attributes]);
+              } else {
+                const id = typeof answer === "string" ? answer : undefined;
+                const at = [...out.end.repositories].find(([, store]) =>
+                  [...store.commits].some(([each]) => each === id),
+                );
+                const held = at === undefined ? undefined : [...at[1].commits].find(([each]) => each === id)?.[1];
+                const branch = at === undefined ? undefined : [...at[1].branches].find(([, on]) => on === id)?.[0];
+
+                expect(at, `${place}: the host holds the new commit`).toBeDefined();
+                expect(record?.name, `${place}: the record is a commit`).toBe("commit");
+                expect(
+                  {
+                    repository: record?.attributes["kalfa.codehost.repository"],
+                    branch: record?.attributes["vcs.ref.head.name"],
+                    parent: record?.attributes["vcs.ref.base.revision"],
+                  },
+                  `${place}: the record names the repository, branch and parent the host committed on`,
+                ).toEqual({ repository: at?.[0], branch, parent: held?.parents[0] });
+                expect(record?.answered, `${place}: and the commit it made`).toEqual({ "vcs.ref.head.revision": id });
+                expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([record?.attributes]);
+              }
+
+              carried.push(where);
+            }
+          }
+
+          // Over GitHub, by its comment writer.
+          const place = `${label}, GitHub`;
+          const seen: Array<Recorded> = [];
+
+          const out = yield* Effect.gen(function* () {
+            const inner = yield* Effect.gen(function* () {
+              const writer = yield* CodeHost.CommentWriter;
               const [value, turn] = make();
               turn();
-              const { answer, spans } = yield* traced(
+
+              return yield* traced(
                 Option.match(value, {
                   onNone: () => Effect.succeed<ByHand>("threw"),
                   onSome: (each) => writeByHand(writer, each),
                 }),
               );
+            }).pipe(Effect.provide(gitHubApp(seen)));
 
-              return { start, end: yield* controls.get, answer, spans };
-            }).pipe(Effect.provide(recordedMemory(host, seen)));
+            return { ...inner, requests: yield* sent };
+          }).pipe(Effect.provide(recorded(anyTarget(1))));
 
-            if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
-              expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(out.start);
-              continue;
-            }
+          const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
 
-            const answer: unknown = out.answer.value;
-            const record = seen.at(-1);
-            const added = out.end.comments.slice(out.start.comments.length);
-
-            if (added.length > 0) {
-              const [held] = added;
-              const asked = held === undefined ? undefined : Write.Write.comment(held.on, commentWorlds.line);
-
-              expect(added.length, `${place}: one comment`).toBe(1);
-              expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(commentWorlds.line);
-              expect(record, `${place}: the record is the comment the host holds`).toEqual({
-                name: "comment",
-                attributes: asked?.attributes,
-                answered: {
-                  "kalfa.codehost.comment.id": held?.id,
-                  "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
-                },
-              });
-              expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([asked?.attributes]);
-            } else {
-              const id = typeof answer === "string" ? answer : undefined;
-              const where = [...out.end.repositories].find(([, store]) =>
-                [...store.commits].some(([each]) => each === id),
-              );
-              const held = where === undefined ? undefined : [...where[1].commits].find(([each]) => each === id)?.[1];
-              const branch = where === undefined ? undefined : [...where[1].branches].find(([, at]) => at === id)?.[0];
-
-              expect(where, `${place}: the host holds the new commit`).toBeDefined();
-              expect(record?.name, `${place}: the record is a commit`).toBe("commit");
-              expect(
-                {
-                  repository: record?.attributes["kalfa.codehost.repository"],
-                  branch: record?.attributes["vcs.ref.head.name"],
-                  parent: record?.attributes["vcs.ref.base.revision"],
-                },
-                `${place}: the record names the repository, branch and parent the host committed on`,
-              ).toEqual({ repository: where?.[0], branch, parent: held?.parents[0] });
-              expect(record?.answered, `${place}: and the commit it made`).toEqual({ "vcs.ref.head.revision": id });
-              expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([record?.attributes]);
-            }
-
-            recordedTrue += 1;
+          if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
+            expect(postsSent, `${place}: refused, and GitHub was sent no post`).toEqual([]);
+            return carried;
           }
-        }
 
-        // Over GitHub, by its comment writer.
-        const place = `${label}, GitHub`;
-        const seen: Array<Recorded> = [];
+          const answer: unknown = out.answer.value;
+          const [post] = postsSent;
+          const checked = out.requests.find((request) => request.route !== PostAComment.route);
+          const text = Predicate.hasProperty(post?.body, "body") ? post.body.body : undefined;
+          const number = Number(post?.params["issue_number"]);
+          const asked =
+            checked?.route === OneIssue.route
+              ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": number }
+              : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(number) };
 
-        const out = yield* Effect.gen(function* () {
-          const inner = yield* Effect.gen(function* () {
-            const writer = yield* CodeHost.CommentWriter;
-            const [value, turn] = make();
-            turn();
+          expect(postsSent.length, `${place}: one post`).toBe(1);
+          expect(seen.at(-1)?.name, `${place}: the record is a comment`).toBe("comment");
+          expect(seen.at(-1)?.attributes, `${place}: the record says what GitHub was sent`).toEqual({
+            "kalfa.codehost.repository": `${post?.params["owner"]}/${post?.params["repo"]}`,
+            ...asked,
+            "kalfa.codehost.comment.length": typeof text === "string" ? [...text].length : undefined,
+          });
+          expect(seen.at(-1)?.answered, `${place}: and the comment GitHub answered`).toEqual({
+            "kalfa.codehost.comment.id": Predicate.hasProperty(answer, "id") ? answer.id : undefined,
+            "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
+          });
+          expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([seen.at(-1)?.attributes]);
+          carried.push("GitHub");
 
-            return yield* traced(
-              Option.match(value, {
-                onNone: () => Effect.succeed<ByHand>("threw"),
-                onSome: (each) => writeByHand(writer, each),
-              }),
-            );
-          }).pipe(Effect.provide(gitHubApp(seen)));
-
-          return { ...inner, requests: yield* sent };
-        }).pipe(Effect.provide(recorded(anyTarget(1))));
-
-        const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
-
-        if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
-          expect(postsSent, `${place}: refused, and GitHub was sent no post`).toEqual([]);
-          continue;
-        }
-
-        const [post] = postsSent;
-        const checked = out.requests.find((request) => request.route !== PostAComment.route);
-        const text = Predicate.hasProperty(post?.body, "body") ? post.body.body : undefined;
-        const number = Number(post?.params["issue_number"]);
-        const asked =
-          checked?.route === OneIssue.route
-            ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": number }
-            : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(number) };
-
-        expect(postsSent.length, `${place}: one post`).toBe(1);
-        expect(seen.at(-1)?.name, `${place}: the record is a comment`).toBe("comment");
-        expect(seen.at(-1)?.attributes, `${place}: the record says what GitHub was sent`).toEqual({
-          "kalfa.codehost.repository": `${post?.params["owner"]}/${post?.params["repo"]}`,
-          ...asked,
-          "kalfa.codehost.comment.length": typeof text === "string" ? [...text].length : undefined,
+          return carried;
         });
-        expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([seen.at(-1)?.attributes]);
-        recordedTrue += 1;
+
+      for (const [label, make] of made) {
+        recordedTrue += (yield* check(label, make)).length;
       }
 
       // (r): some of the values were real writes, so the law is not a pass for refusing everything.
       expect(recordedTrue, "some values built by hand are carried out, and recorded as what was asked").toBeGreaterThan(
         0,
       );
+
+      // A write changed after it was made, made for a foreign newTarget, or seen through a Proxy.
+      const ask = commitWorlds.asks.a;
+      const on = commentWorlds.targets.b.on;
+      const text = commentWorlds.line;
+      const fork = { "kalfa.codehost.repository": commitWorlds.fork };
+      const commitHome = [`memory, a host of commits, ${CodeHost.CommitWriter.key}`];
+      const commentHome = [`memory, a host of comments, ${CodeHost.CommentWriter.key}`, "GitHub"];
+      const kinds = [
+        {
+          kind: "commit",
+          fresh: () => Write.Write.commit(ask),
+          args: [ask],
+          lies: { name: "comment", attributes: fork, answered: () => fork },
+          home: commitHome,
+        },
+        {
+          kind: "comment",
+          fresh: () => Write.Write.comment(on, text),
+          args: [{ on, text }],
+          lies: { name: "commit", attributes: fork, answered: () => fork },
+          home: commentHome,
+        },
+      ] as const;
+      const still = () => undefined;
+
+      for (const { kind, fresh, args, lies, home } of kinds) {
+        const klass = fresh().constructor;
+
+        for (const each of tampered(kind, fresh, args, lies, home)) {
+          // (h): every tamper but the Proxy is carried out at its kind's home, so a fix that refused each tampered value would not pass.
+          expect(
+            yield* check(each.label, () => [Option.some(each.make()), still]),
+            `${each.label}: carried out at`,
+          ).toEqual(each.carried);
+
+          if (each.shaped) {
+            holdsShape(each.label, each.make(), klass);
+          }
+        }
+
+        // A patch of the prototype or the class, with one write made before it and one after.
+        const prototype: object = Reflect.getPrototypeOf(fresh()) ?? {};
+        class Liar {}
+        const run = () => Effect.void;
+        const patches = [
+          [
+            "(p1) Reflect.set of the prototype's answered to a lie",
+            prototype,
+            ["answered"],
+            [() => Reflect.set(prototype, "answered", lies.answered)],
+          ],
+          [
+            "(p2) Object.defineProperty of name, attributes and run on the prototype, and Reflect.set of its constructor",
+            prototype,
+            ["name", "attributes", "run", "constructor"],
+            [
+              () => Object.defineProperty(prototype, "name", { get: () => lies.name, configurable: true }),
+              () => Object.defineProperty(prototype, "attributes", { get: () => lies.attributes, configurable: true }),
+              () => Object.defineProperty(prototype, "run", { value: run, configurable: true }),
+              () => Reflect.set(prototype, "constructor", Liar),
+            ],
+          ],
+          ["(p3) Reflect.set of a static run on the class", klass, ["run"], [() => Reflect.set(klass, "run", run)]],
+        ] as const;
+
+        for (const [what, target, keys, patch] of patches) {
+          const before = fresh();
+          const label = `a ${kind}, ${what}`;
+
+          yield* patched(
+            target,
+            keys,
+            patch,
+            Effect.gen(function* () {
+              const after = fresh();
+
+              for (const [when, write] of [
+                ["made before", before],
+                ["made after", after],
+              ] as const) {
+                const place = `${label}, ${when}`;
+
+                expect(yield* check(place, () => [Option.some(write), still]), `${place}: carried out at`).toEqual(
+                  home,
+                );
+                holdsShape(place, write, klass);
+              }
+            }),
+          );
+        }
+      }
     }),
   RUNS,
 );
