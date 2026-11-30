@@ -3,10 +3,12 @@
 // in-memory node:sqlite; `recovering` on the same rows is the oracle for the charge's flag.
 // Ticket 2906: a save reads no checkpoint text back. Without an account it sends no SELECT; with one,
 // no row it gets back holds checkpoint text, and its charge still equals a byte oracle kept by the test.
+// Ticket 2997: a save writes only the checkpoint rows whose text differs. Temp triggers log each row the
+// database writes, and a row oracle from the old and new text says which rows those must be.
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Arbitrary, Cause, Context, Effect, Exit, Layer, Result, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Layer, Order, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { processId } from "../Id.test-support.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
@@ -188,6 +190,14 @@ const Step = Schema.Struct({
 
 const Steps = Arbitrary.array(Arbitrary.schema(Step), { minLength: 1, maxLength: 6 });
 
+/** Ticket 2997 adds class (j): a split of two parts grown to three, or three shrunk to two. */
+const Reach2997 = Schema.Literals([...Reach.literals, "three_parts"]);
+
+/** Generator (a) to (j): `Step`, with class (j) among the classes it aims at. */
+const Step2997 = Schema.Struct({ ...Step.fields, reach: Reach2997 });
+
+const Steps2997 = Arbitrary.array(Arbitrary.schema(Step2997), { minLength: 1, maxLength: 6 });
+
 const encodeText = Schema.encodeUnknownSync(Schema.fromJsonString(Checkpoint));
 
 const checkpointOf = (pad: string) => ({
@@ -240,6 +250,9 @@ const smallWhole = (pick: number) =>
 /** A split pad with multibyte text up front and an ASCII tail well inside the last part. */
 const longSplit = (width: number, pick: number) => "é€😀" + "x".repeat(width + 64 + pick - OVERHEAD - 4);
 
+/** `longSplit`, one part longer: three parts. */
+const threeSplit = (width: number, pick: number) => "é€😀" + "x".repeat(2 * width + 64 + pick - OVERHEAD - 4);
+
 const isWhole = (pad: string, width: number) => OVERHEAD + pad.length <= width;
 
 const isLongSplit = (pad: string, width: number) => OVERHEAD + pad.length >= width + 64 && /[xy]{16}$/.test(pad);
@@ -250,7 +263,7 @@ const flip = (char: string) => (char === "x" ? "y" : "x");
 type Aim = { readonly prep: string | undefined; readonly target: string };
 
 /** What a step saves to reach its class from the pad saved before it, and the pad the process before it holds. */
-const aim = (step: typeof Step.Type, old: string | undefined, previous: string | undefined, width: number): Aim => {
+const aim = (step: typeof Step2997.Type, old: string | undefined, previous: string | undefined, width: number): Aim => {
   const pick = step.pick;
   // Keeps the old pad when it fits the class; otherwise a first save writes one that does.
   const over = (fits: (pad: string) => boolean, make: () => string, next: (base: string) => string): Aim =>
@@ -296,11 +309,21 @@ const aim = (step: typeof Step.Type, old: string | undefined, previous: string |
 
       return { prep: undefined, target: multibyte + "😀" + "x".repeat(64 + (pick % 16)) };
     }
+    case "three_parts": {
+      // Two parts grown to three (even pick), or three shrunk to two (odd pick).
+      const [start, end] = pick % 2 === 0 ? [long(), threeSplit(width, pick)] : [threeSplit(width, pick), long()];
+      const count = (pad: string) => partsOf(encodeText(checkpointOf(pad)), width).length;
+
+      return {
+        prep: old !== undefined && split(old) && count(old) === count(start) ? undefined : start,
+        target: end,
+      };
+    }
   }
 };
 
 /** Whether a target save landed in the class it aimed at, read from its old and new text. */
-const reached = (step: typeof Step.Type, old: string | undefined, next: string, width: number): boolean => {
+const reached = (step: typeof Step2997.Type, old: string | undefined, next: string, width: number): boolean => {
   const oldParts = old === undefined ? [] : partsOf(old, width);
   const nextParts = partsOf(next, width);
   const sameBytes = old !== undefined && utf8(old) === utf8(next);
@@ -328,6 +351,8 @@ const reached = (step: typeof Step.Type, old: string | undefined, next: string, 
       return sameBytes && oldParts.length !== nextParts.length;
     case "multibyte_boundary":
       return nextParts.length > 1 && nextParts[0] === width - 1 + (step.pick % 2);
+    case "three_parts":
+      return Arr.join(Arr.map(Arr.sort([oldParts.length, nextParts.length], Order.Number), String), ",") === "2,3";
   }
 };
 
@@ -372,10 +397,79 @@ const checkpointTextRead = (answers: ReadonlyArray<Answer>) =>
       ),
   );
 
-type Law = "L1" | "L2" | "L3";
+/** The rows a checkpoint text leaves: the head's value, and the parts' texts when it splits. */
+const rowsOf = (text: string, width: number): { readonly head: string; readonly parts: ReadonlyArray<string> } => {
+  const lengths = partsOf(text, width);
+
+  if (lengths.length <= 1) {
+    return { head: text, parts: [] };
+  }
+
+  const ends = Arr.scan(lengths, 0, (end, length) => end + length);
+
+  return { head: "", parts: Arr.map(lengths, (length, i) => text.slice(ends[i] ?? 0, (ends[i] ?? 0) + length)) };
+};
+
+/** One row the database wrote, as the temp triggers log it. */
+const rowKey = (table: string, op: string, process: string, part: number | undefined) =>
+  `${table} ${op} ${process} ${part === undefined ? "head" : String(part)}`;
+
+/** The row oracle: the rows one save must write, from the old and new text, sorted. */
+const rowsWritten = (process: string, old: string | undefined, next: string, width: number): ReadonlyArray<string> => {
+  const before = old === undefined ? undefined : rowsOf(old, width);
+  const after = rowsOf(next, width);
+  const head =
+    before === undefined
+      ? [rowKey("process_state", "insert", process, undefined)]
+      : before.head === after.head
+        ? []
+        : [rowKey("process_state", "update", process, undefined)];
+  const kept = Arr.flatMap(after.parts, (text, part) => {
+    const was = before?.parts[part];
+
+    return was === undefined
+      ? [rowKey("process_checkpoint_parts", "insert", process, part)]
+      : was === text
+        ? []
+        : [rowKey("process_checkpoint_parts", "update", process, part)];
+  });
+  const dropped = Arr.map(Arr.drop(before?.parts ?? [], after.parts.length), (_, i) =>
+    rowKey("process_checkpoint_parts", "delete", process, after.parts.length + i),
+  );
+
+  return Arr.sort([...head, ...kept, ...dropped], Order.String);
+};
+
+/** Temp triggers that log every row written to the checkpoint tables, in this connection only. */
+const LOG = [
+  "CREATE TEMP TABLE written (tbl TEXT NOT NULL, op TEXT NOT NULL, process TEXT NOT NULL, part INTEGER)",
+  ...Arr.flatMap(["process_state", "process_checkpoint_parts"], (table) => {
+    const part = (row: string) => (table === "process_state" ? "NULL" : `${row}.part`);
+
+    return [
+      `CREATE TEMP TRIGGER ${table}_insert AFTER INSERT ON ${table} BEGIN INSERT INTO written VALUES ('${table}', 'insert', new.process, ${part("new")}); END`,
+      `CREATE TEMP TRIGGER ${table}_update AFTER UPDATE ON ${table} BEGIN INSERT INTO written VALUES ('${table}', 'update', new.process, ${part("new")}); END`,
+      `CREATE TEMP TRIGGER ${table}_delete AFTER DELETE ON ${table} BEGIN INSERT INTO written VALUES ('${table}', 'delete', old.process, ${part("old")}); END`,
+    ];
+  }),
+];
+
+/** The rows the log holds, sorted, and an empty log after. */
+const takeWritten = (raw: Sql): ReadonlyArray<string> => {
+  const rows = Arr.map(raw.exec("SELECT tbl, op, process, part FROM written"), (row) =>
+    rowKey(String(row.tbl), String(row.op), String(row.process), row.part === null ? undefined : Number(row.part)),
+  );
+  raw.exec("DELETE FROM written");
+
+  return Arr.sort(rows, Order.String);
+};
+
+type Law = "L1" | "L2" | "L3" | "T2997 L1" | "T2997 L2" | "T2997 L3";
+
+const logsRows = (law: Law) => law.startsWith("T2997");
 
 /** Runs each step's saves on a charged and a free store over the same rows, and checks one law on every save. */
-const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step.Type>, law: Law) {
+const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step2997.Type>, law: Law) {
   const raw = nodeSql(yield* memory);
   const answers: Array<Answer> = [];
   const charges: Array<Charge> = [];
@@ -388,7 +482,21 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
   // The oracle: the pad of the last text any save wrote, charged or not, per process.
   const pads = new Map<string, string>();
 
-  const saveOne = Effect.fnUntraced(function* (step: typeof Step.Type, index: number, pad: string, letters: number) {
+  if (logsRows(law)) {
+    // The first call makes the tables; the triggers then watch them.
+    yield* free.load;
+
+    for (const query of LOG) {
+      raw.exec(query);
+    }
+  }
+
+  const saveOne = Effect.fnUntraced(function* (
+    step: typeof Step2997.Type,
+    index: number,
+    pad: string,
+    letters: number,
+  ) {
     const old = pads.get(process);
     const oldText = old === undefined ? undefined : encodeText(checkpointOf(old));
     const text = encodeText(checkpointOf(pad));
@@ -425,11 +533,40 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
       expect(yield* charged.load, `load after ${label}`).toEqual(checkpointOf(pad));
     }
 
+    if (logsRows(law)) {
+      const written = takeWritten(raw);
+      const width = widthFor(process);
+
+      if (law === "T2997 L1" && oldText === text) {
+        expect(written, `rows written by a save of the same text at ${label}`).toEqual([]);
+      }
+
+      if (law === "T2997 L2") {
+        expect(written, `rows written at ${label}`).toEqual(rowsWritten(process, oldText, text, width));
+
+        const [head] = raw.exec("SELECT checkpoint FROM process_state WHERE process=?", process);
+        const parts = raw.exec(
+          "SELECT checkpoint FROM process_checkpoint_parts WHERE process=? ORDER BY part",
+          process,
+        );
+        expect(
+          { head: head?.checkpoint, parts: Arr.map(parts, (row) => row.checkpoint) },
+          `the process's rows after ${label}`,
+        ).toEqual(rowsOf(text, width));
+      }
+
+      if (law === "T2997 L3" && step.account) {
+        expect(charges[0]?.writes, `the checkpoint charge's writes at ${label}, after rows ${written.join("; ")}`).toBe(
+          written.length > 0 ? 1 : 0,
+        );
+      }
+    }
+
     return { oldText, text };
   });
 
   /** A step's saves in the current process, with the checks that it reached its class and split as the rule says. */
-  const play = Effect.fnUntraced(function* (step: typeof Step.Type, index: number, aimed: Aim, width: number) {
+  const play = Effect.fnUntraced(function* (step: typeof Step2997.Type, index: number, aimed: Aim, width: number) {
     if (aimed.prep !== undefined) {
       yield* saveOne(step, index, aimed.prep, 0);
     }
@@ -500,6 +637,27 @@ it.effect.prop(
   "T2906 L3: with an account each save's checkpoint charge is the byte oracle over the last text any save wrote, and load answers the last saved value",
   { steps: Steps },
   ({ steps }) => checkSteps(steps, "L3"),
+  sizeOptions,
+);
+
+it.effect.prop(
+  "T2997 L1: a save of the text the process already holds writes no checkpoint row, with or without an account",
+  { steps: Steps2997 },
+  ({ steps }) => checkSteps(steps, "T2997 L1"),
+  sizeOptions,
+);
+
+it.effect.prop(
+  "T2997 L2: every save writes exactly the rows whose text differs, deletes only its own parts past the new end, and leaves its rows the split of the new text",
+  { steps: Steps2997 },
+  ({ steps }) => checkSteps(steps, "T2997 L2"),
+  sizeOptions,
+);
+
+it.effect.prop(
+  "T2997 L3: with an account the checkpoint charge's writes is 1 exactly when the save wrote a checkpoint row, else 0",
+  { steps: Steps2997 },
+  ({ steps }) => checkSteps(steps, "T2997 L3"),
   sizeOptions,
 );
 
