@@ -3,8 +3,9 @@
 // window's pattern. Written before the code.
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):
-// - The quiet window's text check is one pattern, so `jsonSchema` never throws for a group with a live setting, and the
-//   pattern reads exactly what `Schema.DurationFromString` reads (W1).
+// - The quiet window's text check is `Setting.DurationText`, config's one rule for a length of time above zero, so
+//   `jsonSchema` never throws for a group with a live setting, and zero, a negative length and both infinities are
+//   refused (W1, ticket 2733).
 // - `jsonSchema(group, file)` is the editor's JSON Schema of one file as committed text, built from the one tree the
 //   start's whole-file check reads: each leaf holds its description and, when it has one, its encoded default. The repo
 //   file also holds `<app>-version` as a version pattern. Read back by Effect's own JSON Schema reader it accepts a
@@ -15,6 +16,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Layer, Match, Option, Schema } from "effect";
+import { cases, DURATION_TEXT_CLASSES, type DurationTextClass } from "./DurationText.test-support.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import { debounce } from "./internal/window.ts";
 import * as JsonSchema from "./JsonSchema.ts";
@@ -30,9 +32,6 @@ import {
   DOC_CLASSES,
   type DocClass,
   documents,
-  DURATION_CLASSES,
-  type DurationClass,
-  durations,
   editorAccepts,
   editorFor,
   leafAt,
@@ -42,7 +41,6 @@ import {
   pick,
   Reach,
   readJson,
-  reads,
   sectionsFor,
   type Spec,
   specsA,
@@ -65,24 +63,39 @@ const FILES = ["repo", "user"] as const;
 const WINDOW = "config.watch.debounce";
 
 // ---------------------------------------------------------------------------------------------
-// W1, the window's pattern reads what Effect reads
+// W1, the window is config's duration text
 // ---------------------------------------------------------------------------------------------
 
-// Plants: (j) leave the check a bare `Schema.makeFilter`, as today: it has no JSON Schema form, red; (j) drop `weeks?` from the pattern: `2 weeks` is refused, red; (j) drop the `^` anchor: `x1 millis` passes, red.
+/** Texts the window refuses by name, from the drawn numbers: zero, a negative length and both infinities. */
+const notWindows = (draw: TextDraw): ReadonlyArray<string> => [
+  "0 millis",
+  `-${number(draw, 0)} ${["millis", "seconds", "minutes", "hours"][pick(draw, 1) % 4] ?? "seconds"}`,
+  "Infinity",
+  "-Infinity",
+];
+
+// Plants (ticket 2733): keep today's `Length` pattern, which reads what `Schema.DurationFromString` reads: (z), the
+// negatives and the infinities are taken, red; give the window a copy of DurationText's pattern without `weeks?`: `2
+// weeks` is refused, (u) red.
 it.effect.prop(
-  "W1 the window's pattern reads what Effect reads: for a generated text, the window's check holds exactly when `Schema.DurationFromString` decodes it",
+  "W1 the window is config's duration text: for every generated case, the window's check holds exactly when `Setting.DurationText`'s does; zero, a negative length, `Infinity` and `-Infinity` are refused by name; and the check has a JSON Schema form",
   { draw: TextDraw },
   ({ draw }) =>
     Effect.sync(() => {
-      const reach = new Reach<DurationClass>(DURATION_CLASSES);
+      const reach = new Reach<DurationTextClass>(DURATION_TEXT_CLASSES);
       const holds = Schema.is(debounce.schema);
+      const config = Schema.is(Setting.DurationText);
 
       // The check has a JSON Schema form, so `jsonSchema` never throws for a group with a live setting.
       expect(() => JsonSchema.make(Schema.toCodecJson(debounce.schema))).not.toThrow();
 
-      for (const one of durations(draw)) {
-        expect(holds(one.text), `${one.id}: ${JSON.stringify(one.text)}`).toBe(reads(one.text));
+      for (const one of cases(draw)) {
+        expect(holds(one.value), `${one.id}: ${JSON.stringify(one.value)}`).toBe(config(one.value));
         reach.mark(one.id);
+      }
+
+      for (const text of notWindows(draw)) {
+        expect(holds(text), `refuses ${text}`).toBe(false);
       }
 
       reach.done();
@@ -553,10 +566,13 @@ type Source = "file" | "variable" | "flag";
 
 const SOURCES: ReadonlyArray<Source> = ["file", "variable", "flag"];
 
-const WANTS = "is not a length of time. Write it as text, as 100 millis or 2 seconds.";
+// Written out whole, not read from the schema, so a change to DurationText's words turns W3 red on purpose.
+const WANTS =
+  "is not a length of time above zero. Write it as text: a number above zero, white space and a unit from nanos to weeks, such as 10 seconds or 1.5 hours. Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most 15 digits.";
 
 // Plants: (j) drop the window's `title` annotation: the refusal says "a valid value", red; drop its `description`: the
-// rule is gone from the message, red.
+// rule is gone from the message, red; (ticket 2733) keep today's `Length`: `0 millis` starts, and the message says "a
+// length of time." without "above zero", red.
 it.effect.prop(
   "W3 the window's refusal says what it wants: a text that is no length of time, set in a file, by a variable and by a flag, stops the start `invalid`, naming where it was and saying it is not a length of time and how to write one",
   { draw: TextDraw },

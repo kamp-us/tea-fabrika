@@ -3,12 +3,12 @@
  *
  * **Details**
  *
- * `CI` asks for a build and reads where it stands. `Slots` is folded from the facts CI keeps on the Ledger, and a `Read` is answered from it. The memory
+ * `CI` asks for a build and reads where it stands, watches a read, reads every ending once in order, and `CI.verdict` waits for a build's verdict. `Slots` is folded from the facts CI keeps on the Ledger, and a `Read` is answered from it. The memory
  * host is `@kalfa/ci/memory` and the laws every host passes are `@kalfa/ci/test`. The docs-only classifier is `@kalfa/ci/DocsOnly`, apart, since it
  * imports nothing.
  */
 /**
- * The ids of a build request and its build, a priority class, a job, the ask and the four states of a build.
+ * The ids of a build request and its build, a priority class, a job, the ask, the five states of a build, and an ending with its number.
  *
  * @category models
  */
@@ -22,7 +22,7 @@ export * as Build from "./Build.ts";
 export * as BuildHost from "./BuildHost.ts";
 
 /**
- * The CI service: ask for a build and read where it stands, and its layer for one repository.
+ * The CI service: ask for a build, read where it stands, watch a read, read the endings, wait for a verdict, and its layer for one repository.
  *
  * @category services
  */

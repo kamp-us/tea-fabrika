@@ -64,7 +64,7 @@ const defect = <A, E>(exit: Exit.Exit<A, E>): { readonly died: boolean; readonly
     : { died: false, text: "" };
 
 /** The part of a `SecretMissing` or a `SecretsUnavailable` the laws compare. */
-const shape = (error: Errors.SecretMissing | Errors.SecretsUnavailable) =>
+const shape = (error: Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused) =>
   Predicate.isTagged(error, "SecretMissing")
     ? { tag: error._tag, secret: error.secret, store: error.store, item: error.item, reason: error.reason }
     : { tag: error._tag, secret: error.secret, store: error.store, reason: error.reason._tag };

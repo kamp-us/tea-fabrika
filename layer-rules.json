@@ -450,6 +450,12 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-secrets-ledger",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Ledger*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-secrets-cloudflare",
       "layer": 3,
       "paths": ["kalfa/secrets/src/CloudflareStore*.ts"],
@@ -459,7 +465,7 @@
       "name": "kalfa-secrets",
       "layer": 2,
       "paths": ["kalfa/secrets/src"],
-      "imports": ["kalfa-config", "kalfa-diagnostics"]
+      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-ledger"]
     },
     {
       "name": "kalfa-codehost",
@@ -483,6 +489,12 @@
       "name": "kalfa-permissions",
       "layer": 2,
       "paths": ["kalfa/permissions/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-identity",
+      "layer": 2,
+      "paths": ["kalfa/identity/src"],
       "imports": ["kalfa-ledger"]
     },
     {
@@ -612,6 +624,7 @@
     "kalfa/diagnostics/src",
     "kalfa/git/src",
     "kalfa/github/src",
+    "kalfa/identity/src",
     "kalfa/ledger/src",
     "kalfa/markdown/src",
     "kalfa/permissions/src",

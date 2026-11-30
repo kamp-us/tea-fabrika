@@ -2,12 +2,14 @@ import { inspect } from "node:util";
 // E2, the two failures a store side has: a store that cannot answer (`StoreFailed`) and a recorder that cannot write (`RecordFailed`). Each is a
 // tagged error that keeps its cause, hidden in a `Redacted` that gives it back on purpose, and is caught by its tag.
 import { expect, it } from "@effect/vitest";
+import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
 import { Arbitrary, Cause, Effect, Exit, Formatter, Option, Predicate, Redacted, Schema, type Tracer } from "effect";
 import * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import {
   acceptedNames,
   acceptedStoreIds,
+  between,
   causeClasses,
   causes as drawnCauses,
   sortedFields,
@@ -234,9 +236,9 @@ const exported = (span: Tracer.Span): ReadonlyArray<string> => {
 };
 
 // S5. [secrets] Plant: drop the line from `SecretsUnavailable`, so the cause is none and the tag check is red; write `cause = Redacted.value(this.reason.cause)`, so a print
-// shows the secret's word; make `cause` a schema field of `SecretsUnavailable`, so S1's keys are red.
+// shows the secret's word; make `cause` a schema field of `SecretsUnavailable`, so S1's keys are red; leave the Ledger's failures out of its reason.
 it.effect.prop(
-  "S5 errors: [secrets] SecretsUnavailable's cause is its reason, so a print and a failed span's exception name the failure and end at the placeholder, and show no form of a secret's word",
+  "S5 errors: [secrets] SecretsUnavailable's cause is its reason, a store's, a recorder's or the Ledger's failure, so a print and a failed span's exception name the failure and end at the placeholder, and show no form of a secret's word",
   { names: nameTexture, drawn: drawnCauses },
   ({ names, drawn }) =>
     Effect.gen(function* () {
@@ -251,6 +253,9 @@ it.effect.prop(
         for (const reason of [
           new Errors.StoreFailed({ cause: each.hidden }),
           new Errors.RecordFailed({ cause: each.hidden }),
+          new Unreachable({ cause: each.hidden }),
+          new StorageFailed({ cause: each.hidden }),
+          new BadRow({ cause: each.hidden }),
         ]) {
           const named = `${reason._tag} over a ${each.id}`;
           const error = new Errors.SecretsUnavailable({ secret, store, reason });
@@ -296,6 +301,43 @@ it.effect.prop(
             `${named}: the word in what the error shows`,
           ).toEqual([]);
         }
+      }
+    }),
+  { arbitrary: { runs: 300, seed: SEED } },
+);
+
+// S5 refused. [secrets] Plant: drop the cause line from `SecretsRefused`, so the cause is none; give it a reason of its own in place of the Ledger's
+// classes, so the class check is red; make `cause` a schema field, so the wire check is red.
+it.effect.prop(
+  "S5 refused: [secrets] SecretsRefused's cause is its reason, one of the Ledger's own refusals, so a print and a failed span's exception name the refusal, and the wire holds the reason alone",
+  { names: nameTexture, admission: marker, bytes: between(2, 4096) },
+  ({ names, admission, bytes }) =>
+    Effect.gen(function* () {
+      const secret = Schema.decodeUnknownSync(Name.SecretName)(acceptedNames(names)[0]?.text);
+      const store = Schema.decodeUnknownSync(Name.StoreId)(acceptedStoreIds(names)[2]);
+
+      for (const reason of [
+        new AdmissionRefused({ admission, reason: "no" }),
+        new TooBig({ bytes, limit: bytes - 1 }),
+        new IdReused({}),
+      ]) {
+        const error = new Errors.SecretsRefused({ secret, store, reason });
+
+        expect(error.cause, `${reason._tag}: the cause is the reason`).toBe(reason);
+        expect(error.reason, `${reason._tag}: the reason is the Ledger's own class`).toBeInstanceOf(reason.constructor);
+        expect(Cause.pretty(Cause.fail(error)), `${reason._tag}: a print names the refusal`).toContain(
+          `[cause]: ${reason._tag}`,
+        );
+
+        const { spans } = yield* watched(Effect.exit(Effect.fail(error).pipe(Effect.withSpan("refused"))));
+
+        expect(spans.flatMap(exported).join("\n"), `${reason._tag}: the exception names the refusal`).toContain(
+          reason._tag,
+        );
+        expect(
+          sortedFields(Schema.encodeSync(Schema.toCodecJson(Errors.SecretsRefused))(error)).map(([key]) => key),
+          `${reason._tag}: the wire holds the tag, the secret, the store and the reason`,
+        ).toEqual(["_tag", "reason", "secret", "store"]);
       }
     }),
   { arbitrary: { runs: 300, seed: SEED } },

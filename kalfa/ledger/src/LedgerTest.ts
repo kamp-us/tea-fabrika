@@ -694,6 +694,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
           Effect.gen(function* () {
             const ledger = yield* Ledger;
             const tally = { body: { kept: 0, refused: 0 }, metadata: { kept: 0, refused: 0 } };
+            // The two refusals, built once: each is an error a schema checks, and a run asks for one 880 times.
+            const refusal = { body: said.badEntry("body"), metadata: said.badEntry("metadata") };
+            // What went wrong, by case: one assertion per run names every case that broke, in order.
+            const wrong: Array<string> = [];
 
             // Each change is sent on a stream of its own, so the log holds one more entry for each one kept and for each next append.
             const log = { position: 0 };
@@ -701,13 +705,12 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             for (const [at, change] of changes(texture).entries()) {
               const stream = `c${at}`;
               const answer = answered(yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })));
+              const kept = answer !== refusal[change.part];
 
-              expect(answer, `${change.id}: kept, or BadEntry for the part, never a defect`).toBeOneOf([
-                said.placed(1, log.position + 1),
-                said.badEntry(change.part),
-              ]);
+              if (kept && answer !== said.placed(1, log.position + 1)) {
+                wrong.push(`${change.id}: answered ${answer}, not kept and not BadEntry for its part`);
+              }
 
-              const kept = answer !== said.badEntry(change.part);
               const counted = tally[change.part];
 
               if (kept) {
@@ -721,22 +724,34 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
               const read = yield* Effect.exit(take(ledger, stream, asRevision(0)));
               const held = Exit.isSuccess(read) ? read.value : [];
 
-              expect(answerKind(read), `${change.id}: a read of the stream answers`).toBe("ok");
-              expect(held.length, `${change.id}: ${kept ? "the entry is there" : "nothing was kept"}`).toBe(
-                kept ? 1 : 0,
-              );
-              expect(
-                held.every((entry) => holdsRecord(entry.metadata)),
-                `${change.id}: the metadata read is a record`,
-              ).toBe(true);
+              if (answerKind(read) !== "ok") {
+                wrong.push(`${change.id}: a read of the stream answered ${answerKind(read)}`);
+              }
 
-              expect(
-                answered(yield* Effect.exit(send(ledger, stream, "e2", PLAIN))),
-                `${change.id}: the next append is kept at the next place`,
-              ).toBe(said.placed(held.length + 1, log.position + 1));
+              if (held.length !== (kept ? 1 : 0)) {
+                wrong.push(
+                  `${change.id}: the stream holds ${held.length}, ${kept ? "not the entry" : "though nothing was kept"}`,
+                );
+              }
+
+              if (!held.every((entry) => holdsRecord(entry.metadata))) {
+                wrong.push(`${change.id}: the metadata read is no record`);
+              }
+
+              const next = answered(yield* Effect.exit(send(ledger, stream, "e2", PLAIN)));
+
+              if (next !== said.placed(held.length + 1, log.position + 1)) {
+                wrong.push(`${change.id}: the next append answered ${next}, not the next place`);
+              }
 
               log.position += 1;
             }
+
+            // The message names the first case that broke, since a long list prints as a count.
+            expect(
+              wrong,
+              `each change is kept or BadEntry for its part, never a defect, its stream reads with metadata a record, and the next append takes the next place; first: ${wrong[0] ?? "none"}`,
+            ).toEqual([]);
 
             for (const part of ["body", "metadata"] as const) {
               expect(tally[part].kept, `${part}: a change that is kept is reached`).toBeGreaterThan(0);
