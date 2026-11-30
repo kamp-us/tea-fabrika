@@ -847,15 +847,14 @@ const overMemory = <K extends Write.Name>(
       const seen: Array<Recorded> = [];
 
       const out = yield* Effect.gen(function* () {
-        const controls = yield* MemoryHost.MemoryHost;
-        const start = yield* controls.get;
+        const start = yield* MemoryHost.get;
         yield* forged(write);
-        const after = yield* controls.get;
+        const after = yield* MemoryHost.get;
         const recordedForged = seen.length;
         const writer = yield* own;
         const mine = yield* Effect.exit(writer.write(write));
 
-        return { start, after, recordedForged, mine, end: yield* controls.get };
+        return { start, after, recordedForged, mine, end: yield* MemoryHost.get };
       }).pipe(Effect.provide(recordedMemory(host, seen)));
 
       expect(out.after, `${place}: the forger's write changes nothing of the app's host`).toBe(out.start);
@@ -1301,9 +1300,8 @@ it.effect.prop(
               const seen: Array<Recorded> = [];
 
               const out = yield* Effect.gen(function* () {
-                const controls = yield* MemoryHost.MemoryHost;
                 const writer = yield* writerKey;
-                const start = yield* controls.get;
+                const start = yield* MemoryHost.get;
                 const [value, turn] = make();
                 turn();
                 const { answer, spans } = yield* traced(
@@ -1313,7 +1311,7 @@ it.effect.prop(
                   }),
                 );
 
-                return { start, end: yield* controls.get, answer, spans };
+                return { start, end: yield* MemoryHost.get, answer, spans };
               }).pipe(Effect.provide(recordedMemory(host, seen)));
 
               if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
