@@ -38,6 +38,11 @@ import {
   type End,
   outcomeStep,
   throwingThenStep,
+  getterThenStep,
+  REENTRIES,
+  REENTRY_WAYS,
+  reentryStep,
+  reentryTexture,
   unhandledDuring,
   type Outcome,
   endings,
@@ -338,7 +343,8 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u).
+    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u); write a bad `after` or `types`
+    // into the defect with `String` (t, v).
     it.effect.prop(
       "A4 a read's own guards: an empty types fails with EmptyTypes and its message, an after through a cast dies with a defect naming after, and a stream name the append refuses reads nothing, and none of them changes what a later read gives",
       { texture: readTexture },
@@ -376,8 +382,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             for (const after of BAD_AFTERS) {
               const exit = yield* Effect.exit(takeRaw(ledger, { stream, after }));
 
-              expect(answerKind(exit), `after ${String(after)}: a defect, no answer and no typed error`).toBe("defect");
-              expect(defectText(exit), `after ${String(after)}: the defect names after`).toContain("after");
+              const shown = Inspectable.toStringUnknown(after);
+
+              expect(answerKind(exit), `after ${shown}: a defect, no answer and no typed error`).toBe("defect");
+              expect(defectText(exit), `after ${shown}: the defect names after`).toContain("after");
             }
 
             // (u) A stream name no append would take: nothing to read, and no error.
@@ -1257,7 +1265,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
       run,
     );
 
-    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); give it a handler that throws again (g); call a thenable's `then` outside a `try` (g); delete the `Effect` guard (g).
+    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); give it a handler that throws again (g); call a thenable's `then` outside a `try` (g); read a thenable's `then` outside a `try` (g); delete the `Effect` guard (g).
     it.effect.prop(
       "T5 a step is synchronous and its handle ends with it: each call of a handle kept past its step throws an Error naming the call and adds nothing, and a step that answers a Promise or an Effect dies with a defect saying a step is synchronous, keeping none of its appends, those made before its await included",
       { texture: lateTexture },
@@ -1368,6 +1376,26 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 "a thenable whose then throws: its span has error.type _OTHER",
               ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
 
+              // A thenable whose then is a getter that throws: looking for a then throws, and the ledger still dies saying a step is synchronous, with the span saying a defect.
+              const getterWatch = yield* watching;
+
+              const getterThrows = yield* Effect.exit(
+                Effect.suspend(() => Reflect.apply(ledger.transaction, ledger, [getterThenStep(texture, FIRST)])),
+              ).pipe(Effect.withTracer(getterWatch.tracer));
+
+              expect(answerKind(getterThrows), "a then getter that throws: the transaction dies").toBe("defect");
+              expect(
+                defectText(getterThrows),
+                "a then getter that throws: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(yield* take(ledger, FIRST, asRevision(0)), "a then getter that throws keeps nothing").toEqual(
+                before,
+              );
+              expect(
+                getterWatch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                "a then getter that throws: its span has error.type _OTHER",
+              ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
+
               const answersEffect = yield* Effect.exit(sentPast(ledger, effectStep(FIRST)));
 
               expect(answerKind(answersEffect), "a step that answers an Effect: the transaction dies").toBe("defect");
@@ -1382,7 +1410,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
     );
 
     // Plant: clamp a bad `after` to 0 (h); delete the `after` guard (h); treat an empty `types` as every type (h); delete the `types` guard that reads each item (h); throw on a
-    // stream name the checks refuse in `head` (h).
+    // stream name the checks refuse in `head` (h); write a bad `after` or `types` into the Error with `String` (h); drop the name check before the map's lookup (h).
     it.effect.prop(
       "T6 a read's guards inside a step: a call with a bad after or types throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
       { texture: guardTexture },
@@ -1392,7 +1420,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
 
           const bad = [
             ...BAD_AFTERS.map((value, at) => ({
-              id: `an after through a cast, ${at}: ${String(value)}`,
+              id: `an after through a cast, ${at}: ${Inspectable.toStringUnknown(value)}`,
               part: "after",
               args: [FIRST, value],
             })),
@@ -1559,6 +1587,73 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 }
               }),
             );
+          }
+        }),
+      run,
+    );
+
+    // Plant: delete the guard that a plain `append` meets while a step runs (j); delete the guard that a `transaction` meets (j); let the outer transaction keep its draft
+    // after the ledger was called inside its step (j).
+    it.effect.prop(
+      "T10 a step may not call the ledger: a plain append or transaction of the same ledger, run while a step runs, dies with a defect saying a step may not call the ledger and keeps nothing, and the transaction around it dies keeping nothing too, whether the step reads the inner exit or lets it throw",
+      { texture: reentryTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          for (const call of REENTRIES) {
+            for (const way of REENTRY_WAYS) {
+              yield* fresh(
+                Effect.gen(function* () {
+                  const ledger = yield* Ledger;
+                  const inner: Array<Outcome> = [];
+
+                  for (let at = 0; at < texture.held; at += 1) {
+                    yield* send(ledger, FIRST, `h${at}`, PLAIN);
+                  }
+
+                  const before = yield* take(ledger, FIRST, asRevision(0));
+                  const watch = yield* watching;
+
+                  const exit = yield* Effect.exit(
+                    ledger.transaction(reentryStep(ledger, call, way, texture, FIRST, inner)),
+                  ).pipe(Effect.withTracer(watch.tracer));
+
+                  const id = `${call}, the step ${way}`;
+                  const met = inner[0];
+
+                  expect(inner, `${id}: the step made its inner call once`).toHaveLength(1);
+
+                  if (met !== undefined && way === "reads the exit" && Exit.isExit(met.value)) {
+                    expect(answerKind(met.value), `${id}: the inner call dies`).toBe("defect");
+                    expect(
+                      defectText(met.value),
+                      `${id}: the inner defect says a step may not call the ledger`,
+                    ).toMatch(/may not call the ledger/iu);
+                  } else {
+                    expect(met?.threw, `${id}: the inner call threw, or answered an exit`).toBe(true);
+                  }
+
+                  expect(answerKind(exit), `${id}: the transaction dies`).toBe("defect");
+
+                  if (way === "reads the exit") {
+                    expect(defectText(exit), `${id}: the defect says a step may not call the ledger`).toMatch(
+                      /may not call the ledger/iu,
+                    );
+                  }
+
+                  expect(yield* take(ledger, FIRST, asRevision(0)), `${id}: nothing was kept`).toEqual(before);
+                  expect(
+                    watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                    `${id}: the transaction's span has error.type _OTHER`,
+                  ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
+
+                  // The ledger is whole after it: a plain append takes the next place.
+                  expect(
+                    answered(yield* Effect.exit(send(ledger, FIRST, "later", PLAIN))),
+                    `${id}: a later append`,
+                  ).toBe(said.placed(texture.held + 1, texture.held + 1));
+                }),
+              );
+            }
           }
         }),
       run,

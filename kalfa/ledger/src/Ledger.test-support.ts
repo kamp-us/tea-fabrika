@@ -1705,8 +1705,16 @@ export const conditionTexture = Arbitrary.all({
 /** What the read laws draw once: an interleaving, and the texture of the shape classes, whose stream classes a read is asked for as well. */
 export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
-/** The classes of (t): an `after` through a cast that is no revision. */
-export const BAD_AFTERS: ReadonlyArray<unknown> = [-1, 1.5, Number.NaN, "2", Number.POSITIVE_INFINITY, null];
+/** The classes of (t): an `after` through a cast that is no revision, among them a record with no prototype, which `String` cannot turn into text. */
+export const BAD_AFTERS: ReadonlyArray<unknown> = [
+  -1,
+  1.5,
+  Number.NaN,
+  "2",
+  Number.POSITIVE_INFINITY,
+  null,
+  Object.create(null),
+];
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
 export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
@@ -1714,8 +1722,8 @@ export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArr
     .filter((shape) => shape.part === "stream")
     .map((shape) => ({ id: shape.id, value: shape.stream }));
 
-/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record and null. */
-export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null];
+/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, and a list holding a record with no prototype, which `String` cannot turn into text. */
+export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null, [Object.create(null)]];
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
@@ -2334,11 +2342,27 @@ export const REFUSED_TYPES: ReadonlyArray<readonly [string, unknown]> = [
   ["a list with a number among the names", ["Requested", 5]],
 ];
 
+const springTrap = (): never => {
+  throw new Error("a trap of the proxy was sprung");
+};
+
+/** A value past the types whose every look throws: reading a key, asking for one, listing them or its prototype. Only `typeof` reads it without a throw. */
+const sprung: unknown = new Proxy(
+  {},
+  {
+    get: springTrap,
+    has: springTrap,
+    ownKeys: springTrap,
+    getPrototypeOf: springTrap,
+    getOwnPropertyDescriptor: springTrap,
+  },
+);
+
 /** The stream names and the ids a call is told of past the types, and each class's name: one for each class the append's checks refuse. */
 export const refusedCalls = (
   texture: Drawn<typeof guardTexture>,
 ): { readonly streams: ReadonlyArray<Sample<unknown>>; readonly ids: ReadonlyArray<Sample<unknown>> } => ({
-  streams: refusedStreams(texture.shape),
+  streams: [...refusedStreams(texture.shape), { id: "(e) a stream whose every read throws", value: sprung }],
   ids: shapes(texture.shape)
     .filter((shape) => shape.part === "id")
     .map((shape) => ({ id: shape.id, value: shape.entryId })),
@@ -2593,6 +2617,26 @@ export const throwingThenStep =
     };
   };
 
+/**
+ * The step of (g) whose answer has a `then` that throws when it is read: it appends, then answers an object whose `then` is a getter that throws, as a step written past
+ * the types could. Only looking for a `then` throws here, so the ledger must look inside the same guard as it calls one.
+ */
+export const getterThenStep =
+  (texture: Drawn<typeof lateTexture>, stream: string) =>
+  (tx: Ledger.Transaction): unknown => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    // oxlint-disable-next-line unicorn/no-thenable -- edge: the law hands the ledger a thenable on purpose, one whose `then` throws when it is read.
+    return Object.defineProperty({}, "then", {
+      enumerable: true,
+      get: () => {
+        throw new Error(texture.word);
+      },
+    });
+  };
+
 /** One turn of the event loop: Node reports a rejection no one handled only after the microtasks of a turn have run, so a law waits this long to hear one. */
 const nextTurn: Effect.Effect<void> = Effect.callback<void>((resume) => {
   const timer = setImmediate(() => resume(Effect.void));
@@ -2655,4 +2699,66 @@ export const outcomeStep =
     }
 
     return keeps;
+  };
+
+// ---- a step that calls the ledger: the plain calls of the same ledger, made while a step runs
+
+/** What the re-entry law draws once: how many entries the stream holds, and how many the step appends before and after it calls the ledger. */
+export const reentryTexture = Arbitrary.all({
+  held: between(0, 3),
+  before: between(0, 3),
+  after: between(0, 3),
+  leaf: between(0, 1000),
+});
+
+/** The two calls of the ledger a step may try to make while it runs. */
+export const REENTRIES = ["append", "transaction"] as const;
+
+type Reentry = (typeof REENTRIES)[number];
+
+/** How a step makes the call: it runs it to an exit and reads the exit, or it runs it so a failure throws, and lets that throw through. */
+export const REENTRY_WAYS = ["reads the exit", "lets it throw"] as const;
+
+type ReentryWay = (typeof REENTRY_WAYS)[number];
+
+/**
+ * The step of the re-entry law: it appends `before` entries, calls the same ledger the way `way` says, keeps what that call gave in `inner`, appends `after` entries
+ * and returns. The inner call goes to `inner` as a plain run of the Effect, as code inside a step could make it.
+ */
+export const reentryStep =
+  (
+    ledger: Service,
+    call: Reentry,
+    way: ReentryWay,
+    texture: Drawn<typeof reentryTexture>,
+    stream: string,
+    inner: Array<Outcome>,
+  ) =>
+  (tx: Ledger.Transaction): number => {
+    for (let at = 0; at < texture.before; at += 1) {
+      tx.append(stream, asId(`b${at}`), { type: "T", body: { at } });
+    }
+
+    const made: Effect.Effect<unknown, unknown> =
+      call === "append"
+        ? ledger.append(stream, asId("inner"), { type: "T", body: { leaf: texture.leaf } })
+        : ledger.transaction((nested) => nested.append(stream, asId("inner"), { type: "T", body: {} }));
+
+    if (way === "reads the exit") {
+      inner.push({ threw: false, value: Effect.runSyncExit(made) });
+    } else {
+      const thrown = attempt(() => Effect.runSync(made));
+
+      inner.push(thrown);
+
+      if (thrown.threw) {
+        throw thrown.value;
+      }
+    }
+
+    for (let at = 0; at < texture.after; at += 1) {
+      tx.append(stream, asId(`a${at}`), { type: "T", body: { at } });
+    }
+
+    return texture.leaf;
   };

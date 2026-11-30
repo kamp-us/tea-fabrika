@@ -190,3 +190,27 @@ it("T1 type: a transaction's handle has exactly read, get, head and append, with
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(handleTypes).toBeFunction();
 });
+
+// T11, a step's type has a name: `Step<A>` is what `transaction` takes, so a generic helper typed with it hands its step on. A helper typed `(tx) => B` stays no call,
+// since its B may be a Promise. Plant: type `transaction`'s step as `(tx: Transaction) => A` (the helper's answer line fails); drop the `PromiseLike` test from `Step`
+// (the Promise line compiles).
+const stepTypes = <B>(ledger: Service, step: Ledger.Step<B>, count: number) => {
+  // A helper generic in its step's answer: it compiles, and it answers what the step does.
+  const within = <C>(inner: Ledger.Step<C>) => ledger.transaction(inner);
+
+  expectTypeOf(within(step)).toEqualTypeOf<Effect.Effect<B, Refusal | Failure>>();
+  expectTypeOf(within(() => count)).toEqualTypeOf<Effect.Effect<number, Refusal | Failure>>();
+  expectTypeOf<Parameters<Service["transaction"]>[0]>().toEqualTypeOf<Ledger.Step<unknown>>();
+
+  // A step that answers a Promise is still no step through the helper.
+  // @ts-expect-error a step that answers a Promise is no step
+  // @effect-diagnostics-next-line promiseInEffectSuccess:off -- the call is the mistake this line holds
+  const asyncStep: Effect.Effect<unknown, Refusal | Failure> = within(() => Promise.resolve(count));
+
+  return [asyncStep];
+};
+
+it("T11 type: Step<A> is the type of a transaction's step, so a helper generic in its step's answer and typed with Step hands the step to transaction and answers what the step does, and a step that answers a Promise is still refused through it", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(stepTypes).toBeFunction();
+});
