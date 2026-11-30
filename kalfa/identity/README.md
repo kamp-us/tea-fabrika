@@ -95,8 +95,9 @@ checking.
 
 ## How long it takes
 
-T1 (`src/Timing.test.ts`) rebuilds a project from 100 signed entries in a cold process and writes the time it measured into the test
-report. The line it must stay under is 1,000 ms on the CI runner. The first build measured 178 to 255 ms on a laptop. With the point
+T1 (`src/Timing.test.ts`) rebuilds a project from 100 signed entries in a cold process and records the time it measured with Vitest's
+`annotate`. Vitest's JSON report does not keep that note; Vitest's verbose output prints it:
+`pnpm exec vitest run src/Timing.test.ts --reporter=verbose`, in this folder. The line it must stay under is 1,000 ms on the CI runner. The first build measured 178 to 255 ms on a laptop. With the point
 check on every key id, a cloud box measured 310 to 351 ms alone, cold, and about 560 ms with every test file running at once, with noble's one-time setup in the number. The line is far above that,
 so it catches a wrong library or a check per key per change, and never flakes.
 
