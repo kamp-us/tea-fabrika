@@ -71,7 +71,7 @@ import {
   tableCases,
   variable,
 } from "./Cli.refusals.test-support.ts";
-import { SettingGroup } from "./index.ts";
+import { Setting, SettingGroup } from "./index.ts";
 import { filePlace } from "./SettingGroup.edit.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
@@ -177,6 +177,95 @@ it.effect.prop(
         expect(given.reason, `(${table.id}) the reason`).toBe("invalid");
         expect(given.message, `(${table.id}) the message`).toBe(table.message);
         reach.mark(table.id);
+      }
+
+      reach.done();
+    }),
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// RF10, a list too short says how many items it needs
+// ---------------------------------------------------------------------------------------------
+
+// Ticket 2988 (.kalfa/quests/empty-nonempty-array-PLAN.md). Effect reports the first missing item of a list as a missing
+// key, so a list too short read as a table missing a key. The words are Effect's own `isMinLength` sentence.
+
+type ShortId = "k" | "k2" | "k3" | "k4";
+
+const SHORT_IDS: ReadonlyArray<ShortId> = ["k", "k2", "k3", "k4"];
+
+const short = <C extends Schema.Codec<any, unknown>>(draw: RuleDraw, schema: Setting.PlainSchema<C>): Setting.Any =>
+  Setting.make(settingName(draw), schema).pipe(Setting.withDescription("A setting."));
+
+const numbers = (count: number) => `[${Array.from({ length: count }, (_, n) => n + 1).join(", ")}]`;
+
+const atLeast = (count: number) => `a valid value. Expected a value with a length of at least ${count}.`;
+
+/** One case per class: (k) the ticket's empty non-empty list, (k2) a tuple with a rest, (k3) a tuple with optional items, (k4) a list item missing a key. */
+const shortCases = (draw: RuleDraw, need: number, spare: number) => {
+  const [first, second] = [`${draw.words[8]}`, `${draw.words[8]}${draw.words[9]}`];
+  const required = Array.from({ length: need }, () => Schema.Finite);
+  const optional = Array.from({ length: spare }, () => Schema.optionalKey(Schema.Finite));
+
+  return [
+    { id: "k", setting: short(draw, Schema.NonEmptyArray(Schema.Finite)), raw: "[]", tail: atLeast(1) },
+    {
+      id: "k2",
+      setting: short(draw, Schema.TupleWithRest(Schema.Tuple(required), [Schema.Finite])),
+      raw: numbers(need - 1),
+      tail: atLeast(need),
+    },
+    {
+      id: "k3",
+      setting: short(draw, Schema.Tuple([...required, ...optional])),
+      raw: numbers(need - 1),
+      tail: atLeast(need),
+    },
+    {
+      id: "k4",
+      setting: short(draw, Schema.Array(Schema.Struct({ [first]: Schema.Finite, [second]: Schema.Finite }))),
+      raw: `[{ ${first} = 1 }]`,
+      tail: "a valid value. Expected a table with every key it needs.",
+    },
+  ] satisfies ReadonlyArray<{
+    readonly id: ShortId;
+    readonly setting: Setting.Any;
+    readonly raw: string;
+    readonly tail: string;
+  }>;
+};
+
+// Plants, one at a time on internal/check.ts, each seen red: (k) drop the array branch; (k2) say 1 in place of the
+// count; (k3) count every element, optional ones too; (k4) drop the `MissingKey` test of the array branch.
+it.effect.prop(
+  "RF10 a list too short says how many items it needs: each run builds one group per class (k), (k2), (k3) and (k4) with a drawn count, and each start fails `invalid` at the key's line with the length the schema needs, or the table sentence for a list item missing a key",
+  {
+    draw: RuleDraw,
+    need: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4 })),
+    spare: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+  },
+  ({ draw, need, spare }) =>
+    Effect.gen(function* () {
+      const reach = new Reach<ShortId>(SHORT_IDS);
+
+      for (const one of shortCases(draw, need, spare)) {
+        const found = refusal(
+          yield* startOn(makeGroup(draw, [one.setting]), {
+            files: { [repoPath(draw)]: fileText(draw, one.raw) },
+            env: { HOME: draw.home },
+            repo: draw.repo,
+          }),
+        );
+
+        expect(found.reason, `(${one.id}) the reason`).toBe("invalid");
+        expect(found.place, `(${one.id}) the place is the repo file at the key's line`).toEqual(
+          filePlace("repo", repoName(draw), keyLine(draw)),
+        );
+        expect(found.message, `(${one.id}) the message`).toBe(
+          `${repoName(draw)}, line ${keyLine(draw)}: ${settingName(draw)} is not ${one.tail}\n  ${draw.app} did not start.`,
+        );
+        reach.mark(one.id);
       }
 
       reach.done();
