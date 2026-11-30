@@ -24,7 +24,9 @@ permissions:
 jobs:
   stryker:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A first run has no incremental file: 3,726 mutants of two changed files took about 62 minutes here. The cache saves
+    # only when the job ends well, so a limit under the first run's time would make every push start from nothing.
+    timeout-minutes: 120
     steps:
       # The merge commit and its first parent, so the diff is what the pull request changes on today's main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
