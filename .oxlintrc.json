@@ -1167,7 +1167,7 @@
       // shrinks. This rule block is the `next/**` block above, repeated: change both together.
       // `fabrika/no-stage-word` reads only `next/` paths (a running copy of fabrika is an instance, never a stage), so lead tooling keeps the word
       // for today's pipeline steps.
-      "files": [".agents/**/*.ts", ".agents/**/*.mjs"],
+      "files": [".agents/**/*.ts"],
       "rules": {
         "fabrika/no-promises": "error",
         "fabrika/no-ledger-sql": "error",
@@ -3821,7 +3821,6 @@
       "files": [
         ".agents/skills/lead/scripts/*.test.ts",
         ".agents/skills/mutation/scripts/*.test.ts",
-        ".agents/skills/step-commit/scripts/*.test.ts",
         "next/apps/fabrika/src/*{.test.ts,.test.tsx,Test.ts}",
         "next/apps/fabrika/src/exam/**/*{.test.ts,.test.tsx,Test.ts}",
         "next/packages/libfabrika/src/*{.test.ts,.test.tsx,Test.ts}",
@@ -5106,7 +5105,6 @@
         "scripts/typecheck-lock.test.ts"
       ],
       "excludeFiles": [
-        ".agents/**",
         ".github/ci/**",
         "kalfa/config/src/**",
         "kalfa/quality/src/**",

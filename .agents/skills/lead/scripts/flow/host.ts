@@ -320,7 +320,6 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
   const path = yield* Path.Path;
   const name = a.name;
   const log = path.join(a.boxes, `${name}.log`);
-  const scripts = path.join(import.meta.dirname, "..");
   yield* fs
     .writeFileString(log, `host ${name} at ${a.head}\n`)
     .pipe(Effect.mapError(() => StepFailed.make({ reason: `${log} cannot be written` })));
@@ -360,26 +359,32 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
 
   // One build commit, for a tree a command wrote (the commands ran the branch's code).
   const subject = `T${a.ticket} build: the host run retook ${paths.length} files at ${short(a.head)}`;
-  const stepcommit = path.join(scripts, "..", "..", "step-commit", "scripts", "stepcommit.sh");
-
-  const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths]);
+  const added = yield* exec(dir, "git", ["add", "--", ...paths]);
+  const committed = added.code === 0 ? yield* exec(dir, "git", ["commit", "-m", subject]) : added;
 
   if (committed.code !== 0) {
     return {
-      outcome: Outcome.stuck(`stepcommit.sh exited ${committed.code}: ${Str.trim(committed.output)}`),
+      outcome: Outcome.stuck(`git commit exited ${committed.code}: ${Str.trim(committed.output)}`),
       head: a.head,
       log,
     } satisfies Hosted;
   }
 
   const head = Str.trim((yield* exec(dir, "git", ["rev-parse", "HEAD"])).output);
+
   // Pushed before the branch moves, so a failed push leaves the quest where review would find it.
-  const pushed = yield* exec(a.main, "node", [path.join(scripts, "botpush.mjs"), a.main, wipBranch(a.branch), head]);
+  const pushed = yield* exec(a.main, "git", [
+    "-C",
+    a.main,
+    "push",
+    "origin",
+    `${head}:refs/heads/${wipBranch(a.branch)}`,
+  ]);
 
   if (pushed.code !== 0) {
     return {
       outcome: Outcome.stuck(
-        `botpush.mjs exited ${pushed.code}: ${pipe(pushed.output, Str.trim, Str.split("\n")).at(-1) ?? ""}`,
+        `git push exited ${pushed.code}: ${pipe(pushed.output, Str.trim, Str.split("\n")).at(-1) ?? ""}`,
       ),
       head: a.head,
       log,

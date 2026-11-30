@@ -507,7 +507,7 @@ export const refusalNote = (line: string): string =>
     line.startsWith("Survivor-withdrawn:")
       ? "a withdrawal needs a <file>:<line> and a reason"
       : "its evidence names no plant:, rg: or law:"
-  }; write the row again with that, or take it back with a \`Survivor-withdrawn: <file>:<line> <reason>\` line, in an empty commit: \`stepcommit.sh --empty <step> ...\``;
+  }; write the row again with that, or take it back with a \`Survivor-withdrawn: <file>:<line> <reason>\` line, in an empty commit: \`git commit --allow-empty\``;
 
 /** The commit bodies `git log --format=%B%x00` gives, newest first, as one text with the oldest first, so a newer row wins. Pure. */
 export const oldestFirst = (log: string): string =>

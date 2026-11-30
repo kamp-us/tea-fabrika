@@ -26,7 +26,7 @@ Exit 0: no hits; 1: hits; 2: operating error or bad arguments.
 HELP
     exit 2
 }
-python3 - "$(dirname "$0")/../../step-commit/scripts/exam.py" "$@" <<'PY'
+python3 - "$(dirname "$0")/../../plan/scripts/exam.py" "$@" <<'PY'
 from collections import Counter
 from pathlib import Path
 import json
