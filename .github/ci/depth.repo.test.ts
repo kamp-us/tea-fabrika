@@ -130,6 +130,8 @@ type Draw = {
   readonly kind: Class;
   readonly workflow: Fields;
   readonly expected: readonly StepRead[];
+  /** Set on a pinned example only, so the count of classes drawn reads the generated draws alone. */
+  readonly pinned?: true;
 };
 
 /** One level's settings: name to value, or an expression in place of the map. */
@@ -307,15 +309,18 @@ const Draws: fc.Arbitrary<Draw> = fc.oneof(
     })),
 );
 
-it("D1: property: readSteps answers each drawn workflow as its class says, and every class is drawn", () => {
+it("D1: property: readSteps answers each drawn workflow as its class says, and every class is drawn by the generator", () => {
   const kinds = new Set<Class>();
   const pinned = (kind: Class, placement: Placement, expected: readonly StepRead[]): [Draw] => [
-    { kind, workflow: build(placement, {}), expected },
+    { kind, workflow: build(placement, {}), expected, pinned: true },
   ];
 
   fc.assert(
-    fc.property(Draws, ({ kind, workflow, expected }) => {
-      kinds.add(kind);
+    fc.property(Draws, ({ kind, workflow, expected, pinned: example }) => {
+      if (example === undefined) {
+        kinds.add(kind);
+      }
+
       expect({ kind, read: readSteps(parse(stringify(workflow))) }).toEqual({ kind, read: expected });
     }),
     {
