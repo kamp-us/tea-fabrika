@@ -5,16 +5,18 @@
  * **Details**
  *
  * It imports no other kalfa package. It is the store `memory`, in the place `memory`, and it counts versions for each item from 1:
- * each put, of a value or of a key, makes the next one. An item holds a value or a key, never both. The empty text is nothing, so a put of
- * it leaves the item without a value. A value is handed out as a `Redacted` labeled with the name asked for, and kept behind a function,
- * so nothing the store, its contents or its facts show holds one. A key is put already read, so the store never holds a key's text.
+ * each put, of a value or of a key, makes the next one, and so does each key it makes. An item holds a value or a key, never both. The
+ * empty text is nothing, so a put of it leaves the item without a value. A value is handed out as a `Redacted` labeled with the name asked
+ * for, and kept behind a function, so nothing the store, its contents or its facts show holds one. A key is put already read, so the
+ * store never holds a key's text. A key it makes, with the `Signer`, carries a mark, which goes with the key: a key put by hand over it has
+ * none, so it is never rotated.
  */
 import { Context, Data, Effect, Layer, Redacted, Schema } from "effect";
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
 import type * as Signature from "./Signature.ts";
-import type * as Signer from "./Signer.ts";
+import * as Signer from "./Signer.ts";
 import * as Store from "./Store.ts";
 
 /**
@@ -41,13 +43,28 @@ export class Contents extends Context.Service<
       name: typeof Name.SecretName.Type,
       algorithm: Signature.Algorithm,
     ) => Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing>;
+    /** Makes a key at an item that holds nothing, with the `Signer`, and gives its public key. */
+    readonly generate: (
+      item: string,
+      name: typeof Name.SecretName.Type,
+      algorithm: Signature.Algorithm,
+    ) => Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken, never, Signer.Signer>;
+    /** Makes a new version of a key this store made with a mark of the algorithm, and gives its public key. */
+    readonly rotate: (
+      item: string,
+      name: typeof Name.SecretName.Type,
+      algorithm: Signature.Algorithm,
+    ) => Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing, never, Signer.Signer>;
   }
 >()("@kalfa/secrets/memory/Contents") {}
 
-/** What an item holds: a value, how to hand it out hidden and labeled for a name, or a key that was read. Never both. */
+/**
+ * What an item holds: a value, how to hand it out hidden and labeled for a name, or a key, read or made, with the mark of a made one. Never
+ * both.
+ */
 type Shelved = Data.TaggedEnum<{
   Value: { readonly reveal: (name: typeof Name.SecretName.Type) => Redacted.Redacted<string> };
-  Key: { readonly key: Signer.PrivateKey };
+  Key: { readonly key: Signer.PrivateKey; readonly mark: typeof Store.Mark.Type | undefined };
 }>;
 
 const Shelved = Data.taggedEnum<Shelved>();
@@ -77,7 +94,7 @@ const contents = (seed: {
   }
 
   for (const [item, key] of Object.entries(seed.keys)) {
-    shelve(item, Shelved.Key({ key }));
+    shelve(item, Shelved.Key({ key, mark: undefined }));
   }
 
   /** The key at an item, or why the item has none for this algorithm. */
@@ -104,9 +121,56 @@ const contents = (seed: {
     spki: key.spki,
   });
 
+  /** Why an item holds no key a rotate of this algorithm may replace, or nothing when it holds one. */
+  const unrotatable = (item: string, algorithm: Signature.Algorithm) => {
+    const held = shelves.get(item)?.held;
+
+    if (held === undefined) {
+      return new Store.Missing({ reason: "absent" });
+    }
+
+    // A value, or a key put by hand, is the other kind: kalfa rotates only the keys it made.
+    if (Shelved.$is("Value")(held) || held.mark === undefined) {
+      return new Store.Missing({ reason: "kind" });
+    }
+
+    return held.mark.algorithm === algorithm.name ? undefined : new Store.Missing({ reason: "algorithm" });
+  };
+
+  /**
+   * Makes a key with the `Signer`, then shelves it with its mark, unless the item changed while the key was made: `refused` is read again
+   * at the shelving, so a check and its shelving never have another put between them.
+   */
+  const makeKey = <Refusal>(
+    item: string,
+    algorithm: Signature.Algorithm,
+    refused: () => Refusal | undefined,
+  ): Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Refusal, never, Signer.Signer> =>
+    Effect.gen(function* () {
+      const before = refused();
+
+      if (before !== undefined) {
+        return before;
+      }
+
+      const key = yield* Signer.Signer.use((signer) => signer.generate(algorithm));
+      const after = refused();
+
+      if (after !== undefined) {
+        return after;
+      }
+
+      shelve(item, Shelved.Key({ key, mark: { maker: "kalfa", algorithm: algorithm.name } }));
+
+      return new Store.Found({
+        value: publicKeyFor(key, Name.Version.make(String(shelves.get(item)?.puts ?? 0))),
+      });
+    });
+
   return Context.make(Contents, {
     put: (item, text) => Effect.sync(() => put(item, text)),
-    putKey: (item, key) => Effect.sync(() => shelve(item, Shelved.Key({ key }))),
+    // A key put by hand has no mark, so it drops the mark of a made key it replaces.
+    putKey: (item, key) => Effect.sync(() => shelve(item, Shelved.Key({ key, mark: undefined }))),
     remove: (item) =>
       Effect.sync(() => {
         const shelf = shelves.get(item);
@@ -149,6 +213,9 @@ const contents = (seed: {
           ? found
           : new Store.Found({ value: publicKeyFor(found.value.key, found.value.version) });
       }),
+    generate: (item, _name, algorithm) =>
+      makeKey(item, algorithm, () => (shelves.get(item)?.held === undefined ? undefined : new Store.Taken())),
+    rotate: (item, _name, algorithm) => makeKey(item, algorithm, () => unrotatable(item, algorithm)),
   });
 };
 
@@ -165,8 +232,9 @@ export const layer = (seed?: {
   Layer.effectContext(Effect.sync(() => contents({ values: seed?.values ?? {}, keys: seed?.keys ?? {} })));
 
 /**
- * The memory store: the store `memory`, in the place `memory`, whose items are any text but the empty one. It holds values, and it signs
- * with the keys that were put in it.
+ * The memory store: the store `memory`, in the place `memory`, whose items are any text but the empty one. It holds values, it signs with
+ * the keys that were put in it or that it made, and it makes keys with the `Signer`. It never answers `Cannot`: it has no login, and it
+ * makes keys of every algorithm.
  *
  * @category stores
  */
@@ -178,6 +246,10 @@ export const store = Store.make({
   signs: {
     sign: (item: string, name, algorithm, bytes) => Contents.use((held) => held.sign(item, name, algorithm, bytes)),
     current: (item: string, name, algorithm) => Contents.use((held) => held.current(item, name, algorithm)),
+  },
+  generates: {
+    generate: (item: string, name, algorithm) => Contents.use((held) => held.generate(item, name, algorithm)),
+    rotate: (item: string, name, algorithm) => Contents.use((held) => held.rotate(item, name, algorithm)),
   },
 });
 

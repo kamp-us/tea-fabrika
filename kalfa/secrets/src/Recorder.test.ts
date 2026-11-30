@@ -86,9 +86,9 @@ const wrongTag = (tag: string) =>
   Schema.TaggedStruct(tag, { name: Name.SecretName, store: Name.StoreId, version: Name.Version });
 
 // R6. Plant: add a `bytes` field to `Signed` (its fields check fails); leave the version out of `Rotated`; tag `Signed` `Sign`; take the name as plain text; take
-// any text as a store id; take the empty text as a version; let `Signed` read a `Rotated` wire.
+// any text as a store id; take the empty text as a version; let `Signed` read a `Rotated` wire; tag `Generated` `Rotated`; let `Generated` read a `Rotated` wire.
 it.effect.prop(
-  "R6 signed and rotated: Signed and Rotated each hold a name, a store and a version, encode as exactly those with their tag, read back equal, and refuse a name, a store id or a version that is none and another fact's tag",
+  "R6 signed, rotated and generated: Signed, Rotated and Generated each hold a name, a store and a version, encode as exactly those with their tag, read back equal, and refuse a name, a store id or a version that is none and another fact's tag",
   { texture: nameTexture },
   ({ texture }) =>
     Effect.sync(() => {
@@ -99,6 +99,7 @@ it.effect.prop(
       for (const [tag, Fact] of [
         ["Signed", Recorder.Signed],
         ["Rotated", Recorder.Rotated],
+        ["Generated", Recorder.Generated],
       ] as const) {
         const wires = names.map((name, index) =>
           Schema.encodeSync(Fact)(
@@ -136,7 +137,7 @@ it.effect.prop(
           expect(readsAs({ ...wire, version: each.text }), `${tag}: version, ${each.id}`).toBe(false);
         }
 
-        const other = wrongTag(tag === "Signed" ? "Rotated" : "Fetched").make({
+        const other = wrongTag(tag === "Signed" || tag === "Generated" ? "Rotated" : "Fetched").make({
           name: Arr.getUnsafe(names, 0),
           store: Arr.getUnsafe(stores, 0),
           version: Arr.getUnsafe(versions, 0),

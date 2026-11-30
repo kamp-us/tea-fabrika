@@ -25,6 +25,8 @@ const NEEDS: Readonly<Record<Action, ReadonlyArray<readonly [Name, Level]>>> = {
     ["checks", "read"],
     ["statuses", "read"],
   ],
+  // `contents: write` does not open `.github/workflows/`: GitHub asks `workflows: write` there, which no action names, so a commit
+  // that changes a file there is refused (`HostRefused`).
   push: [["contents", "write"]],
   open: [["pull_requests", "write"]],
   close: [["pull_requests", "write"]],

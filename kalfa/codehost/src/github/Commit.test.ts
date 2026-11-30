@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-// GC0 to GC9: a host commit on GitHub, over the fake Git Data API of GitData.test-support.ts. GC0 runs the shared host commit laws of
-// `/test`, H1 to H10, on the layer; GC1 to GC9 read what a commit sends, how each step fails, and the GitHub-only classes (c1) to (c8)
-// of GitDataWorld.test-support.ts. They run in memory on every pull request, so the client's real decoding runs.
+// GC0 to GC10: a host commit on GitHub, over the fake Git Data API of GitData.test-support.ts. GC0 runs the shared host commit laws of
+// `/test`, H1 to H10, on the layer; GC1 to GC10 read what a commit sends, how each step fails, and the GitHub-only classes (c1) to
+// (c9) of GitDataWorld.test-support.ts. They run in memory on every pull request, so the client's real decoding runs.
 import * as GitHub from "@kalfa/github";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -14,6 +14,7 @@ import {
   foldersAlong,
   gitDataFailingAt,
   heldTrees,
+  json,
   ORDER,
   refsOf,
   rootOf,
@@ -36,7 +37,7 @@ import {
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // ---------------------------------------------------------------------------------------------------------
-// GC0 to GC9: a host commit on GitHub, over the fake Git Data API
+// GC0 to GC10: a host commit on GitHub, over the fake Git Data API
 // ---------------------------------------------------------------------------------------------------------
 
 // GC0. Plant: leave the `hostCommits` call out (the tally below red); give a replaced file 100644 (H1 (b) red); PATCH with no lease
@@ -518,4 +519,64 @@ it.effect.prop(
       ).toEqual([]);
     }),
   RUNS,
+);
+
+/** The steps a refused workflow file's ask sends up to the refused request: every earlier check passed. */
+const REACHED = {
+  postCommit: /^commit( tree)+ blob( postTree)+ postCommit$/u,
+  patch: /^commit( tree)+ blob( postTree)+ postCommit ref patch$/u,
+  postRef: /^commit( tree)+ blob( postTree)+ postCommit( matching)+ postRef$/u,
+} as const;
+
+/** The read a 422 at a ref write sends again, to say why. */
+const AGAIN = { postCommit: undefined, patch: "ref", postRef: "matching" } as const;
+
+// GC10. Plant: read a 404 at the PATCH as RefMoved; read a 422 at a ref write as RefMoved without reading again; map a 4xx at a ref
+// write to WriteMayHaveApplied; drop the cause of a refused commit post.
+it.effect.prop(
+  "GC10 a workflow file GitHub refuses: a new file under .github/workflows/ on a branch or a new one, answered 403, 404 or 422 at the commit post or the ref write, reaches that request, gives HostRefused holding that very ClientError (its route, status and message) as its hidden cause, moves no ref, and sends nothing after it but the read again a 422 at a ref write asks",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const { repository } = world.core;
+
+      for (const each of world.workflows) {
+        const route = ROUTES[each.step];
+        const refusal = json(route, each.status, {
+          message: each.message,
+          documentation_url: "https://docs.github.com/rest/git",
+        });
+        const { answer, after } = yield* runCommit({ ...start, refusals: new Map([[route, refusal]]) }, each.ask);
+        const at = after.sent.findIndex((request) => request.route === route);
+        const cause = Result.isFailure(answer) ? hiddenCause(answer.failure) : undefined;
+
+        expect(stepsOf(after.sent.slice(0, at + 1)).join(" "), `${each.label}: every earlier check passed`).toMatch(
+          REACHED[each.step],
+        );
+        expect(tagOf(answer), `${each.label}: HostRefused`).toBe("HostRefused");
+        expect(
+          Schema.is(GitHub.GitHubError)(cause) && Predicate.isTagged(cause.reason, "ClientError")
+            ? { operation: cause.operation, status: cause.reason.status, message: cause.reason.message }
+            : cause,
+          `${each.label}: the error holds GitHub's very answer`,
+        ).toEqual({ operation: route, status: each.status, message: each.message });
+        expect([...refsOf(after, repository)], `${each.label}: no ref moved`).toEqual([...refsOf(start, repository)]);
+
+        const again = each.status === 422 ? AGAIN[each.step] : undefined;
+        const later = stepsOf(after.sent.slice(at + 1));
+
+        expect(
+          later.filter((step) => step !== again),
+          `${each.label}: nothing after the refused request but the read again`,
+        ).toEqual([]);
+
+        if (again !== undefined) {
+          expect(later.length, `${each.label}: a 422 at a ref write is read again`).toBeGreaterThan(0);
+        }
+      }
+    }),
+  STEP_RUNS,
 );

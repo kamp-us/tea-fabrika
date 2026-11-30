@@ -1,5 +1,5 @@
 // The GitHub world the host commit laws of `@kalfa/codehost/github` draw: the core's commit world, and the GitHub-only classes (c1)
-// to (c8) of the plan, each read off the drawn world by `reachedGitData`, so a class dropped from the generator fails the law that
+// to (c9) of the plans, each read off the drawn world by `reachedGitData`, so a class dropped from the generator fails the law that
 // names it. The fake it runs on is GitData.test-support.ts.
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Tree from "@kalfa/git/Tree";
@@ -69,6 +69,19 @@ interface Refused {
   readonly expected: "HostUnavailable" | "WriteMayHaveApplied";
 }
 
+/** (c9): a new workflow file, and one answer GitHub may refuse it with at one step. */
+interface WorkflowRefused {
+  readonly label: string;
+  readonly ask: HostCommit.HostCommit;
+  /** The workflow file the ask adds. */
+  readonly path: Tree.Path;
+  /** The commit post, or the ask's own ref write. */
+  readonly step: "postCommit" | "patch" | "postRef";
+  readonly status: 403 | 404 | 422;
+  /** GitHub's message. */
+  readonly message: string;
+}
+
 interface GitDataWorld {
   readonly core: CommitWorld;
   /** The core's seed, with the branches (c6) and (c8) add. */
@@ -93,6 +106,8 @@ interface GitDataWorld {
     readonly inTheWay: Labeled & { readonly other: Ref.BranchName };
     readonly clear: Labeled;
   };
+  /** (c9): a workflow file on a branch and on a new one, each refused at each likely step with each likely answer. */
+  readonly workflows: ReadonlyArray<WorkflowRefused>;
 }
 
 interface GitDataScene {
@@ -362,6 +377,34 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
     },
   ];
 
+  // (c9): which request GitHub refuses for a workflow file, and with what, is written nowhere read; these are the likely ones.
+  const workflow = filePath(`.github/workflows/${scene.word}.yaml`);
+  const added: ReadonlyArray<readonly [Tree.Path, Uint8Array]> = [[workflow, contents.main]];
+  const answers: ReadonlyArray<readonly [WorkflowRefused["status"], string]> = [
+    [403, "Resource not accessible by integration"],
+    [404, "Not Found"],
+    [
+      422,
+      `refusing to allow a GitHub App to create or update workflow \`${workflow}\` without \`workflows\` permission`,
+    ],
+  ];
+  const workflowAsks: ReadonlyArray<readonly [HostCommit.HostCommit, "patch" | "postRef"]> = [
+    [ask(on(branches.x), added), "patch"],
+    [ask(make(newOne.on.branch), added), "postRef"],
+  ];
+  const workflows = workflowAsks.flatMap(([asked, refStep]) =>
+    (["postCommit", refStep] as const).flatMap((step) =>
+      answers.map(([status, message]): WorkflowRefused => ({
+        label: `(c9) a workflow file by ${asked.on._tag}, refused ${status} at ${step}`,
+        ask: asked,
+        path: workflow,
+        step,
+        status,
+        message,
+      })),
+    ),
+  );
+
   const dirFiles = [...core.files1.keys()].filter((each) => each.startsWith(`${paths.folder}/`));
   const sub = filePath(`sub${mark}`);
   const atX = on(branches.x);
@@ -404,10 +447,11 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ask: ask(make(branchOf("try!")), replaced),
       },
     },
+    workflows,
   };
 };
 
-/** The classes (c1) to (c8) a GitHub world reaches, each read off the world, in the plan's order. */
+/** The classes (c1) to (c9) a GitHub world reaches, each read off the world, in the plan's order. */
 export const reachedGitData = (world: GitDataWorld): string => {
   const encodedNames = world.made.map((each) => each.ask.on.branch);
   const firstPart = (name: string) => name.split("/")[0] ?? name;
@@ -449,9 +493,20 @@ export const reachedGitData = (world: GitDataWorld): string => {
         matching.indexOf(world.paging.inTheWay.other) >= 2 &&
         world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)),
     ],
+    [
+      "c9",
+      world.workflows.length === 12 &&
+        new Set(world.workflows.map((each) => `${each.ask.on._tag} ${each.step} ${each.status}`)).size === 12 &&
+        world.workflows.every(
+          (each) =>
+            each.path.startsWith(".github/workflows/") &&
+            each.ask.changes.has(each.path) &&
+            each.step !== (each.ask.on._tag === "OnBranch" ? "postRef" : "patch"),
+        ),
+    ],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join("");
 };
 
-export const GIT_DATA_REACHED = "c1c2c3c4c5c6c7c8";
+export const GIT_DATA_REACHED = "c1c2c3c4c5c6c7c8c9";

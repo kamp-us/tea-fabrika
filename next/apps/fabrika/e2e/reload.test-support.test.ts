@@ -34,7 +34,8 @@ import {
 import { TestClock } from "effect/testing";
 import { parseSync } from "oxc-parser";
 
-import { APP, DevExited, DevSilent, STDERR_GRACE, fixture, heard, readStderr } from "./reload.test-support.ts";
+import { OUTPUT_GRACE, readOutput } from "./child-output.test-support.ts";
+import { APP, DevExited, DevSilent, fixture, heard } from "./reload.test-support.ts";
 
 const SEED = 119120;
 
@@ -122,7 +123,7 @@ const exitOf = (end: DevExited["end"]) => (end._tag === "Code" ? Effect.succeed(
 
 const deadline = between(1, 120_000);
 
-const GRACE_MS = Duration.toMillis(STDERR_GRACE);
+const GRACE_MS = Duration.toMillis(OUTPUT_GRACE);
 
 /** The text dev writes to stderr, one newline after each line. */
 const stderrText = (lines: ReadonlyArray<string>) =>
@@ -229,7 +230,7 @@ describe("the wait for one of dev's lines", () => {
   );
 
   it.effect.prop(
-    "R5: dev's exit code arrives before its last stderr lines: DevExited names them, once the reader ends or STDERR_GRACE after the exit",
+    "R5: dev's exit code arrives before its last stderr lines: DevExited names them, once the reader ends or OUTPUT_GRACE after the exit",
     {
       lines: Arbitrary.array(other, { maxLength: 5 }),
       end: ending,
@@ -322,7 +323,7 @@ describe("the reader of dev's stderr", () => {
           const chunks = Arr.map(Arr.zip(at, Arr.drop(at, 1)), ([from, to]) => bytes.slice(from, to));
 
           const queue = yield* Queue.unbounded<Uint8Array, Cause.Done | string>();
-          const stderr = yield* readStderr(Stream.fromQueue(queue));
+          const stderr = yield* readOutput(Stream.fromQueue(queue));
           yield* Queue.offerAll(queue, chunks);
           const closed = yield* Effect.forkChild(stderr.closed);
           const open = { text: yield* readUpTo(stderr.text, whole), closed: closed.pollUnsafe() !== undefined };

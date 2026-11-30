@@ -10,6 +10,7 @@ import {
   formed,
   GRANT_KINDS,
   granted,
+  misnamed,
   revoked,
   sceneTexture,
   withKind,
@@ -22,8 +23,9 @@ const KEY_ONE = "ed25519:11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 
 const KEY_TWO = "ed25519:PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw";
 
-// C1. Plant: write the keys sorted by name (the `created` text turns); leave out the line feed; write with two spaces of indent; write `kind` before `key`.
-it("C1 format: the text of a created change, a granted change and a revoked change is exactly the pinned text, keys in field order and one line feed at the end", () => {
+// C1. Plant: write the keys sorted by name (the `created` text turns); leave out the line feed; write with two spaces of indent; write `kind` before `key`; write `agent`
+// before `kind`; write `"agent":null` on a window grant (the old pin is red).
+it("C1 format: the text of a created change, a granted change, an agent's grant and a revoked change is exactly the pinned text, keys in field order and one line feed at the end", () => {
   // format: decision 0085 fixes these texts; no generated input says what a text a signature covers must be.
   const key = Schema.decodeSync(Ids.KeyId);
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
@@ -39,12 +41,23 @@ it("C1 format: the text of a created change, a granted change and a revoked chan
 
   const grantedText = Change.text(Change.Granted.make({ project, key: key(KEY_TWO), kind: "window" }));
   const revokedText = Change.text(Change.Revoked.make({ project, key: key(KEY_ONE) }));
+  const agentText = Change.text(
+    Change.Granted.make({
+      project,
+      key: key(KEY_ONE),
+      kind: "agent",
+      agent: { id: Ids.AgentId.make("a1"), name: Ids.AgentName.make("lead") },
+    }),
+  );
 
   expect(createdText).toBe(
     `{"_tag":"created","project":"p1","human":"h1","device":"${KEY_ONE}","sheet":"${KEY_TWO}"}\n`,
   );
   expect(grantedText).toBe(`{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"window"}\n`);
   expect(revokedText).toBe(`{"_tag":"revoked","project":"p1","key":"${KEY_ONE}"}\n`);
+  expect(agentText).toBe(
+    `{"_tag":"granted","project":"p1","key":"${KEY_ONE}","kind":"agent","agent":{"id":"a1","name":"lead"}}\n`,
+  );
 });
 
 /** The reason a body is no change, or `change` when it is one. */
@@ -55,9 +68,10 @@ const reading = (body: string) => {
 };
 
 // C2. Plant: read with `onExcessProperty: "ignore"` and no write-back compare ((i) passes: an extra key, and keys in another order); widen `granted`'s kind to
-// all seven ((w) passes); drop the point check from `KeyId` (a body naming an (x) key passes).
+// all seven ((w) passes); drop the point check from `KeyId` (a body naming an (x) key passes); drop the check that an agent's grant names the agent and only an
+// agent's ((n4) passes).
 it.effect.prop(
-  "C2 read: the text of every change reads back as that change, and a body that is another text for a change, an extra key, a kind no grant takes, a key that is no point or of small order, or no change at all is NotAChange",
+  "C2 read: the text of every change reads back as that change, an agent's grant with drawn id and name included, and a body that is another text for a change, an extra key, a kind no grant takes, an agent field that does not fit the kind, a key that is no point or of small order, or no change at all is NotAChange",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -77,6 +91,19 @@ it.effect.prop(
         );
       }
 
+      // An agent's grant with the scene's drawn ids and names: each reads back as itself.
+      for (const [index, id] of ctx.agentIds.entries()) {
+        const named = granted(ctx, 30 + index, "agent", ctx.project, {
+          id,
+          name: ctx.agentNames[index] ?? ctx.agentNames[0] ?? expect.fail("a name"),
+        });
+        const read = Change.read(Change.text(named));
+
+        expect(Result.isSuccess(read) ? read.success : read.failure, `an agent's grant ${index} reads back`).toEqual(
+          named,
+        );
+      }
+
       const grant = granted(ctx, 10, "window");
 
       const bodies = [
@@ -89,6 +116,16 @@ it.effect.prop(
         { id: "granted: a passkey", body: withKind(grant, "passkey") },
         { id: "granted: a sheet", body: withKind(grant, "recovery") },
         { id: "granted: another kind", body: withKind(grant, "root") },
+        // (n4): an agent field that does not fit the kind.
+        ...misnamed(ctx, 10).map(({ id, body }) => ({ id: `(n4) ${id}`, body })),
+        {
+          id: "(n4) an agent's grant whose agent has an extra key",
+          body: Change.text(granted(ctx, 10, "agent")).replace('"name":', '"x":1,"name":'),
+        },
+        {
+          id: "(n4) an agent's grant whose agent id is no agent id",
+          body: Change.text(granted(ctx, 10, "agent")).replace('"id":"a10"', '"id":"a 10"'),
+        },
         { id: "a tag no change has", body: Change.text(grant).replace('"granted"', '"dropped"') },
         { id: "a missing field", body: Change.text(revoked(ctx, 10)).replace(/,"key":"[^"]*"/u, "") },
         {
@@ -129,5 +166,5 @@ it.effect.prop(
         "the same cut with a real key for the sheet is a change, so the point check is what refuses (x) and (y)",
       ).toBe("change");
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 300, seed: SEED } },
 );

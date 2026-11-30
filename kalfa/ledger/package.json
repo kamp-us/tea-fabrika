@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/MemoryLedger.ts",
+    "./sqlite": "./src/SqliteLedger.ts",
     "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json"
   },
@@ -20,11 +21,15 @@
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
+    "better-sqlite3": "^13.2.0",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
     "@effect/vitest": {
+      "optional": true
+    },
+    "better-sqlite3": {
       "optional": true
     },
     "vitest": {
@@ -34,7 +39,9 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
+    "@types/better-sqlite3": "9.6.0",
     "@types/node": "catalog:",
+    "better-sqlite3": "13.2.0",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -7,7 +7,7 @@
  * text, so a change has one text: no spaces, no other key order, no extra key, exactly one line feed.
  */
 import { Result, Schema } from "effect";
-import { HumanId, KeyId, ProjectId } from "./Ids.ts";
+import { AgentId, AgentName, HumanId, KeyId, ProjectId } from "./Ids.ts";
 
 /**
  * A project's first change: its human, the device key that signs it and the sheet's key.
@@ -22,7 +22,7 @@ export const Created = Schema.TaggedStruct("created", {
 });
 
 /**
- * A key of a human lets one new key in.
+ * A key of a human lets one new key in. A grant of kind `agent` names the agent, its id and its name, and no other grant names one.
  *
  * @category models
  */
@@ -30,7 +30,14 @@ export const Granted = Schema.TaggedStruct("granted", {
   project: ProjectId,
   key: KeyId,
   kind: Schema.Literals(["human", "window", "agent", "hands", "command"]),
-});
+  agent: Schema.optionalKey(Schema.Struct({ id: AgentId, name: AgentName })),
+}).check(
+  Schema.makeFilter(
+    (granted) =>
+      (granted.kind === "agent") === (granted.agent !== undefined) ||
+      "an agent's grant names the agent, and only an agent's",
+  ),
+);
 
 /**
  * A key of a human takes one key out.
