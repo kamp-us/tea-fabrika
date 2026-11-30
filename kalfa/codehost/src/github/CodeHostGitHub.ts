@@ -12,7 +12,7 @@
  * `grants` gives access grants over a service logged in as the App, and `granted` is `layer` sent with one grant's secret.
  */
 import * as GitHub from "@kalfa/github";
-import { AccessToken, type Answer, read } from "@kalfa/github/AccessToken";
+import { AccessToken, type Answer, read, RevokeToken } from "@kalfa/github/AccessToken";
 import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Result, Schema, Stream } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -28,17 +28,7 @@ import type * as Settings from "../Settings.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
 import { gives, needs, opened } from "./Permissions.ts";
-import {
-  GetIssue,
-  GetPull,
-  ListPulls,
-  PostComment,
-  type Pull,
-  PullNumber,
-  RepoInstallation,
-  RevokeToken,
-  User,
-} from "./Routes.ts";
+import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 

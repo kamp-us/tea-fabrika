@@ -5,7 +5,7 @@
 // not use the hook. Not exported from the package: the live Layer and the laws use it.
 import { createAppAuth } from "@octokit/auth-app";
 import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redacted, Schedule, Schema } from "effect";
-import { AccessToken, Answer, read } from "../AccessToken.ts";
+import { AccessToken, Answer, read, RevokeToken } from "../AccessToken.ts";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
 import { errorBody } from "./wire.ts";
@@ -152,7 +152,8 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
   const context = yield* Effect.context<never>();
 
   // auth-app's one request, the token route, sent by this same service as the App. It runs in the context the login was
-  // made in, since auth-app passes none through, and its failure rejects auth-app's Promise so that nothing is cached.
+  // made in, since auth-app passes none through, and its failure rejects auth-app's Promise so that nothing is cached. A token
+  // whose answer does not read is ended before the Promise rejects.
   const request = (_route: string, payload: unknown) =>
     // An edge: auth-app's `request` must answer with a Promise, so the token route is run into one here.
     Effect.runPromiseExitWith(context)(
@@ -161,9 +162,15 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         Effect.flatMap(({ installation_id, ...narrowed }) =>
           GitHub.call(AccessToken, { params: { installation_id }, payload: narrowed }),
         ),
-        Effect.flatMap(read),
-        // auth-app reads GitHub's JSON, so the answer is written back into it.
-        Effect.flatMap((answer) => Schema.encodeEffect(Answer)(answer).pipe(Effect.orDie)),
+        // The token is held from here. A step after it that fails ends it, since auth-app will never get it; the login fails as
+        // before, whatever the revoke gives.
+        Effect.flatMap((issued) =>
+          read(issued).pipe(
+            // auth-app reads GitHub's JSON, so the answer is written back into it.
+            Effect.flatMap((answer) => Schema.encodeEffect(Answer)(answer).pipe(Effect.orDie)),
+            Effect.onError(() => Effect.ignore(GitHub.call(RevokeToken, {}, { token: issued.token }))),
+          ),
+        ),
         Effect.provideService(GitHub.GitHub, service),
       ),
     ).then((exit) => {
