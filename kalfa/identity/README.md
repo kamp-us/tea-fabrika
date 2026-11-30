@@ -64,7 +64,7 @@ A grant of kind `agent` names the agent, its id and its name, and no other grant
 ```
 
 An agent's id is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, and it is never used again. Its
-name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents whose key is in. A grant of kind `agent` with no
+name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents that are here. A grant of kind `agent` with no
 `agent` field, or of another kind with one, is `NotAChange`. Every other grant has the same text it had before agents.
 
 ## Summoned agents
