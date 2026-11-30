@@ -20,6 +20,7 @@ import {
   Queue,
   Schema,
   Stream,
+  type Cause,
 } from "effect";
 import { ChildProcess } from "effect/process";
 
@@ -43,6 +44,13 @@ export const counterSource = Effect.gen(function* () {
   return yield* fs.readFileString(`${ROOT}/next/programs/counter/src/program.ts`);
 });
 
+/** The links the fixture's folder holds, each a path in the folder and the folder it points to. Its
+ *  `node_modules` is the app's own, so a copy of dev.ts there resolves each package as dev.ts does in
+ *  place (0098), and never needs the root's packages through Node's walk up the parent folders. */
+export const fixtureLinks: ReadonlyArray<{ readonly link: string; readonly target: string }> = [
+  { link: "node_modules", target: `${APP}/node_modules` },
+];
+
 /** A copy of the counter in its own short folder, given back with the scope. Its `program.ts` is
  *  the one a law edits; it exports the counter as `program` too, as a selected module must. */
 export const fixture = Effect.gen(function* () {
@@ -54,10 +62,10 @@ export const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, "package.json"), '{"type":"module"}');
   const pkg = path.join(home, "counter");
   yield* fs.makeDirectory(path.join(pkg, "src"), { recursive: true });
-  yield* fs.makeDirectory(path.join(home, "node_modules"), { recursive: true });
 
-  for (const name of ["effect", "@effect", "@demlik", "@kampus", "@alchemy.run", "react"]) {
-    yield* fs.symlink(path.join(APP, "node_modules", name), path.join(home, "node_modules", name));
+  for (const { link, target } of fixtureLinks) {
+    yield* fs.makeDirectory(path.dirname(path.join(home, link)), { recursive: true });
+    yield* fs.symlink(target, path.join(home, link));
   }
 
   yield* fs.writeFileString(
@@ -148,6 +156,59 @@ export const nextAnswer = <A>(answers: Queue.Queue<A>, ms = 60_000, accept: (ans
     }
   }).pipe(Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.die("the watcher gave no answer") }));
 
+/** dev's stdout ended before it printed the line a law waits for. */
+export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()("DevExited", {
+  /** dev's exit code. */
+  code: Schema.Int,
+  /** The last lines dev wrote to stderr. */
+  stderr: Schema.String,
+}) {}
+
+/** dev still runs but printed no wanted line by the deadline. */
+export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()("DevSilent", {
+  /** The last lines dev wrote to stderr. */
+  stderr: Schema.String,
+}) {}
+
+/** The last 20 lines of what dev wrote to stderr, in order, without the final newline. */
+const tail = (text: string) =>
+  pipe(
+    text,
+    Str.split("\n"),
+    (lines) => (Arr.last(lines).pipe(Option.contains("")) ? Arr.dropRight(lines, 1) : lines),
+    Arr.takeRight(20),
+    Arr.join("\n"),
+  );
+
+/** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
+ *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
+ *  with dev's exit code, in place of a timeout that says nothing about why. Both failures name the
+ *  tail of dev's stderr. */
+export const heard =
+  (lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number>, stderr: Effect.Effect<string>, ms = 60_000) =>
+  (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
+    Effect.gen(function* () {
+      while (true) {
+        const line = yield* Queue.take(lines);
+
+        if (accept(line)) {
+          return line;
+        }
+      }
+    }).pipe(
+      Effect.catchTag("Done", () =>
+        Effect.gen(function* () {
+          const code = yield* exit;
+
+          return yield* DevExited.make({ code, stderr: tail(yield* stderr) });
+        }),
+      ),
+      Effect.timeoutOrElse({
+        duration: ms,
+        orElse: () => Effect.flatMap(stderr, (text) => DevSilent.make({ stderr: tail(text) })),
+      }),
+    );
+
 /** Runs dev.ts's real CLI and printer, with the fixture's build and watch configuration. */
 export const cli = Effect.fnUntraced(function* (
   copy: Effect.Success<typeof fixture>,
@@ -215,28 +276,25 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
     },
   );
 
-  const lines = yield* Queue.unbounded<string>();
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
   const stdout: Array<string> = [];
   const stderr: Array<string> = [];
   yield* Effect.forkScoped(
-    Stream.runForEach(Stream.splitLines(Stream.decodeText(child.stdout)), (line) =>
-      Effect.sync(() => stdout.push(line)).pipe(Effect.andThen(Queue.offer(lines, line))),
+    Stream.splitLines(Stream.decodeText(child.stdout)).pipe(
+      Stream.tap((line) => Effect.sync(() => stdout.push(line))),
+      Stream.orDie,
+      Stream.runIntoQueue(lines),
     ),
   );
   yield* Effect.forkScoped(
     Stream.runForEach(Stream.decodeText(child.stderr), (text) => Effect.sync(() => stderr.push(text))),
   );
 
-  const nextLine = (accept: (line: string) => boolean) =>
-    Effect.gen(function* () {
-      while (true) {
-        const line = yield* Queue.take(lines);
-
-        if (accept(line)) {
-          return line;
-        }
-      }
-    }).pipe(Effect.timeoutOrElse({ duration: "60 seconds", orElse: () => Effect.die("dev printed no reload answer") }));
+  const nextLine = heard(
+    lines,
+    child.exitCode.pipe(Effect.map(Number), Effect.orDie),
+    Effect.sync(() => Arr.join(stderr, "")),
+  );
 
   yield* nextLine((line) => pipe(line, Str.startsWith('{"ready":')));
 

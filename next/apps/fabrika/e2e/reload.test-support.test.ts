@@ -8,6 +8,7 @@ import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import {
+  Arbitrary,
   Array as Arr,
   Cause,
   Effect,
@@ -22,7 +23,6 @@ import {
   String as Str,
   pipe,
 } from "effect";
-import * as Arbitrary from "effect/Arbitrary";
 import { TestClock } from "effect/testing";
 import { parseSync } from "oxc-parser";
 
@@ -59,7 +59,7 @@ describe("the fixture's copy of dev.ts", () => {
       const specifiers = [
         ...Arr.map(module.staticImports, (entry) => entry.moduleRequest.value),
         ...Arr.flatMap(module.staticExports, (entry) =>
-          Arr.filterMap(entry.entries, (one) => Option.fromNullishOr(one.moduleRequest?.value)),
+          Arr.flatMap(entry.entries, (one) => (one.moduleRequest === null ? [] : [one.moduleRequest.value])),
         ),
       ];
       const packages = pipe(specifiers, Arr.filter(isBare), Arr.map(packageOf), Arr.dedupe);
