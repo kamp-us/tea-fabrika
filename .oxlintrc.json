@@ -134,10 +134,6 @@
     { "files": ["next/packages/libfabrika/src/Id.test.ts"], "rules": { "max-lines": ["error", 1163] } },
     { "files": ["next/packages/libfabrika/src/access/Access.test.ts"], "rules": { "max-lines": ["error", 1106] } },
     { "files": ["next/packages/libfabrika/src/client/Tezgah.laws.test.ts"], "rules": { "max-lines": ["error", 1669] } },
-    {
-      "files": ["next/packages/libfabrika/src/client/WindowMachine.laws.test.ts"],
-      "rules": { "max-lines": ["error", 5152] }
-    },
     { "files": ["next/packages/libfabrika/src/client/WindowMachine.ts"], "rules": { "max-lines": ["error", 2274] } },
     {
       "files": ["next/packages/libfabrika/src/client/WindowStart.laws.test.ts"],
