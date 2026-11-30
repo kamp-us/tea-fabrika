@@ -1,9 +1,12 @@
 // The worker's side of the suite root (`suite-root.test-support.ts`): a fixture reads its suite root from
 // what main Vitest provided, and a value that is not one fails loudly. A fixture that fell back to a
 // bare `/tmp` home would make a folder no sweep removes. R6 holds `SuiteRoot.spawn`'s order on a
-// stand-in spawner, which starts no process and sends no signal.
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+// stand-in spawner, which starts no process and sends no signal. W1 holds `SuiteRoot.watch`, the
+// listener the suite root hands Alchemy's lifecycle hook, on generated workerd events and a stand-in
+// for "is this pid running", so no pid it notes names a real process.
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import {
@@ -13,7 +16,9 @@ import {
   Effect,
   Exit,
   Fiber,
+  Match,
   Option,
+  Order,
   PlatformError,
   Schema,
   Scope,
@@ -21,6 +26,7 @@ import {
   Stream,
 } from "effect";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { GRACE } from "./suite-root.sweep.ts";
 import { SuiteRoot, SuiteRootMissing } from "./suite-root.test-support.ts";
 
@@ -221,6 +227,189 @@ it.effect.prop(
             `${kid.name}: stopped with the sweep's grace`,
           ).toBe(GRACE);
         }
+      }),
+    ),
+  { arbitrary: { seed: SEED, runs: runsFor({ fast: 50, full: 200 }) } },
+);
+
+/** How long a workerd lives once the scope closes, in ms of the test clock: it ends within the wait,
+ *  or never (null), so it outlives the release and must stay noted. */
+const Lifetime = Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: GRACE - 200 })));
+
+/** A whole number from `minimum` to `maximum`. */
+const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+
+/** One Worker's workerd generations and how each ends: it exits and Alchemy restarts it, or a new
+ *  start comes with no exit while it still runs (it ends only after the scope closes). The last
+ *  generation exits and Alchemy stops the Worker; or it is still running when the scope closes; or
+ *  it fails its start after it listened, so Alchemy closes it with no exit event and sends a stop
+ *  (Runtime.ts, `restart_failed`: a plugin's start fails after workerd's `onStart`). */
+const Worker = Schema.Struct({
+  earlier: Schema.Array(Schema.Struct({ ends: Schema.Literals(["exits", "replaced"]), lifetime: Lifetime })).check(
+    Schema.isMaxLength(3),
+  ),
+  last: Schema.Struct({ ends: Schema.Literals(["stopped", "open", "failed"]), lifetime: Lifetime }),
+});
+
+/** A start whose pid names no process: zero, negative, fractional or not a number, put at `at`. */
+const Bad = Schema.Struct({
+  at: between(0, 100),
+  worker: between(0, 1),
+  kind: Schema.Literals(["zero", "negative", "fraction", "nan"]),
+  n: between(1, 100_000),
+});
+
+const badPid = ({ kind, n }: typeof Bad.Type) =>
+  Match.value(kind).pipe(
+    Match.when("zero", () => 0),
+    Match.when("negative", () => -n),
+    Match.when("fraction", () => n + 0.5),
+    Match.orElse(() => Number.NaN),
+  );
+
+const Watched = Schema.Struct({
+  workers: Schema.Array(Worker).check(Schema.isMinLength(1), Schema.isMaxLength(2)),
+  // Which Worker's next event comes next, so two Workers' events interleave.
+  merge: Schema.Array(between(0, 1)).check(Schema.isMaxLength(30)),
+  bad: Schema.Array(Bad).check(Schema.isMaxLength(3)),
+  // Where the root's `pids` folder is removed, as after a sweep, if it is.
+  removeAt: Schema.NullOr(between(0, 100)),
+  // Above 4,000,000: past Linux's largest pid, so a stray note can name no real process.
+  base: between(4_000_001, 4_100_000),
+});
+
+/** One event as Alchemy sends it, and the pid whose process has ended just before it, if any. */
+type Step = { readonly event: RuntimeEvent; readonly ends?: number };
+
+const EXIT = { exitCode: null, signal: "SIGKILL", stderr: "" } as const;
+
+/** Each Worker's events in Alchemy's own order (Runtime.ts: a start; then an exit and a restart, or an
+ *  exit and a stop, or a new start), the pids' lifetimes, and the steps merged into one list. */
+const plan = (watched: typeof Watched.Type) => {
+  let next = watched.base;
+  const lives = new Map<number, number | null>();
+
+  const queues = Arr.map(watched.workers, (w, n) => {
+    const worker = `worker-${n}`;
+    const steps: Array<Step> = [];
+
+    for (const gen of [...w.earlier, w.last]) {
+      const pid = next++;
+      lives.set(pid, gen.lifetime);
+      steps.push({ event: { type: "start", worker, pid } });
+
+      if (gen.ends === "exits") {
+        steps.push({ event: { type: "exit", worker, exit: EXIT }, ends: pid });
+        steps.push({ event: { type: "restart", worker, exit: EXIT, delay: 250 } });
+      } else if (gen.ends === "stopped") {
+        steps.push({ event: { type: "exit", worker, exit: EXIT }, ends: pid });
+        steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "intensity" } });
+      } else if (gen.ends === "failed") {
+        steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "restart_failed" }, ends: pid });
+      }
+    }
+
+    return steps;
+  });
+
+  const steps: Array<Step> = [];
+
+  for (const pick of watched.merge) {
+    const open = Arr.filter(queues, (q) => q.length > 0);
+    const queue = open[pick % Math.max(open.length, 1)];
+    const step = queue?.shift();
+
+    if (step !== undefined) {
+      steps.push(step);
+    }
+  }
+
+  steps.push(...Arr.flatten(queues));
+
+  for (const bad of watched.bad) {
+    const worker = `worker-${bad.worker % watched.workers.length}`;
+    steps.splice(bad.at % (steps.length + 1), 0, { event: { type: "start", worker, pid: badPid(bad) } });
+  }
+
+  return { steps, lives, removeAt: watched.removeAt === null ? null : watched.removeAt % (steps.length + 1) };
+};
+
+it.effect.prop(
+  "W1: after every workerd event the root notes exactly the started pids not known gone; on release a pid is forgotten only once it ended, one still running stays noted; a pid that names no process is never noted; a failed note never throws",
+  { watched: Watched },
+  ({ watched }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // A sub-root of its own inside the provided one, so the real sweep never reads these fake pids.
+        const suite = yield* SuiteRoot.provided;
+        const path = yield* Effect.acquireRelease(suite.folder("w1."), (dir) =>
+          Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+        );
+        mkdirSync(join(path, "pids"));
+        const root = yield* SuiteRoot.from(path);
+        const { steps, lives, removeAt } = plan(watched);
+
+        const noted = () =>
+          existsSync(join(path, "pids")) ? Arr.sort(readdirSync(join(path, "pids")), Order.String) : [];
+
+        // The stand-in for "is this pid running": until the scope closes, a pid runs until its exit;
+        // once it closes, each pid left ends when its lifetime on the test clock has passed.
+        const gone = new Set<number>();
+        let closing: { elapsed: number } | null = null;
+
+        const running = (pid: number) => {
+          if (!lives.has(pid) || gone.has(pid)) {
+            return false;
+          }
+
+          const life = lives.get(pid) ?? null;
+
+          return closing === null || life === null || closing.elapsed < life;
+        };
+
+        const scope = yield* Scope.make();
+        const { listener, workerd } = yield* root.watch(running).pipe(Scope.provide(scope));
+        const heard: Array<number> = [];
+        let removed = false;
+
+        for (const [n, step] of steps.entries()) {
+          if (n === removeAt) {
+            rmSync(join(path, "pids"), { recursive: true, force: true });
+            removed = true;
+          }
+
+          if (step.ends !== undefined) {
+            gone.add(step.ends);
+            heard.splice(heard.indexOf(step.ends), 1);
+          }
+
+          const { event } = step;
+
+          if (event.type === "start" && Number.isSafeInteger(event.pid) && event.pid > 0) {
+            heard.push(event.pid);
+          }
+
+          expect(() => listener(event), `step ${n}: the listener never throws`).not.toThrow();
+          const label = `after step ${n} (${event.type} ${event.worker}${event.type === "start" ? ` ${event.pid}` : ""})`;
+          expect(noted(), `${label}: the notes`).toEqual(removed ? [] : Arr.sort(Arr.map(heard, String), Order.String));
+          expect(Arr.sort(workerd(), Order.Number), `${label}: workerd`).toEqual(Arr.sort(heard, Order.Number));
+        }
+
+        // Close the scope, and walk the test clock through the sweep's GRACE and past it.
+        closing = { elapsed: 0 };
+        const release = yield* Effect.forkChild(Scope.close(scope, Exit.void));
+        yield* Effect.yieldNow;
+
+        for (let at = 0; at <= GRACE + 500; at += 50) {
+          closing.elapsed = at;
+          yield* TestClock.adjust(50);
+        }
+
+        yield* Fiber.join(release);
+        const outlived = Arr.filter(heard, (pid) => (lives.get(pid) ?? null) === null);
+        expect(noted(), "after release: only the pids still running stay noted").toEqual(
+          removed ? [] : Arr.sort(Arr.map(outlived, String), Order.String),
+        );
       }),
     ),
   { arbitrary: { seed: SEED, runs: runsFor({ fast: 50, full: 200 }) } },
