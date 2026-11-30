@@ -430,9 +430,9 @@ it.effect.prop(
       ).toEqual([...SHAPE_CLASSES]);
 
       for (const shape of all) {
-        // Built fresh, under the other digest layer, each time: never the object a seed holds, so the comparison
-        // below looks inside (Finding 1 of the plan: `toEqual` passes two references to one object unread).
-        const fresh = yield* build(shape.history).pipe(Effect.provide(Digest.layerWebCrypto));
+        // Built fresh each time: never the object a seed holds, so the comparison below looks inside (Finding 1 of the
+        // plan: `toEqual` passes two references to one object unread).
+        const fresh = yield* build(shape.history).pipe(Effect.provide(NodeCrypto.layerDigest));
         const first = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         const second = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(fresh.store);
