@@ -108,8 +108,6 @@ const isFailed = Schema.is(Failed);
 
 const isSettings = Schema.is(Settings);
 
-const isRevision = Schema.is(Revision);
-
 const isRefusal = Schema.is(Refusal);
 
 /** The head of a stream with no entry. */
@@ -350,8 +348,10 @@ const handle = (
     read: (stream, after, options) => {
       guard("read");
 
-      if (!isRevision(after)) {
-        throw new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`);
+      const wrongAfter = Checks.badAfter(after);
+
+      if (Option.isSome(wrongAfter)) {
+        throw new Error(wrongAfter.value);
       }
 
       const told = Checks.readTypes(options);
@@ -668,10 +668,10 @@ export const make = (
   const take = Effect.fn("ledger.read")(function* (stream: string, after: Revision, options?: ReadOptions) {
     yield* Effect.annotateCurrentSpan({ ...Spans.readStart, [Spans.Attribute.after]: after });
 
-    if (!isRevision(after)) {
-      return yield* Effect.die(
-        new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`),
-      );
+    const wrongAfter = Checks.badAfter(after);
+
+    if (Option.isSome(wrongAfter)) {
+      return yield* Effect.die(new Error(wrongAfter.value));
     }
 
     // A stream no append would take holds nothing.
@@ -679,7 +679,7 @@ export const make = (
       yield* Effect.annotateCurrentSpan(Spans.Attribute.destination, stream);
     }
 
-    const told = Checks.readTypes(options);
+    const told = Checks.readTypesChecked(options);
 
     if (Result.isFailure(told)) {
       return yield* Effect.die(new Error(told.failure));
@@ -688,10 +688,6 @@ export const make = (
     const types = told.success;
 
     if (types !== undefined) {
-      if (!Checks.isNames(types)) {
-        return yield* Effect.die(new Error(`types must be a list of names: got ${Checks.shown(types)}`));
-      }
-
       yield* Effect.annotateCurrentSpan(Spans.Attribute.types, types);
 
       if (types.length === 0) {
@@ -760,10 +756,10 @@ export const make = (
   const wait = Effect.fn("ledger.wait")(function* (stream: string, after: Revision) {
     yield* Effect.annotateCurrentSpan({ ...Spans.waitStart, [Spans.Attribute.after]: after });
 
-    if (!isRevision(after)) {
-      return yield* Effect.die(
-        new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`),
-      );
+    const wrongAfter = Checks.badAfter(after);
+
+    if (Option.isSome(wrongAfter)) {
+      return yield* Effect.die(new Error(wrongAfter.value));
     }
 
     // A stream no append would take never grows, so its wait answers only to an interrupt.
@@ -796,8 +792,10 @@ export const make = (
   const list = Effect.fn("ledger.streams")(function* (prefix: string) {
     yield* Effect.annotateCurrentSpan(Spans.streamsStart);
 
-    if (!Predicate.isString(prefix)) {
-      return yield* Effect.die(new Error(`prefix must be text: got ${Checks.shown(prefix)}`));
+    const wrongPrefix = Checks.badPrefix(prefix);
+
+    if (Option.isSome(wrongPrefix)) {
+      return yield* Effect.die(new Error(wrongPrefix.value));
     }
 
     // A lone surrogate starts no name a stream can have, since an append refuses those: such a prefix lists nothing.

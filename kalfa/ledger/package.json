@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./memory": "./src/MemoryLedger.ts",
     "./sqlite": "./src/SqliteLedger.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json"
   },
@@ -21,13 +22,21 @@
     "fast-sha256": "1.3.0"
   },
   "peerDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@effect/vitest": "catalog:",
+    "alchemy": "catalog:",
     "better-sqlite3": "^13.2.0",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
+    "@alchemy.run/cloudflare": {
+      "optional": true
+    },
     "@effect/vitest": {
+      "optional": true
+    },
+    "alchemy": {
       "optional": true
     },
     "better-sqlite3": {
