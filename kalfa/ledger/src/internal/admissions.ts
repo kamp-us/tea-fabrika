@@ -21,7 +21,7 @@ export interface Rule {
 }
 
 /**
- * Reads each admission from the layer's context, in order. A tag given twice dies here, naming its key.
+ * Reads each admission from the layer's context, in order. A tag whose key is no text dies here, showing what it got, and a tag given twice, naming its key.
  *
  * @category constructors
  */
@@ -29,6 +29,13 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
   admissions: A,
 ): Effect.Effect<ReadonlyArray<Rule>, never, A[number]["Identifier"]> =>
   Effect.gen(function* () {
+    // A tag made past the types may carry a key that is no text: it would name no admission in a refusal or a defect.
+    const odd = admissions.find((tag) => !Predicate.isString(tag.key));
+
+    if (odd !== undefined) {
+      return yield* Effect.die(new Error(`an admission's key must be text: got ${Checks.shown(odd.key)}`));
+    }
+
     const twice = admissions.map((tag) => tag.key).find((key, at, all) => all.indexOf(key) !== at);
 
     if (twice !== undefined) {

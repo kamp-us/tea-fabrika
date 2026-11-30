@@ -407,21 +407,9 @@ const run = <A>(
   let marked: AdmissionRefused | Admissions.Broke | undefined = undefined;
   let opened: { readonly tx: Transaction; readonly close: () => void } | undefined = undefined;
 
-  // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect. Whatever else
-  // throws out of it breaks the transaction too, so a step that catches it keeps nothing.
+  // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect.
   const admitting: Keep = (state, checked) => {
-    const tried = Result.try(() => enter(rules, gate, state, checked, now, settings));
-
-    if (Result.isFailure(tried)) {
-      const defect = new Error("an append of the step broke while its admissions ran", { cause: tried.failure });
-
-      marked = new Admissions.Broke({ defect });
-      opened?.close();
-
-      throw defect;
-    }
-
-    const [entered, next] = tried.success;
+    const [entered, next] = enter(rules, gate, state, checked, now, settings);
 
     if (Result.isSuccess(entered)) {
       return [Result.succeed(entered.success), next];

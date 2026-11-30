@@ -245,9 +245,10 @@ const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
   `IdReused`. The transaction fails with that refusal and keeps nothing, also when the step catches it: every later call of the handle throws an `Error`, and
   the step's answer is dropped (the plan's doubt D3). An admission inside a step sees the step's earlier appends.
 - **A broken admission** is a defect of its package: one that throws (a thrown refusal too, since an admission refuses by its answer), answers no `Result` of
-  text (a `Promise`, an `Effect`, `undefined`, an object shaped as one, a reason that reads as text once and as something else after), appends to the
-  stream it admits, or calls the ledger it runs in, also when it catches what that call throws. The append dies
-  with a defect that names the admission, and keeps nothing; inside a step, the transaction dies, also when the step catches.
+  text (a `Promise`, an `Effect`, `undefined`, an object shaped as one), appends to the stream it admits, or calls the ledger it runs in, also when it
+  catches what that call throws. The append dies with a defect that names the admission, and keeps nothing; inside a step, the transaction dies, also when
+  the step catches. Each part of an answer is read once: a reason that is text when read and something else after is a refusal with that first text.
+- **A tag whose key is no text**, made past the types, dies when the layer is built, showing what it got, as a tag given twice does.
 - **No span of its own.** An admission and its appends make no span. A refused append's `ledger.append` span sets `error.type` `AdmissionRefused` and
   `kalfa.ledger.admission` to the key, ends failed, and has no answer, revision or position; a refused transaction's `ledger.transaction` span sets the same
   two. A broken one sets `error.type` `_OTHER`. The reason goes into no span and no log line: it is a package's text, and the refusal carries it to the caller.
