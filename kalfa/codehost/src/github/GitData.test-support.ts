@@ -1,4 +1,5 @@
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 import type * as Tree from "@kalfa/git/Tree";
 // A fake of GitHub's Git Data API for the host commit laws of `@kalfa/codehost/github`: blobs, folders, commits and refs held per
 // repository in a cell, answered in GitHub's own JSON through `@kalfa/github/test`, so the client's real decoding runs. It is the
@@ -350,9 +351,6 @@ const paged = (route: GitHub.RouteName, request: GitHub.Request, items: Readonly
   );
 };
 
-/** Two refs git cannot hold at once: one is a folder of the other. */
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 export const Body = Schema.Record(Schema.String, Schema.Unknown);
 
 const bodyOf = (request: GitHub.Request): Readonly<Record<string, unknown>> =>
@@ -366,6 +364,10 @@ type Response = readonly [GitHubTest.Answer, GitData];
 /** The lease read's answer under a `HostUnreadable` trouble: a 200 whose body is no JSON. Under any other, none. */
 const unreadable = (now: GitData, route: GitHub.RouteName): GitHubTest.Answer | undefined =>
   Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable" ? raw(route, 200, "{ not json") : undefined;
+
+/** The names the fake holds, read as ref names; one git refuses is skipped, since git could not hold it. */
+const refNames = (repo: FakeRepo): ReadonlyArray<Ref.RefName> =>
+  [...repo.refs.keys()].flatMap((each) => Option.toArray(Schema.decodeUnknownOption(Ref.RefName)(each)));
 
 /** A ref write, done or refused, before trouble is read. */
 const refWrite = (now: GitData, repository: string, request: GitHub.Request, route: GitHub.RouteName): Response => {
@@ -392,14 +394,15 @@ const refWrite = (now: GitData, repository: string, request: GitHub.Request, rou
     return [json(route, 200, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];
   }
 
-  const name = typeof body["ref"] === "string" ? body["ref"] : "";
+  const text = typeof body["ref"] === "string" ? body["ref"] : "";
+  const name = Option.getOrUndefined(Schema.decodeUnknownOption(Ref.RefName)(text));
 
-  if (repo.refs.has(name)) {
+  if (name !== undefined && repo.refs.has(name)) {
     return [unprocessable(route, "Reference already exists"), now];
   }
 
-  if (!name.startsWith("refs/heads/") || [...repo.refs.keys()].some((each) => isBeside(each, name))) {
-    return [unprocessable(route, `Reference cannot be created: ${name}`), now];
+  if (name === undefined || !name.startsWith("refs/heads/") || Option.isSome(Ref.inTheWay(name, refNames(repo)))) {
+    return [unprocessable(route, `Reference cannot be created: ${text}`), now];
   }
 
   return [json(route, 201, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];

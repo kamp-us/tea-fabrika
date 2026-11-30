@@ -56,8 +56,9 @@ export interface Output {
 export type Run = (args: ReadonlyArray<string>, input?: Uint8Array) => Effect.Effect<Output, Repository.GitUnavailable>;
 
 /**
- * A command whose stdout is read only until it holds `entries` entries of `diff-tree -z`, and then it is let go: the answer is
- * then the files limit and no more of the list is read. A list that holds no more entries than that is read whole.
+ * A command whose stdout is read only until it holds one entry more than `entries` entries of `diff-tree -z`, and then it
+ * is let go: the answer is then the files limit and no more of the list is read. A list that holds no more than `entries`
+ * entries is read whole.
  *
  * @internal
  */

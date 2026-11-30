@@ -1,8 +1,6 @@
-// B3 and M1 to M4, and the eight suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, K1 to K4
-// and X4, L1 and L2 by `LedgerTest.suite`, G1, T2 to T7, T10, T12 and L4 by `LedgerTest.transactions`, S1 to S6, T8, T9, X1, X2 and L3 by `LedgerTest.spans`, W1 to W5 by `LedgerTest.waits`,
-// N1 to N5 by `LedgerTest.streams`, the stamp laws by `LedgerTest.stamps`, R3 to R11 by `LedgerTest.admissions`, and R12 and R13 by `LedgerTest.admissionSpans`),
-// refuses a bad setting when it is built, holds its default limit exactly, reads the clock the test sets, and starts empty at each build. All of it runs in memory
-// on every pull request.
+// B3 and M1 to M4, and the eight suites of `LedgerTest.ts` run on the memory ledger: it passes every shared law of a Ledger (each suite's file in
+// `laws/` names the laws it runs), refuses a bad setting when it is built, holds its default limit exactly, reads the clock the test sets, and starts empty at
+// each build. All of it runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";

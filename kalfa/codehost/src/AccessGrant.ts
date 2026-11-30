@@ -13,7 +13,9 @@
  *
  * The host's answer is then checked in a fixed order, the same on every host: it opens exactly the asked repository, every asked action, no action
  * outside what the host gives unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and
- * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it.
+ * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it. An
+ * answer the check refuses, or that an interrupt keeps from the caller, is revoked at once with the revoke it carries, since nobody holds its
+ * secret; a grant it gives is not.
  */
 import { Context, DateTime, type Duration, Effect, Option, type Redacted, Schema } from "effect";
 import {
@@ -178,8 +180,8 @@ export class AccessGrant {
 }
 
 /**
- * What an adapter answers: the account the grant acts as, the repositories and the actions the host really opened, the host's own expiry, and the
- * secret. `"all"` is the host's word for every repository it can reach.
+ * What an adapter answers: the account the grant acts as, the repositories and the actions the host really opened, the host's own expiry, the
+ * secret, and how to end that secret at the host. `"all"` is the host's word for every repository it can reach.
  *
  * @category models
  */
@@ -189,14 +191,24 @@ export interface Answer {
   readonly actions: ReadonlyArray<Action>;
   readonly expires: DateTime.Utc;
   readonly secret: Redacted.Redacted<string>;
+  /**
+   * Ends this answer's secret at the host. The core runs it once when it refuses the answer, or an interrupt keeps it from the caller, and
+   * never on a grant. A host that cannot end a secret early answers `Effect.void`.
+   */
+  readonly revoke: Effect.Effect<void, HostUnavailable | HostRefused | HostUnreadable>;
 }
 
 /**
- * What an adapter fills: one function, which asks the host and answers what it really gave.
+ * What an adapter fills: one function, which asks the host and answers what it really gave. The core runs it with interrupts held, so an
+ * answer always reaches the check or its revoke. `restore` lets them back in: wrap with it only a part that holds no secret the answer will
+ * carry yet, or one under the adapter's own revoke. A `give` that never calls it cannot be interrupted.
  *
  * @category models
  */
-export type Give = (asked: Asked) => Effect.Effect<Answer, HostUnavailable | HostRefused | HostUnreadable>;
+export type Give = (
+  asked: Asked,
+  restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+) => Effect.Effect<Answer, HostUnavailable | HostRefused | HostUnreadable>;
 
 /**
  * What a host gives for an ask: the asked actions and every one it cannot give apart from them, in the order of `ACTIONS`. Pure and known before the
@@ -301,6 +313,17 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   return new AccessGrant({ given, secret: answer.secret });
 });
 
+// A refused answer's revoke, run once. How it ended goes on the span and never changes the refusal: the secret also runs out on its own.
+const revoked = (revoke: Answer["revoke"]) =>
+  Effect.matchEffect(revoke, {
+    onSuccess: () => Effect.annotateCurrentSpan({ "kalfa.codehost.grant.revoked": true }),
+    onFailure: (error) =>
+      Effect.annotateCurrentSpan({
+        "kalfa.codehost.grant.revoked": false,
+        "kalfa.codehost.grant.revoke.error": error._tag,
+      }),
+  });
+
 /** What a host gives for an ask, if it is a host's: every asked action, each once, in the order of `ACTIONS`. */
 const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
   Schema.is(Actions)(gives) && asked.every((action) => gives.includes(action));
@@ -313,8 +336,12 @@ const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
  *
  * `gives` must hold every asked action, each once, in the order of `ACTIONS`, and give no request: one that does not is a fault in the adapter, and
  * the grant dies before the proof is read. The proof must be for the ask's object and allow every action the host gives, else the grant dies and
- * the host is never asked. The span holds the repository, the asked actions and what the host gives; on success the opened actions, `expires` as ISO
- * text and whether the grant opens an action outside what the host gives; on a refusal its reason. No span holds the secret or the account.
+ * the host is never asked. Once the proof passes, the span holds the repository, the asked actions and what the host gives; a grant that dies before
+ * that leaves them off. On success the span holds the opened actions, `expires` as ISO text and whether the grant opens an action outside what the
+ * host gives; on a refusal its reason. No span holds the secret or the account.
+ * A refused answer is revoked before the refusal returns, and the span says whether that worked (`kalfa.codehost.grant.revoked`) and, when not, the
+ * revoke's error (`kalfa.codehost.grant.revoke.error`); the refusal is the same either way. An interrupt waits while the host answers, except
+ * where `give` restores, and an answer it keeps from the caller is revoked the same way.
  *
  * @category constructors
  */
@@ -335,8 +362,6 @@ export const make = (
         );
       }
 
-      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
-
       const proof = yield* readProof(ask);
 
       if (proof.object !== ask.object) {
@@ -351,11 +376,23 @@ export const make = (
         );
       }
 
+      // Only once the proof passes: before it, the ask is a claim no check has read.
+      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
+
       // Before the host is asked, so a slow answer never makes a grant last longer.
       const asked = yield* DateTime.now;
-      const answer = yield* host.give(new Asked({ repository: ask.repository, actions: ask.actions }));
 
-      return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider });
+      // Interrupts wait while the host answers, so no answer is dropped before its revoke is in place.
+      return yield* Effect.uninterruptibleMask((restore) =>
+        host.give(new Asked({ repository: ask.repository, actions: ask.actions }), restore).pipe(
+          Effect.flatMap((answer) =>
+            restore(check(ask, answer, { gives, asked, lasts, wider: settings.wider })).pipe(
+              // In place before interrupts are let back in. On a refusal or an interrupt, never on a grant: nobody holds the secret.
+              Effect.onError(() => revoked(answer.revoke)),
+            ),
+          ),
+        ),
+      );
     }),
   };
 };

@@ -145,8 +145,9 @@ still changing is not missed.
 _Avoid_: window, grace, buffer
 
 **Host build**:
-What the host says about one build now: running, ended with each job's verdict, or canceled.
-_Avoid_: run, workflow run, host status
+What the host says about one build now: running, ended with each job's verdict, or canceled. A running build carries
+the time it started, which does not move while it runs.
+_Avoid_: run, workflow run, host status; last seen, updated time (for a running build's time)
 
 **Job verdict**:
 Whether one job passed or failed. Only the jobs that count decide the build's verdict.

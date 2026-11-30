@@ -1,6 +1,7 @@
 /**
- * The root entry point of `@kalfa/identity`: a project's keys, humans, invites and agents, each change signed over exact bytes, the pure value that applies
- * them, sign-in and the sender it finds, and the Membership service that keeps the changes, each with the time it was kept, in a membership log.
+ * The root entry point of `@kalfa/identity`: a project's keys, humans, invites, agents and links to accounts on other sites, each change signed over exact
+ * bytes, the pure value that applies them, sign-in and the sender it finds, the Membership service that keeps the changes, each with the time it was kept,
+ * in a membership log, and the Accounts port that authorizes our app on another site and answers the account.
  *
  * **Details**
  *
@@ -8,8 +9,29 @@
  * an invite is accepted at comes with it. `Signed.make`, `Signed.accept` and `SignIn.prove` are Effects whose error and needs are the signers'. `Sheet.make`
  * is the one call that draws random bytes: a human's recovery sheet, its words and its key.
  * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
- * every log passes.
+ * every log passes. `Accounts` is a port an adapter per site fills; `/memory` gives a memory site, and `/test` the laws every adapter passes.
  */
+
+export {
+  /**
+   * The port that authorizes our app on one site and answers the account: an adapter per site fills it, through `Accounts.make`.
+   *
+   * @category services
+   */
+  Accounts,
+  /**
+   * What an authorize gives: the code and address the person is shown, then the account. No value holds a token.
+   *
+   * @category models
+   */
+  Authorizing,
+  /**
+   * An account on another site: the site and the site's own number for it.
+   *
+   * @category models
+   */
+  OutsideAccount,
+} from "./Accounts.ts";
 
 /**
  * The changes to a project, and the one text each has.
@@ -19,6 +41,12 @@
 export * as Change from "./Change.ts";
 
 export {
+  /**
+   * The site could not answer an authorize: unreachable, or rate limited. A retry may help.
+   *
+   * @category failures
+   */
+  AccountsUnavailable,
   /**
    * A change a project does not take, and why.
    *
@@ -31,6 +59,12 @@ export {
    * @category failures
    */
   IdentityUnavailable,
+  /**
+   * An authorize that gave no account: the person said no, or the code ran out. Final: run it again.
+   *
+   * @category refusals
+   */
+  NotAuthorized,
   /**
    * A sign-in refused: one answer for every reason, so it never tells who is in.
    *
@@ -52,6 +86,12 @@ export {
 } from "./Errors.ts";
 
 export {
+  /**
+   * A site's own number for an account: a whole number from 1 to 2^53 - 1, never a login name.
+   *
+   * @category models
+   */
+  AccountId,
   /**
    * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id. It is never used again.
    *
@@ -88,6 +128,12 @@ export {
    * @category models
    */
   Revision,
+  /**
+   * A site's short name, such as `github`: a lowercase letter, then up to 31 lowercase letters, digits and `-`.
+   *
+   * @category models
+   */
+  Site,
 } from "./Ids.ts";
 
 export {
@@ -125,6 +171,12 @@ export type {
    * @category models
    */
   Key,
+  /**
+   * A human's link to an account on another site, and the key of kind human that signed it. It is here while that key is in.
+   *
+   * @category models
+   */
+  Link,
 } from "./Key.ts";
 
 /**

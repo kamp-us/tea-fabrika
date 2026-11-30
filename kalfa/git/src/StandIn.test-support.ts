@@ -189,11 +189,12 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
         const stuck = reply === "hang" || reply === "hang, ignores the first signal";
 
-        // A chunk of bytes is given as it is, so a law can cut the text in the middle of a character; a chunk of text is its UTF-8.
+        // A chunk of bytes is given as it is, so a law can cut the text in the middle of a character; a chunk of text is its UTF-8. Each chunk
+        // comes in its own read, as a pipe hands its reader each write.
         const chunks = (text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined) =>
           text instanceof Uint8Array
             ? Stream.make(text)
-            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""])).pipe(
+            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), { chunkSize: 1 }).pipe(
                 Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)),
               );
 

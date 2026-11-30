@@ -1,4 +1,5 @@
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 /**
  * GitHub's words: the operations Code hosting declares on GitHub's REST API, with only the fields it reads. Not exported by the
  * package: no route and no Schema of GitHub's leaves the `/github` entry point.
@@ -102,6 +103,13 @@ export const RepoInstallation = GitHub.route("GET /repos/{owner}/{repo}/installa
  */
 export const User = GitHub.route("GET /users/{username}", { success: Account });
 
+/**
+ * Ends the installation token it is sent with, before it expires. GitHub answers 204 with no body.
+ *
+ * @category routes
+ */
+export const RevokeToken = GitHub.route("DELETE /installation/token");
+
 // ---------------------------------------------------------------------------------------------------------
 // Git Data: the objects and refs of one repository, for a host commit
 // ---------------------------------------------------------------------------------------------------------
@@ -197,7 +205,7 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
  * @category routes
  */
 export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
-  success: Schema.Array(Schema.Struct({ ref: Schema.String })),
+  success: Schema.Array(Schema.Struct({ ref: Ref.RefName })),
 });
 
 /**

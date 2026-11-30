@@ -1,14 +1,32 @@
 // The values and generators the access grant laws of `@kalfa/codehost/github` share: the test's own copy of what each action needs of
 // GitHub (written again here, not imported, so a wrong row in the product turns a law red), a fake GitHub over a cell that answers the
-// installation, token and user routes in GitHub's own JSON (the subject the shared grant suite runs on), the token answers (k1) to (k11),
-// the client failures (f1) to (f9) at each of the three steps, and grants made over a stand-in `give` for the `granted` laws.
+// installation, token, user and revoke routes in GitHub's own JSON (the subject the shared grant suite runs on), the token answers (k1) to
+// (k11), the client failures (f1) to (f9) at each step, and grants made over a stand-in `give` for the `granted` laws.
 //
 // The fake answers by GitHub's route text and reads what each request carried, so a layer that sends another route, another
 // login or another body is seen.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Context, DateTime, Duration, Effect, Hash, Layer, Option, Random, Redacted, Ref, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Hash,
+  Layer,
+  Option,
+  Predicate,
+  Random,
+  Redacted,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { granted, grantSettings, type GrantWorld, proven, type StandInProof } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
+import { traced } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
 import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
@@ -101,6 +119,8 @@ export const TOKEN_ROUTE = "POST /app/installations/{installation_id}/access_tok
 
 export const USER_ROUTE = "GET /users/{username}";
 
+export const REVOKE_ROUTE = "DELETE /installation/token";
+
 /** The App's slug, which names its own user. */
 export const SLUG = "a-test-app";
 
@@ -122,11 +142,15 @@ interface Faked {
   readonly seed: CodeHostTest.GrantSeed;
   readonly trouble: Option.Option<CodeHostTest.GrantTrouble>;
   readonly handed: ReadonlyArray<Redacted.Redacted<string>>;
+  /** Every token GitHub was asked to end with itself, and ended, in order. */
+  readonly revoked: ReadonlyArray<Redacted.Redacted<string>>;
   readonly sent: ReadonlyArray<GitHub.Request>;
   /** How a case changes the token answer. */
   readonly token: (written: TokenJson) => unknown;
   /** The route that fails, and how. */
   readonly broken: Option.Option<readonly [route: string, how: Broken]>;
+  /** The route whose reply is slow, and by how much: the fake updates its cell, then waits, then replies. */
+  readonly slow: Option.Option<readonly [route: string, wait: Duration.Duration]>;
 }
 
 /** The cell the fake answers from, and its controls. */
@@ -146,6 +170,17 @@ const reply = (status: number, value: unknown): GitHub.Reply => ({
 const BAD_CREDENTIALS = reply(401, { message: "Bad credentials" });
 
 const NOT_FOUND = reply(404, { message: "Not Found" });
+
+/** GitHub's 204: no body. */
+const NO_CONTENT: GitHub.Reply = { status: 204, headers: {}, body: "" };
+
+/** The token a request was sent with, when it is one GitHub handed out and has not ended. */
+const liveToken = (now: Faked, request: GitHub.Request): Option.Option<string> => {
+  const token = request.auth._tag === "Token" ? Redacted.value(request.auth.token) : undefined;
+  const has = (list: ReadonlyArray<Redacted.Redacted<string>>) => list.some((each) => Redacted.value(each) === token);
+
+  return token !== undefined && has(now.handed) && !has(now.revoked) ? Option.some(token) : Option.none();
+};
 
 /** A new token, its own each time: two random whole numbers in base 36. */
 const newToken: Effect.Effect<string> = Effect.map(
@@ -227,15 +262,20 @@ const answer = (
       return [reply(201, now.token(written)), { ...now, handed: [...now.handed, Redacted.make(token)] }];
     }
     case USER_ROUTE: {
-      const handed = request.auth._tag === "Token" ? Redacted.value(request.auth.token) : undefined;
-
-      if (handed === undefined || !now.handed.some((each) => Redacted.value(each) === handed)) {
+      if (Option.isNone(liveToken(now, request))) {
         return [BAD_CREDENTIALS, now];
       }
 
       return request.params["username"] === `${SLUG}[bot]`
         ? [reply(200, { id: now.seed.account.id, login: now.seed.account.name, type: "Bot" }), now]
         : [NOT_FOUND, now];
+    }
+    // GitHub ends the token the request is sent with: one it does not take is a 401, as on any route.
+    case REVOKE_ROUTE: {
+      return Option.match(liveToken(now, request), {
+        onNone: () => [BAD_CREDENTIALS, now] as const,
+        onSome: (token) => [NO_CONTENT, { ...now, revoked: [...now.revoked, Redacted.make(token)] }] as const,
+      });
     }
     default:
       return [reply(500, { message: `the fake does not answer ${request.route}` }), now];
@@ -274,7 +314,14 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
                 : yield* Effect.fail(how.error);
             }
 
-            return yield* asGitHub(request, yield* Ref.modify(cell, (held) => answer(held, request, at, token)));
+            const replied = yield* Ref.modify(cell, (held) => answer(held, request, at, token));
+            const slow = Option.filter(now.slow, ([route]) => route === request.route);
+
+            if (Option.isSome(slow)) {
+              yield* Effect.sleep(slow.value[1]);
+            }
+
+            return yield* asGitHub(request, replied);
           }),
         poll: POLL,
       }),
@@ -282,10 +329,10 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
   ),
 );
 
-/** A new cell of this seed: no trouble, nothing handed out, nothing sent, the token answer as written, and no route broken. */
+/** A new cell of this seed: no trouble, nothing handed out or revoked, nothing sent, the token answer as written, no route broken or slow. */
 const cellOf = (
   seed: CodeHostTest.GrantSeed,
-  how: Partial<Pick<Faked, "token" | "broken">> = {},
+  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
 ): Layer.Layer<Granting> =>
   Layer.effect(
     Granting,
@@ -293,9 +340,11 @@ const cellOf = (
       seed,
       trouble: Option.none(),
       handed: [],
+      revoked: [],
       sent: [],
       token: (written) => written,
       broken: Option.none(),
+      slow: Option.none(),
       ...how,
     }),
   );
@@ -304,19 +353,130 @@ const cellOf = (
 export const grantsOn = (
   seed: CodeHostTest.GrantSeed,
   settings: Settings.GrantValues,
-  how: Partial<Pick<Faked, "token" | "broken">> = {},
+  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
 ): Layer.Layer<AccessGrant.AccessGrants | Granting> =>
   CodeHostGitHub.grants(settings).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
 
 /** What the fake holds now. */
-export const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
+const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
 
 /** The shared grant suite's subject: `grants` over the fake GitHub of a seed. */
 export const grantSubject: CodeHostTest.GrantSubject<Granting> = {
   host: (seed, settings) => grantsOn(seed, settings),
   fail: (trouble) => Granting.use((cell) => Ref.update(cell, (now) => ({ ...now, trouble }))),
   secrets: Effect.map(held, (now) => now.handed),
+  revoked: Effect.map(held, (now) => now.revoked),
 };
+
+// ---------------------------------------------------------------------------------------------------------
+// A grant over the fake, and how a law reads what came of it
+// ---------------------------------------------------------------------------------------------------------
+
+/** A seed of a world: installed on the asked repository, as the world's account, opening what is asked, for twice its `lasts`, with these changes. */
+const seedOf = (world: GrantWorld, how: Partial<CodeHostTest.GrantSeed> = {}): CodeHostTest.GrantSeed => ({
+  installed: [world.repository],
+  account: { id: world.account.id, name: world.account.name },
+  opens: Option.none(),
+  lasts: Duration.times(world.lasts, 2),
+  ...how,
+});
+
+/**
+ * A grant over the fake of this world, with this seed change, token answer and broken route, on the test clock at the world's start: its
+ * answer, what the fake holds after it, and the spans it ended.
+ */
+export const grantWith = (
+  world: GrantWorld,
+  ask: AccessGrant.Ask<StandInProof>,
+  wider: boolean,
+  how: {
+    readonly seed?: Partial<CodeHostTest.GrantSeed>;
+    readonly token?: (written: TokenJson) => unknown;
+    readonly broken?: readonly [string, Broken];
+  } = {},
+) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(world.start));
+    const { answer, spans } = yield* traced(granted(ask));
+    const now = yield* held;
+
+    return { answer, now, spans };
+  }).pipe(
+    Effect.provide(
+      grantsOn(seedOf(world, how.seed), grantSettings(world, wider), {
+        ...(how.token === undefined ? {} : { token: how.token }),
+        ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
+      }),
+    ),
+  );
+
+/**
+ * A grant over the fake of this world, with this seed change and one route slow by `wait`, on its own fiber, interrupted at half of `wait`, on the test clock at the
+ * world's start: its exit, how long after its start it ended, and what the fake holds after it.
+ */
+export const grantInterrupted = (
+  world: GrantWorld,
+  ask: AccessGrant.Ask<StandInProof>,
+  wider: boolean,
+  slow: readonly [route: string, wait: Duration.Duration],
+  seed: Partial<CodeHostTest.GrantSeed> = {},
+) =>
+  Effect.gen(function* () {
+    const start = DateTime.toEpochMillis(world.start);
+    let ended: number | undefined;
+
+    yield* TestClock.setTime(start);
+    const fiber = yield* Effect.forkChild(
+      AccessGrant.AccessGrants.use((grants) =>
+        grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions))),
+      ).pipe(
+        Effect.onExit(() =>
+          Effect.map(DateTime.now, (now) => {
+            ended = DateTime.toEpochMillis(now) - start;
+          }),
+        ),
+      ),
+    );
+
+    yield* TestClock.adjust(Duration.divideUnsafe(slow[1], 2));
+    // Forked: an interrupt the grant holds must not hold the test's clock with it.
+    yield* Effect.forkChild(Fiber.interrupt(fiber));
+    yield* TestClock.adjust(Duration.times(slow[1], 2));
+    const exit = yield* Fiber.await(fiber);
+
+    return { exit, ended, now: yield* held };
+  }).pipe(Effect.provide(grantsOn(seedOf(world, seed), grantSettings(world, wider), { slow: Option.some(slow) })));
+
+/** What a grant's answer was, in one line: a grant of its actions, a refusal with its reason, or a failure's tag. */
+export const seen = (answer: Result.Result<AccessGrant.AccessGrant, { readonly _tag: string }>) =>
+  Result.isSuccess(answer)
+    ? `a grant of [${answer.success.given.actions.join(", ")}]`
+    : (Predicate.isTagged(answer.failure, "GrantRefused") || Predicate.isTagged(answer.failure, "HostRefused")) &&
+        Predicate.hasProperty(answer.failure, "reason")
+      ? `${answer.failure._tag} ${String(answer.failure.reason)}`
+      : answer.failure._tag;
+
+/** A token answer with these keys left out. */
+export const without = (written: TokenJson, keys: ReadonlyArray<string>) =>
+  Object.fromEntries(Object.entries(written).filter(([key]) => !keys.includes(key)));
+
+/** The permissions of a token answer as written: a record of texts. */
+export const permissionsOf = (written: TokenJson): Readonly<Record<string, string>> =>
+  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(written.permissions);
+
+/** The client failure an error holds as its hidden cause. */
+export const causeOf = (error: unknown): unknown =>
+  Predicate.hasProperty(error, "cause") && Redacted.isRedacted(error.cause) ? Redacted.value(error.cause) : undefined;
+
+/** The reason of a client failure, or `RateLimited`. */
+export const reasonOf = (failure: unknown): string | undefined =>
+  Predicate.isTagged(failure, "RateLimited")
+    ? "RateLimited"
+    : Predicate.isTagged(failure, "GitHubError") &&
+        Predicate.hasProperty(failure, "reason") &&
+        Predicate.hasProperty(failure.reason, "_tag")
+      ? String(failure.reason._tag)
+      : undefined;
 
 // ---------------------------------------------------------------------------------------------------------
 // (f1) to (f9): the client failures at each step
@@ -439,6 +599,7 @@ export const grantOf = (
           actions,
           expires,
           secret: Redacted.make(GRANT_SECRET),
+          revoke: Effect.void,
         }),
       gives: AccessGrant.exactly,
     },
