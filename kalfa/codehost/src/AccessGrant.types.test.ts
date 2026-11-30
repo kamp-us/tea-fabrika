@@ -47,20 +47,42 @@ type KeyHere<V, Path extends string> =
           : never
     : never;
 
-/** A type nothing real has: a return that fits a key of it is `any`, `never` or a key with a `never` or `any` service, so it is no reader. */
-declare const nothing: unique symbol;
+/**
+ * The returns of `V`'s last four call signatures, each apart. `infer` pairs signatures from the end, so fewer than four repeat the first. A union
+ * would fold a reader's key into a sibling's `any`, so they stay a tuple.
+ */
+type Returns<V> = V extends {
+  (...args: infer _A1): infer R1;
+  (...args: infer _A2): infer R2;
+  (...args: infer _A3): infer R3;
+  (...args: infer _A4): infer R4;
+}
+  ? [R1, R2, R3, R4]
+  : [];
 
 /**
- * `Path()` when some call signature of `V` returns a key whose service is a proof. Read by assignability, which tries every signature: `infer`
- * reads only the last one, so a reader in an earlier overload would hide. Known gap: a value with a reader signature beside one that returns
- * `any`, `never` or a `never`-service key fits the `nothing` check too and is skipped. `ProofReaders` catches that at the top level; below it, it
- * is https://github.com/kamp-us/tea-fabrika/issues/2986.
+ * `Path()` when some call signature of `V` returns a key whose service is a proof. Each signature is read on its own, so a sibling that returns
+ * `any`, `never` or a `never`-service key hides nothing. Slot 4, the last signature, is also read by the walk's own function branch in `PathsBelow`.
+ * Known gap: only the last four signatures, and only their direct return.
  */
-type ReaderHere<V, Path extends string> = V extends (...args: never) => Context.Key<unknown, AccessGrant.Proof>
-  ? V extends (...args: never) => Context.Key<unknown, typeof nothing>
-    ? never
-    : `${Path}()`
+type ReaderHere<V, Path extends string> = V extends (...args: never) => unknown
+  ? Returns<V> extends [infer R1, infer R2, infer R3, infer R4]
+    ? KeyHere<R1, `${Path}()`> | KeyHere<R2, `${Path}()`> | KeyHere<R3, `${Path}()`> | KeyHere<R4, `${Path}()`>
+    : never
   : never;
+
+/**
+ * `V`'s last four call signatures, each apart, as plain functions. A generic signature's type parameters read as `unknown`, so this loses what
+ * the whole-value check sees through a generic return, such as a run's bare value.
+ */
+type Signatures<V> = V extends {
+  (...args: infer A1): infer R1;
+  (...args: infer A2): infer R2;
+  (...args: infer A3): infer R3;
+  (...args: infer A4): infer R4;
+}
+  ? [(...args: A1) => R1, (...args: A2) => R2, (...args: A3) => R3, (...args: A4) => R4]
+  : [];
 
 /** The probe's own need: a type no real key has, so whatever drops it from a program's needs would drop any key's. */
 declare const filled: unique symbol;
@@ -142,6 +164,18 @@ type FillHere<V, Path extends string> =
         : `${Path}(ask) fills`
     : never;
 
+/**
+ * `FillHere` on each signature apart, so a sibling that fits `Ignores` or fills with no ask hides nothing. Beside the whole-value `FillHere`, not
+ * in its place. Only when the whole value, handed an ask and a program, gives back what may count with any run value: some signature must, so the
+ * rest of Effect's tree skips the split. Known gap: only the last four signatures, and a bare-value run overloaded beside such a sibling.
+ */
+type FillsHere<V, Path extends string> =
+  Calls<V, Handed, GivesWithin<unknown>> extends true
+    ? Signatures<V> extends [infer S1, infer S2, infer S3, infer S4]
+      ? FillHere<S1, Path> | FillHere<S2, Path> | FillHere<S3, Path> | FillHere<S4, Path>
+      : never
+    : never;
+
 /** True when some parameter of `V` is an ask, read with its `I` as `unknown`, and none is `any`. */
 type TakesAsk<V> = V extends (...args: infer P) => any
   ? IsAny<P[number]> extends true
@@ -177,6 +211,7 @@ type PathsBelow<V, Path extends string, D, Took extends boolean> =
         | KeyHere<V, Path>
         | ReaderHere<V, Path>
         | FillHere<V, Path>
+        | FillsHere<V, Path>
         | (Took extends true ? HeldHere<V, Path> : never)
         | ([D] extends [0]
             ? never
@@ -250,6 +285,21 @@ interface Fixtures {
   readonly ov: Overloaded;
   readonly n: { readonly deep: Overloaded };
   readonly k: { readonly 0: Reader };
+  // A reader overloaded beside a junk signature, one step down: each signature's return is read on its own.
+  readonly oa: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any } };
+  readonly on: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): never } };
+  readonly ok: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): Context.Key<string, never> } };
+  readonly ol: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof> } };
+  readonly os: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (ask: Ask<unknown>): any } };
+  // The reader in the middle of three: TS fills slots 1 to 3 from the first signature onward, so this one sits in slot 3.
+  readonly om: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any } };
+  // The reader first, then second, of four signatures: slots 1 and 2.
+  readonly p1: {
+    readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any; (y: number): any; (z: boolean): any };
+  };
+  readonly p2: {
+    readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any; (z: boolean): any };
+  };
 }
 
 /**
@@ -321,6 +371,12 @@ interface FillFixtures {
     ask: Ask<I>,
     proof: Proof,
   ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I> | AccessGrant.AccessGrants>;
+  // A fill overloaded beside a junk signature, one step down: each signature is also read on its own.
+  readonly oa: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): any } };
+  readonly on: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): never } };
+  readonly oi: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): () => Promise<void> } };
+  readonly op: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (proof: Proof): Pipe<unknown> } };
+  readonly ol: { readonly deep: { (ask: Ask<unknown>): any; <I>(ask: Ask<I>, proof: Proof): Pipe<I> } };
 }
 
 /** A runtime built with the ask's key: found through Effect's own member names, which are not pinned, so an Effect upgrade cannot turn it red. */
@@ -365,17 +421,19 @@ interface FillLookAlikes {
 // file; drop or rename any export. Each of these turns the module's walk red with its path: hang the reader as a static on `AccessGrant`, `Given`,
 // `Asked` or `AccessGrants`, as a static getter, under a symbol key, or in an object static; put it on `object` as a property; give `AccessGrant` a
 // method that returns the key, or the key wrapped in an object; add a static that wraps it, or one that takes `Ask<unknown>`; retype `exactly` into a
-// reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static. Retype `exactly` into an overload of a
-// reader and a signature that returns `any`, `never` or a `never`-service key, and `ProofReaders` goes red. Each fill of `readProof(ask)` turns the
-// module's walk red with its path too: `Effect.provideService(readProof(ask), proof)` as a static on `Given`, curried on `AccessGrants`, data-first
-// with the program first or last, or in an object static; `Layer.succeed` or `Context.make` of the key as a static, one taking `Ask<unknown>`, or a
-// method's `{ layer }`; a static that gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer; a static that runs the filled program
-// with `runPromise`, `runSync`, `runSyncExit`, `runPromiseExit` or `runFork`, curried or not; one that gives it back through `Effect.asVoid` or
-// `Effect.exit`, data-first or as a function of the program; one that fills it and adds a need with `Effect.tap(..., () => Effect.service(...))`.
-// Break the walk (no function branch, no reader read by assignability, no symbol or number keys, no `any` or `never` guard; no `FillHere` or
-// `HeldHere`, `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, no `Ignores` guard in either, `Value` always the
-// probe's or always any, `Drops` wanting the probe's value, no bare value, no `Fiber`, `Promise` or `Promise` of an `Exit`, `NotFilled` as `unknown`
-// or `never`, no `any` check in `TakesAsk`) and the fixtures' or look-alikes' line goes red.
+// reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static; retype `exactly` into an overload of a
+// reader and a signature that returns `any`, `never` or a `never`-service key, or give `Given` such a static, plain or in an object static, the
+// reader first or last (`ProofReaders` also catches `exactly`). Each fill of `readProof(ask)` turns the module's walk red with its path too:
+// `Effect.provideService(readProof(ask), proof)` as a static on `Given`, curried on `AccessGrants`, data-first with the program first or last, or in
+// an object static; such a fill overloaded beside a signature that returns `any`, `never` or a function of no program, or one that takes only a
+// proof, plain or in an object static, the fill first or last; `Layer.succeed` or `Context.make` of the key as a static, one taking `Ask<unknown>`, or a method's `{ layer }`; a static that
+// gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer; a static that runs the filled program with `runPromise`, `runSync`,
+// `runSyncExit`, `runPromiseExit` or `runFork`, curried or not; one that gives it back through `Effect.asVoid` or `Effect.exit`, data-first or as a
+// function of the program; one that fills it and adds a need with `Effect.tap(..., () => Effect.service(...))`. Break the walk (no function branch,
+// the returns not read one signature at a time (only the last, only the first, or all four as one union), no symbol or number keys, no `any` or
+// `never` guard; no `FillHere` or `HeldHere`, the fills not also read one signature at a time, `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, no `Ignores` guard
+// in either, `Value` always the probe's or always any, `Drops` wanting the probe's value, no bare value, no `Fiber`, `Promise` or `Promise` of an
+// `Exit`, `NotFilled` as `unknown` or `never`, no `any` check in `TakesAsk`) and the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -453,6 +511,14 @@ const grantTypes = (
     | ".ov()"
     | ".n.deep()"
     | ".k.0()"
+    | ".oa.deep()"
+    | ".on.deep()"
+    | ".ok.deep()"
+    | ".ol.deep()"
+    | ".os.deep()"
+    | ".om.deep()"
+    | ".p1.deep()"
+    | ".p2.deep()"
   >();
   expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
   // The same walk finds a fill of an ask's key in each form, and only there: a place that, handed an ask, drops its key from a program's needs.
@@ -486,6 +552,12 @@ const grantTypes = (
     | ".ex() fills"
     | ".tp(ask) fills"
     | ".tp() fills"
+    | ".oa.deep(ask) fills"
+    | ".on.deep(ask) fills"
+    | ".oi.deep(ask) fills"
+    | ".op.deep(ask) fills"
+    | ".ol.deep(ask) fills"
+    | ".ol.deep() fills"
   >();
   expectTypeOf<ProofKeyPaths<RuntimeFixture>>().not.toBeNever();
   expectTypeOf<MustBeNever<ProofKeyPaths<FillLookAlikes>>>().toEqualTypeOf<never>();

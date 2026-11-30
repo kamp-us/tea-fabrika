@@ -87,8 +87,8 @@ const accepts = (schema: Schema.Codec<unknown, unknown>, value: unknown): boolea
 /** Whether the setting takes a value as a file's JSON form holds it, with a key no schema names refused, as the start reads it. */
 const takes = (value: unknown): boolean => accepts(Schema.toCodecJson(SecretsSettings.routes.schema), value);
 
-// V2. Plants: drop the `toJsonSchema` of SecretName's 256 cap: `jsonSchema` throws, red; write it as `[{ maxLength: 256 }, true]`: throws, red; write
-// it as `{}`: the editor takes (f)'s 257-character name, red; keep today's list: throws, red.
+// V2. Plants: write SecretName's 256 cap as `isMaxLength(256)`: `jsonSchema` throws, red; as a bare filter with a hand `{ maxLength: 256 }`:
+// throws, red; as `isMaxCodePoints(257)`: the setting takes (f)'s 257-character name, red; keep today's list: throws, red.
 it.effect.prop(
   "V2 property: secrets.routes has an exact JSON Schema: for a group of all the settings, SettingGroup.jsonSchema is written for both files, and the editor read back from it by Effect's reader takes { secrets: { routes } } for each table of (e) and each value of (f) exactly when the setting decodes it",
   { drawn: drawnRoutes },

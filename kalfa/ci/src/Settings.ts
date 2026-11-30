@@ -9,6 +9,7 @@
  * takes exactly what the start takes.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
+import * as JsonSchema from "@kalfa/config/JsonSchema";
 import { Array as Arr, Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { JobName, PriorityClass } from "./Build.ts";
 import { Job } from "./Fact.ts";
@@ -33,12 +34,11 @@ export type SlotCount = typeof SlotCount.Type;
 const JobEntry = Schema.Struct({ counts: Schema.Boolean });
 
 // "At least one job counts", as JSON Schema can say it: not every job's counts is false. An empty table fails it too.
-const atLeastOneCounts = Schema.makeFilter(
-  (table: Readonly<Record<string, typeof JobEntry.Type>>) => Object.values(table).some((job) => job.counts),
-  {
-    expected: "at least one job that counts",
-    toJsonSchema: () => ({ not: { additionalProperties: { properties: { counts: { const: false } } } } }),
-  },
+// The form is the check: the start runs it with ajv, and the editor's JSON Schema holds it.
+const atLeastOneCounts = JsonSchema.rule<Readonly<Record<string, typeof JobEntry.Type>>>(
+  "object",
+  { not: { additionalProperties: { properties: { counts: { const: false } } } } },
+  { expected: "at least one job that counts" },
 );
 
 // The list the app reads: each name once. A table never breaks it; a list built by hand and encoded can, and is refused rather than losing a job.

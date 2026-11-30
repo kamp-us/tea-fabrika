@@ -8,7 +8,7 @@ import { Arbitrary, DateTime, Effect, Exit, Redacted } from "effect";
 import { AccessToken, read } from "./AccessToken.ts";
 import { between, failure, json, observed, reachable, SEED, tokenForms, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { drawn, markerOf, narrowings, TOKEN_ROUTE } from "./Login.test-support.ts";
+import { changed, drawn, markerOf, narrowings, textless, TOKEN_ROUTE, unreadDetails } from "./Login.test-support.ts";
 
 const RUNS = { arbitrary: { seed: SEED, runs: 100 } } as const;
 
@@ -173,40 +173,6 @@ describe("T3, the token never shows", () => {
     expect(typeof ask).toBe("function");
   });
 });
-
-/** A drawn answer with one key left out. */
-const leftOut = (sent: ReturnType<typeof body>, key: string): object =>
-  Object.fromEntries(Object.entries(sent).filter(([each]) => each !== key));
-
-/** GitHub's 201 with a changed answer: JSON of any shape, which `json` does not take. */
-const changed = (value: object): GitHub.Reply => ({
-  status: 201,
-  headers: { "content-type": "application/json; charset=utf-8" },
-  body: JSON.stringify(value),
-});
-
-/** (ud1) to (ud8): one detail of the answer that does not read, while its token does. */
-const unreadDetails: ReadonlyArray<readonly [label: string, change: (sent: ReturnType<typeof body>) => object]> = [
-  ["(ud1) expires_at soon", (sent) => ({ ...sent, expires_at: "soon" })],
-  ["(ud2) expires_at empty", (sent) => ({ ...sent, expires_at: "" })],
-  ["(ud3) expires_at absent", (sent) => leftOut(sent, "expires_at")],
-  ["(ud4) expires_at a number", (sent) => ({ ...sent, expires_at: 5 })],
-  ["(ud5) repository_selection some", (sent) => ({ ...sent, repository_selection: "some" })],
-  ["(ud6) repositories a text", (sent) => ({ ...sent, repositories: "o/x" })],
-  [
-    "(ud7) a repository whose id is text",
-    (sent) => ({ ...sent, repositories: [{ id: "1", name: "x", full_name: "o/x" }] }),
-  ],
-  ["(ud8) single_file a number", (sent) => ({ ...sent, single_file: 7 })],
-];
-
-/** (ut1) to (ut4): a token that is not text. */
-const textless: ReadonlyArray<readonly [label: string, change: (sent: ReturnType<typeof body>) => object]> = [
-  ["(ut1) token absent", (sent) => leftOut(sent, "token")],
-  ["(ut2) token a number", (sent) => ({ ...sent, token: 7 })],
-  ["(ut3) token null", (sent) => ({ ...sent, token: null })],
-  ["(ut4) token an object holding the token", (sent) => ({ ...sent, token: { held: sent.token } })],
-];
 
 describe("T22, the token reads apart from the rest", () => {
   // Plant: the route's answer stays `Answer` ((ud) red: the call fails); `read` fills a default for a bad `expires_at` ((ud1) red);

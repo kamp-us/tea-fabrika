@@ -144,7 +144,7 @@
     { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
     { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
-    { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
+    { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1294] } },
     { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
     { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
     { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
@@ -238,7 +238,7 @@
     { "files": ["next/packages/libfabrika/src/runtime/RunnerHandsTest.ts"], "rules": { "max-lines": ["error", 1285] } },
     {
       "files": ["next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts"],
-      "rules": { "max-lines": ["error", 2423] }
+      "rules": { "max-lines": ["error", 2483] }
     },
     { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
     { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
