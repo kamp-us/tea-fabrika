@@ -191,6 +191,9 @@ const expected = (ast: SchemaAST.AST): string => {
   return Predicate.isString(ast.annotations?.message) ? text : `${text}.`;
 };
 
+/** How many items an array schema needs at least: its elements that are not optional. */
+const needed = (ast: SchemaAST.Arrays) => ast.elements.filter((element) => !SchemaAST.isOptional(element)).length;
+
 /**
  * What a refused value had to be, as a sentence, from the declared parts of its issue only: never the input, never a message a check wrote at run time, never a path inside the value.
  */
@@ -208,8 +211,14 @@ const rule = (issue: SchemaIssue.Issue): Option.Option<string> => {
     case "Pointer":
     case "Encoding":
       return rule(issue.issue);
-    case "Composite":
-      return rule(issue.issues[0]);
+    case "Composite": {
+      const first = issue.issues[0];
+
+      // A list too short: Effect reports its first missing item as a missing key, which is not a table's.
+      return SchemaAST.isArrays(issue.ast) && first._tag === "Pointer" && first.issue._tag === "MissingKey"
+        ? Option.some(`Expected a value with a length of at least ${needed(issue.ast)}.`)
+        : rule(first);
+    }
     case "MissingKey":
       return Option.some("Expected a table with every key it needs.");
     case "UnexpectedKey":
