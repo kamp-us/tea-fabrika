@@ -770,7 +770,11 @@ export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, Memory
         Stream.changes,
       );
     }),
-  ).pipe(Stream.withSpan("codehost.watch", { attributes: { ...read.attributes, "kalfa.codehost.read": read.name } }));
+  ).pipe(
+    // Close the failed source and make subsequent pulls return the same failure.
+    Stream.catchCause(Stream.failCause),
+    Stream.withSpan("codehost.watch", { attributes: { ...read.attributes, "kalfa.codehost.read": read.name } }),
+  );
 
 const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
 
