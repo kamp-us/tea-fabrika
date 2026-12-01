@@ -43,7 +43,9 @@ export const BranchPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+
 
 Read main at `e7fc8ee1126b016ecac1ea875a9282a7d949eccd`, [the issue and its comment](https://github.com/kamp-us/tea-fabrika/issues/3040),
 [PR 3028](https://github.com/kamp-us/tea-fabrika/pull/3028) and [seed PR 3094](https://github.com/kamp-us/tea-fabrika/pull/3094/files).
-The issue comment records the current-main refusal of `a.json` and `a//b` with the raw regex. On main the checks in
+A read-only probe of `started(toToml(...))` on main confirmed the issue comment: `a.json` and `a//b` both fail
+with `SettingsError`, reason `invalid`, `.demo/demo.toml` (lines 2 and 3, respectively), and
+“Expected a string matching the RegExp” followed by the raw pattern. On main the checks in
 [`Settings.ts`](../../kalfa/ci/src/github/Settings.ts) and [`Branch.ts`](../../kalfa/ci/src/github/Branch.ts) have
 neither annotation. B2 checks the key and reason; A15 rules out “Its schema names no rule.” for both keys but only
 rules out `RegExp` for look-back. Neither existing law catches the reported wording.
@@ -81,7 +83,7 @@ branch-prefix = "a//b"
 3. The error still stops start with `SettingsError`, reason `invalid`, the repo file and line 3, and the existing
    closing. Its `fault` begins `ci.github.branch-prefix is not a branch prefix with one or more nonempty parts.`
    It then says how to separate parts and what they may contain; it does not echo `a//b`. With `a/b`, the start
-   succeeds and returns that exact prefix. With `a.json` in `workflow` instead, the workflow fault gives the two
+   succeeds and returns that exact prefix. In a file with only `workflow = "a.json"`, the workflow fault gives the two
    lowercase extensions, the character rule and a file-name example.
 
 ## Generators
@@ -114,7 +116,7 @@ B2, A14 and A15 as they are. No new lint or type law; there is no new interface 
 
 | Law | Kind and inputs | Plant (wrong product code that turns it red) |
 | --- | --- | --- |
-| **A16: Each refusal gives the rule, not the pattern.** Start the in-memory repo file for each refused text in (w2), (w3), (p2), (p3). Vary one setting at a time; give prefix cases a valid workflow and let workflow cases use the default prefix. Inspect the typed failure as in `Settings.test.ts`, using `Exit.isFailure` and `Cause.findError`. Assert `SettingsError`, `invalid`, the existing repo file and line (2 for workflow, 3 for prefix), and the title and actionable description in `fault`. Assert no `RegExp`, raw pattern, “Its schema names no rule.” or refused input (use `a.json` and `a//b` for the last assertion, since other samples may overlap the advice). | In-memory property test | (w2)/(p2): leave either schema bare or put words only on `Setting.withDescription`: that key prints a regex. (w3)/(p3): drop the description: regex returns; drop the title: “a valid value” returns. Say “a path”, omit the allowed characters, or tell a person to enter a single part: the affected advice fails. |
+| **A16: Each refusal gives the rule, not the pattern.** Start the in-memory repo file for each refused text in (w2), (w3), (p2), (p3). Vary one setting at a time; give prefix cases a valid workflow and let workflow cases use the default prefix. Inspect the typed failure as in `Settings.test.ts`, using `Exit.isFailure` and `Cause.findError`. Assert `SettingsError`, `invalid`, the repo place `.demo/demo.toml` and its line (2 for workflow, 3 for prefix), and the title and actionable description in `fault`. Assert no `RegExp`, raw pattern, “Its schema names no rule.” or refused input (use `a.json` and `a//b` for the last assertion, since other samples may overlap the advice). | In-memory property test | (w2)/(p2): leave either schema bare or put words only on `Setting.withDescription`: that key prints a regex. (w3)/(p3): drop the description: regex returns; drop the title: “a valid value” returns. Say “a path”, omit the allowed characters, or tell a person to enter a single part: the affected advice fails. |
 | **A17: Only the words change.** Compare `Schema.is(Workflow)` and `Schema.is(BranchPrefix)` to test-local copies of the two main patterns, with a string type check in the oracle; never import the product patterns as the expected answer. Also compare the standalone schemas' emitted JSON Schema `pattern` to those copies' `.source` via `Schema.toJsonSchemaDocument`. B2 already checks that the group reads valid values back as written. | Property test, (w1), (w2), (w3), (p1), (p2), (p3), (t) | (w1): remove the `a?` or ban a dot in the stem; (w2): drop the suffix requirement, allow an empty stem or add `i`; (w3): permit a path or a space; (p1): disallow `/` or cap a part at 200; (p2): accept an empty part; (p3): permit `_` in a part; (t): accept a number alongside text. Drop the emitted pattern and the JSON Schema assertion fails. |
 
 ## Files
