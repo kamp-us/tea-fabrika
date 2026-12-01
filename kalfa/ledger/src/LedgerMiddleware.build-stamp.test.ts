@@ -68,7 +68,8 @@ it.effect(
           const expected = {
             id: asId(`${label}-${id}`),
             type,
-            body,
+            // A middleware mutation must not change what the fixture expects.
+            body: { at },
             metadata: { ...(entry.metadata ? other : {}), build: expectedBuild },
           };
 
