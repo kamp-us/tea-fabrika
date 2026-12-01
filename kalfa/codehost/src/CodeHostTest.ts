@@ -52,6 +52,7 @@ import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
+import { type RefRuleSubject, refRuleSuite } from "./RefRuleTest.ts";
 import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
 import { watchSuite, type WatchSubject } from "./WatchTest.ts";
@@ -122,6 +123,12 @@ export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
 /** Runs the watch laws and adds their IDs to the tally for this suite. */
 export const watches = <R>(name: string, subject: WatchSubject<R>, options: SuiteOptions): void =>
   watchSuite(name, subject, options, recordLaw(name));
+
+export { REF_RULE_LAWS, type RefRuleSubject } from "./RefRuleTest.ts";
+
+/** Runs the ref rule read laws and adds their IDs to the tally for this suite. */
+export const refRules = <R>(name: string, subject: RefRuleSubject<R>, options: SuiteOptions): void =>
+  refRuleSuite(name, subject, options, recordLaw(name));
 
 export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.ts";
 

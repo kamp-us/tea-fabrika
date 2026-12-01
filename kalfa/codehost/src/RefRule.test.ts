@@ -1,0 +1,167 @@
+import { expect, it } from "@effect/vitest";
+import { Effect, Option, Schema } from "effect";
+import { SEED } from "./CodeHost.test-support.ts";
+import { RefRule } from "./index.ts";
+import { rawPair, rawRule, ruleDraw } from "./RefRuleTest.ts";
+
+const run = { arbitrary: { seed: SEED, runs: 100 } };
+const decode = (raw: unknown) => Schema.decodeUnknownSync(RefRule.RefRule)(raw);
+const encode = (rule: RefRule.RefRule) => Schema.encodeSync(RefRule.RefRule)(rule);
+
+it.effect.prop(
+  "RR1 decodes whole current and older rows and rejects each malformed field",
+  ruleDraw,
+  ({ word, count, opaque }) =>
+    Effect.sync(() => {
+      const [current, older] = rawPair(word, count, opaque);
+      const empty = { ...current, matches: { include: [], exclude: [] }, mayPush: [], requiredChecks: [] };
+      const raw = [current, older, empty];
+      const readOnly = [false, true, false];
+      const decoded = Schema.decodeUnknownSync(RefRule.RefRuleList)({
+        rules: raw.map((row, i) => ({ ...row, readOnly: !readOnly[i] })),
+      });
+      expect(decoded.rules.map((row) => row.readOnly)).toEqual(readOnly);
+      expect(decoded.rules.map(encode)).toEqual(raw);
+      expect(decoded.rules.map((row) => row.mayPush.map(({ id, name }) => ({ id, name })))).toEqual(
+        raw.map((row) => row.mayPush),
+      );
+
+      const wrong = {
+        _tag: false,
+        name: 0,
+        matches: [],
+        mayPush: [current.mayPush[0]?.name],
+        forcePush: "false",
+        requiredChecks: [count],
+        approvals: "0",
+        unrecognizedLimits: {},
+      } satisfies Record<keyof typeof current, unknown>;
+      const malformed = [
+        ["unknown kind", { ...current, _tag: `Future-${word}` }],
+        ["empty name", { ...current, name: "" }],
+        ["bad account id", { ...current, mayPush: [{ id: 0, name: word }] }],
+        ["negative approvals", { ...current, approvals: -count }],
+        ["fractional approvals", { ...current, approvals: count + 0.5 }],
+        ...(["include", "exclude"] as const).flatMap(
+          (key) =>
+            [
+              [`wrong ${key}`, { ...current, matches: { ...current.matches, [key]: count } }],
+              [
+                `missing ${key}`,
+                { ...current, matches: Object.fromEntries(Object.entries(current.matches).filter(([k]) => k !== key)) },
+              ],
+              [`empty ${key} text`, { ...current, matches: { ...current.matches, [key]: [""] } }],
+            ] as const,
+        ),
+        ...Object.entries(wrong).flatMap(
+          ([key, replacement]) =>
+            [
+              [`missing ${key}`, Object.fromEntries(Object.entries(current).filter(([k]) => k !== key))],
+              [`wrong ${key}`, { ...current, [key]: replacement }],
+            ] as const,
+        ),
+      ] as const;
+      for (const [label, row] of malformed) {
+        expect(Schema.decodeUnknownOption(RefRule.RefRule)(row), label).toEqual(Option.none());
+        expect(Schema.decodeUnknownOption(RefRule.RefRuleList)({ rules: [older, row] }), label).toEqual(Option.none());
+      }
+    }),
+  run,
+);
+
+it.effect.prop(
+  "RR2 encoding and decoding keep every JSON value and reject a non-JSON leaf",
+  ruleDraw,
+  ({ word, count, opaque }) =>
+    Effect.sync(() => {
+      const raw = rawRule(word, count, opaque);
+      const rule = decode(raw);
+      expect(rule.unrecognizedLimits).toEqual(raw.unrecognizedLimits);
+      expect(encode(rule)).toEqual(raw);
+      const json = Schema.fromJsonString(RefRule.RefRule);
+      expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(Schema.encodeSync(json)(rule))).toEqual(raw);
+      expect(Schema.decodeSync(json)(JSON.stringify(raw)).unrecognizedLimits).toEqual(raw.unrecognizedLimits);
+      for (const leaf of [undefined, Symbol(word), BigInt(count), Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(
+          Schema.decodeUnknownOption(RefRule.RefRule)({
+            ...raw,
+            unrecognizedLimits: [...raw.unrecognizedLimits, { nested: [null, { leaf }] }],
+          }),
+        ).toEqual(Option.none());
+      }
+    }),
+  run,
+);
+
+it.effect.prop(
+  "RR3 reports just the changed fields in order, symmetrically and without mutation",
+  ruleDraw,
+  ({ word, count, opaque }) =>
+    Effect.sync(() => {
+      const [raw, older] = rawPair(word, count, opaque);
+      const original = structuredClone(raw);
+      const row = decode(raw);
+      const { include, exclude } = raw.matches;
+      const [limit, absent, entry, repeated] = raw.unrecognizedLimits;
+      const changes = [
+        ["name", { name: `${raw.name}new` }],
+        ["matches", { matches: older.matches }],
+        ["mayPush", { mayPush: raw.mayPush.map((account) => ({ ...account, id: account.id + 1 })) }],
+        ["forcePush", { forcePush: true }],
+        ["requiredChecks", { requiredChecks: [`other-${word}`] }],
+        ["approvals", { approvals: count }],
+        [
+          "unrecognizedLimits",
+          { unrecognizedLimits: [{ ...limit, detail: { ...limit.detail, deep: [[word]] } }, absent, entry, repeated] },
+        ],
+        ["readOnly", { _tag: "Older" }],
+      ] as const;
+      const cases = [
+        ...changes.map(([field, patch]) => [patch, [field]] as const),
+        [Object.assign({}, ...changes.map(([, patch]) => patch)), changes.map(([field]) => field)],
+        [{}, []],
+        [{ name: raw.name.toLowerCase() }, ["name"]],
+        [{ name: raw.name.trim() }, ["name"]],
+        [{ matches: { include: include.map((text) => text.toLowerCase()), exclude } }, ["matches"]],
+        [{ matches: { include, exclude: exclude.map((text) => `${text} `) } }, ["matches"]],
+        [{ matches: { include: [], exclude: [...exclude, ...include] } }, ["matches"]],
+        [{ matches: { include: exclude, exclude: include } }, ["matches"]],
+        [{ mayPush: raw.mayPush.map((account) => ({ ...account, name: `${account.name}-renamed` })) }, []],
+        [{ requiredChecks: raw.requiredChecks.map((name) => name.toLowerCase()) }, ["requiredChecks"]],
+        [{ requiredChecks: raw.requiredChecks.map((name) => name.trim()) }, ["requiredChecks"]],
+        [{ unrecognizedLimits: [{ detail: limit.detail, kind: limit.kind }, absent, entry, repeated] }, []],
+        [{ unrecognizedLimits: [limit, absent, entry] }, ["unrecognizedLimits"]],
+        [{ unrecognizedLimits: [limit, entry, absent, repeated] }, ["unrecognizedLimits"]],
+        [
+          {
+            unrecognizedLimits: [
+              { ...limit, detail: { [`novel-«limit-${word}»`]: [null, false, 0, "changed", {}, [], opaque] } },
+              absent,
+              entry,
+              repeated,
+            ],
+          },
+          ["unrecognizedLimits"],
+        ],
+      ] as const;
+      for (const [patch, expected] of cases) {
+        const changed = structuredClone({ ...raw, ...patch });
+        const expectedOther = structuredClone(changed);
+        const other = decode(changed);
+        expect(row.differences(other)).toEqual(expected);
+        expect(other.differences(row)).toEqual(expected);
+        expect(encode(row)).toEqual(original);
+        expect(encode(other)).toEqual(expectedOther);
+      }
+      const reordered = (members: ReadonlyArray<string>) => [...members.toReversed(), ...members];
+      const reorderedOlder = decode({
+        ...older,
+        matches: { include: reordered(older.matches.include), exclude: reordered(older.matches.exclude) },
+        mayPush: [...older.mayPush.toReversed(), ...older.mayPush],
+        requiredChecks: reordered(older.requiredChecks),
+      });
+      expect(decode(older).differences(reorderedOlder)).toEqual([]);
+      expect(reorderedOlder.differences(decode(older))).toEqual([]);
+    }),
+  run,
+);

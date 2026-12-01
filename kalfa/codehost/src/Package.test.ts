@@ -141,6 +141,8 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Review, "the reviews").toBe(Review);
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
   expect(Codehost.Read, "the reads").toBe(Read);
+  expect(Codehost.RefRule?.RefRule).toBeDefined();
+  expect(Object.keys(Codehost.RefRule).toSorted()).toEqual(["RefRule", "RefRuleList", "RefRuleName"]);
   expect(Codehost.ChangeRequest, "the change requests").toBe(ChangeRequest);
   expect(Codehost.ChangeRequests, "the change request calls").toBe(ChangeRequests);
   expect(Codehost.HostAccount, "the host account").toBe(HostAccount);
@@ -177,6 +179,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "HostSettings",
         "Issue",
         "Read",
+        "RefRule",
         "RepositoryPath",
         "Review",
         "Settings",
@@ -213,9 +216,11 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "layer",
         "markMerged",
         "point",
+        "refRules",
         "revoke",
         "setCheck",
         "setHostSettings",
+        "setRefRules",
         "trouble",
         "update",
         "watch",
@@ -231,6 +236,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "HOST_SETTINGS_LAWS",
         "LAWS",
         "POST_CHECK_LAWS",
+        "REF_RULE_LAWS",
         "REVIEW_CHECK_LAWS",
         "WATCH_LAWS",
         "accessGrants",
@@ -240,6 +246,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "hostSettings",
         "lawsRun",
         "postChecks",
+        "refRules",
         "reviewChecks",
         "suite",
         "watches",
