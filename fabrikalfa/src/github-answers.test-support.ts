@@ -173,7 +173,7 @@ export const HASH_VARIABLE = "FABRIKALFA_LAW_HASH";
 /** The Worker secret the asker's hash is under. */
 export const ASKER_BINDING = "ASKER_LAW_SHA256";
 
-export interface PullFixture {
+interface PullFixture {
   readonly repository: string;
   readonly number: number;
   readonly source: string;
