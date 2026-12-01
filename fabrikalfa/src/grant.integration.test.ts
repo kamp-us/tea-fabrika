@@ -22,6 +22,7 @@ import {
   VARIABLE_ROUTE,
 } from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
+import { RecordJson } from "./Record.ts";
 import * as Settings from "./Settings.ts";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
@@ -46,6 +47,7 @@ const settingsOf = (token: string) =>
   });
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const boardToken = (token: string) => `board-${token}`;
 
 class Deployed extends Context.Service<
   Deployed,
@@ -94,6 +96,7 @@ const deployed = Layer.effect(
       DO_NOT_TRACK: "1",
       [KEY_VARIABLE]: pair.pkcs8,
       [HASH_VARIABLE]: Law.sha256(token),
+      FABRIKALFA_LAW_BOARD_HASH: Law.sha256(boardToken(token)),
     });
 
     const snapshot = yield* Settings.snapshot.pipe(
@@ -142,11 +145,11 @@ const deployed = Layer.effect(
 );
 
 /** One request to the Worker: its status and its body as text. */
-const call = (method: "GET" | "POST", path: string, body?: unknown) =>
+const call = (method: "GET" | "POST", path: string, body?: unknown, as: "asker" | "board" = "asker") =>
   Effect.gen(function* () {
     const { url, token } = yield* Deployed;
     const request = HttpClientRequest.make(method)(`${url}${path}`).pipe(
-      HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+      HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? boardToken(token) : token}`),
       body === undefined ? (self) => self : HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
     );
     const response = yield* HttpClient.execute(request);
@@ -164,6 +167,9 @@ const Seen = Schema.Array(
 );
 
 const Entries = Schema.Array(Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Unknown }));
+const decodeRecords = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(RecordJson) })),
+);
 
 const seenDetails = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
   Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Seen))(body)),
@@ -328,6 +334,42 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         expect(refused.status, refused.body).toBe(403);
         expect((yield* seenDetails).slice(before)).toEqual(seen);
         expect(kinds(yield* ledgerNow).slice(kept + 4)).toEqual([["Decided", "refused"]]);
+      }),
+    );
+
+    it.effect("B6 scenario: workerd reads a refused ask and a posted comment from its Durable Object", () =>
+      Effect.gen(function* () {
+        const input = { repository: REPOSITORY, actions: ["open"] };
+        const refused = yield* call("POST", "/grants", input);
+        expect(refused.status).toBe(403);
+        const refusal = decodeRecords(refused.body);
+        expect(refusal.records).toHaveLength(2);
+        expect(refusal.records).toMatchObject([
+          { _tag: "Decided", result: "refused" },
+          { _tag: "Decided", result: "refused" },
+        ]);
+        const comment = yield* call("POST", "/grants", {
+          _tag: "CommentOnIssue",
+          on: { repository: REPOSITORY, number: 2411 },
+          text: "Comment for the board Feed",
+        });
+        expect(comment.status).toBe(200);
+        const posted = decodeRecords(comment.body);
+        expect(posted.records.at(-1)).toMatchObject({
+          _tag: "CommentWritten",
+          result: { _tag: "Posted", link: `https://github.com/${REPOSITORY}/issues/2411#issuecomment-77` },
+        });
+
+        const seen = yield* seenNow;
+        const response = yield* call("GET", "/records", undefined, "board");
+        expect(response.status).toBe(200);
+        const feed = decodeRecords(response.body);
+        const added = [...refusal.records, ...posted.records];
+        const asks = new Set(added.map((record) => record.ask));
+        expect(feed.records.filter((record) => asks.has(record.ask))).toEqual(added.toReversed());
+        expect((yield* call("GET", "/records")).status).toBe(401);
+        expect((yield* call("POST", "/grants", input, "board")).status).toBe(401);
+        expect(yield* seenNow).toEqual(seen);
       }),
     );
   },

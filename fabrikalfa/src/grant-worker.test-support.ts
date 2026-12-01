@@ -48,6 +48,7 @@ export default Fabrikalfa.make(
     env: {
       GITHUB_APP_KEY: process.env[KEY_VARIABLE] ?? "",
       [ASKER_BINDING]: process.env[HASH_VARIABLE] ?? "",
+      BOARD_TOKEN_SHA256: process.env.FABRIKALFA_LAW_BOARD_HASH ?? "",
     },
   },
   Effect.gen(function* () {
