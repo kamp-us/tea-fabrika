@@ -105,6 +105,15 @@ const setupFor = (draw: Example, setup: Setup = {}) => {
     answers: [
       ...Law.answers({ appId: APP_ID, repository: draw.repository, installationToken: draw.token, host: "good" }).map(
         (answer) => {
+          if (answer.route === REVOKE_ROUTE && setup.events !== undefined) {
+            return {
+              ...answer,
+              reply: (input: Parameters<typeof answer.reply>[0]) => {
+                setup.events?.push(REVOKE_ROUTE);
+                return answer.reply(input);
+              },
+            };
+          }
           if (answer.route !== TOKEN_ROUTE) return answer;
           return {
             route: answer.route,
@@ -185,7 +194,7 @@ it.effect.prop(
         expect(recordTags(run)).toEqual(wrote);
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
-        expect(events.slice(-3)).toEqual(["Granted", "read commit", "CommitWritten"]);
+        expect(events.slice(-4)).toEqual(["Granted", "read commit", "CommitWritten", REVOKE_ROUTE]);
         expect(saved(run).find(({ type }) => type === "Granted")?.body).toEqual({
           _tag: "Granted",
           asker: draw.asker.name,
@@ -462,7 +471,8 @@ it.effect.prop(
         expect(host.at(draw.branch)).toBe(each.apply === true ? draw.made : draw.parent);
       }
 
-      const { host, world } = setupFor(draw);
+      const events: Array<string> = [];
+      const { host, world } = setupFor(draw, { events });
       const stalled = yield* Deferred.make<void>();
       const interrupted = yield* World.within(
         {
@@ -492,6 +502,7 @@ it.effect.prop(
       expect(host.at(draw.branch)).toBe(draw.made);
       failed(interrupted, "write_may_have_applied");
       expect(seenRoutes(interrupted).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+      expect(events.slice(-2)).toEqual(["CommitWritten", REVOKE_ROUTE]);
     }),
   runs,
 );
