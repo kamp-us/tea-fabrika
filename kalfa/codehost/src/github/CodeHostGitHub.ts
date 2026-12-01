@@ -40,7 +40,7 @@ import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
 import * as CheckWrite from "./CheckWrite.ts";
 import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
-import { exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
+import { exactIssues, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
@@ -283,7 +283,16 @@ const hosting = (
           Context.add(
             CodeHost.CommentWriter,
             writerOf("comment", ({ on, text }) =>
-              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
+              Effect.andThen(
+                guard(
+                  on.id.repository,
+                  Match.valueTags(on, {
+                    OnIssue: () => ["comment"] as const,
+                    OnChangeRequest: () => ["read", "comment"] as const,
+                  }),
+                ),
+                ask(comment(on, text)),
+              ),
             ),
           ),
           Context.add(
@@ -423,11 +432,14 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
  * fails as it would; so does a token answer whose other fields do not read. Only the token request holds interrupts.
  */
 const give =
-  (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
+  (github: GitHub.GitHub["Service"], exactComment: boolean): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
       const variables = asked.actions.includes("putRepositoryVariable");
-      if (variables && asked.actions.length !== 1) {
+      if (
+        (variables && asked.actions.length !== 1) ||
+        (exactComment && (asked.actions.length !== 1 || asked.actions[0] !== "comment"))
+      ) {
         return yield* refuse("grant");
       }
 
@@ -440,7 +452,8 @@ const give =
 
       // Remember the wire status while still reading the token so a wrong success can be revoked.
       let tokenStatus: number | undefined;
-      const minting = variables
+      const strictScope = variables || exactComment;
+      const minting = strictScope
         ? {
             ...github,
             send: (request: GitHub.Request) =>
@@ -468,11 +481,11 @@ const give =
           // The rest of GitHub's answer, read here so that a detail that does not read still ends the token.
           const answer = yield* read(issued).pipe(Effect.mapError(readError));
           if (
-            variables
+            strictScope
               ? tokenStatus !== 201 ||
-                !exactVariables(answer.permissions) ||
                 answer.repository_selection !== "selected" ||
-                answer.single_file !== undefined
+                answer.single_file !== undefined ||
+                !(variables ? exactVariables(answer.permissions) : exactIssues(answer.permissions))
               : hasVariables(answer.permissions)
           ) {
             return yield* new HostUnreadable({});
@@ -510,15 +523,22 @@ const give =
  * interrupt waits on the token request only. What it gives for an ask is what the ask's permissions cover (`open` brings `close`,
  * `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
+ * With `exactComment`, the only ask is `comment`. Its token must name a selected repository, with `issues: write`
+ * and optional `metadata: read` as its entire permission map.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
  *
  * @category layers
  */
-export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
+export const grants = (
+  settings: Settings.GrantValues,
+  options?: { readonly exactComment?: boolean },
+): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
   Layer.effect(
     AccessGrant.AccessGrants,
-    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github), gives }, settings))),
+    GitHub.GitHub.use((github) =>
+      Effect.succeed(AccessGrant.make({ give: give(github, options?.exactComment === true), gives }, settings)),
+    ),
   );
 
 /**
@@ -530,7 +550,7 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
  * Opening, closing and adding a close note need only their corresponding action on the target repository. A Draft/Open list for
  * one known source can also use `open`; it uses the pull list's head query and checks the source on this side. All other reads
  * need `read` on the target repository. A host commit needs `push` (on GitHub `contents: write`, which also reads the git data the
- * commit reads), and a comment needs `read` and `comment` (its target is read first). Each is checked against
+ * commit reads). An issue comment needs `comment`; a change request comment needs both `read` and `comment`. Each is checked against
  * the grant, as exact text, at the instant it is asked: a grant that does not open it, or one that has expired, fails `HostRefused`
  * and sends nothing. A list read checks once, before its first page; a grant that ends while later pages are asked gets GitHub's 401,
  * which is `HostRefused`.
