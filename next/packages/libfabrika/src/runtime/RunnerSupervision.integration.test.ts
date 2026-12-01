@@ -117,7 +117,7 @@ const traced = () => {
 };
 
 describe("T337 down event identity, next/", () => {
-  /** A down record's policy fields, as the journal's writing-down case saves them. */
+  /** Policy text the manager accepts and a saved writing_down can carry, not a fresh supervisor choice. */
   const DownPolicy = Schema.Struct({
     reason: Schema.NonEmptyString,
     crashes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -186,8 +186,8 @@ describe("T337 down event identity, next/", () => {
           policy,
           seq: 0,
           build: BUILD,
-          // P34c slice 2: the saved journal holds the down write still to do. `origin` is the crash
-          // it recovers from, for a journal that keeps it past the down write.
+          // This partial snapshot supplies compatibility input: the journal owes a write with
+          // its saved policy and origin, without reconstructing restart history.
           journal: {
             _tag: "writing_down",
             recovery: original,
@@ -282,6 +282,7 @@ describe("R5 saved restart reasons", () => {
                     build: BUILD,
                   })
                 : savedFrom;
+            // These partial journals carry old text verbatim; the runner resumes, not chooses, the reason.
             const journal =
               stage === "recovery"
                 ? Journal.cases.waiting_recovery.make({ recovery, origin })

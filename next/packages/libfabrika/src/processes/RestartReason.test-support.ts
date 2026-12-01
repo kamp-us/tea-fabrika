@@ -10,9 +10,6 @@ import { RESTART, type RestartReason as RestartReasonSchema, type StartAgain } f
 /** A crash's phase, as the supervisor's `crashReason` writes it: step, saved_letter or interrupted. */
 export type CrashWord = typeof ExitReason.cases.crashed.fields.phase.Type;
 
-/** Each crash word, read from the schema so it cannot drift from it. */
-export const CRASH_WORDS: ReadonlyArray<CrashWord> = ExitReason.cases.crashed.fields.phase.literals;
-
 /** The supervisor's word for a restart: a person's `restart`, or the crash's own phase. */
 export type RestartReason = typeof RestartReasonSchema.Type;
 
