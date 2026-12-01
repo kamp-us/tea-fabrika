@@ -5,7 +5,6 @@
 // the oracle is the committed entries themselves, measured with the ledger's own encoder.
 // edge: Effect has no synchronous SQLite handle for the object stores
 import { DatabaseSync } from "node:sqlite";
-import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { checklist } from "@kampus/checklist";
 import { counter } from "@kampus/counter";
@@ -17,11 +16,8 @@ import { acked, Start } from "@kampus/libfabrika/processes/Process";
 import { Quotas } from "@kampus/libfabrika/processes/Quotas";
 import * as QuotasSql from "@kampus/libfabrika/processes/QuotasSql";
 import * as Audit from "@kampus/libfabrika/runtime/Audit";
-import { hands } from "@kampus/libfabrika/runtime/Hands";
 import * as QuotaRunnerTest from "@kampus/libfabrika/runtime/QuotaRunnerTest";
-import { send } from "@kampus/libfabrika/runtime/Send";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
-import { Command } from "@kampus/libfabrika/tasks/Task";
 import { targetStream } from "@kampus/libfabrika/tasks/Tasks";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import type { ProcessBinding, ProjectBinding } from "@kampus/libfabrika/workers/bindings";
@@ -36,16 +32,17 @@ import {
 } from "@kampus/libfabrika/workers/runtime";
 import { runsFor, Stub } from "@kampus/vitest";
 import { ByteSize, Clock, Effect, Match, Option, Predicate, Schema, String as Str, Record as Rec } from "effect";
-import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { programs } from "virtual:fabrika-built";
 import { vi } from "vitest";
 import * as RecordWireTest from "./record-wire.test-support.ts";
+import * as QuotaProgramTest from "./runtime-quotas.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
-// SAFETY: the program table starts empty, and world() writes only `built(...)` rows into it, each a
-// `{ hash, source }` pair.
+const { alphaCode, betaCode, checklistCode, counterCode, Msg, tezgahCode, View, worker } = QuotaProgramTest;
+
+// SAFETY: the program table starts empty, and world() writes only hashed program rows into it.
 const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
 
 vi.mock("./table.ts", () => table);
@@ -103,79 +100,6 @@ const fixtureClock = Effect.acquireRelease(
   }),
   () => Effect.sync(() => vi.useRealTimers()),
 );
-
-// One program under two identities. It counts `inc`, throws on `throw`, on `tell` mails an `inc`
-// to another registered name, and on `ask` asks the hands for a task; `told` and `failed` record
-// the answers its Cmds got.
-const Model = Schema.Struct({
-  count: Schema.Int,
-  told: Schema.Int,
-  failed: Schema.Array(Schema.String),
-  text: Schema.String,
-});
-
-const Msg = Schema.TaggedUnion({
-  inc: { text: Schema.optionalKey(Schema.String), parent: Schema.optionalKey(Schema.String) },
-  throw: { parent: Schema.optionalKey(Schema.String) },
-  tell: { to: Schema.NonEmptyString, parent: Schema.optionalKey(Schema.String) },
-  ask: { parent: Schema.optionalKey(Schema.String) },
-});
-
-const worker = (name: string) => ({
-  name,
-  machine: Machine.make({
-    model: Model,
-    msg: Msg,
-    cmds: [send, hands],
-    init: (saved) => [saved ?? { count: 0, told: 0, failed: [], text: "" }, []],
-    update: {
-      inc: (s, m) => [{ ...s, count: s.count + 1, text: m.text ?? s.text }, []],
-      throw: () => {
-        throw new TypeError("quota wiring fixture");
-      },
-      tell: (s, m) => [s, [send({ to: m.to, m: Msg.cases.inc.make({}) })]],
-      ask: (s) => [s, [hands({ command: Command.cases.git_version.make({}) })]],
-      send_ok: (s) => [{ ...s, told: s.told + 1 }, []],
-      send_err: (s, m) => [{ ...s, failed: [...s.failed, m.error._tag] }, []],
-      hands_ok: (s) => [s, []],
-      hands_err: (s, m) => [{ ...s, failed: [...s.failed, m.error._tag] }, []],
-    },
-  }),
-  state: { v: 1, schema: Model, upgrades: [] },
-  msg: Msg,
-  view: { data: Model, select: (s: typeof Model.Type) => s },
-  refuse: () => null,
-  inputs: {
-    inc: { _tag: "write", schema: Msg, description: "Count", personOnly: false },
-    throw: { _tag: "write", schema: Msg, description: "Fail", personOnly: false },
-    tell: { _tag: "write", schema: Msg, description: "Mail another name", personOnly: false },
-    ask: { _tag: "write", schema: Msg, description: "Ask the hands", personOnly: false },
-  },
-  outputs: {},
-  writes: {},
-  wake: () => null,
-});
-
-const View = Schema.Struct({ view: Model });
-
-/** A built program's table row: its hash is the SHA-256 of its source, as the builder's is. */
-const built = (source: string) =>
-  Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(source))).pipe(
-      Effect.map((hash) => ({ hash, source })),
-      Effect.provide(Digest.layerWebCrypto),
-    ),
-  );
-
-const counterCode = await built("counter");
-
-const checklistCode = await built("checklist");
-
-const tezgahCode = await built("tezgah");
-
-const alphaCode = await built("alpha");
-
-const betaCode = await built("beta");
 
 /** A recovery allowance as the recovery setting's value holds it once decoded. */
 const allowance = (limits: Limits["recovery"]["project"]) => ({
