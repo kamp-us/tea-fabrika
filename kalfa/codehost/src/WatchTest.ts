@@ -24,7 +24,7 @@ import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import { Read, type Name } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
-import type * as Review from "./Review.ts";
+import * as Review from "./Review.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 import type { ReviewCheckSeed } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
@@ -57,6 +57,7 @@ const markers = {
   description: "private description \\n",
   author: 'private author "\\',
   check: 'private check "\\',
+  reviewer: 'private reviewer "\n',
   cause: 'private cause "\n',
 };
 const cause = Redacted.make(markers.cause);
@@ -292,6 +293,10 @@ export const watchSuite = <R>(
                   yield* addReview(id, approval);
                   yield* setCheck(repository, head, check(marker, "Passed"));
                   expect(Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull)))).toBe(failed);
+                  expect(
+                    Option.getOrUndefined(Result.getFailure(yield* Effect.result(pull))),
+                    "the same pull still fails after recovery",
+                  ).toBe(failed);
                   expect(yield* Stream.runHead(watch(read))).toEqual(Option.some(yield* get(read)));
                 }),
               ).pipe(Effect.provide(subject.host(seed, withMost(10))));
@@ -402,6 +407,17 @@ export const watchSuite = <R>(
             const checks = Read.checks(repository, head);
             yield* setCheck(repository, head, check(markers.check, "Pending"));
             const checked = yield* traced(Stream.runHead(watch(checks)));
+            const listed = yield* traced(Stream.runHead(watch(Read.changeRequests(repository, all))));
+            const review = new Review.Approve({
+              commit: head,
+              reviewer: new HostAccount.HostAccount({ id: world.approval.reviewer.id, name: markers.reviewer }),
+            });
+            yield* addReview(id, review);
+            const reviewed = yield* traced(Stream.runHead(watch(Read.reviews(id))));
+            expect(listed.answer).toEqual(
+              Option.some([new ChangeRequest.Draft({ ...row, title: `${markers.title} changed` })]),
+            );
+            expect(reviewed.answer).toEqual(Option.some(new Review.ReviewList({ reviews: [review] })));
             const requestAttributes = {
               "vcs.change.id": String(id.number),
               "kalfa.codehost.repository": repository,
@@ -414,6 +430,23 @@ export const watchSuite = <R>(
               [stopped.spans, requestAttributes],
               [canceled.spans, requestAttributes],
               [
+                listed.spans,
+                {
+                  "kalfa.codehost.repository": repository,
+                  "kalfa.codehost.read": "changeRequests",
+                  "kalfa.codehost.count": 1,
+                },
+              ],
+              [
+                reviewed.spans,
+                {
+                  "vcs.change.id": String(id.number),
+                  "kalfa.codehost.repository": repository,
+                  "kalfa.codehost.read": "reviews",
+                  "kalfa.codehost.count": 1,
+                },
+              ],
+              [
                 checked.spans,
                 {
                   "vcs.ref.head.revision": head,
@@ -425,11 +458,13 @@ export const watchSuite = <R>(
             ] as const) {
               expect(spans.map((span) => [span.name, span.status._tag])).toEqual([["codehost.watch", "Ended"]]);
               for (const span of spans) {
-                expect(Object.fromEntries(span.attributes)).toEqual(attributes);
+                expect(Object.fromEntries(span.attributes), String(attributes["kalfa.codehost.read"])).toEqual(
+                  attributes,
+                );
                 const visible = [
                   ...shown(span),
                   JSON.stringify([...span.attributes]),
-                  JSON.stringify(span.events),
+                  JSON.stringify(span.events.map(([name, , attributes]) => [name, attributes])),
                 ].join("\n");
                 expect(
                   Object.values(markers)

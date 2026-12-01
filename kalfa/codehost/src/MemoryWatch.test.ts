@@ -1,37 +1,23 @@
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Option, PubSub, Result, Stream } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Option, PubSub, Result, Stream } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { vi } from "vitest";
-import { path, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, WATCH_LAWS, watches, type ReviewCheckSeed, type WatchSubject } from "./CodeHostTest.ts";
-import { HostRefused } from "./Errors.ts";
-import { ChangeRequest } from "./index.ts";
+import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
+import { path, SEED, withMost } from "./CodeHost.test-support.ts";
+import { lawsRun, WATCH_LAWS, watches, type WatchSubject } from "./CodeHostTest.ts";
+import { HostRefused, WriteMayHaveApplied } from "./Errors.ts";
+import { ChangeRequest, ChangeRequests, Check } from "./index.ts";
+import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
+import { holdReviewCheckSeed } from "./MemoryReviewCheck.test-support.ts";
 import { Read } from "./Read.ts";
+import { check, plainChecks } from "./ReviewCheck.test-support.ts";
 
 vi.mock("effect/SubscriptionRef", { spy: true });
 
-const hold = (seed: ReviewCheckSeed): MemoryHost.Host => {
-  const requests = seed.changeRequests.reduce(
-    (host, row) => Result.getOrThrow(MemoryHost.add(host, row)),
-    MemoryHost.empty,
-  );
-  return seed.commits.reduce(
-    (host, { repository, commit }) =>
-      Result.getOrThrow(
-        MemoryHost.hold(host, repository, commit, {
-          files: new Map(),
-          message: "seed",
-          parents: [],
-        }),
-      ),
-    requests,
-  );
-};
-
 const update = (step: Parameters<typeof MemoryHost.update>[0]) => Effect.orDie(MemoryHost.update(step));
 const subject: WatchSubject<MemoryHost.MemoryHost> = {
-  host: (seed, settings) => MemoryHost.layer(hold(seed), settings),
+  host: (seed, settings) => MemoryHost.layer(holdReviewCheckSeed(seed), settings),
   watch: (read) => MemoryHost.watch(read),
   add: (row) => update((host) => MemoryHost.add(host, row)),
   change: (row) => update((host) => MemoryHost.change(host, row)),
@@ -88,4 +74,110 @@ it.effect("CW5 scenario: take, failure and interruption release the memory subsc
       expect(yield* PubSub.size(cell.pubsub), mode).toBe(0);
     }
   }).pipe(Effect.provide(MemoryHost.layer(MemoryHost.empty, withMost(10)))),
+);
+
+it.effect("CW5 scenario: a failed pull releases its subscription before the caller exits scope", () =>
+  Effect.gen(function* () {
+    const ask = Read.changeRequests(path("Ab/c"), new ChangeRequest.Filter({}));
+    const changes = vi.mocked(SubscriptionRef.changes);
+    changes.mockClear();
+    const pull = yield* Stream.toPull(subject.watch(ask));
+    expect(yield* pull).toEqual([[]]);
+    const cell = changes.mock.calls[0]?.[0];
+    if (cell === undefined) return yield* Effect.die("the watch did not use the memory source");
+
+    const error = new HostRefused({ reason: "denied" });
+    yield* subject.fail(ask.name, Option.some(error));
+    yield* subject.fail(ask.name, Option.none());
+    expect(yield* PubSub.size(cell.pubsub)).toBeGreaterThan(0);
+    expect(yield* Effect.flip(pull)).toBe(error);
+    yield* subject.fail(ask.name, Option.some(error));
+    expect(yield* PubSub.size(cell.pubsub)).toBe(0);
+  }).pipe(Effect.provide(MemoryHost.layer(MemoryHost.empty, withMost(10)))),
+);
+
+it.effect("CW2 scenario: open, close and post-check writers publish only applied changes", () =>
+  Effect.gen(function* () {
+    const [draw] = yield* Arbitrary.sampleEffect(changeScene, { count: 1, seed: SEED });
+    if (draw === undefined) return yield* Effect.die("the world was not drawn");
+    const world = changeWorld(draw);
+    const { repository, newest } = world;
+    const reads = Read.changeRequests(repository, new ChangeRequest.Filter({}));
+    const checks = Read.checks(repository, newest);
+    const stop = new HostRefused({ reason: "denied" });
+    const trouble = (writer: "open" | "close" | "postCheck", applies: boolean) =>
+      update((host) => Result.succeed(MemoryHost.trouble(host, writer, new MemoryHost.Unclear({ applies }))));
+    const clear = (writer: "open" | "close" | "postCheck") =>
+      update((host) => Result.succeed(MemoryHost.clear(host, writer)));
+    const host = changeHost({ branches: world.branches, author: world.author.account, changeRequests: [], issues: [] });
+    yield* Effect.gen(function* () {
+      const pull = yield* Stream.toPull(subject.watch(reads).pipe(Stream.rechunk(1)));
+      expect(yield* pull).toEqual([[]]);
+      yield* trouble("open", false);
+      expect(yield* Effect.flip(ChangeRequests.open(repository, world.asks[1]))).toEqual(new WriteMayHaveApplied({}));
+      yield* clear("open");
+      const opened = yield* ChangeRequests.open(repository, world.asks[0]);
+      const edited = new ChangeRequest.Draft({ ...opened, _tag: "Draft", title: `${world.marker} edited` });
+      // A distinct state after each write prevents a later publication from hiding a missed one.
+      yield* subject.change(edited);
+      yield* trouble("close", false);
+      expect(yield* Effect.flip(ChangeRequests.close(opened.id))).toEqual(new WriteMayHaveApplied({}));
+      yield* trouble("close", true);
+      expect(yield* Effect.flip(ChangeRequests.close(opened.id, world.note))).toEqual(new WriteMayHaveApplied({}));
+      const closed = new ChangeRequest.Closed({ ...edited, _tag: "Closed" });
+      const closedSentinel = new ChangeRequest.Closed({ ...closed, title: `${world.marker} closed` });
+      yield* subject.change(closedSentinel);
+      yield* clear("close");
+      yield* trouble("open", true);
+      expect(yield* Effect.flip(ChangeRequests.open(repository, world.asks[1]))).toEqual(new WriteMayHaveApplied({}));
+      const forked = new ChangeRequest.Open({
+        ...world.remote,
+        id: new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(2) }),
+        source: new ChangeRequest.SourceBranch({
+          repository: Option.some(world.other),
+          name: world.asks[1].source.name,
+        }),
+        target: world.asks[1].target,
+        newest: world.forkCommit,
+      });
+      const closedFork = yield* ChangeRequests.close(forked.id);
+      yield* subject.fail(reads.name, Option.some(stop));
+      for (const rows of [
+        [opened],
+        [edited],
+        [closed],
+        [closedSentinel],
+        [closedSentinel, forked],
+        [closedSentinel, closedFork],
+      ]) {
+        expect(yield* Effect.option(pull)).toEqual(Option.some([rows]));
+      }
+      expect(yield* Effect.flip(pull)).toBe(stop);
+
+      const pullChecks = yield* Stream.toPull(subject.watch(checks).pipe(Stream.rechunk(1)));
+      expect((yield* pullChecks).map((set) => set.checks)).toEqual([[]]);
+      const pending = check(world.marker, "Pending");
+      const passed = check(world.marker, "Passed");
+      const sentinel = check(world.marker, "None");
+      const post = (row: Check.CheckPost) => Check.postCheck(repository, newest, row);
+      const beforePassed = check(world.marker, "Failed");
+      expect(yield* post(pending)).toEqual(pending);
+      yield* subject.setCheck(repository, newest, beforePassed);
+      yield* trouble("postCheck", true);
+      expect(yield* Effect.flip(post(passed))).toEqual(new WriteMayHaveApplied({}));
+      yield* subject.setCheck(repository, newest, pending);
+      yield* trouble("postCheck", false);
+      expect(yield* Effect.flip(post(check(world.marker, "Failed")))).toEqual(new WriteMayHaveApplied({}));
+      yield* clear("postCheck");
+      expect(yield* post(sentinel)).toEqual(sentinel);
+      yield* subject.fail(checks.name, Option.some(stop));
+      for (const row of [pending, beforePassed, passed, pending, sentinel]) {
+        const answer = yield* Effect.option(pullChecks);
+        expect(Option.map(answer, (chunk) => chunk.map((set) => plainChecks(set.checks)))).toEqual(
+          Option.some([plainChecks([row])]),
+        );
+      }
+      expect(yield* Effect.flip(pullChecks)).toBe(stop);
+    }).pipe(Effect.provide(MemoryHost.layer(host, withMost(10))));
+  }),
 );
