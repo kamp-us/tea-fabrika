@@ -102,6 +102,26 @@ export const ListReviews = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_n
 
 export const UnfinishedRunStatus = Schema.Literals(["queued", "in_progress", "requested", "waiting", "pending"]);
 
+// Check the date as written before DateTime can roll an impossible day forward or apply an offset.
+const CheckTime = Schema.String.check(
+  Schema.isPattern(
+    /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/iu,
+  ),
+  Schema.makeFilter(
+    (text) => {
+      const month = Number(text.slice(5, 7));
+      const day = Number(text.slice(8, 10));
+      if (month === 2) {
+        const year = Number(text.slice(0, 4));
+        const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+        return day <= (leap ? 29 : 28);
+      }
+      return day <= 30 || (month !== 4 && month !== 6 && month !== 9 && month !== 11);
+    },
+    { expected: "an existing calendar date" },
+  ),
+).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString));
+
 /** Every check run GitHub exposes for the ref, not only those selected by its latest filter. */
 export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
   query: { per_page: Schema.Int, filter: Schema.Literal("all") },
@@ -113,8 +133,8 @@ export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{re
         status: Schema.Union([UnfinishedRunStatus, Schema.Literal("completed")]),
         // GitHub documents stale, but the pinned OpenAPI leaves it out. ReviewChecks closes the vocabulary.
         conclusion: Schema.Unknown,
-        started_at: Schema.NullOr(Schema.DateTimeUtcFromString),
-        completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
+        started_at: Schema.NullOr(CheckTime),
+        completed_at: Schema.NullOr(CheckTime),
       }),
     ),
   }),
@@ -129,7 +149,7 @@ export const CombinedStatus = GitHub.route("GET /repos/{owner}/{repo}/commits/{r
       Schema.Struct({
         context: Schema.String,
         state: Schema.Literals(["pending", "success", "failure", "error"]),
-        updated_at: Schema.DateTimeUtcFromString,
+        updated_at: CheckTime,
       }),
     ),
   }),
