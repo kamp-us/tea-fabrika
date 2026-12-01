@@ -9,7 +9,7 @@ import type { Schema } from "effect";
 export type Trouble =
   | { readonly kind: "status"; readonly status: number; readonly message?: string }
   | { readonly kind: "garbled" }
-  | { readonly kind: "limit"; readonly until: number; readonly date?: string }
+  | { readonly kind: "limit"; readonly until: number; readonly date?: string; readonly ref?: string }
   | { readonly kind: "legacy-limit"; readonly error: GitHub.RateLimited }
   | { readonly kind: "drop" }
   | { readonly kind: "login"; readonly over: "ServerError" | "Unavailable" | "KeyRefused" };
