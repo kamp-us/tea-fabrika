@@ -439,6 +439,28 @@ it.effect.prop(
         expect(hostRoutes(run)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
         noPrivateText(run, draw);
       }
+      for (const [status, why] of [
+        [307, uncertain],
+        [429, { reason: "host_unavailable" }],
+      ] as const) {
+        let attempts = 0;
+        const sending = World.send(
+          world(draw, [
+            { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
+            {
+              route: CLOSE_PULL_ROUTE,
+              reply: () => failedWrite(attempts++ === 0 ? status : 403, `${pulls}/${draw.on.number}`),
+            },
+          ]),
+          signed(draw, draw.close),
+        );
+        const run = yield* status === 429 ? TestClock.withLive(sending) : sending;
+        expect(run.status, `close PATCH ${status}`).toBe(502);
+        expectWrite(run, draw, { _tag: "Failed", why }, CLOSE);
+        expect(hostRoutes(run)).toEqual([GET_PULL_ROUTE, CLOSE_PULL_ROUTE, REVOKE_ROUTE]);
+        expect(run.seen.at(-1)?.token).toBe(draw.token(0));
+        noPrivateText(run, draw);
+      }
       for (const status of [403, 502, 307, 429]) {
         let attempts = 0;
         const sending = World.send(

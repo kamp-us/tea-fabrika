@@ -47,18 +47,22 @@ const worldOf = (
 const askNow = (drawn: Draw, world: World.World) =>
   Effect.andThen(TestClock.setTime(drawn.at), World.ask(world, askerOf(drawn), drawn.wanted));
 
+const encodeGrantRecord = Schema.encodeSync(Schema.toCodecJson(GrantRecord));
+const expectGrantRows = (run: World.Run) => {
+  expect(run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body }))).toEqual(
+    run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })),
+  );
+};
+
 /**
  * What every record of an ask must say of itself: the asker, the clock's instant, and its `for`. An action's decision names the asker, the
  * action and the asked repository; the fetch's names the app, `fetch` and the key; a grant's names the repository and the asked actions, each
  * once, in order.
  */
-const encodeGrantRecord = Schema.encodeSync(Schema.toCodecJson(GrantRecord));
 const expectPinned = (run: World.Run, drawn: Draw) => {
   const asker = askerOf(drawn);
   const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.includes(action));
-  expect(run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body }))).toEqual(
-    run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })),
-  );
+  expectGrantRows(run);
 
   for (const record of run.records) {
     expect(record.asker, record._tag).toBe(asker.name);
@@ -377,6 +381,7 @@ it.effect.prop(
       const tags = [...gives.map(() => "Decided"), "Decided", "GrantFailed"];
 
       expect(missing.status, missing.body).toBe(503);
+      expectGrantRows(missing);
       expect(missing.records.map((record) => record._tag)).toEqual(tags);
       expect(missing.records.at(-1)).toMatchObject({ why: { reason: "key_missing" } });
       expect(missing.seen).toEqual([]);
@@ -385,6 +390,7 @@ it.effect.prop(
       const login = yield* World.ask(worldOf(drawn, allowed(drawn), { key: bad }), asker, drawn.wanted);
 
       expect(login.status, login.body).toBe(502);
+      expectGrantRows(login);
       expect(login.records.map((record) => record._tag)).toEqual(tags);
       expect(login.records.at(-1)).toMatchObject({ why: { reason: "login" } });
       expect(World.leaks(login, Law.windows(Law.pemBody(bad)))).toEqual([]);
