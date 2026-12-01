@@ -140,6 +140,24 @@ const fromRun = ({ name, conclusion }: Run) =>
   });
 
 export const postCheckSubject: Subject = {
+  childSpans: (path) => {
+    const lookup = ListNamedCheckRuns.route;
+    const lookupAttributes = { "http.request.method": "GET", "kalfa.github.operation": lookup };
+    const children = [
+      { name: "github.pages", parent: 0, attributes: lookupAttributes },
+      { name: "github.call", parent: 1, attributes: { ...lookupAttributes, "kalfa.github.page": 1 } },
+    ];
+    if (path === "missing") return children;
+    const route = path === "create" ? CreateCheckRun : UpdateCheckRun;
+    return [
+      ...children,
+      {
+        name: "github.call",
+        parent: 0,
+        attributes: { "http.request.method": route.method, "kalfa.github.operation": route.route },
+      },
+    ];
+  },
   host: (seed, settings) =>
     CodeHostGitHub.layer(settings).pipe(
       Layer.provide(github),
