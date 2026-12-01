@@ -4,6 +4,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as Arr from "effect/Array";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
@@ -372,7 +373,12 @@ describe("P34 coordination recovery", () => {
               );
               yield* p.down(A, value, from());
               if (pinned) {
-                const rows = Arr.filter(yield* events("counter:1"), (r) => r._tag === "exited" || r._tag === "down");
+                const rows = Arr.filter(yield* events("counter:1"), (r) =>
+                  Match.value(r).pipe(
+                    Match.tag("exited", "down", () => true),
+                    Match.orElse(() => false),
+                  ),
+                );
                 expect(rows, "pinned down follows the same life's saved_letter crash").toMatchObject([
                   {
                     _tag: "exited",

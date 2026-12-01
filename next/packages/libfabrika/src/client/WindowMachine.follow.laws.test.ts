@@ -1,6 +1,7 @@
 // P18 slice 2, next/ (ticket 979): a tile monitors its process and follows the restart. The harness is WindowMachine.test-support.ts and its neighbors.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -70,35 +71,50 @@ const pairedDownPhases = (names: ReturnType<typeof follow>["names"]) => {
       }
 
       const body = loose(f.body);
-      if (f._tag === "started") {
-        pid = body.process;
-        restartedAt = 0;
-        exit = undefined;
-      } else if (f._tag === "restarted" && body.process === pid) {
-        restartedAt = f.rev;
-      } else if (f._tag === "exited" && body.process === pid) {
-        exit = { rev: f.rev, reason: Schema.decodeUnknownSync(ExitReason)(body.reason) };
-      } else if (f._tag === "down") {
-        const said = `${name}'s down of ${String(body.process)}`;
-        expect(crashWords, `${said} gives a crash word`).toContain(body.reason);
-        expect(body.process, `${said} names the newest trusted life`).toBe(pid);
-        expect(exit, `${said} needs a prior trusted exit`).toBeDefined();
-        const ended = exit!;
-        expect(ended.rev, `${said} follows its exit`).toBeLessThan(f.rev);
-        expect(restartedAt, `${said} needs a trusted restart`).toBeGreaterThan(0);
-        expect(restartedAt, `${said} follows a restart before the exit`).toBeLessThan(ended.rev);
-        expect(downed.has(pid), `${said} must be unique`).toBe(false);
-        const phase = ExitReason.matchOrElse(ended.reason, { crashed: ({ phase }) => phase }, () => null);
-        expect(phase, `${said} needs a crashed exit`).not.toBeNull();
-        expect(body.reason, `${said} copies its crash phase`).toBe(phase);
-        downed.add(pid);
-        phases.push(phase!);
-      }
+      Match.value(f).pipe(
+        Match.tag("started", () => {
+          pid = body.process;
+          restartedAt = 0;
+          exit = undefined;
+        }),
+        Match.tag("restarted", () => {
+          if (body.process === pid) {
+            restartedAt = f.rev;
+          }
+        }),
+        Match.tag("exited", () => {
+          if (body.process === pid) {
+            exit = { rev: f.rev, reason: Schema.decodeUnknownSync(ExitReason)(body.reason) };
+          }
+        }),
+        Match.tag("down", () => {
+          const said = `${name}'s down of ${String(body.process)}`;
+          expect(crashWords, `${said} gives a crash word`).toContain(body.reason);
+          expect(body.process, `${said} names the newest trusted life`).toBe(pid);
+          expect(exit, `${said} needs a prior trusted exit`).toBeDefined();
+          const ended = exit!;
+          expect(ended.rev, `${said} follows its exit`).toBeLessThan(f.rev);
+          expect(restartedAt, `${said} needs a trusted restart`).toBeGreaterThan(0);
+          expect(restartedAt, `${said} follows a restart before the exit`).toBeLessThan(ended.rev);
+          expect(downed.has(pid), `${said} must be unique`).toBe(false);
+          const phase = ExitReason.matchOrElse(ended.reason, { crashed: ({ phase }) => phase }, () => null);
+          expect(phase, `${said} needs a crashed exit`).not.toBeNull();
+          expect(body.reason, `${said} copies its crash phase`).toBe(phase);
+          downed.add(pid);
+          phases.push(phase!);
+        }),
+        Match.orElse(() => {}),
+      );
     }
   }
 
   return phases;
 };
+
+const isDownFact = Match.type<{ readonly _tag: string }>().pipe(
+  Match.tag("down", () => true),
+  Match.orElse(() => false),
+);
 
 const choice = (brain: number, aux: number, pick = 0) => ({ brain, aux, pick, move: 0, ms: 0, word: "pinned", cut: 0 });
 const placeNext = choice(2, 1);
@@ -408,11 +424,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
           }
 
           // S11 validates the brain's pairs; count them only on an accepted name page here.
-          seen.pairedDown += Arr.filter(read.page, (raw) => {
-            const row = loose(raw);
-
-            return row.by === BRAIN_BY && row._tag === "down";
-          }).length;
+          seen.pairedDown += Arr.filter(
+            read.page,
+            (raw) => Predicate.isTagged(raw, "down") && loose(raw).by === BRAIN_BY,
+          ).length;
           const pages = book.read(read.tile.id, read.page);
 
           if (read.page.length === PAGE) {
@@ -815,7 +830,7 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     { label: "a normally ended successor", tape: [...endedRestartedLife, placeNext, endNormally, tryDown] },
   ])("scenario: S11 emits no down for $label", ({ tape }) => {
     const { names } = follow(tape, () => {});
-    const downs = [...names.values()].flat().filter((f) => f.by === BRAIN_BY && f._tag === "down");
+    const downs = [...names.values()].flat().filter((f) => f.by === BRAIN_BY && isDownFact(f));
     expect(downs, "ineligible life appended a down").toHaveLength(0);
   });
 
@@ -825,8 +840,15 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
       () => {},
     );
     const rows = names.get(NAMES[0])!;
-    const placed = rows.filter((f) => f.by === BRAIN_BY && f._tag === "restarted");
-    const downs = rows.filter((f) => f.by === BRAIN_BY && f._tag === "down");
+    const placed = rows.filter(
+      (f) =>
+        f.by === BRAIN_BY &&
+        Match.value(f).pipe(
+          Match.tag("restarted", () => true),
+          Match.orElse(() => false),
+        ),
+    );
+    const downs = rows.filter((f) => f.by === BRAIN_BY && isDownFact(f));
     expect(downs, "repeated moves append just one down").toHaveLength(1);
     expect(pairedDownPhases(names)).toEqual(["saved_letter"]);
     expect(placed).toHaveLength(2);

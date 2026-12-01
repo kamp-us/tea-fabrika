@@ -249,7 +249,14 @@ const recordDown = (w: Follow, name: string) => {
   const facts = lifeFacts(w, name);
   const id = JSON.stringify(["down", pid]);
   if (
-    !facts.some((f) => f.by === BRAIN_BY && f._tag === "restarted" && loose(f.body).process === pid) ||
+    !facts.some(
+      (f) =>
+        f.by === BRAIN_BY &&
+        Match.value(f).pipe(
+          Match.tag("restarted", () => loose(f.body).process === pid),
+          Match.orElse(() => false),
+        ),
+    ) ||
     facts.some((f) => f.by === BRAIN_BY && f.id === id)
   ) {
     return;
