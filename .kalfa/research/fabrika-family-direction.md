@@ -16,7 +16,7 @@ Sketch of the direction, not a shipped flow or an API:
   step(state, submitted line) checks typed ports and the sender's authority
     refuse -> a reason, no start
     accept -> start the programs; show the work and keep its trace
-  Example in today's tsh: seq | double fits; seq | upper refuses before a start.
+  Example in today's tsh: seq --to 3 | double fits; seq --to 3 | upper refuses before a start.
 ```
 
 ## How we got here
@@ -51,7 +51,8 @@ Sketch of the direction, not a shipped flow or an API:
    real work, then `next/` using what it needs.
    [ADR 0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md) explains why: the repo should own its work
    data and be able to replace GitHub. Standard GitHub features bridge the gap until a job moves behind kalfa's
-   interfaces; the two decisions work together. The [Worker deploy record](../runbooks/deploy-fabrikalfa.md) shows a
+   interfaces. [ADR 0102](../decisions/0102-land-is-fabrikalfas-last-job.md) puts landing last and keeps GitHub's
+   merge queue in use until then. The [Worker deploy record](../runbooks/deploy-fabrikalfa.md) shows a
    real deployed app, not completion of
    [the first bot job or board feed](https://github.com/kamp-us/tea-fabrika/issues/2659). Real repo work is how the app
    is meant to prove the libraries' boundaries, not a claim that the whole migration has been proved.
@@ -114,7 +115,7 @@ evidence below.
 The fold is behavior, not a visual reference to copy.
 [The Ableton Live 12 Racks manual](https://www.ableton.com/en/live-manual/12/instrument-drum-and-effect-racks/#chain-list)
 shows a chain list that stays available as you reveal or switch the adjacent device details.
-[The earlier Fabrika design change](https://github.com/kamp-us/tea-fabrika/pull/330) credits Live for folding rather
+[An earlier guidelines update](https://github.com/kamp-us/tea-fabrika/pull/330) credits Live for folding rather
 than tabs. In the desk the equivalent is a strip that keeps the tile's place and opens there, while the process remains
 part of the work.
 
@@ -146,7 +147,7 @@ this work better than Bash, are ambitions. Neither follows just from choosing MC
 
 | Public record                                                                           | What it shows and where it stops                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [PR 381](https://github.com/kamp-us/tea-fabrika/pull/381), merged in today              | Real agent tile and MCP `line` tool running `tsh` lines as the agent, with person-only inputs excluded. The PR reports shell and host tests, including the attach regression, and a full suite pass. It explicitly reports no Electron run or screenshots.                                                                                                                                                                                                                                                                                                                                         |
+| [PR 381](https://github.com/kamp-us/tea-fabrika/pull/381), merged in today              | Real agent tile and MCP `line` tool running `tsh` lines as the agent, with person-only inputs excluded. The PR reports shell and host tests, including the attach regression, and a full suite pass. The PR body reports no local Electron run or screenshots. The [regular Electron e2e job](https://github.com/kamp-us/tea-fabrika/actions/runs/41967733164/job/127048528482) passed at the exact PR head; that does not show that the agent tile title or strip was checked. |
 | [PR 504](https://github.com/kamp-us/tea-fabrika/pull/504), merged in today              | Real `summon`/`dismiss` and turn machine. The [summon harness](../../apps/fabrika/summon-e2e.ts) drove the real built app with fake ACP; screenshots across layouts are not a live model run. The PR reports both e2e suites ran and one timing failure in the full suite; it does not report a live Claude summon.                                                                                                                                                                                                                                                                                |
 | [PR 1232](https://github.com/kamp-us/tea-fabrika/pull/1232), closed unmerged in `next/` | The [tile plan](https://github.com/kamp-us/tea-fabrika/blob/67376aace65925d818be4f650c362b7b67a67b34/docs/plan/lanes/fabsh-PLAN.md) led to actual tile, draft/echo and checked start code on the branch. The PR reports 44 targeted tests and typecheck at `67376aac` in the fix round, no Electron run in that round and no attached shots. Displaying a started program in its own tile and pipes were outside that slice. The [closing comment](https://github.com/kamp-us/tea-fabrika/pull/1232#issuecomment-7004370989) says the replacement took nothing from this branch; the branch stays. |
 | [PR 1584](https://github.com/kamp-us/tea-fabrika/pull/1584), closed unmerged in `next/` | S1 of the [replacement plan](https://github.com/kamp-us/tea-fabrika/blob/c6d378400bc71fc616b0581128e130b575d41d1b/docs/plan/quests/fabsh-v1-PLAN.md): actual pure reader, editor and six law suites; no terminal, tile or process start. Source review passed, and [CI at the final head](https://github.com/kamp-us/tea-fabrika/actions/runs/44211989409) passed typecheck and lint but test jobs were canceled, not a full green law and fault run. [Closure](https://github.com/kamp-us/tea-fabrika/pull/1584#issuecomment-7264555173) kept the branch.                                         |
@@ -155,10 +156,11 @@ this work better than Bash, are ambitions. Neither follows just from choosing MC
 These are separate records, not ingredients of one demo. The
 [pinned handoff toy](https://github.com/kamp-us/tea-fabrika/blob/448b848c9074db8ac2758d5d779e0840611a2ceb/.kalfa/research/fabsh-handoff-toy/README.md)
 asks one narrower question: after a process exits between an external write and recording completion, what can a fresh
-process know? Both the toy interface and ordinary Bash recovered with a matching recipient receipt; both withheld replay
-without one. One original record remained because no recovery path appended, not because of deduplication or
-exactly-once execution. No live agents ran. A bounded next question is whether fresh agents, given the same facts,
-permissions and receipt contract, find the safe next action more reliably through one interface in a blind comparison.
+process know? The toy interface and ordinary Bash used the same evidence. Both recovered with a matching recipient
+receipt and withheld replay without one. One original record remained because no recovery path appended, not because
+of deduplication or exactly-once execution. No live agents ran. A bounded next question is whether fresh agents, given
+the same facts, permissions and receipt contract, find the safe next action more reliably through one interface in a
+blind comparison.
 
 ## Easy to get wrong when picking this up
 
@@ -166,8 +168,8 @@ permissions and receipt contract, find the safe next action more reliably throug
 | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Not on main means never tried.                                                                       | Check the closed maps [#1706](https://github.com/kamp-us/tea-fabrika/issues/1706), [#1859](https://github.com/kamp-us/tea-fabrika/issues/1859) and [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605), then the [parked PR index](https://github.com/kamp-us/tea-fabrika/issues/2629), exact branch and closing comment. A parked branch is evidence, not a patch to merge verbatim. |
 | A prototype, approved plan, screenshot or source review means the feature shipped or the design won. | Check merge status and the tests that actually ran at that head. Use [#2607](https://github.com/kamp-us/tea-fabrika/issues/2607) to understand the board's question and [#2671](https://github.com/kamp-us/tea-fabrika/issues/2671) for the owner's hosted UI rulings, not a prototype as a specification.                                                                                    |
-| Standard tools first means stay on GitHub forever, or the read-only UI means no more actions.        | Read [0100](../decisions/0100-skills-say-what-good-looks-like.md), [0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md) and the dated [#2671 comments](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303313928). The bridge and the destination are different; so are the first UI and the wider app.                                                     |
-| Ask the owner again because the issue body calls something open.                                     | Read dated amendments and comments, the decisions, glossaries and source first, as the [design reference](../../.agents/skills/plan/references/design.md) requires. In #2671 the early route question is answered; the human-login question is not. Bring only a design choice those sources cannot settle.                                                                                   |
+| Standard tools first means stay on GitHub forever, or the read-only UI means no more actions.        | Read [0100](../decisions/0100-skills-say-what-good-looks-like.md), [0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md), [0102](../decisions/0102-land-is-fabrikalfas-last-job.md) and the dated [#2671 comments](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303313928). The bridge and the destination are different; so are the first UI and the wider app. |
+| Ask the owner again because the issue body calls something open.                                     | Read dated amendments and comments, the decisions, glossaries and source first, as the [design reference](../../.agents/skills/plan/references/design.md) requires. [#2659's dated comment](https://github.com/kamp-us/tea-fabrika/issues/2659#issuecomment-7267715146) answers its three stale map questions. In #2671 the early route question is answered; the human-login question is not. Bring only a design choice those sources cannot settle. |
 
 For how work is run, start at the [chief-of-staff skill](../../.agents/skills/chief-of-staff/SKILL.md),
 [lead skill](../../.agents/skills/lead/SKILL.md) and [#3072](https://github.com/kamp-us/tea-fabrika/pull/3072). Use one
