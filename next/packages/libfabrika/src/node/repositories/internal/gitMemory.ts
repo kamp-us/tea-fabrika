@@ -590,27 +590,14 @@ export const make = Effect.fnUntraced(function* () {
   const commands: Record<string, Run> = {
     init: Effect.fnUntraced(function* (args, cwd) {
       const { set, rest } = flags(args, ["--bare", "-q", "--quiet"]);
-
-      const format = Function.pipe(
-        Arr.findFirst(rest, (a) => Function.pipe(a, Str.startsWith("--object-format="))),
-        Option.map(Str.slice(16)),
-        Option.getOrElse(() => "sha1"),
-      );
-
-      const branch = Function.pipe(
-        Arr.findFirst(rest, (a) => Function.pipe(a, Str.startsWith("--initial-branch="))),
-        Option.map(Str.slice(17)),
-        Option.getOrElse(() => "master"),
-      );
-
+      const formatOption = rest.find((arg) => arg.startsWith("--object-format="));
+      const branchOption = rest.find((arg) => arg.startsWith("--initial-branch="));
+      const format = formatOption?.slice(16) ?? "sha1";
+      const branch = branchOption?.slice(17) ?? "master";
       const target = Arr.filter(rest, (a) => !Function.pipe(a, Str.startsWith("--")));
-
       const bare = set.has("--bare");
       const worktreeInit =
-        set.size === 0 &&
-        rest.length === 3 &&
-        rest.includes(`--object-format=${format}`) &&
-        rest.includes(`--initial-branch=${branch}`);
+        set.size === 0 && rest.length === 3 && formatOption !== undefined && branchOption !== undefined;
 
       if ((!bare && !worktreeInit) || target.length !== 1 || (format !== "sha1" && format !== "sha256")) {
         return yield* unsupported(["init", ...args]);
@@ -631,7 +618,6 @@ export const make = Effect.fnUntraced(function* () {
         head,
       };
       stores.set(directory, store);
-
       if (!bare) {
         worktrees.set(root, { root, store, head, index: new Map() });
       }

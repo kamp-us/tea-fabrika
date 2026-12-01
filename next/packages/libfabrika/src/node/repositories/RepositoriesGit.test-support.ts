@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as RepositoryOpenTest from "../settings/RepositoryOpenTest.ts";
@@ -22,6 +23,11 @@ export const runs = { seed: 119120, numRuns: 200 };
 // twelve commands it ran before 2908 (eleven in L5), on purpose: CI's box runs git about twice as
 // slowly as a laptop, and the true counts would leave L1, L2 and L5 too little headroom there.
 export const gitCommandBudget = 10;
+
+class FixtureGitFailed extends Schema.TaggedError<FixtureGitFailed, { readonly brand: unique symbol }>()(
+  "FixtureGitFailed",
+  { message: Schema.String },
+) {}
 
 export const git = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -53,7 +59,9 @@ export const git = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray
       );
 
       if (code !== 0) {
-        return yield* Effect.fail(new Error(`git ${Arr.join(args, " ")} exited ${code}: ${Str.trim(stderr)}`));
+        return yield* FixtureGitFailed.make({
+          message: `git ${Arr.join(args, " ")} exited ${code}: ${Str.trim(stderr)}`,
+        });
       }
 
       return Str.trim(stdout);
