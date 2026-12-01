@@ -1,11 +1,12 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { devNull } from "node:os";
 import { join, posix, resolve } from "node:path";
 
 type Run = (
   bin: string,
   argv: readonly string[],
-  options: { cwd: string; stdio: "inherit" | "pipe"; encoding: "utf8" },
+  options: { cwd: string; stdio: "inherit" | "pipe"; encoding: "utf8"; env?: NodeJS.ProcessEnv },
 ) => Pick<SpawnSyncReturns<string>, "status" | "signal" | "stdout" | "error">;
 
 type Scope = { _tag: "full"; reason: string } | { _tag: "affected"; paths: readonly [string, ...string[]] };
@@ -92,8 +93,10 @@ function owner(root: string, path: string): string | undefined {
 function lintScope(root: string, args: readonly string[], run: Run, cwd: string): Scope {
   let reason = "Git base, root or clean worktree could not be verified";
   const fallback = (): Scope => ({ _tag: "full", reason });
+  // Git and Turbo must both see the committed graph, not local ancestry rewrites.
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull };
   const output = (bin: string, ...argv: string[]) => {
-    const result = run(bin, argv, { cwd: root, stdio: "pipe", encoding: "utf8" });
+    const result = run(bin, argv, { cwd: root, stdio: "pipe", encoding: "utf8", env });
     if (result.error || result.signal || result.status !== 0) throw new Error("Preflight command failed");
     return result.stdout;
   };
