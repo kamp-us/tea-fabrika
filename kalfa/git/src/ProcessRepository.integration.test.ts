@@ -1488,8 +1488,9 @@ type RebaseReference = Effect.Success<ReturnType<typeof gitRebaseReference>>;
 // 1. Repository.ts: drop commits whose merged tree equals the tip's tree. Red at a commit that starts empty.
 // 2. Repository.ts: use the original committer in raw.writeCommit. Red at the first case.
 // 3. Repository.ts: use the new committer as author in raw.writeCommit. Red at the first case.
-// 4. ProcessRepository.ts: accept a shorter replay answer. On Git 2.54+, red at a commit that becomes empty.
-// 5. ProcessRepository.ts: bypass git version for the replay gate. Red when the fake-old candidate replays.
+// 4. ProcessRepository.ts: bypass git version for the replay gate. Red when the fake-old candidate replays.
+// I14 checks that a commit that becomes empty is kept. Without the count check, an empty replay answer still falls back.
+// P25 in ProcessRepository.rebase.test.ts catches deleting that check at "(e) the count: one id fewer: the commands, in order".
 const againstGit = (reference: RebaseReference) =>
   Effect.gen(function* () {
     expect(
