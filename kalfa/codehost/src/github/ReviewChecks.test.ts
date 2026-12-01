@@ -32,9 +32,10 @@ import {
 } from "./ReviewChecks.test-support.ts";
 
 const worldDraw = { world: reviewCheckScene };
+const encodedPath = (repository: string) => repository.split("/").map(encodeURIComponent).join("/");
 const ignored = (state: string) => ({ state, user: null, commit_id: null });
 const queryOf = (route: GitHub.RouteName, page: number) => ({
-  per_page: 100,
+  per_page: page === 1 ? 100 : "100",
   ...(route === RUNS ? { filter: "all" } : {}),
   ...(page === 1 ? {} : { page: String(page) }),
 });
@@ -79,8 +80,11 @@ it.effect.prop(
             [beside, 1],
           ] as const
         ).map(([target, page]) => {
-          // The generated paths are ordinary GitHub path segments.
-          return [REVIEWS, `/repos/${target.repository}/pulls/${target.number}/reviews`, queryOf(REVIEWS, page)];
+          return [
+            REVIEWS,
+            `/repos/${encodedPath(target.repository)}/pulls/${target.number}/reviews`,
+            queryOf(REVIEWS, page),
+          ];
         }),
       );
     }).pipe(Effect.provide(host([answer], ordered.length)));
@@ -204,7 +208,7 @@ it.effect.prop(
             ] as const
           ).map(([repository, ref, route, page]) => [
             route,
-            `/repos/${repository}/commits/${ref}/${route === RUNS ? "check-runs" : "status"}`,
+            `/repos/${encodedPath(repository)}/commits/${ref}/${route === RUNS ? "check-runs" : "status"}`,
             queryOf(route, page),
           ]),
         );
