@@ -32,7 +32,7 @@ import {
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import type * as Check from "./Check.ts";
+import * as Check from "./Check.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Comment from "./Comment.ts";
 import {
@@ -733,6 +733,7 @@ export const layer = (
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
+  | CodeHost.PostCheckWriter
   | MemoryHost
 > =>
   Layer.effectContext(
@@ -808,11 +809,30 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
+      const postChecks = writerOf("postCheck", ({ repository, commit, post }) =>
+        Ref.modify(
+          cell,
+          step(
+            "postCheck",
+            (now) => {
+              // Both the write answer and readback can reach this same stored row.
+              const check = Object.freeze(new Check.Check(post));
+              return setCheck(now, repository, commit, check).pipe(
+                Result.map((next) => [next, check] as const),
+                Result.mapError(() => new NoSuchCommit({ id: commit })),
+              );
+            },
+            denied,
+          ),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
+
       return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
+        Context.add(CodeHost.PostCheckWriter, postChecks),
         Context.add(MemoryHost, new Controls(cell)),
       );
     }),
