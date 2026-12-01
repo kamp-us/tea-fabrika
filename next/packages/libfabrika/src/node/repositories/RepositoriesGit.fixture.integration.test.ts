@@ -73,8 +73,15 @@ for (const stdout of ["", "partial output\n"]) {
     const diagnostic = "fatal: the receiving end does not support this repository's hash algorithm";
     const refused = handle(128, stdout, `  ${diagnostic}\n`);
     const succeeded = handle(0, "", "");
+    let released = 0;
     const spawner = ChildProcessSpawner.make((command) =>
-      Effect.succeed(ChildProcess.isStandardCommand(command) && command.args[0] === "push" ? refused : succeeded),
+      Effect.acquireRelease(
+        Effect.succeed(ChildProcess.isStandardCommand(command) && command.args[0] === "push" ? refused : succeeded),
+        () =>
+          Effect.sync(() => {
+            released++;
+          }),
+      ),
     );
 
     return Effect.gen(function* () {
@@ -85,6 +92,7 @@ for (const stdout of ["", "partial output\n"]) {
       expect(failure).toContain("128");
       expect(failure).toContain(diagnostic);
       expect(yield* Recorder.calls(Spawner)).toHaveLength(5);
+      expect(released).toBe(5);
       const calls = yield* Recorder.calls(Spawner, "spawn");
       expect(calls.map(([command]) => (ChildProcess.isStandardCommand(command) ? command.args[0] : null))).toEqual([
         "init",
@@ -97,16 +105,19 @@ for (const stdout of ["", "partial output\n"]) {
   });
 }
 
-it.effect("scenario: git returns trimmed stdout from one successful child even with stderr", () =>
-  Effect.gen(function* () {
+it.effect("scenario: git returns trimmed stdout from one successful child even with stderr", () => {
+  let released = 0;
+  const spawner = ChildProcessSpawner.make(() =>
+    Effect.acquireRelease(Effect.succeed(handle(0, "  tip\n", "note\n")), () =>
+      Effect.sync(() => {
+        released++;
+      }),
+    ),
+  );
+
+  return Effect.gen(function* () {
     expect(yield* git("/fixture", ["rev-parse", "HEAD"])).toBe("tip");
     expect(yield* Recorder.calls(Spawner)).toHaveLength(1);
-  }).pipe(
-    Effect.provide(
-      Recorder.layer(
-        Spawner,
-        ChildProcessSpawner.make(() => Effect.succeed(handle(0, "  tip\n", "note\n"))),
-      ),
-    ),
-  ),
-);
+    expect(released).toBe(1);
+  }).pipe(Effect.provide(Recorder.layer(Spawner, spawner)));
+});
