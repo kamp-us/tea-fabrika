@@ -9,6 +9,7 @@ import { Context, Effect, type Layer, type Redacted, type Option, Schema } from 
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import * as ChangeRequests from "../ChangeRequests.ts";
+import * as Check from "../Check.ts";
 import * as CodeHost from "../CodeHost.ts";
 import type * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";
@@ -48,7 +49,12 @@ const layerTypes = (
 ) => {
   expectTypeOf(CodeHostGitHub.layer(values)).toEqualTypeOf<
     Layer.Layer<
-      CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | CodeHost.OpenWriter | CodeHost.CloseWriter,
+      | CodeHost.CodeHost
+      | CodeHost.CommitWriter
+      | CodeHost.CommentWriter
+      | CodeHost.OpenWriter
+      | CodeHost.CloseWriter
+      | CodeHost.PostCheckWriter,
       never,
       GitHub.GitHub
     >
@@ -59,7 +65,12 @@ const layerTypes = (
   >();
   expectTypeOf(CodeHostGitHub.granted(grant, values)).toEqualTypeOf<
     Layer.Layer<
-      CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | CodeHost.OpenWriter | CodeHost.CloseWriter,
+      | CodeHost.CodeHost
+      | CodeHost.CommitWriter
+      | CodeHost.CommentWriter
+      | CodeHost.OpenWriter
+      | CodeHost.CloseWriter
+      | CodeHost.PostCheckWriter,
       never,
       GitHub.GitHub
     >
@@ -75,6 +86,12 @@ const layerTypes = (
   CodeHostGitHub.granted(grant.given, values);
   // @ts-expect-error the read values have no `lasts` or `wider`
   CodeHostGitHub.grants(values);
+
+  expectTypeOf(
+    Check.postCheck(id.repository, made, { name: Check.CheckName.make("build"), state: "Pending" }).pipe(
+      Effect.provide(CodeHostGitHub.layer(values)),
+    ),
+  ).toEqualTypeOf<Effect.Effect<Check.Check, Errors.PostCheckError, GitHub.GitHub>>();
 
   const read = CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(id))).pipe(
     Effect.provide(CodeHostGitHub.layer(values)),

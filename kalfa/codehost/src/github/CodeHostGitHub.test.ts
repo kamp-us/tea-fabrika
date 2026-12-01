@@ -814,6 +814,7 @@ for (const host of HOSTS) {
               CodeHost.CommitWriter.key,
               CodeHost.OpenWriter.key,
               CodeHost.CloseWriter.key,
+              CodeHost.PostCheckWriter.key,
             ].toSorted(),
           );
 
@@ -823,7 +824,7 @@ for (const host of HOSTS) {
               ({ route, method }) =>
                 route === PostAComment.route ||
                 route.includes("/git/") ||
-                (method !== "GET" && route.includes("/pulls")),
+                (method !== "GET" && (route.includes("/pulls") || route.includes("/check-runs"))),
             ),
             "calling every key of every forged value sends no write or git request",
           ).toEqual([]);
