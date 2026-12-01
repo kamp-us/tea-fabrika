@@ -3,7 +3,7 @@ import * as GitHub from "@kalfa/github";
 import { Effect, Redacted, Semaphore, Stream } from "effect";
 import { HostRefused, type HostUnavailable, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
+import { type ClientFailure, isNotFound, pagesInOrder, preflightError, split, writeError } from "./Client.ts";
 import { CreateCheckRun, ListNamedCheckRuns, UpdateCheckRun } from "./Routes.ts";
 
 const statePayload = {
@@ -30,10 +30,11 @@ const hasKey = (run: { readonly name: string; readonly head_sha: CommitId }, com
   run.head_sha === commit && run.name === name;
 
 const checkRunId = Effect.fnUntraced(function* (params: ReturnType<typeof split>, commit: CommitId, name: string) {
-  const pages = yield* GitHub.pages(ListNamedCheckRuns, {
-    params: { ...params, ref: commit },
-    query: { check_name: name, filter: "all", per_page: 100 },
-  }).pipe(Stream.runCollect, Effect.mapError(lookupError));
+  const query = { check_name: name, filter: "all", per_page: 100 } as const;
+  const pages = yield* pagesInOrder(
+    GitHub.pages(ListNamedCheckRuns, { params: { ...params, ref: commit }, query }),
+    query,
+  ).pipe(Stream.runCollect, Effect.mapError(lookupError));
 
   const runs = pages.flatMap((page) => page.check_runs);
   // A repeated ID does not prove that the whole list was visible.

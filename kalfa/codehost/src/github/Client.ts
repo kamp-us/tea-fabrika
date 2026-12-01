@@ -8,7 +8,7 @@
  * log shows it.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, Match, Predicate, Redacted } from "effect";
+import { Effect, Match, Predicate, Redacted, Stream } from "effect";
 import { HostRefused, HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 
@@ -25,6 +25,44 @@ export type ClientFailure = GitHub.GitHubError | GitHub.RateLimited;
  * @category models
  */
 export type Ask = <A, E>(effect: Effect.Effect<A, E, GitHub.GitHub>) => Effect.Effect<A, E>;
+
+/** A lookup before writing must finish the same query in page order. Keep its path and login in GitHub.pages. */
+export const pagesInOrder = <A>(
+  pages: Stream.Stream<A, ClientFailure, GitHub.GitHub>,
+  fixed: Readonly<Record<string, string | number>>,
+): Stream.Stream<A, ClientFailure, GitHub.GitHub> =>
+  Stream.unwrap(
+    Effect.map(GitHub.GitHub, (github) => {
+      let page = 1;
+      const client = GitHub.GitHub.of({
+        ...github,
+        send: (request) => {
+          const { page: next, ...query } = request.query;
+          const sameQuery =
+            Object.keys(query).length === Object.keys(fixed).length &&
+            Object.entries(fixed).every(([key, value]) => query[key] === value || query[key] === String(value));
+          if (sameQuery && next === (page === 1 ? undefined : String(page))) return github.send(request);
+
+          return Effect.fail(
+            new GitHub.GitHubError({
+              operation: request.route,
+              reason: new GitHub.Undecodable({ side: "answer", message: "unexpected GitHub lookup page" }),
+            }),
+          );
+        },
+      });
+
+      // Count decoded pages, not sends: retrying a page must keep its number.
+      return pages.pipe(
+        Stream.provideService(GitHub.GitHub, client),
+        Stream.tap(() =>
+          Effect.sync(() => {
+            page += 1;
+          }),
+        ),
+      );
+    }),
+  );
 
 /**
  * The two halves of a path: the text before the first `/`, and the rest, which the client encodes as one segment.
