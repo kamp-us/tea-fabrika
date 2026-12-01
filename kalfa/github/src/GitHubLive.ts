@@ -69,7 +69,11 @@ export const layer = <L extends Login.Login>(options: {
         HttpClient.followRedirects(options.settings.redirects),
       );
 
-      const graphqlUrl = `${options.settings.apiUrl.replace(/\/+$/u, "").replace(/\/api\/v3$/u, "/api")}/graphql`;
+      // Match the Enterprise suffix only in the path, never across the authority.
+      const graphBase = options.settings.apiUrl
+        .replace(/\/+$/u, "")
+        .replace(/^(https:\/\/[^/]+(?:\/.*)?)\/api\/v3$/u, "$1/api");
+      const graphqlUrl = `${graphBase}/graphql`;
 
       const longest = Schema.decodeSync(Schema.DurationFromString)(options.settings.longestWait);
 

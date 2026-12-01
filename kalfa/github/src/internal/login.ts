@@ -138,17 +138,18 @@ const replicating = Schedule.forever.pipe(
 
 type Reply = Effect.Effect<GitHub.Reply, GitHub.GitHubError | GitHub.RateLimited>;
 type Send = (auth: Sent["auth"]) => Reply;
-type LoginSend = (operation: string, send: Send) => Reply;
+type LoginSend = (operation: string, send: Send, rest: boolean) => Reply;
 
 const sending =
   <R extends Request>(send: (request: Sent<R>) => Reply, asLogin: LoginSend, asApp: LoginSend) =>
   (request: R): Reply => {
-    const operation = "route" in request ? request.route : request.name;
+    const rest = "route" in request;
+    const operation = rest ? request.route : request.name;
     const authorized: Send = (auth) => send({ ...request, auth });
 
     return GitHub.Auth.$match(request.auth, {
-      Login: () => asLogin(operation, authorized),
-      App: () => asApp(operation, authorized),
+      Login: () => asLogin(operation, authorized, rest),
+      App: () => asApp(operation, authorized, rest),
       Token: authorized,
       None: authorized,
     });
@@ -242,9 +243,12 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
     ).pipe(Effect.map((given) => ({ auth: bearer(given.token), createdAt: given.createdAt })));
 
   /** A request sent with the App's JWT, and once more signed on GitHub's clock when GitHub refuses it for its time. */
-  const asApp: LoginSend = (operation, send) =>
+  const asApp: LoginSend = (operation, send, rest) =>
     Effect.gen(function* () {
       const reply = yield* jwt(operation).pipe(Effect.flatMap(send));
+      // A GraphQL mutation that got a server failure may already have run, even if the body resembles auth text.
+      if (!rest && reply.status >= 500) return reply;
+
       const skew = skewOf(reply, yield* DateTime.now);
 
       // Whatever comes back to the resend is the answer, and the difference is not kept, as in auth-app's hook.
@@ -290,7 +294,8 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
 
   const service = serviceFor(
     wire,
-    (operation, send) => (login._tag === "App" ? asApp(operation, send) : asInstallation(login, operation, send)),
+    (operation, send, rest) =>
+      login._tag === "App" ? asApp(operation, send, rest) : asInstallation(login, operation, send),
     asApp,
   );
 

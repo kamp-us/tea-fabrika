@@ -10,10 +10,11 @@
  */
 import type { Duration, Redacted } from "effect";
 import { Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
-import { GraphQL } from "effect/graphql";
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
 import * as wire from "./internal/wire.ts";
+
+import { GraphQL } from "effect/graphql";
 
 /**
  * A route text GitHub's description has, in its own spelling: the method, a space, then the path with its `{name}` parts.

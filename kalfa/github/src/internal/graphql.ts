@@ -1,4 +1,4 @@
-import { Effect, Option, type Redacted, Schema } from "effect";
+import { Effect, Option, Predicate, type Redacted, Schema, SchemaAST } from "effect";
 import type { GraphQL } from "effect/graphql";
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
@@ -9,6 +9,22 @@ const namePattern = /^[_A-Za-z][_0-9A-Za-z]*$/u;
 const readEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const readErrors = (input: unknown) => Schema.decodeUnknownOption(GitHub.GraphQLErrors.fields.errors)(input);
 const readData = Schema.decodeUnknownOption(Schema.JsonObject);
+
+// Record decoding can turn a Date or a Map into an empty record. Guard the original tree before that projection.
+const holdsPlainObjects = (value: unknown, ancestors = new WeakSet<object>()): boolean => {
+  if (!Predicate.isObjectOrArray(value)) return true;
+  if (ancestors.has(value)) return false;
+
+  if (!Array.isArray(value)) {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== null && prototype !== Object.prototype) return false;
+  }
+
+  ancestors.add(value);
+  const plain = Object.values(value).every((child) => holdsPlainObjects(child, ancestors));
+  ancestors.delete(value);
+  return plain;
+};
 
 const refuse = (operation: string, side: "input" | "answer", message: string, cause?: unknown) =>
   new GitHub.GitHubError({ operation, reason: new GitHub.Undecodable({ side, message, cause }) });
@@ -89,10 +105,26 @@ export const run = Effect.fn("github.call")(function* (
     return yield* refuse(name, "input", "the GitHub service does not support GraphQL");
   }
 
-  const tree = yield* Schema.encodeUnknownEffect(op.variables, { onExcessProperty: "error" })(input).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(wire.TreeRecord)),
-    Effect.mapError((cause) => refuse(name, "input", "the GraphQL variables did not encode to an object", cause)),
+  const badVariables = (cause?: unknown) =>
+    refuse(name, "input", "the GraphQL variables did not encode to a JSON object", cause);
+  const encoded = yield* Schema.encodeUnknownEffect(op.variables, { onExcessProperty: "error" })(input).pipe(
+    Effect.mapError(badVariables),
   );
+
+  // Effect's empty Struct (also the native default) does not check for excess keys.
+  const shape = op.variables.ast;
+  if (
+    SchemaAST.isObjects(shape) &&
+    shape.propertySignatures.length === 0 &&
+    shape.indexSignatures.length === 0 &&
+    Predicate.isObject(input) &&
+    Object.keys(input).length > 0
+  ) {
+    return yield* refuse(name, "input", "an empty variables declaration does not accept keys");
+  }
+  if (!holdsPlainObjects(encoded)) return yield* badVariables();
+
+  const tree = yield* Schema.decodeUnknownEffect(wire.TreeRecord)(encoded).pipe(Effect.mapError(badVariables));
   const variables = yield* Effect.fromResult(wire.pruneObject(tree)).pipe(
     Effect.mapError((message) => refuse(name, "input", message)),
   );
