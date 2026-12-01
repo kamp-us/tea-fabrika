@@ -8,23 +8,15 @@ From the study checkout, run:
 /bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo
 ```
 
-No setup, services, or agents. The default shows what the next process can learn and do, then the observer's duplicate counts. Add `--details` (or `--verbose`) to `demo` for the full subprocess transcript and checked exit codes, or `--json` for versioned evidence facts from the same checks. Each demo invocation runs fresh cases.
+No setup, services, or agents. The terminal follows the interrupted send through two receipt cases, then shows the measured duplicate count across all three runs. The evidence and next move are indented under each case. Color distinguishes the receipt cases on a TTY; the labels work without color. Set `NO_COLOR=1` for plain output. Each demo invocation runs fresh cases.
 
-For a browser view on this Mac, open a report built from a fresh run:
-
-```sh
-open "$(/bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo --html)"
-```
-
-The page is a local file, not a server. Open a case to read its actual transcript. With a keyboard, use Tab to select a case and Space to open it.
-
-The demo prints the path to a new private, disposable `/tmp/fabsh-handoff-toy.*` folder. It leaves the files there so you can look at them and delete that folder afterward. To inspect again, pass the printed folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` instead of running `demo`.
+Add `--details` (or `--verbose`) for the subprocess transcript, checked exit codes, and the path to the private, disposable `/tmp/fabsh-handoff-toy.*` folder. Use `--json` for versioned evidence facts from the same checks. The files are left in scratch so you can inspect and delete them afterward. Pass the folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` to inspect an existing case. The older `--html` export is still available.
 
 ## What happened on this Mac
 
 In each isolated case, process A writes the intent `toy-001 send item=sample` and a `pending` step, appends one real line to the local recipient's `outbox`, and exits with status 75 before recording completion. No signals. Each `inspect` and recovery is a new process with a clean environment. It gets the scratch case path, not A's history. The two receipt cases start with identical contents and permissions; they reverse who recovers first. Ordinary Bash uses `cat`, `cmp`, and `printf` on the same files as the toy.
 
-Excerpts from the run, in order:
+Excerpts from the recovery transcripts:
 
 ```text
 == unknown ==
@@ -50,8 +42,6 @@ bash: reconciled from receipt; no append
 toy: already reconciled; no append
 bash: already reconciled; no append
 toy: intent="toy-001 send item=sample" step=reconciled receipt=matched outbox-count=1
-
-PASS: every outbox still holds exactly one original record.
 ```
 
 The demo checks the initial and final step statuses, counts, and exact original outbox bytes in each case. `--json` separates each case’s receipt and step statuses from its `observer` counts. The full transcript for each case is also left in the scratch root as a `.log` file. It also passed with macOS `sandbox-exec` denying network access and filesystem writes outside the toy scratch prefix:

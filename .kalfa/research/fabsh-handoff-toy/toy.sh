@@ -97,8 +97,32 @@ run_case() {
 }
 
 summary() {
-  printf '%s\n' "$question" "$boundary" '' "$matched_action" "$matched_count" '' \
-    "$unlinked_action" "$unlinked_count" '' "$observer_note" "$parity_note"
+  local total=0 count linked='' unlinked='' reset=''
+  if [[ -t 1 && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb ]]; then
+    linked=$'\033[36m'
+    unlinked=$'\033[33m'
+    reset=$'\033[0m'
+  fi
+  for count in "${duplicates[@]}"; do
+    total=$((total + count))
+  done
+
+  printf '%s\n' 'Send handoff' \
+    '  A sent, then exited. Step pending.' \
+    "  B starts fresh, without A's history." ''
+  printf '  %s%s%s\n' "$linked" 'Case: receipt includes the run ID' "$reset"
+  printf '%s\n' '    Matches intent; confirms this send.' \
+    '    Record completion; no resend.' ''
+  printf '  %s%s%s\n' "$unlinked" 'Case: outbox has only the item' "$reset"
+  printf '%s\n' '    Cannot link it to this send.' \
+    '    Keep pending; seek more evidence.' ''
+  printf 'Duplicate sends  %s\n' "$total"
+  printf '  Outbox check: %s cases, toy and Bash.\n' "${#lanes[@]}"
+  printf '%s\n' '' 'Same files, same receipt rule' \
+    '  Toy   inspect shows receipt and step.' \
+    '        recover applies the rule.' \
+    '  Bash  Find intent, step, receipt-mode' \
+    '        and outbox; compare, then act.'
 }
 
 json_report() {
@@ -119,6 +143,10 @@ html_escape() {
 }
 
 html_report() {
+  local matched_count="  Observer check: ${duplicates[0]} duplicate sends with toy first; ${duplicates[1]} with Bash first."
+  local unlinked_count="  Observer check: ${duplicates[2]} duplicate sends after both tried recovery."
+  local observer_note="Each outbox kept its ${before[0]} original record. A count alone can't link a record"
+  local parity_note='to this step. Toy and Bash used the same files and permissions.'
   printf '%s\n' '<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -165,23 +193,19 @@ demo() {
   for i in "${!lanes[@]}"; do
     run_case "${lanes[i]}" "$root/case-${lanes[i]}"
   done
-  local matched_count="  Observer check: ${duplicates[0]} duplicate sends with toy first; ${duplicates[1]} with Bash first."
-  local unlinked_count="  Observer check: ${duplicates[2]} duplicate sends after both tried recovery."
-  local observer_note="Each outbox kept its ${before[0]} original record. A count alone can't link a record"
-  local parity_note='to this step. Toy and Bash used the same files and permissions.'
   case "$format" in
     --json) json_report ;;
     --html) html_report > "$root/index.html"; printf '%s\n' "$root/index.html" ;;
     *)
       summary
-      printf '\nDisposable evidence: %s\n' "$root"
       if [[ $format == --verbose || $format == --details ]]; then
+        printf '\nDisposable evidence: %s\n' "$root"
         for i in "${!lanes[@]}"; do
           printf '\n== %s ==\n' "${lanes[i]}"
           cat "$root/${lanes[i]}.log"
         done
       else
-        printf '%s\n' 'More: --details (transcript), --json (data), --html (browser).'
+        printf '\n%s\n' 'More: --details or --json'
       fi
       ;;
   esac
