@@ -171,6 +171,9 @@ const Seen = Schema.Array(
 const Entries = Schema.Array(Entry);
 const decodeEntries = Schema.decodeUnknownSync(Schema.fromJsonString(Entries));
 const recordTime = Schema.decodeUnknownSync(Schema.Struct({ at: Schema.String }));
+const replyJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(Schema.Json) })),
+);
 const decodeRecords = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ records: Schema.Array(RecordJson) })),
 );
@@ -378,12 +381,19 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         const entries = Schema.decodeUnknownSync(Entries)(before);
         const shared = entries.filter((entry) => entry.stream === "fabrikalfa/records");
         const variables = entries.filter((entry) => entry.stream === "fabrikalfa/repository-variables/CI_CONFIG");
-        expect(shared.map(({ type }) => type)).toEqual(
-          expect.arrayContaining(["Decided", "Granted", "CommentWritten"]),
-        );
-        expect(variables.map(({ type }) => type)).toEqual(
-          expect.arrayContaining(["VariableWriteStarted", "VariableWriteFinished"]),
-        );
+        const variableReply = replyJson(variable.body).records;
+        const sharedBodies = shared.map(({ body }) => body);
+        for (const record of [
+          ...replyJson(refused.body).records,
+          ...replyJson(comment.body).records,
+          ...variableReply.slice(0, -2),
+        ]) {
+          expect(sharedBodies).toContainEqual(record);
+        }
+        const variableBodies = variables.map(({ body }) => body);
+        for (const record of variableReply.slice(-2)) {
+          expect(variableBodies).toContainEqual(record);
+        }
         expect(entries.some(({ stream }) => stream.startsWith("secrets/uses/"))).toBe(true);
         const records = [...shared, ...variables]
           .map(({ body, position }) => ({ body, position, at: Date.parse(recordTime(body).at) }))
