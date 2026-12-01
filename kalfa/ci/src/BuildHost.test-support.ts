@@ -1,4 +1,4 @@
-// What the laws of a build host share (`BuildHostTest.ts`, the `/test` entry point, and the memory host's own laws): the shared seed, the small
+// What the laws of a build host share (`BuildHostTest.ts`, the `/test` entry point, and the memory host's own laws): the small
 // tools every generator of `@kalfa/ci` is drawn with, the commit, job and build-id helpers, and the host scenes, the plan's classes (s) to (w). It
 // imports only the seam and its values, and the Ledger's id functions the seam's build ids are made with, so a host package that runs `/test` loads no
 // Ledger service, settings or Slots code.
@@ -10,9 +10,6 @@ import { BuildId, JobName, Report } from "./Build.ts";
 const decodeCommit = Schema.decodeUnknownSync(CommitId);
 
 const decodeReport = Schema.decodeUnknownSync(Report);
-
-/** The shared seed: a fixed seed makes a red run repeat. */
-export const SEED = 119120;
 
 // ---- the small tools the generators are built from
 

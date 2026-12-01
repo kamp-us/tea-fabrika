@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Exit, Option, Predicate, Stream } from "effect";
 import { type Build } from "./Build.ts";
-import { buildText, commitsFrom, SEED } from "./BuildHost.test-support.ts";
+import { buildText, commitsFrom } from "./BuildHost.test-support.ts";
 import {
   follow,
   settled,
@@ -151,7 +151,7 @@ it.effect.prop(
         expect(problems, played.name).toEqual([]);
       }
     }),
-  { arbitrary: { runs: 30, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 30 }, timeout: 120_000 },
 );
 
 // V2. Plant: map `UnknownJob` to `CiUnavailable`: (l) red.

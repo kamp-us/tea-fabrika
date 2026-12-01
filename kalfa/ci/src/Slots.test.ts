@@ -6,7 +6,7 @@ import { Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
 import { EndingNumber } from "./Build.ts";
-import { asBuildId, buildText, SEED } from "./BuildHost.test-support.ts";
+import { asBuildId, buildText } from "./BuildHost.test-support.ts";
 import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
 import { Canceled, Ended, Seated, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
 import { Read } from "./Read.ts";
@@ -140,7 +140,7 @@ it.effect.prop(
         expect(problems, `${history.name}: seating`).toEqual([]);
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // A2. Plant: take a class that is not listed (leave out the class check): (e) red; let a seat of a running build pass as a no-op: (e) red; let an ending of a waiting build pass: (e) red;
@@ -186,7 +186,7 @@ it.effect.prop(
 
       expect(refusals, "the generator reaches the six refused facts and the unlisted class, in every run").toBe(7);
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // A3. Plant: answer a `Start` for a request; answer no `Start` for a seat; start the jobs that count only; reuse the old value's array and push into it, so the value apply was
@@ -234,7 +234,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 /** The facts of a history as the Ledger gives them back: written as entries into a memory ledger, read again, and decoded. */
@@ -308,7 +308,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 // A5. Plant: treat a missing job as passed: (h) red; count every job: (f) red; pass when any counting job passed: (g) red; let a job that does not count decide (fail the build when
@@ -383,7 +383,7 @@ it.effect.prop(
         ).toBe(buildText(`${drawn.pool}.nobody`));
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // A8. Plant: number the endings in request order, from `builds`: (ab) red; leave canceled builds out of the endings: (ab) red; give the n-th again for
@@ -468,7 +468,7 @@ it.effect.prop(
 
       expect(most, "a history reaches four endings or more").toBeGreaterThanOrEqual(4);
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // A9. Plant: answer a canceled build as Failed: (ac) red; keep its slot taken: (ac) red; let a cancel of a waiting build pass: (ac) red.
@@ -560,7 +560,7 @@ it.effect.prop(
       expect(refusals, "the generator reaches the four refused cancels in every run").toBe(4);
       expect(canceled, "and cancels of running builds").toBeGreaterThan(0);
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // A10. Plant: answer Slots.empty of the fold's settings: (c) red.
@@ -592,5 +592,5 @@ it.effect.prop(
         expect(problems, history.name).toEqual([]);
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
