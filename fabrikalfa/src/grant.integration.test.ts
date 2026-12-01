@@ -9,6 +9,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { routes, workerdCommit } from "./commit-answers.test-support.ts";
 import {
   ASKER_BINDING,
   COMMENT_ROUTE,
@@ -38,7 +39,7 @@ class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique
 const load = <A>(module: () => Promise<A>) =>
   Effect.orDie(Effect.tryPromise({ try: module, catch: (cause) => new LoadFailed({ cause }) }));
 
-/** The settings the Worker starts with: one asker, `law`, who may read the repository, and the app's fetcher row. */
+/** The test Worker's settings: one asker with repository permissions and the app's fetcher row. */
 const settingsOf = (token: string) =>
   Law.tomlOf({
     appId: APP_ID,
@@ -48,6 +49,7 @@ const settingsOf = (token: string) =>
       Law.holds("law", "comment", REPOSITORY),
       Law.holds("law", "open", REPOSITORY),
       Law.holds("law", "close", REPOSITORY),
+      Law.holds("law", "push", REPOSITORY),
       { subject: "asker:law", relation: "variable_writer", object: `repository:${REPOSITORY}` },
       Law.FETCHER,
     ],
@@ -389,6 +391,55 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
           replies.map(() => ({ repositories: [repository.split("/")[1]], permissions: { pull_requests: "write" } })),
         );
         expect(pulls.find(({ route }) => route === COMMENT_ROUTE)?.body).toBe(JSON.stringify({ body: close.note }));
+      }),
+    );
+
+    it.effect("W scenario: a signed host commit moves its throwaway ref and keeps the result in Workerd", () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const kept = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").length;
+        const { branch, parent, next, changes, message } = workerdCommit;
+        const written = yield* call("POST", "/grants", {
+          _tag: "CommitOnBranch",
+          repository: REPOSITORY,
+          on: { _tag: "OnBranch", branch, parent },
+          changes,
+          message,
+        });
+        expect(written.status, written.body).toBe(200);
+        const entries = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").slice(kept);
+        expect(entries.map((entry) => entry.type)).toEqual(["Decided", "Decided", "Granted", "CommitWritten"]);
+        expect(entries.at(-1)?.body).toMatchObject({
+          asker: "law",
+          for: { repository: REPOSITORY, branch, old: parent },
+          result: { _tag: "Committed", next },
+        });
+        expect(JSON.parse(written.body)).toEqual({ records: entries.map((entry) => entry.body) });
+
+        const seen = (yield* seenDetails).slice(before);
+        expect(seen.slice(Law.APP_ROUTES.length).map(({ route, token }) => [route, token])).toEqual(
+          [
+            Law.USER_ROUTE,
+            routes.commit,
+            routes.tree,
+            routes.blob,
+            routes.writeTree,
+            routes.writeCommit,
+            routes.ref,
+            routes.move,
+            Law.REVOKE_ROUTE,
+          ].map((route) => [route, INSTALLATION_TOKEN]),
+        );
+        const request = (route: string) => seen.find((entry) => entry.route === route);
+        expect(request(Law.TOKEN_ROUTE)?.body).toBe(
+          JSON.stringify({ repositories: [REPOSITORY.split("/")[1]], permissions: { contents: "write" } }),
+        );
+        expect(JSON.parse(request(routes.writeCommit)?.body ?? "{}")).toMatchObject({ message, parents: [parent] });
+        expect(request(routes.move)).toMatchObject({
+          path: `/repos/${REPOSITORY}/git/refs/${encodeURIComponent(`heads/${branch}`)}`,
+          body: JSON.stringify({ sha: next, force: false }),
+        });
+        expect(written.body).not.toContain(INSTALLATION_TOKEN);
       }),
     );
   },

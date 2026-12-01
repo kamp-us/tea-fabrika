@@ -45,7 +45,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
+import * as CommitWrite from "./CommitWrite.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
+import type * as HostCommit from "./HostCommit.ts";
 import {
   MayClose,
   MayComment,
@@ -240,6 +242,7 @@ export type Outcome = Data.TaggedEnum<{
   Variable: { readonly reply: RepositoryVariable.Response };
   Comment: { readonly reply: Comment.Response };
   ChangeRequest: { readonly reply: ChangeRequest.Response };
+  Commit: { readonly reply: CommitWrite.Response };
 }>;
 
 /**
@@ -286,7 +289,12 @@ export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailab
  */
 const run = (
   asker: Settings.AskerName,
-  wanted: Wanted | typeof ConfigVariable.Set.Type | typeof Comment.Wanted.Type | ChangeRequest.Wanted,
+  wanted:
+    | Wanted
+    | typeof ConfigVariable.Set.Type
+    | typeof Comment.Wanted.Type
+    | ChangeRequest.Wanted
+    | typeof HostCommit.Wanted.Type,
 ): Effect.Effect<
   Outcome,
   GrantStopped,
@@ -305,6 +313,7 @@ const run = (
       "_tag" in wanted
         ? Match.valueTags(wanted, {
             CommentOnIssue: ({ on }) => AccessGrant.ask(on.repository, ["comment"], { proof: Checked }),
+            CommitOnBranch: ({ repository }) => AccessGrant.ask(repository, ["push"], { proof: Checked }),
             OpenChangeRequest: ({ repository }) =>
               AccessGrant.ask(repository, ChangeRequest.actions, { proof: Checked }),
             CloseChangeRequest: ({ on }) => AccessGrant.ask(on.repository, ChangeRequest.actions, { proof: Checked }),
@@ -319,10 +328,11 @@ const run = (
       operation,
       (value) => value._tag === "OpenChangeRequest" || value._tag === "CloseChangeRequest",
     );
-    const grants = CodeHostGitHub.grants(exactComment || exactPullRequests ? { ...settings, wider: false } : settings, {
-      exactComment,
-      exactPullRequests,
-    });
+    const exactPush = Option.exists(operation, (value) => value._tag === "CommitOnBranch");
+    const grants = CodeHostGitHub.grants(
+      exactComment || exactPullRequests || exactPush ? { ...settings, wider: false } : settings,
+      { exactComment, exactPullRequests, exactPush },
+    );
     const asking: Asking = {
       asker,
       id: yield* drawId,
@@ -422,6 +432,11 @@ const run = (
             Effect.provide(CodeHostGitHub.granted(given.success, settings)),
             Effect.map((reply) => Outcome.Comment({ reply })),
           ),
+        CommitOnBranch: (commit) =>
+          CommitWrite.run(commit, fields, records).pipe(
+            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
+            Effect.map((reply) => Outcome.Commit({ reply })),
+          ),
       });
     });
 
@@ -443,3 +458,5 @@ export const setRepositoryVariable = (asker: Settings.AskerName, wanted: typeof 
 export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) => run(asker, wanted);
 
 export const writeChangeRequest = (asker: Settings.AskerName, wanted: ChangeRequest.Wanted) => run(asker, wanted);
+
+export const commitOnBranch = (asker: Settings.AskerName, wanted: typeof HostCommit.Wanted.Type) => run(asker, wanted);

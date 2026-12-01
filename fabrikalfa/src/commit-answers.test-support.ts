@@ -36,7 +36,15 @@ interface Seed {
   readonly onReadCommit?: () => void;
 }
 
-// The stand-in keeps branch state so a stale lease can prove the branch stayed put.
+export const workerdCommit = {
+  branch: "fabrikalfa/try/t2670-proof",
+  parent: "a".repeat(40),
+  next: "b".repeat(40),
+  message: "  Workerd proof 試し\n",
+  changes: [["proof.txt", "aGVsbG8="]],
+} as const;
+
+// The stand-in keeps branch state so an observed stale tip can prove the branch stayed put.
 export const gitData = ({ commits, branches, made, files = [], onReadCommit }: Seed) => {
   const refs = new Map<string, string>(branches.map(([branch, sha]) => [`refs/heads/${branch}`, sha]));
   const tree = files.map((path) => ({ path, mode: "100644", type: "blob", sha: "4".repeat(40) }));

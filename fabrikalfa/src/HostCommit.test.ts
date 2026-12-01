@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { gitData, routes } from "./commit-answers.test-support.ts";
 import { APP_ID, APP_ROUTES, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
@@ -56,7 +57,7 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
     message,
     asker,
     key: pem,
-    keyWindows: new Set(Law.windows(Law.pemBody(pem))),
+    keyWindows: Law.keyWindowsOf(pem),
     token: `ghs_law_${token}`,
     input: {
       _tag: "CommitOnBranch",
@@ -155,9 +156,18 @@ const noPrivateValues = (run: World.Run, draw: Example, more: ReadonlyArray<stri
   const jwts = run.seen.flatMap(({ route, token }) =>
     APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
   );
-  const marks = [draw.message, draw.fileMark, draw.contents, draw.token, draw.asker.token, ...jwts, ...more];
-  const encodings = marks.flatMap((mark) => [mark, JSON.stringify(mark).slice(1, -1)]);
-  expect(World.leaks(run, encodings, draw.keyWindows).length).toBe(0);
+  const marks = [
+    draw.path,
+    draw.removed,
+    draw.message,
+    draw.fileMark,
+    draw.contents,
+    draw.token,
+    draw.asker.token,
+    ...jwts,
+    ...more,
+  ].flatMap(Law.encodings);
+  expect(World.leaks(run, marks, draw.keyWindows).length, "commit data, credentials or diagnostics escaped").toBe(0);
 };
 
 it.effect.prop(
@@ -176,6 +186,20 @@ it.effect.prop(
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
         expect(events.slice(-3)).toEqual(["Granted", "read commit", "CommitWritten"]);
+        expect(saved(run).find(({ type }) => type === "Granted")?.body).toEqual({
+          _tag: "Granted",
+          asker: draw.asker.name,
+          ask: expect.any(String),
+          at: expect.any(String),
+          for: { repository: draw.repository, actions: ["push"] },
+          given: {
+            account: { id: Law.BOT.id, name: Law.BOT.login },
+            repository: draw.repository,
+            gives: ["push"],
+            actions: ["push"],
+            expires: expect.any(String),
+          },
+        });
         expect(saved(run).at(-1)?.body).toMatchObject({
           asker: draw.asker.name,
           for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
@@ -192,7 +216,7 @@ it.effect.prop(
           token: draw.token,
           body: JSON.stringify({ content: draw.contents, encoding: "base64" }),
         });
-        expect(JSON.parse(step(routes.writeTree)?.body ?? "{}")).toMatchObject({
+        expect(JSON.parse(step(routes.writeTree)?.body ?? "{}")).toEqual({
           tree: [{ path: draw.path, mode: "100644", type: "blob", sha: "2".repeat(40) }],
         });
         const posted = JSON.parse(step(routes.writeCommit)?.body ?? "{}");
@@ -258,6 +282,7 @@ it.effect.prop(
         [400, request(draw, on({ branch: `someone/${draw.path}` }))],
         [400, request(draw, on({ branch: `fabrikalfa/try-${draw.path}` }))],
         [400, request(draw, on({ branch: "fabrikalfa/try" }))],
+        [400, request(draw, on({ branch: "fabrikalfa/try/" }))],
         [400, request(draw, on({ _tag: "NewBranch" }))],
         [400, request(draw, on({ branch: "bad..branch" }))],
         [400, request(draw, on({ parent: "not-a-commit" }))],
@@ -383,6 +408,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       const marker = "synthetic private host\n detail";
+      const nested = `${draw.path}/nested`;
       const cases = [
         { route: routes.commit, status: 404, reason: "no_such_commit" },
         {
@@ -398,15 +424,14 @@ it.effect.prop(
           reason: "path_in_the_way",
           changes: [
             [draw.path, draw.contents],
-            [`${draw.path}/nested`, draw.contents],
+            [nested, draw.contents],
           ],
         },
       ];
       const failed = (run: World.Run, reason: string) => {
         expect(recordTags(run)).toEqual(wrote);
         expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
-        expect(`${run.body}\n${JSON.stringify(run.entries)}`).not.toContain(draw.path);
-        noPrivateValues(run, draw, [marker]);
+        noPrivateValues(run, draw, [marker, nested]);
         expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
       };
 
@@ -453,12 +478,91 @@ it.effect.prop(
             const asking = yield* Effect.forkChild(World.requestIn(request(draw)));
             yield* Effect.raceFirst(Deferred.await(stalled), Effect.asVoid(Fiber.await(asking)));
             yield* Fiber.interrupt(asking);
+            return yield* Fiber.await(asking);
           }),
-        () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+        (exit) =>
+          Exit.isSuccess(exit)
+            ? World.responseOf(exit.value)
+            : Effect.sync(() => {
+                expect(Cause.hasInterrupts(exit.cause)).toBe(true);
+                return { status: 0, headers: [], body: "", failures: [Cause.pretty(exit.cause)] };
+              }),
       );
+      expect(interrupted.failures).toHaveLength(1);
       expect(host.at(draw.branch)).toBe(draw.made);
       failed(interrupted, "write_may_have_applied");
       expect(seenRoutes(interrupted).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+    }),
+  runs,
+);
+
+it.effect.prop(
+  "H6: a rate-limited or redirected ref PATCH is never sent again",
+  cases,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const marker = "synthetic private replay diagnostic";
+      const movePath = `/repos/${draw.repository}/git/refs/${encodeURIComponent(`heads/${draw.branch}`)}`;
+      for (const [status, reason] of [
+        [429, "host_unavailable"],
+        [307, "write_may_have_applied"],
+      ] as const) {
+        const { host, world } = setupFor(draw);
+        const rateLimited = yield* Deferred.make<void>();
+        let patches = 0;
+        const sending = World.send(
+          {
+            ...world,
+            file: world.file.replace('longest-wait = "0 seconds"', 'longest-wait = "30 seconds"\nredirects = 4'),
+            mapClient: HttpClient.transform((response, request) =>
+              response.pipe(
+                Effect.tap((reply) =>
+                  request.method === "PATCH" && reply.status === 429
+                    ? Deferred.succeed(rateLimited, undefined)
+                    : Effect.void,
+                ),
+              ),
+            ),
+            answers: world.answers.map((answer) =>
+              answer.route !== routes.move
+                ? answer
+                : {
+                    ...answer,
+                    reply: (input) => {
+                      if (patches++ > 0) return answer.reply(input);
+                      return {
+                        status,
+                        headers: {
+                          "content-type": "application/json",
+                          ...(status === 307 ? { location: movePath } : { "retry-after": "0" }),
+                        },
+                        body: JSON.stringify({ message: marker }),
+                      };
+                    },
+                  },
+            ),
+          },
+          request(draw),
+        );
+        const run = yield* Effect.gen(function* () {
+          const pending = yield* Effect.forkChild(sending);
+          if (status === 429) {
+            yield* Effect.raceFirst(Deferred.await(rateLimited), Effect.asVoid(Fiber.await(pending)));
+            yield* TestClock.adjust("2 seconds");
+          }
+          return yield* Fiber.join(pending);
+        });
+        expect(patches, `PATCH ${status}`).toBe(1);
+        expect(host.at(draw.branch)).toBe(draw.parent);
+        expect(run.status).toBe(502);
+        expect(recordTags(run)).toEqual(wrote);
+        expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
+        expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
+        expect(seenRoutes(run).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+        expect(run.seen.at(-1)?.token).toBe(draw.token);
+        noPrivateValues(run, draw, [marker]);
+      }
     }),
   runs,
 );
@@ -515,8 +619,14 @@ const expectStale = (draw: Example, run: World.Run) => {
   });
   expect(saved(run).at(-1)?.body).not.toHaveProperty("result.next");
   expect(seenRoutes(run).slice(-2)).toEqual([routes.ref, REVOKE_ROUTE]);
+  expect(run.seen.at(-2)).toMatchObject({
+    path: `/repos/${draw.repository}/git/ref/${encodeURIComponent(`heads/${draw.branch}`)}`,
+    token: draw.token,
+  });
+  expect(run.seen.at(-1)?.token).toBe(draw.token);
   expect(seenRoutes(run)).not.toContain(routes.move);
   expect(seenRoutes(run)).not.toContain(routes.create);
+  noPrivateValues(run, draw);
 };
 
 it.effect.prop(

@@ -4,7 +4,8 @@
  * **Details**
  *
  * Every record says who asked, which ask it belongs to and when, on the app's clock. Who asked is a field of the fact, not the entry's
- * writer: the app writes every record. Decisions, grants, issue comments and change request writes share a stream. Variable writes have their own stream.
+ * writer: the app writes every record. Decisions, grants, issue comments, change request writes and host commits share a stream.
+ * Variable writes have their own stream.
  * Each entry has a child of the ask ID, its record tag and its JSON body. Grants keep only `Given`.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the app's ledger reuses Code hosting's schemas; this file asks for no grant (X1)
@@ -14,6 +15,7 @@ import { Effect, Match, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import { target } from "./ConfigVariable.ts";
+import * as HostCommit from "./HostCommit.ts";
 import { AskerName } from "./Settings.ts";
 
 /**
@@ -158,6 +160,12 @@ export class ChangeRequestCloseAttempt extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("ChangeRequestCloseAttempt", { ...fields, for: ChangeRequest.ChangeRequestId, result: CloseResult }) {}
 
+/** The result of one host commit, without the edit or message. */
+export class CommitWritten extends Schema.TaggedClass<CommitWritten, { readonly brand: unique symbol }>()(
+  "CommitWritten",
+  { ...fields, for: HostCommit.Target, result: HostCommit.Result },
+) {}
+
 const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(Schema.brand("fabrikalfa/Sha256"));
 export const hash = Schema.decodeSync(Sha256);
 
@@ -205,6 +213,7 @@ export const Record = Schema.Union([
   CommentWritten,
   ChangeRequestOpenAttempt,
   ChangeRequestCloseAttempt,
+  CommitWritten,
   VariableWriteStarted,
   VariableWriteFinished,
   VariableWriteResolved,
@@ -213,7 +222,7 @@ export const Record = Schema.Union([
 export type Record = typeof Record.Type;
 
 /**
- * The shared stream for permission decisions, grants, issue comments and change request writes.
+ * The shared stream for permission decisions, grants, issue comments, change request writes and host commits.
  *
  * @category records
  */
@@ -240,6 +249,7 @@ const nameOf = (record: Record, n: number): EntryName =>
       CommentWritten: () => "comment-written",
       ChangeRequestOpenAttempt: () => "change-request-open-attempt",
       ChangeRequestCloseAttempt: () => "change-request-close-attempt",
+      CommitWritten: () => "commit-written",
       VariableWriteStarted: () => "variable-write-started",
       VariableWriteFinished: () => "variable-write-finished",
       VariableWriteResolved: () => "variable-write-resolved",
@@ -253,7 +263,7 @@ const nameOf = (record: Record, n: number): EntryName =>
  * @category records
  */
 export const keep = (
-  record: GrantRecord | CommentWritten | ChangeRequestOpenAttempt | ChangeRequestCloseAttempt,
+  record: GrantRecord | CommentWritten | ChangeRequestOpenAttempt | ChangeRequestCloseAttempt | CommitWritten,
   n: number,
 ): Effect.Effect<void, Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure, RemoteLedger> =>
   RemoteLedger.use((ledger) =>
