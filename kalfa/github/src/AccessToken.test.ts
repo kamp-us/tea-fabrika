@@ -1,4 +1,4 @@
-// T1 to T3 and T22, the narrowed installation token as one operation (`@kalfa/github/AccessToken`): what the ask sends and as
+// T23 to T25 and T22, the narrowed installation token as one operation (`@kalfa/github/AccessToken`): what the ask sends and as
 // whom, what the answer gives, that the token is Redacted the moment it is read, and that it is read even when the rest of the
 // answer is not. Each runs the real `GitHub.call` over the stand-in
 // service of GitHub.test-support.ts, which answers in GitHub's own JSON. Nothing reaches the network.
@@ -55,7 +55,7 @@ const body = (draw: Drawn) => ({
   has_multiple_single_files: false,
 });
 
-describe("T1, the ask", () => {
+describe("T23, the ask", () => {
   // Plant: send the payload with `null` for a part left out (every mix but "both" goes red); declare the route `auth: "login"`
   // (the App line goes red).
   it.effect.prop(
@@ -95,7 +95,7 @@ describe("T1, the ask", () => {
   );
 });
 
-describe("T2, the answer", () => {
+describe("T24, the answer", () => {
   // Plant: read `token` as a plain `Schema.String` (the Redacted line goes red); read `permissions` as `Login.Permissions` (a
   // drawn key no Schema names is dropped, red); read `expires_at` as text (the instant line goes red).
   it.effect.prop(
@@ -131,7 +131,7 @@ describe("T2, the answer", () => {
   );
 });
 
-describe("T3, the token never shows", () => {
+describe("T25, the token never shows", () => {
   // Plant: read `token` as a plain `Schema.String` (every form of the token is found in the answer's text).
   it.effect.prop(
     "no form of the token is in the answer's text, its JSON or Node's inspect of it, and of what read gives",
@@ -178,7 +178,7 @@ describe("T22, the token reads apart from the rest", () => {
   // Plant: the route's answer stays `Answer` ((ud) red: the call fails); `read` fills a default for a bad `expires_at` ((ud1) red);
   // `read` fails with `side: "input"` ((ud) red); `Issued` reads `token` as `Unknown` ((ut2) red: the call succeeds).
   it.effect.prop(
-    "T22 test: the token reads whatever else GitHub's answer holds: for each detail that does not read, (ud1) to (ud8), the call gives the token, Redacted and GitHub's text, and read fails GitHubError of the token route with an Undecodable answer, with no form of the token in its text, its JSON, Node's inspect, its cause's inspect or any text its properties reach; for each token that is not text, (ut1) to (ut4), the call itself fails Undecodable answer; a readable answer reads to what T2 says",
+    "T22 test: the token reads whatever else GitHub's answer holds: for each detail that does not read, (ud1) to (ud8), the call gives the token, Redacted and GitHub's text, and read fails GitHubError of the token route with an Undecodable answer, with no form of the token in its text, its JSON, Node's inspect, its cause's inspect or any text its properties reach; for each token that is not text, (ut1) to (ut4), the call itself fails Undecodable answer; a readable answer reads to what T24 says",
     { draw: answers },
     ({ draw }) =>
       Effect.gen(function* () {

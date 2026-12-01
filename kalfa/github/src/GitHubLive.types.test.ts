@@ -72,12 +72,12 @@ const liveTypes = () => {
   }>();
 };
 
-// T1 (ticket 2770): api-url's value keeps its brand when its check becomes one pattern. Plant: drop the brand, and the line fails.
+// T28 (ticket 2770): api-url's value keeps its brand when its check becomes one pattern. Plant: drop the brand, and the line fails.
 const addressType = () => {
   expectTypeOf<typeof GitHubSettings.ApiUrl.Type>().toEqualTypeOf<string & Brand.Brand<"@kalfa/github/ApiUrl">>();
 };
 
-it("T1 type: GitHubSettings.ApiUrl's value is a text branded @kalfa/github/ApiUrl", () => {
+it("T28 type: GitHubSettings.ApiUrl's value is a text branded @kalfa/github/ApiUrl", () => {
   // A compile-time law: tsc checks it.
   expectTypeOf(addressType).toBeFunction();
 });
