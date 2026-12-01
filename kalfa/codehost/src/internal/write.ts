@@ -4,7 +4,7 @@
  *
  * **Details**
  *
- * A kind of write is one entry of `Kinds` and one class (`CommitWrite`, `CommentWrite`). A write's constructor takes only its ask, keeps a
+ * A kind of write is one entry of `Kinds` and one class. A write's constructor takes only its ask, keeps a
  * copy read once through the kind's Schema in a `#` field, and derives its name, attributes and `answered` from that copy. A write is frozen
  * when it is made, its `attributes` too, and its class and prototype when the class is defined, so a record of a write always says what its
  * writer asks the host, whatever a program does to it after. No reflection reaches the ask, and only each class's static block reads it, into a `let`
@@ -16,9 +16,18 @@
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Schema } from "effect";
+import * as ChangeRequest from "../ChangeRequest.ts";
 import * as Comment from "../Comment.ts";
-import type { HostUnreadable, WriteError } from "../Errors.ts";
+import type {
+  AlreadyOpen,
+  ChangeRequestEnded,
+  HostUnreadable,
+  NoSuchBranch,
+  NoSuchChangeRequest,
+  WriteError,
+} from "../Errors.ts";
 import * as HostCommit from "../HostCommit.ts";
+import { RepositoryPath } from "../RepositoryPath.ts";
 
 /**
  * What a comment asks: its target and its text.
@@ -41,6 +50,16 @@ interface Kinds {
     readonly ask: CommentAsk;
     readonly answer: Comment.Comment;
     readonly failure: HostUnreadable;
+  };
+  readonly open: {
+    readonly ask: { readonly repository: RepositoryPath; readonly ask: ChangeRequest.OpenAsk };
+    readonly answer: ChangeRequest.Draft | ChangeRequest.Open;
+    readonly failure: AlreadyOpen | NoSuchBranch;
+  };
+  readonly close: {
+    readonly ask: { readonly id: ChangeRequest.ChangeRequestId; readonly note?: Comment.Text };
+    readonly answer: ChangeRequest.Closed;
+    readonly failure: NoSuchChangeRequest | ChangeRequestEnded;
   };
 }
 
@@ -108,6 +127,8 @@ const ownedComment = (ask: CommentAsk): CommentAsk => ({
 // The readers of a write's ask. Each class's static block sets its own when the class is defined, before any write exists; none is exported.
 let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
 let commentAskOf: (write: CommentWrite) => CommentAsk;
+let openAskOf: (write: OpenWrite) => Ask<"open">;
+let closeAskOf: (write: CloseWrite) => Ask<"close">;
 
 /**
  * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, and it is frozen when made, so a record
@@ -194,10 +215,73 @@ export class CommentWrite {
   }
 }
 
+const changeAnswer = (change: Answer<"open"> | Answer<"close">): Attributes => ({
+  "vcs.change.id": String(change.id.number),
+  "vcs.change.state": change._tag === "Draft" ? "wip" : change._tag === "Open" ? "open" : "closed",
+});
+
+/** A frozen write that opens a change request. */
+export class OpenWrite {
+  readonly #ask: Ask<"open">;
+  readonly name = "open" as const;
+  readonly attributes: Attributes;
+  readonly answered = (change: Answer<"open">): Attributes => changeAnswer(change);
+
+  constructor(repository: RepositoryPath, ask: ChangeRequest.OpenAsk) {
+    const targetRepository = Schema.decodeUnknownSync(RepositoryPath)(repository);
+    const owned = Schema.decodeUnknownSync(ChangeRequest.OpenAsk)(Schema.encodeUnknownSync(ChangeRequest.OpenAsk)(ask));
+    Object.freeze(owned.source);
+    this.#ask = Object.freeze({ repository: targetRepository, ask: Object.freeze(owned) });
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": targetRepository,
+      "vcs.ref.head.name": owned.source.name,
+      "vcs.ref.base.name": owned.target,
+    });
+    Object.freeze(this);
+  }
+
+  static {
+    openAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
+
+/** A frozen write that closes a change request and can leave a note. */
+export class CloseWrite {
+  readonly #ask: Ask<"close">;
+  readonly name = "close" as const;
+  readonly attributes: Attributes;
+  readonly answered = (change: Answer<"close">): Attributes => changeAnswer(change);
+
+  constructor(id: ChangeRequest.ChangeRequestId, note?: Comment.Text) {
+    const owned = Schema.decodeUnknownSync(ChangeRequest.ChangeRequestId)(
+      Schema.encodeUnknownSync(ChangeRequest.ChangeRequestId)(id),
+    );
+    Object.freeze(owned);
+    this.#ask = Object.freeze(
+      note === undefined ? { id: owned } : { id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) },
+    );
+    this.attributes = Object.freeze({
+      "kalfa.codehost.repository": owned.repository,
+      "vcs.change.id": String(owned.number),
+    });
+    Object.freeze(this);
+  }
+
+  static {
+    closeAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
+
 /** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
 interface Classes {
   readonly commit: CommitWrite;
   readonly comment: CommentWrite;
+  readonly open: OpenWrite;
+  readonly close: CloseWrite;
 }
 
 /**
@@ -211,15 +295,19 @@ export type Write<K extends Name> = Classes[K];
 const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   commit: (write) => commitAskOf(write),
   comment: (write) => commentAskOf(write),
+  open: (write) => openAskOf(write),
+  close: (write) => closeAskOf(write),
 };
 
 const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
   commit: (write, answer) => write.answered(answer),
   comment: (write, answer) => write.answered(answer),
+  open: (write, answer) => write.answered(answer),
+  close: (write, answer) => write.answered(answer),
 };
 
 /**
- * The constructors of a write: a host commit, and a comment on a change request or an issue. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a comment, or opening or closing a change request. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
@@ -229,6 +317,10 @@ export const Write = Object.freeze({
   commit: (ask: HostCommit.HostCommit): Write<"commit"> => new CommitWrite(ask),
   /** Posts a comment on a change request or an issue and answers the comment's id and link. */
   comment: (on: Comment.Target, text: Comment.Text): Write<"comment"> => new CommentWrite({ on, text }),
+  /** Opens a change request and answers the Draft or Open request. */
+  open: (repository: RepositoryPath, ask: ChangeRequest.OpenAsk): Write<"open"> => new OpenWrite(repository, ask),
+  /** Closes a change request, optionally with a note, and answers the Closed request. */
+  close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> => new CloseWrite(id, note),
 });
 
 /**

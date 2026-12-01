@@ -36,6 +36,19 @@ export class ChangeRequestId extends Schema.Class<ChangeRequestId, { readonly br
 )({ repository: RepositoryPath, number: ChangeNumber }) {}
 
 /**
+ * The branches and text for a new change request. The source repository must be known.
+ *
+ * @category models
+ */
+export class OpenAsk extends Schema.Class<OpenAsk, { readonly brand: unique symbol }>("@kalfa/codehost/OpenAsk")({
+  source: Schema.Struct({ repository: RepositoryPath, name: Ref.BranchName }),
+  target: Ref.BranchName,
+  title: Schema.String,
+  description: Schema.String,
+  draft: Schema.Boolean,
+}) {}
+
+/**
  * The branch a change request wants to bring in, and the repository it is in: a fork's is another than the target's. The repository is none
  * when it is gone: the host deleted it, and still names the branch.
  *
