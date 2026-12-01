@@ -426,6 +426,11 @@ fixture with `update`. Both `get(Read.Read.hostSettings(repository))` and the di
 read the current value, or fail `HostRefused` (`missing`) when no settings are held. A failure set for `"hostSettings"` with `fail`
 takes precedence in both reads.
 
+For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
+then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
+and `ReadError` as `CodeHost.get`. This is a memory-only proof, not a watch on the root `CodeHost` service or the GitHub adapter. The `/test`
+entry point gives `watches` and `WATCH_LAWS` for runners that can supply a watch and deterministic host changes.
+
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
@@ -498,9 +503,9 @@ The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to 
 `CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
 injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
 
-`CodeHostTest.hostSettings(name, { host, read, set, fail }, options)` checks exact repository reads and replacement, injected
-failures and recovery, and one `codehost.hostSettings` span per read, with only the repository path. `HOST_SETTINGS_LAWS` names
-the shared laws in `lawsRun(name)`. Only the memory driver runs them today.
+`CodeHostTest.hostSettings(name, { host, set, fail }, options)` checks exact repository reads and replacement, injected
+failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
+`CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
 
 ## On GitHub
 
@@ -580,8 +585,7 @@ kind it names: `GET /repos/{owner}/{repo}/pulls/{pull_number}` for a change requ
 an issue. An issue answer with `pull_request` is `HostRefused` `kind`, and an answer of another number (a transfer GitHub followed) is
 `HostRefused` `moved`; nothing is posted. The pulls route answers 404 for an issue's number as for nothing at all, so after that 404 the
 check reads the issues route: an issue of the same number there is `kind`, anything else `missing`, each holding the 404 as its cause. The
-check costs one more request (two on that refusal), and the access grant must open the read as well as the comment. The answer's `id` and `html_url`
-are the comment's id and link; the rest is dropped.
+check costs one more request (two on that refusal). The answer's `id` and `html_url` are the comment's id and link.
 
 | Step | Client answer | Code hosting |
 |---|---|---|
@@ -662,6 +666,18 @@ its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render show
 the process. A guard of the core (another id, a filter it fails, a check's first answer of another number or kind) has no failure under it and
 no cause.
 
+### Open, close and post checks on GitHub
+
+The default and granted layers both supply the change request and check writers. An `open` grant can look up
+live pull requests for one exact source, not read the repository broadly. Closing an already closed request
+can still post a note. A failed note after updating the pull returns `WriteMayHaveApplied`.
+
+Posting a check finds the exact name on the exact commit and updates that run, or creates it if absent. A
+writer runs one lookup and write at a time. If the answer is uncertain, read the check before trying again.
+Separate writer layers do not share that ordering. A confirmed post answers with the run GitHub returned.
+A separate combined read can still return `HostUnreadable` if an untimed run and a legacy status share a
+name, disagree, and GitHub cannot establish which is newer.
+
 ### Access grants on GitHub
 
 `grants` needs a `GitHub` service logged in as the App (`GitHub.Login.App` or `GitHub.Login.Installation`): a plain token cannot sign as the
@@ -721,9 +737,13 @@ is always read; an interrupt during the installation step stops it at once, and 
 revokes the token.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
-repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
-`read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+repository and a host commit needs `push` (GitHub's `contents: write`). An issue comment needs `comment`, which covers the
+issue lookup for that write. A change request comment needs both `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it fails `HostRefused` `grant`, one that has expired `HostRefused` `expired` (whatever was asked), and nothing is sent. A list read checks once, before its first page.
+
+For a spent issue comment grant, `grants(settings, { exactComment: true })` takes only a single-action `comment` ask.
+GitHub must return a 201 for the selected repository with `issues: write` and optional `metadata: read` as the complete
+permission map. A token that fails this check is revoked before the caller receives a grant.
 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7 and N9, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above. P6 holds the fourth request: sent with the very token, once, on a refusal and on each

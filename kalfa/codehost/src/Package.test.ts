@@ -218,6 +218,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "setHostSettings",
         "trouble",
         "update",
+        "watch",
       ],
     ],
     "./test": [
@@ -231,6 +232,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "LAWS",
         "POST_CHECK_LAWS",
         "REVIEW_CHECK_LAWS",
+        "WATCH_LAWS",
         "accessGrants",
         "changeRequests",
         "comments",
@@ -240,6 +242,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "postChecks",
         "reviewChecks",
         "suite",
+        "watches",
       ],
     ],
   };
@@ -296,4 +299,10 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
 it("HS8 scenario: the root exposes the host settings value and patch, without settings controls or a vendor route", () => {
   expect(Object.keys(Codehost.HostSettings).toSorted()).toEqual(["HostSettings", "Patch"]);
   expect(Object.keys(Codehost.Read)).toEqual(["Read"]);
+});
+
+it("CW7 scenario: the mock watch is exposed only on the memory entry point", () => {
+  expect(MemoryHostEntry.watch).toBeTypeOf("function");
+  expect(Codehost).not.toHaveProperty("watch");
+  expect(Codehost.CodeHost).not.toHaveProperty("watch");
 });

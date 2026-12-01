@@ -26,10 +26,11 @@ import {
   Option,
   Random,
   Redacted,
-  Ref,
   Result,
   Schema,
+  Stream,
 } from "effect";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -666,24 +667,29 @@ const step =
     });
   };
 
-// The reader of a value's cell. `Controls`'s static block sets it when the class is defined, before any value exists; the file never exports it.
-let open: (controls: Controls) => Ref.Ref<Host>;
+interface HeldHost {
+  readonly cell: SubscriptionRef.SubscriptionRef<Host>;
+  readonly most: Settings.Most;
+}
 
-/** The memory host's cell, in a `#` field: no reflection reaches it, and no object made by hand is one. Only `get` and `update` open it. */
+// Only this file can recover the cell and the read limit from the controls.
+let open: (controls: Controls) => HeldHost;
+
+/** The memory host's state, in a `#` field: no reflection reaches it, and no object made by hand is one. */
 class Controls {
-  readonly #cell: Ref.Ref<Host>;
+  readonly #held: HeldHost;
 
-  constructor(cell: Ref.Ref<Host>) {
-    this.#cell = cell;
+  constructor(held: HeldHost) {
+    this.#held = held;
   }
 
   static {
-    open = (controls) => controls.#cell;
+    open = (controls) => controls.#held;
   }
 }
 
 /**
- * The memory host's controls, as a service. Its value holds nothing a program can call: only `get` and `update` of `/memory` open it.
+ * The memory host's controls, as a service. Its value holds nothing a program can call.
  *
  * @category services
  */
@@ -694,7 +700,9 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
  *
  * @category controls
  */
-export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
+export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) =>
+  SubscriptionRef.get(open(controls).cell),
+);
 
 const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
 const readSettings = (repository: RepositoryPath) => (host: Host) => {
@@ -720,7 +728,7 @@ export const hostSettings = Effect.fnUntraced(function* (repo: RepositoryPath) {
  */
 export const update = (step: (host: Host) => Result.Result<Host, BadHost>): Effect.Effect<void, BadHost, MemoryHost> =>
   MemoryHost.use((controls) =>
-    Ref.modify(open(controls), (now): [Result.Result<void, BadHost>, Host] => {
+    SubscriptionRef.modify(open(controls).cell, (now): [Result.Result<void, BadHost>, Host] => {
       const next = step(now);
 
       return Result.isSuccess(next) ? [Result.succeed(undefined), next.success] : [Result.fail(next.failure), now];
@@ -744,6 +752,56 @@ export const markMerged = (
       : Result.fail(new BadHost({ reason: "ended" }));
   });
 
+const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
+  // A read the host was made to fail fails with its error, whatever it holds.
+  const answering = <A>(name: Read.Name, held: (now: Host) => A): Effect.Effect<A, ReadError> =>
+    Effect.flatMap(host, (now) =>
+      Option.match(Option.fromNullishOr(now.failing.get(name)), {
+        onNone: () => Effect.succeed(held(now)),
+        onSome: Effect.fail,
+      }),
+    );
+
+  return {
+    hostSettings: (repository) => Effect.flatMap(host, readSettings(repository)),
+    changeRequest: (id) => answering("changeRequest", (now) => HashMap.get(now.changeRequests, id)),
+    changeRequests: (repository, filter) =>
+      answering("changeRequests", (now) =>
+        HashMap.toValues(now.changeRequests).filter(
+          (each) => each.id.repository === repository && filter.matches(each),
+        ),
+      ),
+    reviews: (id) =>
+      answering("reviews", (now) =>
+        HashMap.has(now.changeRequests, id) ? Option.some(reviewsAt(now, id)) : Option.none(),
+      ).pipe(Effect.flatMap(requireHeld)),
+    checks: (repository, commit) =>
+      answering("checks", (now) => {
+        const store = storeOf(now, repository);
+        if (!HashMap.has(store.commits, commit)) return Option.none();
+
+        const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
+        return Option.some([...(checks?.values() ?? [])]);
+      }).pipe(Effect.flatMap(requireHeld)),
+  };
+};
+
+/** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
+export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
+  Stream.unwrap(
+    Effect.map(MemoryHost, (controls) => {
+      const { cell, most } = open(controls);
+      return SubscriptionRef.changes(cell).pipe(
+        Stream.mapEffect((observed) => read.from(readsFrom(Effect.succeed(observed)), most)),
+        Stream.changes,
+      );
+    }),
+  ).pipe(
+    // Close the failed source and make subsequent pulls return the same failure.
+    Stream.catchCause(Stream.failCause),
+    Stream.withSpan("codehost.watch", { attributes: { ...read.attributes, "kalfa.codehost.read": read.name } }),
+  );
+
 const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
 
 /**
@@ -765,42 +823,10 @@ export const layer = (
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const cell = yield* Ref.make(host);
-
-      // A read the host was made to fail fails with its error, whatever it holds.
-      const answering = <A>(name: Read.Name, held: (now: Host) => A): Effect.Effect<A, ReadError> =>
-        Effect.flatMap(Ref.get(cell), (now) =>
-          Option.match(Option.fromNullishOr(now.failing.get(name)), {
-            onNone: () => Effect.succeed(held(now)),
-            onSome: Effect.fail,
-          }),
-        );
-
-      const reads: Read.Reads = {
-        hostSettings: (repository) => Effect.flatMap(Ref.get(cell), readSettings(repository)),
-        changeRequest: (id) => answering("changeRequest", (now) => HashMap.get(now.changeRequests, id)),
-        changeRequests: (repository, filter) =>
-          answering("changeRequests", (now) =>
-            HashMap.toValues(now.changeRequests).filter(
-              (each) => each.id.repository === repository && filter.matches(each),
-            ),
-          ),
-        reviews: (id) =>
-          answering("reviews", (now) =>
-            HashMap.has(now.changeRequests, id) ? Option.some(reviewsAt(now, id)) : Option.none(),
-          ).pipe(Effect.flatMap(requireHeld)),
-        checks: (repository, commit) =>
-          answering("checks", (now) => {
-            const store = storeOf(now, repository);
-            if (!HashMap.has(store.commits, commit)) return Option.none();
-
-            const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
-            return Option.some([...(checks?.values() ?? [])]);
-          }).pipe(Effect.flatMap(requireHeld)),
-      };
+      const cell = yield* SubscriptionRef.make(host);
 
       const commits = writerOf("commit", (ask) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "commit",
@@ -811,7 +837,7 @@ export const layer = (
       );
 
       const comments = writerOf("comment", ({ on, text }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "comment",
@@ -822,21 +848,21 @@ export const layer = (
       );
 
       const opens = writerOf("open", ({ repository, ask }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step("open", (now) => openRequest(now, repository, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
       const closes = writerOf("close", (ask) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step("close", (now) => closeRequest(now, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
       const postChecks = writerOf("postCheck", ({ repository, commit, post }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "postCheck",
@@ -853,13 +879,13 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
-      return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
+      return Context.make(CodeHost.CodeHost, CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings)).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
         Context.add(CodeHost.PostCheckWriter, postChecks),
-        Context.add(MemoryHost, new Controls(cell)),
+        Context.add(MemoryHost, new Controls({ cell, most: settings.most })),
       );
     }),
   );
