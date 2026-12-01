@@ -2,8 +2,9 @@ import { expect, it } from "@effect/vitest";
 import type * as GitHubTest from "@kalfa/github/test";
 import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   APP_ID,
   APP_ROUTES,
@@ -85,7 +86,7 @@ const world = (draw: Example, pulls: ReadonlyArray<GitHubTest.Answer>, tokenFiel
         appId: APP_ID,
         askers: [draw.asker],
         rows: [...actions.map((action) => Law.holds(draw.asker.name, action, repository)), Law.FETCHER],
-      }),
+      }).replace('longest-wait = "0 seconds"', 'longest-wait = "30 seconds"\nredirects = 4'),
     env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
     answers: [
       ...Law.answers({ appId: APP_ID, repository, installationToken: draw.token(0), host: "good" }).filter(
@@ -128,6 +129,17 @@ const expectScope = (run: World.Run, draw: Example) => {
     expect(Law.jwtProof(token, draw.pair.publicPem), route).toEqual({ verified: true, issuer: String(APP_ID) });
   }
 };
+const encodings = (value: string): ReadonlyArray<string> => {
+  const bytes = Buffer.from(value);
+  return [
+    value,
+    JSON.stringify(value).slice(1, -1),
+    encodeURIComponent(value),
+    bytes.toString("base64"),
+    bytes.toString("base64url"),
+    bytes.toString("hex"),
+  ];
+};
 const noPrivateText = (run: World.Run, draw: Example, tokens = 1) => {
   const text = [
     draw.title,
@@ -141,9 +153,17 @@ const noPrivateText = (run: World.Run, draw: Example, tokens = 1) => {
   const jwt = run.seen.flatMap(({ route, token }) =>
     APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
   );
-  const secrets = [...text, ...jwt, ...Array.from({ length: tokens }, (_, index) => draw.token(index))];
-  const marks = secrets.flatMap((value) => [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]);
-  expect(World.leaks(run, marks, new Set(Law.windows(Law.pemBody(draw.pair.pkcs8)))).length).toBe(0);
+  const secrets = [
+    ...text,
+    ...text.map((value) => value.trim()),
+    ...jwt,
+    ...Array.from({ length: tokens }, (_, index) => draw.token(index)),
+  ];
+  const keyWindows = new Set([
+    ...encodings(Law.pemBody(draw.pair.pkcs8)).flatMap(Law.windows),
+    ...encodings(draw.pair.pkcs8).slice(1).flatMap(Law.windows),
+  ]);
+  expect(World.leaks(run, secrets.flatMap(encodings), keyWindows).length).toBe(0);
 };
 
 it.effect.prop(
@@ -204,6 +224,7 @@ it.effect.prop(
         { repositories: [repositoryAnswer(`${repo}-other`)] },
         { repositories: [repositoryAnswer(repo.toUpperCase())] },
         { repositories: [repo, `${repo}-other`].map(repositoryAnswer) },
+        { repository_selection: "all", repositories: [repositoryAnswer(repo)] },
         { expires_at: "1969-01-01T00:00:00Z" },
         { permissions: { metadata: "read" } },
         { permissions: { ...withMetadata, pull_requests: "admin" } },
@@ -370,6 +391,18 @@ it.effect.prop(
   runs,
 );
 
+const failedWrite = (status: number, samePath: string) => {
+  const reply = json({ message: MESSAGE }, status);
+  return {
+    ...reply,
+    headers: {
+      ...reply.headers,
+      ...(status === 307 ? { location: samePath } : {}),
+      ...(status === 429 ? { "retry-after": "0" } : {}),
+    },
+  };
+};
+
 it.effect.prop(
   "P6: write refusals and partial or uncertain writes are reported without replay",
   drawn,
@@ -377,32 +410,40 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       const reason = { reason: "host_refused", refused: "denied" };
+      const pulls = `/repos/${draw.on.repository}/pulls`;
+      const comments = `/repos/${draw.on.repository}/issues/${draw.on.number}/comments`;
       for (const [status, why] of [
         [403, reason],
         [502, uncertain],
+        [307, uncertain],
+        [429, { reason: "host_unavailable" }],
       ] as const) {
-        const run = yield* World.send(
+        let attempts = 0;
+        const sending = World.send(
           world(draw, [
             { route: LIST_PULLS_ROUTE, reply: () => json([]) },
-            { route: POST_PULL_ROUTE, reply: () => json({ message: MESSAGE }, status) },
+            { route: POST_PULL_ROUTE, reply: () => failedWrite(attempts++ === 0 ? status : 403, pulls) },
           ]),
           signed(draw, draw.open),
         );
-        expect(run.status).toBe(502);
+        const run = yield* status === 429 ? TestClock.withLive(sending) : sending;
+        expect(run.status, `open POST ${status}`).toBe(502);
         expectWrite(run, draw, { _tag: "Failed", why }, OPEN);
         expect(hostRoutes(run)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
         noPrivateText(run, draw);
       }
-      for (const status of [403, 502]) {
-        const run = yield* World.send(
+      for (const status of [403, 502, 307, 429]) {
+        let attempts = 0;
+        const sending = World.send(
           world(draw, [
             { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
             { route: CLOSE_PULL_ROUTE, reply: () => json(pull({ ...draw.pull, state: "Closed" })) },
-            { route: COMMENT_ROUTE, reply: () => json({ message: MESSAGE }, status) },
+            { route: COMMENT_ROUTE, reply: () => failedWrite(attempts++ === 0 ? status : 403, comments) },
           ]),
           signed(draw, draw.close),
         );
-        expect(run.status).toBe(502);
+        const run = yield* status === 429 ? TestClock.withLive(sending) : sending;
+        expect(run.status, `close note POST ${status}`).toBe(502);
         expectWrite(run, draw, { _tag: "Failed", why: uncertain }, CLOSE);
         expect(hostRoutes(run)).toEqual([GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]);
         noPrivateText(run, draw);
@@ -513,12 +554,21 @@ it.effect.prop(
             const asking = yield* Effect.forkChild(World.requestIn(signed(draw, draw.open)));
             yield* Effect.raceFirst(Deferred.await(stalled), Effect.asVoid(Fiber.await(asking)));
             yield* Fiber.interrupt(asking);
+            return yield* Fiber.await(asking);
           }),
-        () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+        (exit) =>
+          Effect.succeed({
+            status: 0,
+            headers: [],
+            body: "",
+            failures: Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : [],
+          }),
       );
+      expect(stopped.failures).toHaveLength(1);
       expect(entries(stopped).map(({ type }) => type)).toEqual([...kept, OPEN]);
       expect(entries(stopped).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: uncertain } });
       expect(hostRoutes(stopped)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
+      noPrivateText(stopped, draw);
     }),
   runs,
 );
