@@ -32,7 +32,8 @@ The id one ask's records share: each record is kept under a child of it.
 _Avoid_: request id, correlation id, trace id
 
 **Grant route**:
-`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, or an issue comment. The answer is the ask's records.
+`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, an issue comment, or a change request write.
+A change request ask opens a draft from a branch in the same repository or closes a change request with a note. The answer is the ask's records.
 _Avoid_: token endpoint, login route
 
 

@@ -6,6 +6,7 @@ import * as Ref from "@kalfa/git/Ref";
  */
 import * as GitHub from "@kalfa/github";
 import { Schema } from "effect";
+import { CommentId, Link as CommentLink } from "../Comment.ts";
 
 const Account = Schema.Struct({ id: Schema.Int, login: Schema.String });
 
@@ -45,13 +46,39 @@ export type Pull = typeof Pull.Type;
  */
 export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
 
+/** Opens a pull request and reads the created pull. */
+export const PostPull = GitHub.route("POST /repos/{owner}/{repo}/pulls", {
+  successStatus: 201,
+  payload: Schema.Struct({
+    head: Schema.String,
+    head_repo: Schema.optionalKey(Schema.String),
+    base: Schema.String,
+    title: Schema.String,
+    body: Schema.String,
+    draft: Schema.Boolean,
+  }),
+  success: Pull,
+});
+
+/** Closes a pull request and reads its new state. */
+export const ClosePull = GitHub.route("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+  successStatus: 200,
+  payload: Schema.Struct({ state: Schema.Literal("closed") }),
+  success: Pull,
+});
+
 /**
  * Lists a repository's pull requests in one of GitHub's two states, or both, a page at a time.
  *
  * @category routes
  */
 export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
-  query: { state: Schema.Literals(["open", "closed", "all"]), per_page: Schema.Int },
+  successStatus: 200,
+  query: {
+    state: Schema.Literals(["open", "closed", "all"]),
+    per_page: Schema.Int,
+    head: Schema.optionalKey(Schema.String),
+  },
   success: Schema.Array(Pull),
 });
 
@@ -75,14 +102,19 @@ export const GetIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_nu
   success: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Struct({})) }),
 });
 
-/**
- * Posts a comment. GitHub's one route for a comment on an issue and on a pull request, answered 201.
- *
- * @category routes
- */
-export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+const Comment = {
   payload: Schema.Struct({ body: Schema.String }),
   success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),
+};
+
+/** Posts a comment on an issue or a pull request. */
+export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", Comment);
+
+/** A close note must be confirmed by GitHub's documented 201 reply. */
+export const PostCloseNote = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+  ...Comment,
+  successStatus: 201,
+  success: Schema.Struct({ id: CommentId, html_url: CommentLink }),
 });
 
 /**
@@ -240,4 +272,68 @@ export const CreateRepositoryVariable = GitHub.route("POST /repos/{owner}/{repo}
 export const UpdateRepositoryVariable = GitHub.route("PATCH /repos/{owner}/{repo}/actions/variables/{name}", {
   successStatus: 204,
   payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
+});
+
+const CheckKey = Schema.Struct({
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  name: Schema.String,
+  head_sha: CommitId,
+});
+
+const CheckRun = Schema.Struct({
+  ...CheckKey.fields,
+  status: Schema.Literals(["queued", "in_progress", "completed", "waiting", "requested", "pending"]),
+  // GitHub can set "stale", which the pinned OpenAPI response omits.
+  conclusion: Schema.Unknown.pipe(
+    Schema.decodeTo(
+      Schema.NullOr(
+        Schema.Literals([
+          "success",
+          "failure",
+          "neutral",
+          "cancelled",
+          "skipped",
+          "timed_out",
+          "action_required",
+          "stale",
+        ]),
+      ),
+    ),
+  ),
+  details_url: Schema.NullOr(Schema.String),
+});
+
+const CheckState = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("queued") }),
+  Schema.Struct({
+    status: Schema.Literal("completed"),
+    conclusion: Schema.Literals(["success", "failure", "neutral"]),
+  }),
+]);
+
+/** The check IDs and keys on one page of an exact name lookup. */
+export const ListNamedCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+  successStatus: 200,
+  query: { check_name: Schema.String, filter: Schema.Literal("all"), per_page: Schema.Int },
+  success: Schema.Struct({
+    total_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    check_runs: Schema.Array(CheckKey),
+  }),
+});
+
+/** Makes a run for the named check on the exact commit. */
+export const CreateCheckRun = GitHub.route("POST /repos/{owner}/{repo}/check-runs", {
+  successStatus: 201,
+  payload: Schema.Union([
+    CheckState.members[0].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
+    CheckState.members[1].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
+  ]),
+  success: CheckRun,
+});
+
+/** Changes an existing check run's state without creating another run. */
+export const UpdateCheckRun = GitHub.route("PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}", {
+  successStatus: 200,
+  payload: CheckState,
+  success: CheckRun,
 });

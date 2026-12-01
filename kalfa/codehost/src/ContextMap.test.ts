@@ -4,12 +4,15 @@ import { expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Ref, Result } from "effect";
 import { askOf, granted, grantScene, grantSettings, grantWorld } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
+import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import { commentScene, commentWorld } from "./Comment.test-support.ts";
 import { HostRefused } from "./Errors.ts";
 import { commitScene, commitWorld } from "./HostCommit.test-support.ts";
+import { ChangeRequests } from "./index.ts";
+import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import type * as Settings from "./Settings.ts";
@@ -34,7 +37,13 @@ interface ForgeParts {
 }
 
 /** Every service F8's actions use. */
-type Needs = CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | AccessGrant.AccessGrants;
+type Needs =
+  | CodeHost.CodeHost
+  | CodeHost.CommitWriter
+  | CodeHost.CommentWriter
+  | CodeHost.OpenWriter
+  | CodeHost.CloseWriter
+  | AccessGrant.AccessGrants;
 
 /** How the case's action runs once the key is swapped: given what the context gave before the write. */
 type Runner = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -62,6 +71,8 @@ const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts
 const nothingHeld: Read.Reads = {
   changeRequest: () => Effect.succeed(Option.none()),
   changeRequests: () => Effect.succeed([]),
+  reviews: () => Effect.die("review read not set up"),
+  checks: () => Effect.die("check read not set up"),
 };
 
 // (k) Every key the memory host and its grants give, a fixed list: (r2) holds it is all of them, so every key is tried every run.
@@ -69,6 +80,8 @@ const KEYS: ReadonlyArray<Swapped> = [
   used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, withMost(1000))),
   used(CodeHost.CommitWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.CloseWriter, () => ({ write: () => Effect.die("forged") })),
   // The action never names `MemoryHost`, so it runs through the context as it is: a service that looks the host up at call time meets the
   // forged value. That value is a real `Controls` over the forger's own cell, made through the constructor the value reaches.
   {
@@ -118,17 +131,18 @@ interface HostCase {
 // and the lookups after it give what it wrote; a red (r) says Effect changed and the README needs a new look. The limits are this package's:
 // every service is bound to its host at build. Plant: (p1) let the commit writer step the cell it finds through `MemoryHost` at call time;
 // (p2) the same for the comment writer; (p3) let `answering` read through `get`; (p4) let `grants` yield `MemoryHost` inside `give`; (p5)
-// keep one cell per starting host across builds; (p6) let `layer` add a sixth service; (p7) run `swap` under a `provideService` of a
+// keep one cell per starting host across builds; (p6) let `layer` add an unlisted service; (p7) run `swap` under a `provideService` of a
 // key of the forger's own, so it writes a copy.
 it.effect.prop(
   "F8 a write to the context's map, made in a forked child under each key the memory host and its grants give, lands for the rest of that provide, the parent included, yet every other key gives what it gave, the case's action lands on the real host and never on the forger's cell, a second build of the same layer starts on the host as drawn with no forged value, and the code outside the provide holds none of the keys, on an empty host, a host of change requests, of commits, of comments and one installed for grants",
-  { drawn: scene, commits: commitScene, comments: commentScene, grants: grantScene },
-  ({ drawn, commits, comments, grants }) =>
+  { drawn: scene, commits: commitScene, comments: commentScene, grants: grantScene, requests: changeScene },
+  ({ drawn, commits, comments, grants, requests }) =>
     Effect.gen(function* () {
       const changes = worldFrom(drawn);
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
       const grantWorlds = grantWorld(grants);
+      const requestWorld = changeWorld(requests);
       const settings = grantSettings(grantWorlds, false);
       const [first] = changes.held;
 
@@ -186,6 +200,32 @@ it.effect.prop(
           landed: (label, start, end, got) => {
             expect(Exit.isSuccess(got) ? "posted" : got, `${label}: the comment on (b) is posted`).toBe("posted");
             expect(end.comments.length, `${label}: on the real host`).toBe(start.comments.length + 1);
+          },
+        },
+        {
+          label: "(h6) a host with both branches for opening",
+          host: changeHost({
+            branches: requestWorld.branches,
+            changeRequests: [],
+            issues: [],
+            author: requestWorld.author.account,
+          }),
+          action: ChangeRequests.open(requestWorld.repository, requestWorld.asks[0]),
+          landed: (label, start, end, got) => {
+            expect(Exit.isSuccess(got) ? "opened" : got, `${label}: the draft is opened`).toBe("opened");
+            expect(HashMap.size(end.changeRequests), `${label}: on the real host`).toBe(
+              HashMap.size(start.changeRequests) + 1,
+            );
+          },
+        },
+        {
+          label: "(h7) a host with a draft to close",
+          host: holding([requestWorld.draft]),
+          action: ChangeRequests.close(requestWorld.draft.id, requestWorld.note),
+          landed: (label, start, end, got) => {
+            expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe("closed");
+            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({ value: { _tag: "Closed" } });
+            expect(end.comments.length, `${label}: the real host kept the note`).toBe(start.comments.length + 1);
           },
         },
         {

@@ -36,6 +36,10 @@ export const VARIABLE_ROUTE = "GET /repos/{owner}/{repo}/actions/variables/{name
 export const ISSUE_ROUTE = "GET /repos/{owner}/{repo}/issues/{issue_number}";
 export const COMMENT_ROUTE = "POST /repos/{owner}/{repo}/issues/{issue_number}/comments";
 export const UPDATE_VARIABLE_ROUTE = "PATCH /repos/{owner}/{repo}/actions/variables/{name}";
+export const LIST_PULLS_ROUTE = "GET /repos/{owner}/{repo}/pulls";
+export const POST_PULL_ROUTE = "POST /repos/{owner}/{repo}/pulls";
+export const GET_PULL_ROUTE = "GET /repos/{owner}/{repo}/pulls/{pull_number}";
+export const CLOSE_PULL_ROUTE = "PATCH /repos/{owner}/{repo}/pulls/{pull_number}";
 
 /** The routes a JWT goes on: the App's own. */
 export const APP_ROUTES: ReadonlyArray<string> = [APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE];
@@ -168,6 +172,78 @@ export const HASH_VARIABLE = "FABRIKALFA_LAW_HASH";
 
 /** The Worker secret the asker's hash is under. */
 export const ASKER_BINDING = "ASKER_LAW_SHA256";
+
+interface PullFixture {
+  readonly repository: string;
+  readonly number: number;
+  readonly source: string;
+  readonly target: string;
+  readonly state?: "Draft" | "Open" | "Closed" | "Merged";
+  readonly sourceRepository?: string;
+}
+
+/** A GitHub wire reply, with private text different from what the asker supplied. */
+export const pull = (input: PullFixture) => ({
+  number: input.number,
+  state: input.state === "Closed" || input.state === "Merged" ? "closed" : "open",
+  draft: input.state === undefined || input.state === "Draft",
+  merged_at: input.state === "Merged" ? "2025-10-01T00:00:00Z" : null,
+  merge_commit_sha: input.state === "Merged" ? "b".repeat(40) : null,
+  title: "synthetic private host title",
+  body: "synthetic private host body",
+  user: BOT,
+  head: {
+    ref: input.source,
+    sha: "a".repeat(40),
+    repo: {
+      id: input.sourceRepository === undefined || input.sourceRepository === input.repository ? 1 : 2,
+      full_name: input.sourceRepository ?? input.repository,
+    },
+  },
+  base: { ref: input.target, repo: { id: 1, full_name: input.repository } },
+});
+
+/** A fresh pull that the stand-in remembers at the HTTP boundary. */
+export const pullAnswers = (
+  input: Omit<PullFixture, "state" | "sourceRepository">,
+): ReadonlyArray<GitHubTest.Answer> => {
+  let state: PullFixture["state"];
+  const found = () => ({ ...input, state: state ?? "Draft" });
+  return [
+    { route: LIST_PULLS_ROUTE, reply: () => json(state === "Open" || state === "Draft" ? [pull(found())] : []) },
+    {
+      route: POST_PULL_ROUTE,
+      reply: () => {
+        state = "Draft";
+        return json(pull(found()), 201);
+      },
+    },
+    {
+      route: GET_PULL_ROUTE,
+      reply: () => (state === undefined ? json({ message: "Not Found" }, 404) : json(pull(found()))),
+    },
+    {
+      route: CLOSE_PULL_ROUTE,
+      reply: () => {
+        state = "Closed";
+        return json(pull(found()));
+      },
+    },
+    {
+      route: COMMENT_ROUTE,
+      reply: () =>
+        json(
+          {
+            id: input.number,
+            html_url: `https://github.com/${input.repository}/issues/${input.number}#issuecomment-${input.number}`,
+          },
+          201,
+        ),
+    },
+  ];
+};
+
+export const WORKER_PULL = { repository: REPOSITORY, source: "Work/fixture-2669", target: "Main", number: 2669 };
 
 export const issueAnswers = (number: number, link: string): ReadonlyArray<GitHubTest.Answer> => [
   { route: ISSUE_ROUTE, reply: () => json({ number }) },

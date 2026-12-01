@@ -9,6 +9,7 @@ import { Effect, Equal, type Layer, Option, Predicate, Result, Schema, type Trac
 import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
+import { changeRequestSuite, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
 import {
   accountTexts,
   byNumber,
@@ -49,6 +50,7 @@ import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import * as Read from "./Read.ts";
+import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
 import * as Write from "./Write.ts";
 
@@ -98,6 +100,26 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
 /** Runs the access grant laws, N0 to N7 and N9, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
   grantSuite(name, subject, options, (id) =>
+    Effect.sync(() => {
+      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
+    }),
+  );
+
+export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
+
+/** Runs the change request write laws and adds their IDs to the tally for this suite. */
+export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>
+  changeRequestSuite(name, subject, options, (id) =>
+    Effect.sync(() => {
+      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
+    }),
+  );
+
+export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
+
+/** Runs the review and check laws and adds their IDs to the tally for this suite. */
+export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
+  reviewCheckSuite(name, subject, options, (id) =>
     Effect.sync(() => {
       finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
     }),
@@ -358,7 +380,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             changeRequests: Effect.result(ask(Read.Read.changeRequests(world.repository, everything))),
           } as const;
 
-          const names: ReadonlyArray<Read.Name> = ["changeRequest", "changeRequests"];
+          const names: ReadonlyArray<keyof typeof asks> = ["changeRequest", "changeRequests"];
 
           const seen = (answer: Result.Result<unknown, Errors.ReadError>) =>
             Result.isSuccess(answer) ? "answers" : answer.failure._tag;

@@ -8,6 +8,7 @@ import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, type Layer, type Redacted, type Option, Schema } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
+import * as ChangeRequests from "../ChangeRequests.ts";
 import * as CodeHost from "../CodeHost.ts";
 import type * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";
@@ -46,14 +47,22 @@ const layerTypes = (
   made: CommitId,
 ) => {
   expectTypeOf(CodeHostGitHub.layer(values)).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub>
+    Layer.Layer<
+      CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | CodeHost.OpenWriter | CodeHost.CloseWriter,
+      never,
+      GitHub.GitHub
+    >
   >();
   expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<"layer" | "grants" | "granted" | "repositoryVariables">();
   expectTypeOf(CodeHostGitHub.grants(grantValues)).toEqualTypeOf<
     Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub>
   >();
   expectTypeOf(CodeHostGitHub.granted(grant, values)).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub>
+    Layer.Layer<
+      CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | CodeHost.OpenWriter | CodeHost.CloseWriter,
+      never,
+      GitHub.GitHub
+    >
   >();
 
   const asked = AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
@@ -103,7 +112,7 @@ const layerTypes = (
   return CodeHostGitHub.layer({ most: 500 });
 };
 
-it("H9 type: the layer is a Layer of CodeHost, the commit writer and the comment writer that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a commit over it with HostCommit.Failure, HostUnreadable and WriteError, a comment over it with HostUnreadable and WriteError, a ref move with force true does not compile, and a bare number for most does not compile", () => {
+it("H9 type: the layer provides CodeHost and the commit, comment, open and close writers, needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a commit over it with HostCommit.Failure, HostUnreadable and WriteError, a comment over it with HostUnreadable and WriteError, a ref move with force true does not compile, and a bare number for most does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(layerTypes).toBeFunction();
 });
@@ -148,4 +157,18 @@ const wrongVariableStatus = () => {
 
 it("V4 type: creating a repository variable cannot declare 204", () => {
   expectTypeOf(wrongVariableStatus).toBeFunction();
+});
+
+const writerTypes = (id: ChangeRequest.ChangeRequestId, ask: ChangeRequests.OpenAsk, note: Comment.Text) => {
+  expectTypeOf(ChangeRequests.open(id.repository, ask)).toEqualTypeOf<
+    Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError, CodeHost.OpenWriter>
+  >();
+  expectTypeOf(ChangeRequests.close(id, note)).toEqualTypeOf<
+    Effect.Effect<ChangeRequest.Closed, Errors.CloseError, CodeHost.CloseWriter>
+  >();
+};
+
+it("G10 type: both layers provide the core open and close writers without widening their types", () => {
+  expectTypeOf(layerTypes).toBeFunction();
+  expectTypeOf(writerTypes).toBeFunction();
 });

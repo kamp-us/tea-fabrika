@@ -107,7 +107,7 @@ export const gives = (asked: Actions): Actions =>
 /** Reads the entire raw permission map so an extra key or level cannot be dropped. */
 const exactWrite = (
   permissions: unknown,
-  name: "contents" | "issues" | "variables",
+  name: "contents" | "issues" | "pull_requests" | "variables",
   implicitMetadata: boolean,
 ): boolean => {
   if (!Predicate.isObject(permissions) || Array.isArray(permissions)) {
@@ -128,6 +128,8 @@ const exactWrite = (
 export const exactVariables = (permissions: unknown): boolean => exactWrite(permissions, "variables", false);
 
 export const exactIssues = (permissions: unknown): boolean => exactWrite(permissions, "issues", true);
+
+export const exactPulls = (permissions: unknown): boolean => exactWrite(permissions, "pull_requests", true);
 
 export const exactContents = (permissions: unknown): boolean => exactWrite(permissions, "contents", true);
 

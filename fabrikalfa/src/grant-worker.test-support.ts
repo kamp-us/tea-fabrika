@@ -13,14 +13,17 @@ import {
   APP_ID,
   ASKER_BINDING,
   answers,
+  COMMENT_ROUTE,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
   issueAnswers,
   KEY_VARIABLE,
+  pullAnswers,
   REPOSITORY,
   seenBy,
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
+  WORKER_PULL,
 } from "./github-answers.test-support.ts";
 import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
 
@@ -30,9 +33,23 @@ const commits = gitData({
   made: workerdCommit.next,
 });
 
+const pulls = pullAnswers(WORKER_PULL);
 const github = GitHubTest.httpClient([
   ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
-  ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77"),
+  ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77").map(
+    (answer): GitHubTest.Answer =>
+      answer.route === COMMENT_ROUTE
+        ? {
+            ...answer,
+            reply: (request) =>
+              (Number(request.params["issue_number"]) === WORKER_PULL.number
+                ? (pulls.find(({ route }) => route === COMMENT_ROUTE) ?? answer)
+                : answer
+              ).reply(request),
+          }
+        : answer,
+  ),
+  ...pulls.filter(({ route }) => route !== COMMENT_ROUTE),
   ...commits.answers,
   {
     route: VARIABLE_ROUTE,

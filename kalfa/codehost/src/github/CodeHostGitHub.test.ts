@@ -807,23 +807,28 @@ for (const host of HOSTS) {
           expect(
             seen.forged.added.map(([key]) => key).toSorted(),
             "with no key, the forge finds every service the host gives, and no other",
-          ).toEqual([CodeHost.CodeHost.key, CodeHost.CommentWriter.key, CodeHost.CommitWriter.key].toSorted());
+          ).toEqual(
+            [
+              CodeHost.CodeHost.key,
+              CodeHost.CommentWriter.key,
+              CodeHost.CommitWriter.key,
+              CodeHost.OpenWriter.key,
+              CodeHost.CloseWriter.key,
+            ].toSorted(),
+          );
 
-          // Every value is probed: none of them, handed a drawn target and text or a drawn host commit, writes. `CodeHost` reads; each
-          // writer takes only a write of its kind, and F6 holds that it carries one only to its own host.
+          // A forged commit would also send a preflight GET, so disallow every git route, not just mutations.
           expect(
-            seen.sent.map((request) => request.route).filter((route) => route === PostAComment.route),
-            "calling every key of every forged value posts nothing",
-          ).toEqual([]);
-          // Any request to a git route: a reached commit writer reads the parent first, and this fake dies there before any POST.
-          expect(
-            seen.sent.filter((request) => request.route.includes("/git/")).map((request) => request.route),
-            "and sends no request to a git route",
+            seen.sent.filter(
+              ({ route, method }) =>
+                route === PostAComment.route ||
+                route.includes("/git/") ||
+                (method !== "GET" && route.includes("/pulls")),
+            ),
+            "calling every key of every forged value sends no write or git request",
           ).toEqual([]);
 
-          for (const [key, value] of seen.forged.added.filter(
-            ([each]) => each === CodeHost.CommentWriter.key || each === CodeHost.CommitWriter.key,
-          )) {
+          for (const [key, value] of seen.forged.added.filter(([each]) => each !== CodeHost.CodeHost.key)) {
             expect(labels(value), `${key} holds write and nothing else`).toEqual(["write"]);
           }
         }
