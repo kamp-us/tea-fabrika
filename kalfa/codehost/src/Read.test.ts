@@ -88,6 +88,7 @@ const assertSpan = (
   const [span] = spans;
   expect(span?.status._tag).toBe("Ended");
   expect(Object.fromEntries(span?.attributes ?? [])).toEqual(attributes);
+  expect(span?.events).toEqual([]);
   expect(spans.flatMap(shown).some((text) => privateTexts.some((field) => text.includes(field)))).toBe(false);
 };
 
