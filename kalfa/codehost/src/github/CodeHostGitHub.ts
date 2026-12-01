@@ -43,6 +43,7 @@ import { changeRequest, hasBase } from "./Pull.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
+import * as ReviewChecks from "./ReviewChecks.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -193,9 +194,9 @@ const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: nu
 };
 
 const reads = (ask: Ask, guard: Guard): Read.Reads => ({
-  // The review and check routes are not wired yet (#1970). This is not an empty answer from GitHub.
-  reviews: (id) => Effect.andThen(guard(id.repository, ["read"]), refuse("denied")),
-  checks: (repository) => Effect.andThen(guard(repository, ["read"]), refuse("denied")),
+  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
+  checks: (repository, commit, most) =>
+    Effect.andThen(guard(repository, ["read"]), ask(ReviewChecks.checks(repository, commit, most))),
   changeRequest: (id) =>
     Effect.andThen(
       guard(id.repository, ["read"]),

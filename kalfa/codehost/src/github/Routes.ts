@@ -82,6 +82,53 @@ export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
   success: Schema.Array(Pull),
 });
 
+/** GitHub lists reviews in chronological order. Only decision rows need an account and commit. */
+export const ListReviews = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
+  query: { per_page: Schema.Int },
+  success: Schema.Array(
+    Schema.Struct({
+      state: Schema.String,
+      user: Schema.optionalKey(Schema.Unknown),
+      commit_id: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
+});
+
+export const UnfinishedRunStatus = Schema.Literals(["queued", "in_progress", "requested", "waiting", "pending"]);
+
+/** Every check run GitHub exposes for the ref, not only those selected by its latest filter. */
+export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+  query: { per_page: Schema.Int, filter: Schema.Literal("all") },
+  success: Schema.Struct({
+    check_runs: Schema.Array(
+      Schema.Struct({
+        head_sha: Schema.String,
+        name: Schema.String,
+        status: Schema.Union([UnfinishedRunStatus, Schema.Literal("completed")]),
+        // GitHub documents stale, but the pinned OpenAPI leaves it out. ReviewChecks closes the vocabulary.
+        conclusion: Schema.Unknown,
+        started_at: Schema.NullOr(Schema.DateTimeUtcFromString),
+        completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
+      }),
+    ),
+  }),
+});
+
+/** The paged combined status. Its aggregate verdict is not an individual check. */
+export const CombinedStatus = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/status", {
+  query: { per_page: Schema.Int },
+  success: Schema.Struct({
+    sha: Schema.String,
+    statuses: Schema.Array(
+      Schema.Struct({
+        context: Schema.String,
+        state: Schema.Literals(["pending", "success", "failure", "error"]),
+        updated_at: Schema.DateTimeUtcFromString,
+      }),
+    ),
+  }),
+});
+
 /**
  * The check before a comment on a change request: whether the number is a pull request. Only the number is read, so a pull request with odd
  * fields still counts as there. GitHub answers 404 for a number it has no pull request of, an issue's number included.

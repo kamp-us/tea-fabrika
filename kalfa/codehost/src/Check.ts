@@ -1,4 +1,9 @@
-import { Order, Schema } from "effect";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { type Effect, Order, Schema } from "effect";
+import { PostCheckWriter } from "./CodeHost.ts";
+import type { PostCheckError } from "./Errors.ts";
+import type { RepositoryPath } from "./RepositoryPath.ts";
+import { Write } from "./Write.ts";
 
 /** The check's exact name as given by the host. */
 export const CheckName = Schema.String.pipe(Schema.brand("@kalfa/codehost/CheckName"));
@@ -10,11 +15,30 @@ export const CheckState = Schema.Literals(["Pending", "Passed", "Failed", "None"
 
 export type CheckState = typeof CheckState.Type;
 
+/** The name and state to put on a repository's commit. */
+export const CheckPost = Schema.Struct({
+  name: CheckName,
+  state: CheckState,
+});
+
+export type CheckPost = typeof CheckPost.Type;
+
 /** A named check on the commit asked about. */
 export class Check extends Schema.Class<Check, { readonly brand: unique symbol }>("@kalfa/codehost/Check")({
   name: CheckName,
   state: CheckState,
 }) {}
+
+/** Puts one exact name on a commit through the current post check writer. */
+export const postCheck = (
+  repository: RepositoryPath,
+  commit: CommitId,
+  post: CheckPost,
+): Effect.Effect<Check, PostCheckError, PostCheckWriter> => {
+  const write = Write.postCheck(repository, commit, post);
+
+  return PostCheckWriter.use((writer) => writer.write(write));
+};
 
 /** The asked names split by state or absence. Each bucket keeps the ask's order and repeats. */
 export interface Tally {

@@ -89,6 +89,23 @@ clear a request for changes.
 partitions only the names asked for, keeping their order and repeats in each bucket: `passed`, `failed`, `pending`, `none` and `missing`.
 A check the host gave up on is `None`; a missing name has no check. Callers decide which names or reviews count for their policy.
 
+## Post a check
+
+```ts
+import { Check, CodeHost, Read } from "@kalfa/codehost";
+
+const posted = yield* Check.postCheck(repository, commit, {
+  name: Check.CheckName.make("ci/build"),
+  state: "Pending",
+});
+const held = yield* CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(repository, commit)));
+```
+
+`Check.postCheck` needs only `CodeHost.PostCheckWriter`. It puts the supplied state on one exact name in one repository commit,
+returns that check, and does not read or retry. Repeating the same post leaves one row. `None` is held, not missing. A commit not
+held there fails `NoSuchCommit`. After `WriteMayHaveApplied`, read back before trying again. The read limit does not cap writes.
+The `codehost.postCheck` span and write record keep the repository and commit, plus the returned state on success, never the name.
+
 ## Open or close a change request
 
 ```ts
@@ -369,7 +386,7 @@ open it, and they reach only this memory host, never a real one. A program that 
 tool, and oxlint refuses that import, and any import of `MemoryHost.ts`, outside test, test support, `*Test.ts` and fixture files (the
 root `.oxlintrc.json`). It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
-`Layer<CodeHost | CommitWriter | CommentWriter | OpenWriter | CloseWriter | MemoryHost>`.
+`Layer<CodeHost | CommitWriter | CommentWriter | OpenWriter | CloseWriter | PostCheckWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`,
@@ -459,6 +476,9 @@ CodeHostTest.reviewChecks("my host", { host, addReview, dismissReview, setCheck,
 A `ReviewCheckSubject` seeds held requests and repository commits, then adds or dismisses reviews, sets checks, and injects read faults.
 The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to RC6) in `lawsRun(name)`.
 
+`CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
+injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
+
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
@@ -475,8 +495,19 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
   installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer`, `grants` and `granted`, and nothing else: no
   route, Schema or error of the client's leaves it.
-- **Reviews and checks** send no request yet ([#1970](https://github.com/kamp-us/tea-fabrika/issues/1970)). They fail with
-  `HostRefused` (`denied`) after the usual repository read guard, never a successful empty answer.
+- **Reviews** page through `GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews`. Only `APPROVED` and `CHANGES_REQUESTED`
+  count, in the order GitHub sends them and at the commit actually reviewed. An answer without a usable reviewer or commit
+  is `HostUnreadable`, not a dropped review.
+- **Checks** page through `GET /repos/{owner}/{repo}/commits/{ref}/status` and then
+  `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` with `filter=all`. Every status page and run must match the asked
+  commit. Pending runs, `action_required`, and pending statuses are `Pending`; success is `Passed`; failure, timeout, and
+  legacy status errors are `Failed`. Neutral, skipped, canceled, and stale runs are `None`. Unknown verdicts fail the read.
+- **Bounds and newest checks.** All three routes follow GitHub's links and ask for 100 rows a page.
+  `codehost.list.most` counts surviving answers or check candidates across both check routes before folding by exact name.
+  Paging stops at one over the bound and the read fails `TooMany`. Check order uses a status's update time, a completed run's
+  completion time, or an unfinished run's start time. If the newest could have different states, because times are missing or tied,
+  the read fails `HostUnreadable`. Equal states among all possible newest candidates still give a known answer. GitHub can cap the
+  suites it exposes even with `filter=all`; separate pages and routes are not an atomic view.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts
