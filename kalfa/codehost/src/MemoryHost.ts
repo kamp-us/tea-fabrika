@@ -16,9 +16,9 @@ import {
   Context,
   Data,
   DateTime,
+  Deferred,
   Duration,
   Effect,
-  Exit,
   HashMap,
   HashSet,
   Layer,
@@ -29,7 +29,6 @@ import {
   Ref,
   Result,
   Schema,
-  Scope,
 } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
@@ -147,6 +146,7 @@ export interface HeldComment {
 }
 
 type MemoryReadName = Read.Name | "hostSettings";
+
 /**
  * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
@@ -699,18 +699,18 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
 export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
 
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
-export const hostSettings = (repo: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
-  Effect.flatMap(Scope.make(), (scope) => {
-    const read = Effect.flatMap(get, (host) => {
-      const failure = host.failing.get("hostSettings");
-      if (failure !== undefined) return Effect.fail(failure);
-      return Effect.fromOption(HashMap.get(host.hostSettings, repo), () => new HostRefused({ reason: "missing" }));
-    });
-    const traced = Effect.withSpanScoped(read, "codehost.hostSettings", {
-      attributes: { "kalfa.codehost.repository": repo },
-    });
-    return Scope.provide(traced, scope).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
+export const hostSettings = Effect.fnUntraced(function* (repo: RepositoryPath) {
+  const answer = yield* Deferred.make<HostSettings, ReadError>();
+  const read = Effect.flatMap(get, (host) => {
+    const failure = host.failing.get("hostSettings");
+    if (failure !== undefined) return Effect.fail(failure);
+    return Effect.fromOption(HashMap.get(host.hostSettings, repo), () => new HostRefused({ reason: "missing" }));
   });
+  yield* Effect.withSpan(Effect.asVoid(Deferred.into(read, answer)), "codehost.hostSettings", {
+    attributes: { "kalfa.codehost.repository": repo },
+  });
+  return yield* Deferred.await(answer);
+});
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
