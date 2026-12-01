@@ -19,7 +19,13 @@ const marksOf = (...values: ReadonlyArray<string>) =>
     .filter((value) => value !== "")
     .flatMap((value) => {
       const bytes = Buffer.from(value);
-      return [value, bytes.toString("base64"), bytes.toString("base64url")];
+      return [
+        value,
+        encodeURIComponent(value),
+        bytes.toString("base64"),
+        bytes.toString("base64url"),
+        bytes.toString("hex"),
+      ];
     });
 const bearerMarks = (...tokens: ReadonlyArray<string>) => [
   ...marksOf(...tokens, ...tokens.map(bearer), ...tokens.map(Law.sha256)),
@@ -32,7 +38,7 @@ const bearerMarks = (...tokens: ReadonlyArray<string>) => [
 const world = (env: World.World["env"], entries: ReadonlyArray<Entry> = [], binding = ASKER_BINDING) => {
   const read: Array<readonly [string, number]> = [];
   const listed: Array<string> = [];
-  const inputs: World.World = {
+  const inputs = {
     file: Law.tomlOf({ appId: 1, askers: [{ name: "audit", binding, token: "" }], rows: [Law.FETCHER] }),
     env,
     answers: [],
@@ -50,7 +56,7 @@ const world = (env: World.World["env"], entries: ReadonlyArray<Entry> = [], bind
           );
         },
       }),
-  };
+  } satisfies World.World;
   return { inputs, read, listed };
 };
 
@@ -129,38 +135,20 @@ it.effect.prop(
       const test = world({ [BOARD_BINDING]: Law.sha256(token) });
       const authorization = bearer(token);
       const wrongPath = yield* World.send(test.inputs, { path, method: "GET", authorization });
-      const wrongMethod = yield* World.send(test.inputs, { path: "/records", method, authorization });
       expect([wrongPath.status, wrongPath.body]).toEqual([404, ""]);
-      expect([wrongMethod.status, wrongMethod.body]).toEqual([405, ""]);
-      expect(Object.fromEntries(wrongMethod.headers).allow).toBe("GET");
+      for (const credential of [authorization, undefined, bearer(`wrong-${token}`)]) {
+        const wrongMethod = yield* World.send(test.inputs, {
+          path: "/records",
+          method,
+          ...(credential === undefined ? {} : { authorization: credential }),
+        });
+        expect([wrongMethod.status, wrongMethod.body]).toEqual([405, ""]);
+        const headers = Object.fromEntries(wrongMethod.headers);
+        expect(headers.allow).toBe("GET");
+        expect(headers["cache-control"]).toBe("no-store");
+        expect(wrongMethod.appends).toBe(0);
+      }
       expect([test.read, test.listed]).toEqual([[], []]);
-    }),
-  runs,
-);
-
-it.effect.prop(
-  "B5: a failed ledger read returns a generic response without exposing the cause",
-  { token: Law.token, failedStream: Law.pick([SHARED_STREAM, VARIABLE_STREAM]) },
-  ({ token, failedStream }) =>
-    Effect.gen(function* () {
-      const mark = `private-${token}`;
-      const test = world({ [BOARD_BINDING]: Law.sha256(token) });
-      const run = yield* World.send(
-        {
-          ...test.inputs,
-          mapLedger: (inner) =>
-            Effect.succeed({
-              ...inner,
-              read: (stream, after) =>
-                stream === failedStream
-                  ? Stream.fail(new Unreachable({ cause: Redacted.make(mark) }))
-                  : inner.read(stream, after),
-            }),
-        },
-        { path: "/records", method: "GET", authorization: bearer(token) },
-      );
-      expect([run.status, run.body]).toEqual([503, ""]);
-      expect(World.leaks(run, [mark])).toEqual([]);
     }),
   runs,
 );
@@ -195,11 +183,18 @@ it.effect.prop(
   runs,
 );
 
-const entry = (position: number, stream: string, type: string, body: Entry["body"], mark: string): Entry => ({
+const entry = (
+  position: number,
+  revision: number,
+  stream: string,
+  type: string,
+  body: Entry["body"],
+  mark: string,
+): Entry => ({
   id: EntryId.make(`record-${position}`),
   stream,
   position: Position.make(position),
-  revision: Revision.make(position),
+  revision: Revision.make(revision),
   arrivedAt: 0,
   type,
   body,
@@ -269,17 +264,17 @@ it.effect.prop(
       };
       const older = olderAsks.map((id) => ({ ...decided, ask: id.slice(0, 32), at: new Date(at - 1).toISOString() }));
       const entries = [
-        entry(1, SHARED_STREAM, decided._tag, { ...decided, token: mark }, mark),
-        entry(2, SHARED_STREAM, granted._tag, { ...granted, given: { ...granted.given, secret: mark } }, mark),
-        entry(3, VARIABLE_STREAM, started._tag, started, mark),
-        entry(4, SHARED_STREAM, failed._tag, failed, mark),
-        entry(5, VARIABLE_STREAM, finished._tag, finished, mark),
-        entry(6, VARIABLE_STREAM, resolved._tag, resolved, mark),
-        entry(7, SHARED_STREAM, comment._tag, comment, mark),
-        entry(8, SHARED_STREAM, failedComment._tag, failedComment, mark),
-        entry(9, SHARED_STREAM, allowed._tag, allowed, mark),
-        entry(10, OTHER_STREAM, decided._tag, { ...decided, asker: "unrelated" }, mark),
-        ...older.map((record, index) => entry(index + 11, SHARED_STREAM, record._tag, record, mark)),
+        entry(1, 1, SHARED_STREAM, decided._tag, { ...decided, token: mark }, mark),
+        entry(2, 2, SHARED_STREAM, granted._tag, { ...granted, given: { ...granted.given, secret: mark } }, mark),
+        entry(3, 1, VARIABLE_STREAM, started._tag, started, mark),
+        entry(4, 3, SHARED_STREAM, failed._tag, failed, mark),
+        entry(5, 2, VARIABLE_STREAM, finished._tag, finished, mark),
+        entry(6, 3, VARIABLE_STREAM, resolved._tag, resolved, mark),
+        entry(7, 4, SHARED_STREAM, comment._tag, comment, mark),
+        entry(8, 5, SHARED_STREAM, failedComment._tag, failedComment, mark),
+        entry(9, 6, SHARED_STREAM, allowed._tag, allowed, mark),
+        entry(10, 1, OTHER_STREAM, decided._tag, { ...decided, asker: "unrelated" }, mark),
+        ...older.map((record, index) => entry(index + 11, index + 7, SHARED_STREAM, record._tag, record, mark)),
       ];
       const test = world({ [BOARD_BINDING]: Law.sha256(token) }, entries);
       const run = yield* World.send(test.inputs, { path: "/records", method: "GET", authorization: bearer(token) });
@@ -310,6 +305,73 @@ it.effect.prop(
   runs,
 );
 
+const validEntries = (token: string, mark: string) => {
+  const fields = { asker: "audit", ask: token.slice(0, 32), at: "2026-11-30T00:00:00.000Z" };
+  return [
+    entry(
+      1,
+      1,
+      SHARED_STREAM,
+      "Decided",
+      {
+        ...fields,
+        _tag: "Decided",
+        for: { subject: "asker:audit", permission: "read", object: `repository:${REPO}` },
+        result: "refused",
+      },
+      mark,
+    ),
+    entry(
+      2,
+      1,
+      VARIABLE_STREAM,
+      "VariableWriteFinished",
+      {
+        ...fields,
+        _tag: "VariableWriteFinished",
+        repository: REPO,
+        name: "CI_CONFIG",
+        result: "written",
+      },
+      mark,
+    ),
+  ];
+};
+
+it.effect.prop(
+  "B5: a failed ledger read returns a generic response without exposing the cause",
+  {
+    token: Law.token,
+    failedStream: Law.pick([SHARED_STREAM, VARIABLE_STREAM]),
+    failBeforeEntry: Law.pick([true, false]),
+  },
+  ({ token, failedStream, failBeforeEntry }) =>
+    Effect.gen(function* () {
+      const mark = `private-${token}`;
+      const test = world({ [BOARD_BINDING]: Law.sha256(token) }, validEntries(token, mark));
+      const failure = Stream.fail(new Unreachable({ cause: Redacted.make(mark) }));
+      const run = yield* World.send(
+        {
+          ...test.inputs,
+          mapLedger: (inner) =>
+            Effect.map(test.inputs.mapLedger(inner), (ledger) => ({
+              ...ledger,
+              read: (stream, after) => {
+                const rows = ledger.read(stream, after);
+                if (stream !== failedStream) return rows;
+                return failBeforeEntry ? failure : Stream.concat(rows, failure);
+              },
+            })),
+        },
+        { path: "/records", method: "GET", authorization: bearer(token) },
+      );
+      expect([run.status, run.body]).toEqual([503, ""]);
+      expect(Object.fromEntries(run.headers)["cache-control"]).toBe("no-store");
+      expect(World.leaks(run, [mark])).toEqual([]);
+    }),
+  runs,
+);
+
 it.effect.prop(
   "B5: invalid record bodies fail the whole read without returning data from either stream",
   {
@@ -335,11 +397,12 @@ it.effect.prop(
             ? { _tag: "Decided", mark }
             : { ...decided, result: 0, mark };
       const test = world({ [BOARD_BINDING]: Law.sha256(token) }, [
-        entry(1, SHARED_STREAM, decided._tag, decided, mark),
-        entry(2, stream, "Decided", bad, mark),
+        ...validEntries(token, mark),
+        entry(3, 1, stream, "Decided", bad, mark),
       ]);
       const run = yield* World.send(test.inputs, { path: "/records", method: "GET", authorization: bearer(token) });
       expect([run.status, run.body]).toEqual([503, ""]);
+      expect(Object.fromEntries(run.headers)["cache-control"]).toBe("no-store");
       expect(World.leaks(run, [mark])).toEqual([]);
     }),
   runs,

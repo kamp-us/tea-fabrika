@@ -5,6 +5,7 @@
 // laptop. One draw per run, a fixed seed and no shrinking: each draw is a workerd start.
 import { NodeServices } from "@effect/platform-node";
 import { expect, layer } from "@effect/vitest";
+import { Entry } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
@@ -144,17 +145,18 @@ const deployed = Layer.effect(
   }).pipe(Effect.provide([NodeServices.layer])),
 );
 
-/** One request to the Worker: its status and its body as text. */
-const call = (method: "GET" | "POST", path: string, body?: unknown, as: "asker" | "board" = "asker") =>
+const call = (method: "GET" | "POST", path: string, body?: unknown, as: "asker" | "board" | "anonymous" = "asker") =>
   Effect.gen(function* () {
     const { url, token } = yield* Deployed;
     const request = HttpClientRequest.make(method)(`${url}${path}`).pipe(
-      HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? boardToken(token) : token}`),
+      as === "anonymous"
+        ? (self) => self
+        : HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? boardToken(token) : token}`),
       body === undefined ? (self) => self : HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
     );
     const response = yield* HttpClient.execute(request);
 
-    return { status: response.status, body: yield* response.text };
+    return { status: response.status, headers: response.headers, body: yield* response.text };
   }).pipe(Effect.orDie);
 
 const Seen = Schema.Array(
@@ -166,7 +168,9 @@ const Seen = Schema.Array(
   }),
 );
 
-const Entries = Schema.Array(Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Unknown }));
+const Entries = Schema.Array(Entry);
+const decodeEntries = Schema.decodeUnknownSync(Schema.fromJsonString(Entries));
+const recordTime = Schema.decodeUnknownSync(Schema.Struct({ at: Schema.String }));
 const decodeRecords = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ records: Schema.Array(RecordJson) })),
 );
@@ -178,9 +182,7 @@ const seenNow = Effect.map(seenDetails, (entries) =>
   entries.map(({ route, token }) => (token === undefined ? { route } : { route, token })),
 );
 
-const ledgerNow = Effect.flatMap(call("GET", "/ledger"), ({ body }) =>
-  Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Entries))(body)),
-);
+const ledgerNow = Effect.map(call("GET", "/ledger"), ({ body }) => decodeEntries(body));
 
 const kinds = (entries: typeof Entries.Type) =>
   entries
@@ -337,7 +339,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
       }),
     );
 
-    it.effect("B6 scenario: workerd reads a refused ask and a posted comment from its Durable Object", () =>
+    it.effect("B6 scenario: workerd returns the full ordered board feed without allowing writes", () =>
       Effect.gen(function* () {
         const input = { repository: REPOSITORY, actions: ["open"] };
         const refused = yield* call("POST", "/grants", input);
@@ -360,16 +362,56 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
           result: { _tag: "Posted", link: `https://github.com/${REPOSITORY}/issues/2411#issuecomment-77` },
         });
 
-        const seen = yield* seenNow;
+        const variable = yield* call("POST", "/grants", {
+          _tag: "SetRepositoryVariable",
+          repository: REPOSITORY,
+          name: "CI_CONFIG",
+          value: '{ "fast_times_retention_days": 46 }',
+        });
+        expect(variable.status).toBe(200);
+        expect(decodeRecords(variable.body).records.slice(-2)).toMatchObject([
+          { _tag: "VariableWriteStarted" },
+          { _tag: "VariableWriteFinished", result: "written" },
+        ]);
+
+        const before = JSON.parse((yield* call("GET", "/ledger")).body);
+        const entries = Schema.decodeUnknownSync(Entries)(before);
+        const shared = entries.filter((entry) => entry.stream === "fabrikalfa/records");
+        const variables = entries.filter((entry) => entry.stream === "fabrikalfa/repository-variables/CI_CONFIG");
+        expect(shared.map(({ type }) => type)).toEqual(
+          expect.arrayContaining(["Decided", "Granted", "CommentWritten"]),
+        );
+        expect(variables.map(({ type }) => type)).toEqual(
+          expect.arrayContaining(["VariableWriteStarted", "VariableWriteFinished"]),
+        );
+        expect(entries.some(({ stream }) => stream.startsWith("secrets/uses/"))).toBe(true);
+        const records = [...shared, ...variables]
+          .map(({ body, position }) => ({ body, position, at: Date.parse(recordTime(body).at) }))
+          .toSorted((a, b) => b.at - a.at || b.position - a.position)
+          .map(({ body }) => body);
+        const seen = yield* seenDetails;
+
         const response = yield* call("GET", "/records", undefined, "board");
         expect(response.status).toBe(200);
-        const feed = decodeRecords(response.body);
-        const added = [...refusal.records, ...posted.records];
-        const asks = new Set(added.map((record) => record.ask));
-        expect(feed.records.filter((record) => asks.has(record.ask))).toEqual(added.toReversed());
-        expect((yield* call("GET", "/records")).status).toBe(401);
-        expect((yield* call("POST", "/grants", input, "board")).status).toBe(401);
-        expect(yield* seenNow).toEqual(seen);
+        expect(response.headers["content-type"]).toContain("application/json");
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(JSON.parse(response.body)).toEqual({ records });
+        decodeRecords(response.body);
+
+        for (const as of ["anonymous", "asker"] as const) {
+          const denied = yield* call("GET", "/records", undefined, as);
+          expect([denied.status, denied.body]).toEqual([401, ""]);
+          expect(denied.headers["www-authenticate"]).toBe("Bearer");
+          expect(denied.headers["cache-control"]).toBe("no-store");
+        }
+        const wrongMethod = yield* call("POST", "/records", input, "board");
+        expect([wrongMethod.status, wrongMethod.body]).toEqual([405, ""]);
+        expect(wrongMethod.headers.allow).toBe("GET");
+        expect(wrongMethod.headers["cache-control"]).toBe("no-store");
+        const boardAsk = yield* call("POST", "/grants", input, "board");
+        expect([boardAsk.status, boardAsk.body]).toEqual([401, ""]);
+        expect(JSON.parse((yield* call("GET", "/ledger")).body)).toEqual(before);
+        expect(yield* seenDetails).toEqual(seen);
       }),
     );
   },
