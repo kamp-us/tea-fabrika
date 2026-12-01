@@ -1709,16 +1709,7 @@ export const conditionTexture = Arbitrary.all({
 export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
 /** The classes of (t): an `after` through a cast that is no revision, among them a record with no prototype, which `String` cannot turn into text. */
-export const BAD_AFTERS: ReadonlyArray<unknown> = [
-  -1,
-  1.5,
-  Number.NaN,
-  "2",
-  Number.POSITIVE_INFINITY,
-  null,
-  Object.create(null),
-  Symbol("after"),
-];
+export const BAD_AFTERS: readonly unknown[] = [-1, 1.5, NaN, "2", Infinity, null, Object.create(null), Symbol("after")];
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
 export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
