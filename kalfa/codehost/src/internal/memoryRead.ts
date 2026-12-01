@@ -2,7 +2,7 @@ import { Cause, Channel, Deferred, Effect, Exit, HashMap, Scope, Stream, Tracer 
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HostRefused, type ReadError } from "../Errors.ts";
 import type { HostSettings } from "../HostSettings.ts";
-import type { Name, Read, Reads } from "../Read.ts";
+import type { Read, Reads } from "../Read.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type { Most } from "../Settings.ts";
 
@@ -13,7 +13,7 @@ export interface HeldHost<Host> {
 
 interface HeldSettings {
   readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
-  readonly failing: ReadonlyMap<Name, ReadError>;
+  readonly failing: Pick<ReadonlyMap<"hostSettings", ReadError>, "get">;
 }
 
 export const readSettings = (repository: RepositoryPath) => (host: HeldSettings) => {

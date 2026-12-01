@@ -247,8 +247,16 @@ A limit the host puts on the refs it matches: who may push, whether a force push
 how many approvals a change request needs. A ref rule names who may do what, so there is no separate bypass.
 _Avoid_: rule, ruleset, branch protection, protection, bypass
 
+**Ref rule list**:
+The ref rules read for one repository, including older read-only rules.
+_Avoid_: branch protection list, rulesets, effective policy
+
+**Read-only ref rule**:
+A ref rule of the older kind that can be seen but not changed through Code hosting.
+_Avoid_: disabled rule, denied, bypass
+
 **Unrecognized limit**:
-A limit in a host's rule that these words cannot say. It is shown with its ref rule and never changed.
+A limit in a host's rule that these words cannot say. Its whole value, not just its name, is shown with its ref rule and never changed.
 _Avoid_: unknown rule, extra, other
 
 **Host setting**:

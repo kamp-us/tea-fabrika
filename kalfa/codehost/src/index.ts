@@ -84,6 +84,9 @@ export * as Issue from "./Issue.ts";
  */
 export * as Read from "./Read.ts";
 
+/** Reported ref rules and the facts that differ between them. */
+export * as RefRule from "./RefRule.ts";
+
 /**
  * The name a host knows a repository by.
  *

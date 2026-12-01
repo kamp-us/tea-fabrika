@@ -432,6 +432,18 @@ and `ReadError` as `CodeHost.get`. A host settings watch keeps the answer and fa
 proof, not a watch on the root `CodeHost` service or the GitHub adapter. The `/test` entry point gives `watches` and `WATCH_LAWS` for runners that
 can supply a watch and deterministic host changes.
 
+For synthetic ref rules, `setRefRules(host, repository, list)` replaces the whole seed for that exact path. Publish it through
+`update`, then use `MemoryHost.refRules(repository, values.most)`. An unset or empty seed gives an empty list. An injected
+`"refRules"` failure wins; otherwise a list longer than `most` fails `TooMany` and is never cut. Each row counts, even an older
+one or one with the same name. The read's span holds only the repository path, not its answer or failure.
+
+The root's `RefRule` namespace holds values, not a reader or writer. A row keeps its selectors as text without matching them.
+`rule.differences(other)` compares the reported facts. It compares selectors, account ids, and check names by membership;
+opaque JSON arrays keep their order and repeats. The older kind is read only. Pass `rule.requiredChecks` directly to
+`CheckSet.tally` to keep each name, its exact spelling, order and repeats. `Schema.encodeSync(RefRule.RefRule)(rule)` shows
+whole unknown payloads, for example an `unrecognizedLimits` entry of `{"kind":"extra","detail":{"entries":[null,false]}}`.
+Nothing here reads a real host, decides which rule applies to a ref, or answers whether a push is allowed.
+
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
@@ -507,6 +519,10 @@ injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(na
 `CodeHostTest.hostSettings(name, { host, set, fail }, options)` checks exact repository reads and replacement, injected
 failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
 `CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
+
+`CodeHostTest.refRules(name, { host, read, set, fail }, options)` checks synthetic ref rule reads on a `RefRuleSubject`.
+It covers whole opaque payloads, exact path and replacement, the row cap and injected errors, and exact names in a check tally.
+`lawsRun(name)` records `REF_RULE_LAWS`. Today only `/memory` runs this suite; there is no shared `Read` or live adapter for it.
 
 ## On GitHub
 

@@ -52,9 +52,11 @@ import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
+import { type MemoryReadName, readRefRules, replaceRefRules, setReadFailure } from "./internal/memoryRefRules.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
+import type { RefRuleList } from "./RefRule.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Review from "./Review.ts";
 import type * as Settings from "./Settings.ts";
@@ -157,7 +159,8 @@ export interface Host {
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
   readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
-  readonly failing: ReadonlyMap<Read.Name, ReadError>;
+  readonly failing: ReadonlyMap<MemoryReadName, ReadError>;
+  readonly refRules: HashMap.HashMap<RepositoryPath, RefRuleList>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
@@ -184,6 +187,7 @@ export const empty: Host = {
   reviews: HashMap.empty(),
   hostSettings: HashMap.empty(),
   failing: new Map(),
+  refRules: HashMap.empty(),
   repositories: HashMap.empty(),
   troubles: new Map(),
   made: 0,
@@ -274,22 +278,17 @@ export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost
  *
  * @category constructors
  */
-export const fail = (host: Host, name: Read.Name, error: ReadError): Host => ({
-  ...host,
-  failing: new Map(host.failing).set(name, error),
-});
+export const fail = (host: Host, name: MemoryReadName, error: ReadError): Host => setReadFailure(host, name, error);
 
 /**
  * Makes one kind of read answer again.
  *
  * @category constructors
  */
-export const answer = (host: Host, name: Read.Name): Host => {
-  const failing = new Map(host.failing);
-  failing.delete(name);
+export const answer = (host: Host, name: MemoryReadName): Host => setReadFailure(host, name);
 
-  return { ...host, failing };
-};
+/** Replaces the whole list held for this exact repository path. */
+export const setRefRules: (host: Host, repository: RepositoryPath, rules: RefRuleList) => Host = replaceRefRules;
 
 const NO_STORE: Store = { commits: HashMap.empty(), branches: HashMap.empty(), checks: HashMap.empty() };
 
@@ -704,6 +703,9 @@ const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" 
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
 export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
   traceSettings(Effect.flatMap(get, readSettings(repository)), repository);
+
+/** Reads the whole synthetic list for one exact path, or fails if it has more than `most` rows. */
+export const refRules = (repository: RepositoryPath, most: Settings.Most) => readRefRules(get, repository, most);
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
