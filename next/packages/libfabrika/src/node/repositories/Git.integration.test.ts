@@ -237,6 +237,52 @@ const session = (
   ).pipe(Effect.provide(services));
 
 describe("0535 memory git contract", () => {
+  for (const [format, branch, width] of [
+    ["sha1", "stable", 40],
+    ["sha256", "a", 64],
+  ] as const) {
+    it.effect.runIf(GitLaws.realOnly)(`scenario: unborn ${format} session`, () =>
+      Effect.gen(function* () {
+        const cells = [{ op: 18, pick: 0, flag: false }];
+        if (format === "sha256") cells.push({ op: 0, pick: 0, flag: false });
+        cells.push(
+          { op: 10, pick: 3, flag: false },
+          { op: 12, pick: 0, flag: false },
+          { op: 13, pick: 0, flag: false },
+        );
+        const commitAt = cells.length;
+        cells.push({ op: 19, pick: 0, flag: false }, { op: 6, pick: 0, flag: false }, { op: 16, pick: 0, flag: false });
+        const text = `text ${commitAt}`;
+
+        for (const { name, services } of GitLaws.gits) {
+          const transcript = yield* session(services, format, branch, cells);
+          expect(transcript, name).toContain(
+            `git rev-parse --show-object-format --path-format=absolute --git-common-dir => 0 ${format}\n<root>/repo/.git\n`,
+          );
+          expect(transcript, name).toContain("git rev-parse --verify HEAD^{commit} => 128 ");
+          expect(transcript, name).toContain("git ls-remote --symref -- origin HEAD => 0 ");
+          expect(transcript, name).toContain(
+            "git config --local --no-includes --get remote.origin.url => 0 <root>/origin.git\n",
+          );
+          expect(transcript, name).toContain("git add -A => 0");
+          expect(transcript, name).toContain(`git commit -q -m c${commitAt} => 0`);
+          expect(transcript, name).toContain(`git push -q origin ${branch} => 0`);
+
+          const blob = transcript.find((row) => row.startsWith("git cat-file blob "));
+          const id = /^git cat-file blob ([0-9a-f]+) => /.exec(blob ?? "")?.[1] ?? "";
+          expect(id, `${name} blob ID`).toHaveLength(width);
+          expect(blob, name).toBe(`git cat-file blob ${id} => 0 ${text}`);
+          expect(transcript, name).toContain(`disk a.txt: file 644 ${text}`);
+          expect(transcript, name).toContain(`git ls-tree -z HEAD -- a.txt => 0 100644 blob ${id}\ta.txt\0`);
+          expect(transcript.slice(-2), name).toEqual([
+            "git rev-parse HEAD => 0 C1\n",
+            `git ls-remote --symref -- <root>/origin.git HEAD => 0 ref: refs/heads/${branch}\tHEAD\nC1\tHEAD\n`,
+          ]);
+        }
+      }),
+    );
+  }
+
   it.runIf(GitLaws.realOnly)(
     "every generated session answers alike on memory git and real git: codes, ids, trees and the files on disk",
     () => {
