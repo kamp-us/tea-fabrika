@@ -71,6 +71,11 @@ export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">
 /** Closes change requests and posts any note through this host. */
 export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()("@kalfa/codehost/CloseWriter") {}
 
+/** Posts checks through this host. */
+export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writer<"postCheck">>()(
+  "@kalfa/codehost/PostCheckWriter",
+) {}
+
 /** Reads and writes repository variables through a grant for that repository. */
 export class RepositoryVariables extends Context.Service<
   RepositoryVariables,

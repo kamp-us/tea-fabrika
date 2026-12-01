@@ -8,6 +8,7 @@
  * `HostRefused` always says why, by its `reason`: a plain word from a closed list, safe to record, that holds no text of the host's.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
+import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Schema } from "effect";
 import { ChangeRequestId } from "./ChangeRequest.ts";
 import { Action } from "./internal/action.ts";
@@ -118,6 +119,7 @@ export class ChangeRequestEnded extends Schema.TaggedError<ChangeRequestEnded, {
 
 export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
 export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
+export type PostCheckError = WriteError | NoSuchCommit;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is

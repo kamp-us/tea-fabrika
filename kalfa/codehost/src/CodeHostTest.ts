@@ -49,6 +49,7 @@ import type * as Errors from "./Errors.ts";
 import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
+import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
 import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
@@ -120,6 +121,16 @@ export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
 export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
   reviewCheckSuite(name, subject, options, (id) =>
+    Effect.sync(() => {
+      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
+    }),
+  );
+
+export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.ts";
+
+/** Runs the post check laws and adds their IDs to the tally for this suite. */
+export const postChecks = <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions): void =>
+  postCheckSuite(name, subject, options, (id) =>
     Effect.sync(() => {
       finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
     }),

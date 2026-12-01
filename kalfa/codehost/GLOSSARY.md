@@ -176,6 +176,10 @@ _Avoid_: neutral, skipped, canceled, stale
 Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
+**Check post**:
+The name and state supplied to put a check on a commit.
+_Avoid_: status payload, check run request
+
 ### Writes
 
 **Host commit**:
@@ -185,7 +189,7 @@ _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
 An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
-request, or close one. It may fail as any write does, and
+request, close one, or post a check. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -205,6 +209,10 @@ _Avoid_: opener, generic writer
 **Close writer**:
 The service that closes change requests and can post a note on one host.
 _Avoid_: closer, generic writer
+
+**Post check writer**:
+The service that posts checks on one host.
+_Avoid_: generic writer, status publisher
 
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.

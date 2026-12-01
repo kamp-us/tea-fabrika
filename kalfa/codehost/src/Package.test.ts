@@ -156,7 +156,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
 
 // K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
 // `internal/write.ts`; export `writerOf` from `/memory` or `/test`; export the memory host's `open` or its `Controls` class from `/memory`.
-it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the commit and comment writers, repository variables, and make, Write only the class, and the internal write file the two write classes, Write and writerOf, and no reader", () => {
+it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the writer tags, repository variables, and make, Write only the constructors, and the internal write file the write classes, Write and writerOf, and no reader", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> = {
     ".": [
@@ -223,12 +223,14 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "COMMIT_LAWS",
         "GRANT_LAWS",
         "LAWS",
+        "POST_CHECK_LAWS",
         "REVIEW_CHECK_LAWS",
         "accessGrants",
         "changeRequests",
         "comments",
         "hostCommits",
         "lawsRun",
+        "postChecks",
         "reviewChecks",
         "suite",
       ],
@@ -257,17 +259,29 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "CommentWriter",
       "CommitWriter",
       "OpenWriter",
+      "PostCheckWriter",
       "RepositoryVariables",
       "make",
     ].toSorted(),
   );
   expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
   expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "Write", "writerOf"].toSorted(),
+    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "PostCheckWrite", "Write", "writerOf"].toSorted(),
   );
 });
 
 it("CR8 scenario: the change request calls expose only their ask and three operations", () => {
   expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual(["OpenAsk", "close", "open", "openOrFind"]);
   expect(Codehost.ChangeRequests.OpenAsk).toBe(ChangeRequest.OpenAsk);
+});
+
+it("PC8 scenario: the Check namespace exposes the post schema and helper but no write machinery", () => {
+  expect(Object.keys(Codehost.Check).toSorted()).toEqual([
+    "Check",
+    "CheckName",
+    "CheckPost",
+    "CheckSet",
+    "CheckState",
+    "postCheck",
+  ]);
 });

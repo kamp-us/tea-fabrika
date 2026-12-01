@@ -89,6 +89,24 @@ clear a request for changes.
 partitions only the names asked for, keeping their order and repeats in each bucket: `passed`, `failed`, `pending`, `none` and `missing`.
 A check the host gave up on is `None`; a missing name has no check. Callers decide which names or reviews count for their policy.
 
+## Post a check
+
+```ts
+import { Check, CodeHost, Read } from "@kalfa/codehost";
+
+const posted = yield* Check.postCheck(repository, commit, {
+  name: Check.CheckName.make("ci/build"),
+  state: "Pending",
+});
+const held = yield* CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(repository, commit)));
+```
+
+`Check.postCheck` needs only `CodeHost.PostCheckWriter`. It puts the supplied state on one exact name in one repository commit,
+returns that check, and does not read or retry. Repeating the same post leaves one row. `None` is held, not missing.
+`NoSuchCommit` means the host could establish that the repository does not hold the commit. A refusal or outage does not
+establish absence. After `WriteMayHaveApplied`, read back before trying again. The read limit does not cap writes.
+The `codehost.postCheck` span and write record keep the repository and commit, plus the returned state on success, never the name.
+
 ## Open or close a change request
 
 ```ts
@@ -369,7 +387,7 @@ open it, and they reach only this memory host, never a real one. A program that 
 tool, and oxlint refuses that import, and any import of `MemoryHost.ts`, outside test, test support, `*Test.ts` and fixture files (the
 root `.oxlintrc.json`). It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
-`Layer<CodeHost | CommitWriter | CommentWriter | OpenWriter | CloseWriter | MemoryHost>`.
+`Layer<CodeHost | CommitWriter | CommentWriter | OpenWriter | CloseWriter | PostCheckWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`,
@@ -458,6 +476,9 @@ CodeHostTest.reviewChecks("my host", { host, addReview, dismissReview, setCheck,
 
 A `ReviewCheckSubject` seeds held requests and repository commits, then adds or dismisses reviews, sets checks, and injects read faults.
 The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to RC6) in `lawsRun(name)`.
+
+`CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
+injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
 
 ## On GitHub
 
