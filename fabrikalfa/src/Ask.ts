@@ -10,25 +10,15 @@
  * grant or a completed write, 403 for a refusal, 502 when the host or the login failed, and 503 when the key is missing or the ledger, the relationships or
  * Secrets could not be used. The grant itself is never shown.
  */
-// oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
-import { WorkerVersion } from "@kalfa/secrets/cloudflare";
-import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
-import * as Digest from "effect/crypto/Digest";
-import * as Mac from "effect/crypto/Mac";
-import * as Hex from "effect/encoding/Hex";
+import { Effect, Option, Predicate, Redacted, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Bearer from "./Bearer.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import * as Grant from "./Grant.ts";
 import { AskId, Record, ResolveVariable } from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
-
-/** A stored hash: the SHA-256 of a token, as 64 lowercase hex digits. Anything else lets nothing in. */
-const STORED = /^[0-9a-f]{64}$/u;
-
-/** The token a request shows: `Bearer`, one space, and the token with no space in it. */
-const BEARER = /^Bearer (\S+)$/u;
 
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeWanted = Schema.decodeUnknownOption(Grant.Wanted);
@@ -43,24 +33,15 @@ const encodeBlocked = Schema.encodeSync(
 
 const status = (code: number) => HttpServerResponse.empty({ status: code });
 
-/** The asker whose stored hash the shown token's SHA-256 matches, or none. Every asker's hash is compared, in constant time each. */
-const signIn = Effect.fnUntraced(function* (shown: string) {
+/** The board's credential stays read-only even when an asker is configured with its hash. */
+const signIn = Effect.fnUntraced(function* (authorization: string | undefined) {
+  const credential = yield* Bearer.from(authorization);
+  if (Option.isNone(credential) || credential.value(Bearer.boardBinding)) {
+    return Option.none();
+  }
+
   const settings = yield* Settings.group;
-  const { env } = yield* WorkerVersion;
-  const digest = yield* Digest.Digest;
-  const hashed = yield* digest.digest(Digest.sha256, new TextEncoder().encode(shown));
-  const matching = settings.askers.filter((asker) => {
-    const stored: unknown = Reflect.get(env, asker["token-sha256"]);
-
-    if (typeof stored !== "string" || !STORED.test(stored)) {
-      return false;
-    }
-
-    const bytes = Hex.decode(stored);
-
-    return Result.isSuccess(bytes) && Mac.timingSafeEqual(hashed, bytes.success);
-  });
-
+  const matching = settings.askers.filter((asker) => credential.value(asker["token-sha256"]));
   return Option.fromNullishOr(matching[0]?.name);
 });
 
@@ -92,8 +73,7 @@ export const serve = Effect.gen(function* () {
     return HttpServerResponse.empty({ status: 405, headers: { allow: "POST" } });
   }
 
-  const shown = BEARER.exec(request.headers.authorization ?? "")?.[1];
-  const asker = shown === undefined ? Option.none() : yield* signIn(shown);
+  const asker = yield* signIn(request.headers.authorization);
 
   if (Option.isNone(asker)) {
     return status(401);
