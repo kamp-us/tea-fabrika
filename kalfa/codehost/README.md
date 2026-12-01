@@ -408,6 +408,15 @@ position. A reviewed commit can be from a fork or earlier in the request. For ch
 repository commit. These steps use `update`, and a bad target or dismissal position leaves the host unchanged. Both reads give an empty
 list for a held target without entries, or fail with `HostRefused` (`missing`) for an unheld target.
 
+For host settings, `setHostSettings(host, repository, value)` seeds a complete copy for the exact repository path. Publish that
+fixture with `update`. `MemoryHost.hostSettings(repository)` reads the current value, or fails `HostRefused` (`missing`) when no
+settings are held. A failure set for `"hostSettings"` with `fail` takes precedence. These controls and this read are synthetic only:
+there is no `Read.hostSettings` constructor or GitHub settings read.
+
+`HostSettings.HostSettings` at the root is the six-field value. Its `differences(patch)` lists unequal supplied fields in declaration
+order. An omitted field asks for nothing, `false` is a value, and comparing a patch changes nothing. Decoding either schema drops
+unrecognized settings.
+
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
@@ -479,6 +488,10 @@ The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to 
 
 `CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
 injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
+
+`CodeHostTest.hostSettings(name, { host, read, set, fail }, options)` checks exact repository reads and replacement, injected
+failures and recovery, and one `codehost.hostSettings` span per read, with only the repository path. `HOST_SETTINGS_LAWS` names
+the shared laws in `lawsRun(name)`. Only the memory driver runs them today.
 
 ## On GitHub
 

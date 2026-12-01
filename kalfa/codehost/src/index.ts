@@ -67,6 +67,9 @@ export * as HostAccount from "./HostAccount.ts";
  */
 export * as HostCommit from "./HostCommit.ts";
 
+/** The six settings a host holds for a repository, and their comparison patch. */
+export * as HostSettings from "./HostSettings.ts";
+
 /**
  * An issue's number and id.
  *

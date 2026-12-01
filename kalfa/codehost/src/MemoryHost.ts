@@ -49,6 +49,7 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
+import { HostSettings } from "./HostSettings.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
@@ -143,6 +144,8 @@ export interface HeldComment {
   readonly text: Comment.Text;
 }
 
+type MemoryReadName = Read.Name | "hostSettings";
+
 /**
  * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
@@ -153,7 +156,8 @@ export interface Host {
   readonly access: Access;
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
-  readonly failing: ReadonlyMap<Read.Name, ReadError>;
+  readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
+  readonly failing: ReadonlyMap<MemoryReadName, ReadError>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
@@ -178,6 +182,7 @@ export const empty: Host = {
   },
   changeRequests: HashMap.empty(),
   reviews: HashMap.empty(),
+  hostSettings: HashMap.empty(),
   failing: new Map(),
   repositories: HashMap.empty(),
   troubles: new Map(),
@@ -194,6 +199,12 @@ export const empty: Host = {
 export class BadHost extends Schema.TaggedError<BadHost, { readonly brand: unique symbol }>()("BadHost", {
   reason: Schema.Literals(["held", "not held", "ended"]),
 }) {}
+
+/** Holds a complete copy of one repository's settings for tests. */
+export const setHostSettings = (host: Host, repository: RepositoryPath, value: HostSettings): Host => ({
+  ...host,
+  hostSettings: HashMap.set(host.hostSettings, repository, Object.freeze(new HostSettings(value))),
+});
 
 /**
  * Holds a change request. It fails `BadHost` with `held` when its id is already held.
@@ -263,7 +274,7 @@ export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost
  *
  * @category constructors
  */
-export const fail = (host: Host, name: Read.Name, error: ReadError): Host => ({
+export const fail = (host: Host, name: MemoryReadName, error: ReadError): Host => ({
   ...host,
   failing: new Map(host.failing).set(name, error),
 });
@@ -273,7 +284,7 @@ export const fail = (host: Host, name: Read.Name, error: ReadError): Host => ({
  *
  * @category constructors
  */
-export const answer = (host: Host, name: Read.Name): Host => {
+export const answer = (host: Host, name: MemoryReadName): Host => {
   const failing = new Map(host.failing);
   failing.delete(name);
 
@@ -685,6 +696,21 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
  * @category controls
  */
 export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
+
+/** Reads the synthetic settings held for this exact repository, or fails if none are held. */
+export const hostSettings = Effect.fn("codehost.hostSettings")(function* (
+  repository: RepositoryPath,
+): Effect.fn.Return<HostSettings, ReadError, MemoryHost> {
+  yield* Effect.annotateCurrentSpan({ "kalfa.codehost.repository": repository });
+  const host = yield* get;
+  const failure = host.failing.get("hostSettings");
+  if (failure !== undefined) return yield* Effect.fail(failure);
+
+  return yield* Effect.fromOption(
+    HashMap.get(host.hostSettings, repository),
+    () => new HostRefused({ reason: "missing" }),
+  );
+});
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
