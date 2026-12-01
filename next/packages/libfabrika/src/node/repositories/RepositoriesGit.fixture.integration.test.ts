@@ -87,10 +87,8 @@ for (const stdout of ["", "partial output\n"]) {
     return Effect.gen(function* () {
       const result = yield* Effect.result(fixture("sha256", "release"));
       expect(Result.isFailure(result)).toBe(true);
-      const failure = String(Result.getOrThrow(Result.flip(result)));
-      expect(failure).toContain("git push");
-      expect(failure).toContain("128");
-      expect(failure).toContain(diagnostic);
+      const failure = Result.getOrThrow(Result.flip(result));
+      expect(failure.message).toBe(`git push /fixture/origin.git release exited 128: ${diagnostic}`);
       expect(yield* Recorder.calls(Spawner)).toHaveLength(5);
       expect(released).toBe(5);
       const calls = yield* Recorder.calls(Spawner, "spawn");
