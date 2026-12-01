@@ -78,6 +78,7 @@ const asRead =
           // Only a login token no header can carry fails as input here: the login is not taken.
           Undecodable: ({ side: at }) =>
             at === "answer" ? new HostUnreadable(cause) : new HostRefused({ reason: "login", ...cause }),
+          GraphQLErrors: () => new HostUnreadable(cause),
           LoginFailed: (failed) => loginError(failed, cause),
         }),
     });
@@ -121,6 +122,7 @@ export const writeError = (error: ClientFailure): WriteError => {
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
         Undecodable: ({ side }) =>
           side === "answer" ? new WriteMayHaveApplied(cause) : new HostRefused({ reason: "login", ...cause }),
+        GraphQLErrors: () => new WriteMayHaveApplied(cause),
         // The login fails before the request is sent, so nothing was written: the same errors a read gets.
         LoginFailed: (failed) => loginError(failed, cause),
       }),
