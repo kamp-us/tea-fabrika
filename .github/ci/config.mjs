@@ -9,154 +9,16 @@
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/**
- * Each number the turbo job reads, with the value it takes when CI_CONFIG leaves the key out. M1's first measures: the
- * whole-repo measure's 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the
- * runner's 4 cores.
- */
-export const defaults = /** @type {const} */ ({
-  // The turbo job's own timeout.
-  turbo_timeout_minutes: 90,
-  // The turbo step's timeout.
-  turbo_run_timeout_minutes: 30,
-  // The `fast-times` label's whole-repo measure's timeout.
-  turbo_times_timeout_minutes: 60,
-  // The fast-times tables step's timeout.
-  turbo_tables_timeout_minutes: 2,
-  // turbo's `--concurrency` for the test run: how many package test tasks run at once.
-  turbo_test_concurrency: 2,
-  // vitest's `--maxWorkers` inside each package test task.
-  turbo_test_max_workers: 2,
-  // How many days the fast-times tables are kept.
-  fast_times_retention_days: 90,
-});
+import { optional, resolve as resolveValue } from "./config-value.mjs";
 
-/** The runner's cores: the test tasks at once times each one's vitest workers may not pass it. */
-const CORES = 4;
+export { defaults, optional, relations } from "./config-value.mjs";
 
-/** The keys taken as optional strings, each in its format, for a turbo remote cache no step reads yet (M9). */
-export const optional = /** @type {const} */ ({ turbo_api: "url", turbo_team: "slug" });
-
-// One exact pattern on the raw string each: an https URL with a lowercase host of at least one dot and an optional plain
-// path, and no port, user, password, query or whitespace; a slug of a-z, 0-9 and -.
-const FORMATS = {
-  url: /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~/-]*)?$/,
-  slug: /^[a-z0-9-]+$/,
-};
-
-/**
- * The relations the resolved values keep, each with the name the error prints, which holds its keys.
- * @type {readonly { name: string, keys: readonly string[], holds: (value: Record<string, number>) => boolean }[]}
- */
-export const relations = [
-  {
-    name: "turbo_run_timeout_minutes < turbo_timeout_minutes",
-    keys: ["turbo_run_timeout_minutes", "turbo_timeout_minutes"],
-    holds: (value) => (value["turbo_run_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
-  },
-  {
-    name: "turbo_times_timeout_minutes < turbo_timeout_minutes",
-    keys: ["turbo_times_timeout_minutes", "turbo_timeout_minutes"],
-    holds: (value) => (value["turbo_times_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
-  },
-  {
-    name: `turbo_test_concurrency * turbo_test_max_workers <= ${CORES}`,
-    keys: ["turbo_test_concurrency", "turbo_test_max_workers"],
-    holds: (value) => (value["turbo_test_concurrency"] ?? 0) * (value["turbo_test_max_workers"] ?? 0) <= CORES,
-  },
-];
-
-/** @typedef {keyof typeof defaults} NumberKey */
+/** @typedef {import("./config-value.mjs").Resolved} Resolved */
+/** @typedef {keyof typeof import("./config-value.mjs").defaults} NumberKey */
 /** @typedef {keyof typeof optional} StringKey */
 
-/**
- * A resolved config: every number, set or default, which feeds the job's outputs; the optional strings CI_CONFIG set,
- * kept apart so none becomes an output; and the known keys CI_CONFIG set, in key order, since once folded together a
- * default and a set value look the same. Or a refusal's error.
- * @typedef {{
- *   _tag: "resolved",
- *   values: Record<NumberKey, number>,
- *   strings: Partial<Record<StringKey, string>>,
- *   set: readonly (NumberKey | StringKey)[],
- * } | { _tag: "refused", error: string }} Resolved
- */
-
-/**
- * CI_CONFIG's text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
- * 1 (or an optional key in its format), with each missing key at its default, holding every relation. A refusal names
- * the key or the relation, and never prints a value: a URL can carry a user and a password, and the run log is public.
- * @param {string | undefined} text
- * @returns {Resolved}
- */
-export const resolve = (text) => {
-  /** @type {unknown} */
-  let config;
-
-  try {
-    config = JSON.parse(text === undefined || text.trim() === "" ? "{}" : text);
-  } catch {
-    config = undefined;
-  }
-
-  if (typeof config !== "object" || config === null || Array.isArray(config)) {
-    return {
-      _tag: "refused",
-      error: "CI_CONFIG repository variable is no JSON object; leave it unset or set it to an object",
-    };
-  }
-
-  /** @type {Record<string, unknown>} */
-  const given = Object.fromEntries(Object.entries(config));
-
-  const wrong = Object.keys(defaults).find(
-    (key) => given[key] !== undefined && !(Number.isInteger(given[key]) && Number(given[key]) >= 1),
-  );
-
-  if (wrong !== undefined) {
-    return {
-      _tag: "refused",
-      error: `CI_CONFIG repository variable holds "${wrong}" that is no whole number from 1; leave it out for its default`,
-    };
-  }
-
-  const bad = Object.entries(optional).find(
-    ([key, format]) =>
-      given[key] !== undefined && !(typeof given[key] === "string" && FORMATS[format].test(String(given[key]))),
-  );
-
-  if (bad !== undefined) {
-    const kind =
-      bad[1] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
-
-    return { _tag: "refused", error: `CI_CONFIG repository variable holds "${bad[0]}" that is not ${kind}` };
-  }
-
-  const values = /** @type {Record<NumberKey, number>} */ (
-    Object.fromEntries(
-      Object.entries(defaults).map(([key, fallback]) => [
-        key,
-        given[key] === undefined ? fallback : Number(given[key]),
-      ]),
-    )
-  );
-
-  const broken = relations.find((relation) => !relation.holds(values));
-
-  if (broken !== undefined) {
-    return { _tag: "refused", error: `CI_CONFIG repository variable breaks ${broken.name}` };
-  }
-
-  /** @type {Partial<Record<StringKey, string>>} */
-  const strings = Object.fromEntries(
-    Object.keys(optional).flatMap((key) => (given[key] === undefined ? [] : [[key, String(given[key])]])),
-  );
-
-  const set = /** @type {(NumberKey | StringKey)[]} */ ([...Object.keys(defaults), ...Object.keys(optional)]).filter(
-    (key) => given[key] !== undefined,
-  );
-
-  return { _tag: "resolved", values, strings, set };
-};
+/** @param {string | undefined} text */
+export const resolve = (text) => resolveValue(text, { allowUnknownKeys: true });
 
 /**
  * The three texts the job writes for a resolved or refused config: `output`, the numbers alone as `key=value` lines for

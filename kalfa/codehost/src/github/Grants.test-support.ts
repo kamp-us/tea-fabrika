@@ -52,6 +52,7 @@ const TABLE: Readonly<Record<Action, Readonly<Record<string, Level>>>> = {
   comment: { issues: "write" },
   putRefRule: { administration: "write" },
   putHostSettings: { administration: "write" },
+  putRepositoryVariable: { variables: "write" },
 };
 
 const RANK: Readonly<Record<string, number>> = { read: 1, write: 2, admin: 3 };
@@ -80,7 +81,7 @@ export const tableOpened = (permissions: Readonly<Record<string, string>>): Read
 /** The least GitHub opens for an ask: what the permissions it sends open. */
 export const leastOpened = (actions: ReadonlyArray<Action>): ReadonlyArray<Action> => tableOpened(tableNeeds(actions));
 
-/** Every subset of `ACTIONS`, all 256, each in the order of `ACTIONS`. */
+/** Every subset of `ACTIONS`, all 512, each in the order of `ACTIONS`. */
 export const SUBSETS: ReadonlyArray<ReadonlyArray<Action>> = Array.from(
   { length: 2 ** AccessGrant.ACTIONS.length },
   (_, mask) => AccessGrant.ACTIONS.filter((_, index) => (mask & (1 << index)) !== 0),

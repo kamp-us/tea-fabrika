@@ -1,12 +1,19 @@
 // The law of fabrikalfa's records: every kind goes onto the ledger and comes back the same, and none can hold a secret's field.
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
 import { RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
 import * as Law from "./laws.test-support.ts";
-import { keep, type Record, RecordJson, STREAM } from "./Record.ts";
+import {
+  keep,
+  GrantRecord,
+  RecordJson,
+  STREAM,
+  type VariableWriteFinished,
+  type VariableWriteStarted,
+} from "./Record.ts";
 
 /** The names no record's encoding may hold, at any depth. */
 const SECRET_KEYS = ["secret", "token", "key", "jwt"];
@@ -58,7 +65,7 @@ const common = Arbitrary.all({
 
 /** One of each kind of record, built from one draw in its JSON form and decoded by the records' own codec: every run reaches every kind. */
 const kinds = common.pipe(
-  Arbitrary.map((drawn): ReadonlyArray<Record> => {
+  Arbitrary.map((drawn): ReadonlyArray<GrantRecord> => {
     const fields = { asker: drawn.asker, ask: drawn.ask, at: new Date(drawn.at).toISOString() };
     const wanted = { repository: drawn.repository, actions: drawn.asked };
 
@@ -86,7 +93,7 @@ const kinds = common.pipe(
         },
       },
       { _tag: "GrantFailed", ...fields, for: wanted, why: drawn.why },
-    ].map((encoded) => decode(encoded));
+    ].map((encoded) => Schema.decodeUnknownSync(Schema.toCodecJson(GrantRecord))(encoded));
   }),
 );
 
@@ -120,3 +127,11 @@ it.effect.prop(
     }).pipe(Effect.provide(MemoryLedger.layer())),
   { arbitrary: { runs: runsFor({ fast: 50, full: 300 }), seed: Law.SEED } },
 );
+
+it("V4 type: variable write records keep no raw value", () => {
+  expectTypeOf<
+    Extract<"value" | "token" | "secret", keyof VariableWriteStarted | keyof VariableWriteFinished>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<VariableWriteStarted["next"]>().toExtend<string>();
+  expectTypeOf<VariableWriteStarted["next"]>().not.toEqualTypeOf<string>();
+});

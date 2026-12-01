@@ -516,13 +516,13 @@ it.prop(
 // `GrantRefused`; drop the list check from `Actions`' guard (null dies); drop its `toCodecJson` link (its JSON Schema is `{}`); decode
 // that link through `ordered` (a JSON repeat is read as one).
 it.prop(
-  "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the eight, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
+  "V9 the words: ACTIONS is the glossary's nine in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the nine, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
   { drawn: grantScene },
   ({ drawn }) => {
     const world = grantWorld(drawn);
     expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
-    expect(AccessGrant.ACTIONS, "the glossary's eight, in its order").toEqual([
+    expect(AccessGrant.ACTIONS, "the glossary's nine, in its order").toEqual([
       "read",
       "push",
       "open",
@@ -531,6 +531,7 @@ it.prop(
       "comment",
       "putRefRule",
       "putHostSettings",
+      "putRepositoryVariable",
     ]);
 
     const decodes = (value: unknown) => Result.isSuccess(Schema.decodeUnknownResult(AccessGrant.Actions)(value));
@@ -602,7 +603,7 @@ it.prop(
 
     expect(
       Schema.toJsonSchemaDocument(AccessGrant.Actions),
-      "Actions' JSON Schema: a non-empty array of the eight actions, as before it was a declaration",
+      "Actions' JSON Schema: a non-empty array of the nine actions, as before it was a declaration",
     ).toEqual(
       Schema.toJsonSchemaDocument(Schema.Array(Schema.Literals(AccessGrant.ACTIONS)).check(Schema.isMinLength(1))),
     );

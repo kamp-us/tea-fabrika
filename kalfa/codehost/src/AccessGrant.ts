@@ -153,9 +153,16 @@ export class AccessGrant {
   readonly given: Given;
   readonly secret: Redacted.Redacted<string>;
 
-  constructor(fields: { readonly given: Given; readonly secret: Redacted.Redacted<string> }) {
+  readonly revoke: Answer["revoke"];
+
+  constructor(fields: {
+    readonly given: Given;
+    readonly secret: Redacted.Redacted<string>;
+    readonly revoke?: Answer["revoke"];
+  }) {
     this.given = fields.given;
     this.secret = fields.secret;
+    this.revoke = fields.revoke ?? Effect.void;
   }
 
   /**
@@ -310,7 +317,7 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
     "kalfa.codehost.grant.wider": wider,
   });
 
-  return new AccessGrant({ given, secret: answer.secret });
+  return new AccessGrant({ given, secret: answer.secret, revoke: answer.revoke });
 });
 
 // A refused answer's revoke, run once. How it ended goes on the span and never changes the refusal: the secret also runs out on its own.

@@ -27,6 +27,8 @@ import {
   type GivesOf,
   type GrantWorld,
   grantWorld,
+  legacyActions,
+  legacyGrantScene,
   granted,
   hostTimes,
   notIn,
@@ -71,6 +73,7 @@ export const GRANT_LAWS: ReadonlyArray<string> = ["N0", "N1", "N2", "N3", "N4", 
 export interface GrantSuiteOptions {
   readonly runs: number;
   readonly timeout: number;
+  readonly legacyActionsOnly?: boolean;
 }
 
 type Outcome = Result.Result<AccessGrant.AccessGrant, Errors.GrantError>;
@@ -145,6 +148,9 @@ export const grantSuite = <R>(
   done: (id: string) => Effect.Effect<void>,
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const actions: ReadonlyArray<AccessGrant.Action> =
+    options.legacyActionsOnly === true ? legacyActions : AccessGrant.ACTIONS;
+  const scene = options.legacyActionsOnly === true ? legacyGrantScene : grantScene;
 
   /** The seed of a world: installed on the asked repository, as the world's account, with these choices. */
   const seedOf = (world: GrantWorld, how: Partial<GrantSeed> = {}): GrantSeed => ({
@@ -196,21 +202,21 @@ export const grantSuite = <R>(
     // Plant: give `/memory` a `gives` that drops an asked action, or one that sorts by name (red on (s)).
     it.effect.prop(
       "N0 gives: for every set of actions an ask can hold, and each ask of (a) to (c), what the host gives holds the set, is in ACTIONS order with no repeat, is the same when asked again, and gives itself back",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);
           const sets = [
-            ...SUBSETS.filter((each) => each.length > 0),
+            ...SUBSETS.filter((each) => each.length > 0 && each.every((action) => actions.includes(action))),
             world.asks.a.actions,
             world.asks.b.actions,
             world.asks.c.actions,
           ];
 
-          expect(sets.length, "(s) every set an ask can hold, and the three asks").toBe(258);
+          expect(sets.length, "(s) every set an ask can hold, and the three asks").toBe(2 ** actions.length + 2);
 
           for (const set of sets) {
             const label = `[${set.join(", ")}]`;
@@ -235,10 +241,10 @@ export const grantSuite = <R>(
     // Plant: answer every action in `/memory`; `opens` ignores the repository; `ask` keeps repeats ((b) red); give `given.gives` as the ask.
     it.effect.prop(
       "N1 a grant: each ask of (a) to (c) answered with exactly what the host gives for it gives the seed's account, the asked repository, those actions in ACTIONS order as both what it opens and what the host gives, and a secret, under both settings, and opens each of them on that repository before it expires and nothing else",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);
@@ -301,10 +307,10 @@ export const grantSuite = <R>(
     // Plant: read `wider` inverted; give the asked actions when wider is allowed.
     it.effect.prop(
       "N2 wider: an answer that opens one action outside what the host gives for the ask fails GrantRefused wider with the asked, given and opened actions when wider is false, and gives a grant of the opened actions, with wider true on its span, when wider is true",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);
@@ -350,10 +356,10 @@ export const grantSuite = <R>(
     // Plant: let `wider: true` pass a narrower answer; skip the narrower check.
     it.effect.prop(
       "N3 narrower: an answer that opens one asked action less, or no action at all, fails GrantRefused narrower with the asked and opened actions under both settings",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);
@@ -389,10 +395,10 @@ export const grantSuite = <R>(
     // Plant: take the later time; `opens` with `<=`; skip the expired check ((t0) red).
     it.effect.prop(
       "N4 expiry: a grant expires at the sooner of the start plus lasts and the host's own time, opens until just before then and nothing from then on, and a host time of zero fails GrantRefused expired",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.a;
@@ -445,10 +451,10 @@ export const grantSuite = <R>(
     // `missing` for (x2); `/github`'s token answer in another case gives `missing`.
     it.effect.prop(
       "N5 host failures: an ask of a repository the host is not installed on fails HostRefused missing, and of the installed path in another letter case HostRefused letter_case, each trouble fails the grant with that very error and reason, and after none the same ask is granted",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.a;
@@ -493,10 +499,10 @@ export const grantSuite = <R>(
     // build of `/memory` the same first secret.
     it.effect.prop(
       "N6 the secret: every secret the host hands out, refused grants included, is its own and shows in no span, log line or error, nor in the grant as text, JSON or Node's inspect, nor in what was given, as plain text, JSON, base64, base64url, hex or percent-encoded",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.b;
@@ -607,10 +613,10 @@ export const grantSuite = <R>(
     // own refusal ((x) red); leave it out ((w) refused red).
     it.effect.prop(
       "N7 the span: each grant ends one span codehost.grant with its repository and asked actions, on success the opened actions, expires as ISO text and wider, on a refusal its reason and no success attribute, and on a refusal whether its secret was revoked, and no attribute holds the account",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.b;
@@ -763,10 +769,10 @@ export const grantSuite = <R>(
     // (red: the fake keeps none); `/github` answers `revoke: Effect.void` (red).
     it.effect.prop(
       "N9 revoke: for each ask of (a) to (c), each answer the core refuses, (w) wider false, (n), (n0) and (t0), is revoked once, with the very secret the host handed out, and fails with the same GrantRefused; a grant, (e), (t1) and (w) wider true, revokes nothing; a host trouble (f) hands out and revokes nothing",
-      { drawn: grantScene },
+      { drawn: scene },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const world = grantWorld(drawn);
+          const world = grantWorld(drawn, actions);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const g = yield* givesOn(world);

@@ -210,6 +210,10 @@ _Avoid_: unknown rule, extra, other
 Any other value the host keeps for a repository, such as which merge styles it offers.
 _Avoid_: repo settings, config, option
 
+**Repository variable**:
+A named string that repository workflows can read.
+_Avoid_: secret, environment variable, host setting
+
 ### Access
 
 **Access grant**:
@@ -219,8 +223,8 @@ _Avoid_: token, access token, credential, key, grant (Identity's word)
 
 **Action**:
 One thing an access grant lets its holder do: read, push, open a change request, close one, post a check, comment, put a ref
-rule, put host settings. A grant says which actions it really opens. A host may not be able to give some actions apart; what it
-gives for an ask is known before it is asked, and the asker must be allowed all of it.
+rule, put host settings, or put a repository variable. A grant says what the host opens. GitHub's repository Variables
+write permission includes reading and changing repository variables.
 _Avoid_: permission, scope
 
 **Gives**:

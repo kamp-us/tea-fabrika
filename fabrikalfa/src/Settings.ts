@@ -45,7 +45,17 @@ const reference = <const T extends string>(type: T) =>
 /** A row of a relation on a repository: an asker holds it. One relation per action, so "may open but not close" is a row. */
 const RepositoryRow = Schema.Struct({
   subject: reference("asker"),
-  relation: Schema.Literals(["reader", "pusher", "opener", "closer", "checker", "commenter", "ruler", "setter"]),
+  relation: Schema.Literals([
+    "reader",
+    "pusher",
+    "opener",
+    "closer",
+    "checker",
+    "commenter",
+    "ruler",
+    "setter",
+    "variable_writer",
+  ]),
   object: reference("repository"),
 });
 

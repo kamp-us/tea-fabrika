@@ -27,8 +27,10 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
-import { gives, needs, opened } from "./Permissions.ts";
+import { exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
+
+import * as RepositoryVariables from "./RepositoryVariables.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -368,16 +370,40 @@ const give =
   (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
+      const variables = asked.actions.includes("putRepositoryVariable");
+      if (variables && asked.actions.length !== 1) {
+        return yield* refuse("grant");
+      }
+
       const { owner, repo } = split(asked.repository);
       // No token yet: an interrupt may stop the lookup and its rate-limit waits.
       const installation = yield* restore(GitHub.call(RepoInstallation, { params: { owner, repo } })).pipe(
         Effect.mapError(readError),
       );
       // Held: GitHub may make the token before its reply arrives, so the reply is always read.
+
+      // Remember the wire status while still reading the token so a wrong success can be revoked.
+      let tokenStatus: number | undefined;
+      const minting = variables
+        ? {
+            ...github,
+            send: (request: GitHub.Request) =>
+              github.send(request).pipe(
+                Effect.tap((reply) =>
+                  Effect.sync(() => {
+                    tokenStatus = reply.status;
+                  }),
+                ),
+              ),
+          }
+        : github;
       const issued = yield* GitHub.call(AccessToken, {
         params: { installation_id: installation.id },
         payload: { repositories: [repo], permissions: needs(asked.actions) },
-      }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
+      }).pipe(
+        Effect.provideService(GitHub.GitHub, minting),
+        Effect.mapError((error) => readError(withoutAnswer(error))),
+      );
       const end = revoke(github, issued.token);
 
       // `onError` is in place before `restore` lets an interrupt in, so an interrupt here revokes the token too.
@@ -385,6 +411,16 @@ const give =
         Effect.gen(function* () {
           // The rest of GitHub's answer, read here so that a detail that does not read still ends the token.
           const answer = yield* read(issued).pipe(Effect.mapError(readError));
+          if (
+            variables
+              ? tokenStatus !== 201 ||
+                !exactVariables(answer.permissions) ||
+                answer.repository_selection !== "selected" ||
+                answer.single_file !== undefined
+              : hasVariables(answer.permissions)
+          ) {
+            return yield* new HostUnreadable({});
+          }
           const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
             Effect.mapError(() => new HostUnreadable({})),
           );
@@ -448,3 +484,12 @@ export const granted = (
   settings: Settings.Values,
 ): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
   hosting(settings, Option.some(grant));
+
+/** Provides repository-variable calls only through the supplied grant. */
+export const repositoryVariables = (
+  grant: AccessGrant.AccessGrant,
+): Layer.Layer<CodeHost.RepositoryVariables, never, GitHub.GitHub> =>
+  Layer.effect(
+    CodeHost.RepositoryVariables,
+    GitHub.GitHub.use((github) => Effect.succeed(RepositoryVariables.scoped(grant, github))),
+  );

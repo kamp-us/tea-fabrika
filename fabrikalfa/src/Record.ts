@@ -4,13 +4,16 @@
  * **Details**
  *
  * Every record says who asked, which ask it belongs to and when, on the app's clock. Who asked is a field of the fact, not the entry's
- * writer: the app writes every record. Records go to one stream, in order, each under a child of its ask's id, its type its tag and its
- * body its JSON encoding. No record holds a token, a key or a JWT: a grant's record keeps `Given`, which has no secret.
+ * writer: the app writes every record. Decisions and grants have a shared stream. Variable writes have their own stream.
+ * Each entry has a child of the ask ID, its record tag and its JSON body. Grants keep only `Given`.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant records reuse codehost's Schemas `Actions` and `Given`; this file asks for no grant (X1)
 import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
-import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger, type Revision } from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
+import { target } from "./ConfigVariable.ts";
 import { AskerName } from "./Settings.ts";
 
 /**
@@ -21,6 +24,10 @@ import { AskerName } from "./Settings.ts";
 export const AskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).pipe(Schema.brand("fabrikalfa/AskId"));
 
 export type AskId = typeof AskId.Type;
+
+export const drawId = SecureRandom.SecureRandom.use((random) =>
+  Effect.map(random.randomBytes(16), (bytes) => AskId.make(Hex.encode(bytes))),
+);
 
 /** What every record has: who asked, which ask, and when. */
 const fields = { asker: AskerName, ask: AskId, at: Schema.DateTimeUtc };
@@ -90,17 +97,54 @@ export class GrantFailed extends Schema.TaggedClass<GrantFailed, { readonly bran
   why: Why,
 }) {}
 
+const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(Schema.brand("fabrikalfa/Sha256"));
+export const hash = Schema.decodeSync(Sha256);
+
+const VariableHash = Schema.Union([
+  Schema.TaggedStruct("Missing", {}),
+  Schema.TaggedStruct("Present", { hash: Sha256 }),
+]);
+
+export class VariableWriteStarted extends Schema.TaggedClass<VariableWriteStarted, { readonly brand: unique symbol }>()(
+  "VariableWriteStarted",
+  { ...fields, ...target, old: VariableHash, next: Sha256 },
+) {}
+
+export class VariableWriteFinished extends Schema.TaggedClass<
+  VariableWriteFinished,
+  { readonly brand: unique symbol }
+>()("VariableWriteFinished", {
+  ...fields,
+  ...target,
+  result: Schema.Literals(["written", "unchanged", "failed", "unknown"]),
+}) {}
+
+export const ResolveVariable = Schema.TaggedStruct("ResolveRepositoryVariable", {
+  ...target,
+  blocked: AskId,
+  observed: VariableHash,
+});
+
+export class VariableWriteResolved extends Schema.TaggedClass<
+  VariableWriteResolved,
+  { readonly brand: unique symbol }
+>()("VariableWriteResolved", { ...fields, ...target, blocked: AskId, observed: VariableHash }) {}
+
 /**
  * Every record fabrikalfa keeps.
  *
  * @category records
  */
-export const Record = Schema.Union([Decided, Granted, GrantFailed]);
+export const GrantRecord = Schema.Union([Decided, Granted, GrantFailed]);
+
+export type GrantRecord = typeof GrantRecord.Type;
+
+export const Record = Schema.Union([GrantRecord, VariableWriteStarted, VariableWriteFinished, VariableWriteResolved]);
 
 export type Record = typeof Record.Type;
 
 /**
- * The one stream every record goes to, in order.
+ * The stream for permission decisions and grants.
  *
  * @category records
  */
@@ -124,6 +168,9 @@ const nameOf = (record: Record, n: number): EntryName =>
       Decided: () => `decided-${n}`,
       Granted: () => "granted",
       GrantFailed: () => "grant-failed",
+      VariableWriteStarted: () => "variable-write-started",
+      VariableWriteFinished: () => "variable-write-finished",
+      VariableWriteResolved: () => "variable-write-resolved",
     }),
   );
 
@@ -134,7 +181,7 @@ const nameOf = (record: Record, n: number): EntryName =>
  * @category records
  */
 export const keep = (
-  record: Record,
+  record: Decided | Granted | GrantFailed,
   n: number,
 ): Effect.Effect<void, Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure, RemoteLedger> =>
   RemoteLedger.use((ledger) =>
@@ -144,4 +191,19 @@ export const keep = (
         Effect.asVoid,
         Effect.catchTags({ BadEntry: (error) => Effect.die(error), RevisionConflict: (error) => Effect.die(error) }),
       ),
+  );
+
+export const variableStream = "fabrikalfa/repository-variables/CI_CONFIG";
+
+export const keepVariable = (
+  record: VariableWriteStarted | VariableWriteFinished | VariableWriteResolved,
+  expectedRevision: Revision,
+) =>
+  RemoteLedger.use((ledger) =>
+    ledger.append(
+      variableStream,
+      child(nameOf(record, 0), EntryId.make(record.ask)),
+      { type: record._tag, body: encode(record) },
+      { expectedRevision },
+    ),
   );

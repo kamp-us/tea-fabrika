@@ -16,6 +16,8 @@ import {
   INSTALLATION_TOKEN,
   KEY_VARIABLE,
   REPOSITORY,
+  UPDATE_VARIABLE_ROUTE,
+  VARIABLE_ROUTE,
 } from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import * as Settings from "./Settings.ts";
@@ -33,7 +35,11 @@ const settingsOf = (token: string) =>
   Law.tomlOf({
     appId: APP_ID,
     askers: [{ name: "law", binding: ASKER_BINDING, token }],
-    rows: [Law.holds("law", "read", REPOSITORY), Law.FETCHER],
+    rows: [
+      Law.holds("law", "read", REPOSITORY),
+      { subject: "asker:law", relation: "variable_writer", object: `repository:${REPOSITORY}` },
+      Law.FETCHER,
+    ],
   });
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -243,6 +249,34 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
 
           expect(secrets.filter((secret) => shown.some((text) => text.includes(secret)))).toEqual([]);
         }),
+    );
+
+    it.effect("V8 scenario: workerd validates, writes and keeps the hashes in its Durable Object", () =>
+      Effect.gen(function* () {
+        const before = (yield* seenNow).length;
+        const input = { _tag: "SetRepositoryVariable", repository: REPOSITORY, name: "CI_CONFIG" };
+        const invalid = yield* call("POST", "/grants", { ...input, value: '{"stale":1}' });
+        expect(invalid.status).toBe(422);
+        expect((yield* seenNow).length).toBe(before);
+
+        const value = '{ "fast_times_retention_days": 45 }';
+        const written = yield* call("POST", "/grants", { ...input, value });
+        expect(written.status).toBe(200);
+        const seen = (yield* seenNow).slice(before);
+        expect(seen.slice(-3)).toEqual([
+          { route: VARIABLE_ROUTE, token: INSTALLATION_TOKEN },
+          { route: UPDATE_VARIABLE_ROUTE, token: INSTALLATION_TOKEN },
+          { route: Law.REVOKE_ROUTE, token: INSTALLATION_TOKEN },
+        ]);
+        const entries = (yield* ledgerNow).filter((entry) => entry.type.startsWith("VariableWrite"));
+        expect(entries.map((entry) => entry.type)).toEqual(["VariableWriteStarted", "VariableWriteFinished"]);
+        expect(entries[0]?.body).toMatchObject({
+          old: { _tag: "Present", hash: Law.sha256('{"stale":"古い"}') },
+          next: Law.sha256(value),
+        });
+        expect(JSON.stringify(entries)).not.toContain("fast_times_retention_days");
+        expect(written.body).not.toContain(INSTALLATION_TOKEN);
+      }),
     );
   },
 );

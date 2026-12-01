@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 
 const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
@@ -28,8 +29,8 @@ const askerOf = (drawn: Draw): Law.Asker => Arr.getUnsafe(drawn.askers, drawn.wh
 const worldOf = (
   drawn: Draw,
   rows: ReadonlyArray<Law.Row>,
-  options?: { readonly host?: Law.Host; readonly key?: string; readonly breaks?: Law.Breaks },
-): Law.World => ({
+  options?: { readonly host?: Law.Host; readonly key?: string; readonly breaks?: World.Breaks },
+): World.World => ({
   file: Law.tomlOf({ appId: drawn.appId, askers: drawn.askers, rows }),
   env: Law.envOf(options?.key ?? Law.keyAt(drawn.key).pkcs8, drawn.askers),
   answers: Law.answers({
@@ -42,15 +43,15 @@ const worldOf = (
 });
 
 /** Asks in a draw's world with the app's clock set to the draw's instant, so every record's `at` must be that instant. */
-const askNow = (drawn: Draw, world: Law.World) =>
-  Effect.andThen(TestClock.setTime(drawn.at), Law.ask(world, askerOf(drawn), drawn.wanted));
+const askNow = (drawn: Draw, world: World.World) =>
+  Effect.andThen(TestClock.setTime(drawn.at), World.ask(world, askerOf(drawn), drawn.wanted));
 
 /**
  * What every record of an ask must say of itself: the asker, the clock's instant, and its `for`. An action's decision names the asker, the
  * action and the asked repository; the fetch's names the app, `fetch` and the key; a grant's names the repository and the asked actions, each
  * once, in order.
  */
-const expectPinned = (run: Law.Run, drawn: Draw) => {
+const expectPinned = (run: World.Run, drawn: Draw) => {
   const asker = askerOf(drawn);
   const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.includes(action));
 
@@ -119,7 +120,7 @@ it.effect.prop(
 );
 
 /** The streams Secrets keeps a fetch's record on. */
-const fetchedOf = (run: Law.Run) => run.entries.filter((entry) => entry.stream.startsWith("secrets/"));
+const fetchedOf = (run: World.Run) => run.entries.filter((entry) => entry.stream.startsWith("secrets/"));
 
 /** The partner GitHub gives with an action, and the action it comes with. */
 const PARTNER = { open: "close", putRefRule: "putHostSettings" } as const;
@@ -174,7 +175,7 @@ const without = (
 };
 
 /** What a refused ask must hold: a decision per action of gives, the missing ones refused, and nothing after them. */
-const expectRefused = (run: Law.Run, drawn: Draw, missing: ReadonlyArray<Law.Action>) => {
+const expectRefused = (run: World.Run, drawn: Draw, missing: ReadonlyArray<Law.Action>) => {
   const gives = Law.givesOf(drawn.wanted.actions);
 
   expect(run.status, run.body).toBe(403);
@@ -211,9 +212,9 @@ it.effect.prop(
   ({ drawn, at, as }) =>
     Effect.gen(function* () {
       const asker = askerOf(drawn);
-      const good = yield* Law.ask(worldOf(drawn, allowed(drawn)), asker, drawn.wanted);
+      const good = yield* World.ask(worldOf(drawn, allowed(drawn)), asker, drawn.wanted);
       const k = ((at - 1) % good.appends) + 1;
-      const run = yield* Law.ask(worldOf(drawn, allowed(drawn), { breaks: { at: k, as } }), asker, drawn.wanted);
+      const run = yield* World.ask(worldOf(drawn, allowed(drawn), { breaks: { at: k, as } }), asker, drawn.wanted);
       // The appends of a good ask: a decision per action of gives, the fetch's, Secrets' Fetched, then Granted.
       const decisions = Law.givesOf(drawn.wanted.actions).length + 1;
 
@@ -258,9 +259,9 @@ it.effect.prop(
 );
 
 /** Each secret text a run must never show, and the texts it shows. */
-const leaks = (run: Law.Run, secrets: ReadonlyArray<string>): ReadonlyArray<string> => {
+const leaks = (run: World.Run, secrets: ReadonlyArray<string>): ReadonlyArray<string> => {
   const shown = [
-    ...run.spans.map(Law.spanText),
+    ...run.spans.map(World.spanText),
     ...run.logs,
     ...run.entries.map((entry) => JSON.stringify(entry)),
     run.body,
@@ -280,10 +281,10 @@ it.effect.prop(
       const asker = askerOf(drawn);
       const key = Law.keyAt(drawn.key);
       const runs_ = [
-        yield* Law.ask(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
-        yield* Law.ask(worldOf(c.drawn, without(c.drawn, c.missing, "none")), askerOf(c.drawn), c.drawn.wanted),
-        yield* Law.grantDirect(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
-        yield* Law.grantDirect(
+        yield* World.ask(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
+        yield* World.ask(worldOf(c.drawn, without(c.drawn, c.missing, "none")), askerOf(c.drawn), c.drawn.wanted),
+        yield* World.grantDirect(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
+        yield* World.grantDirect(
           worldOf(drawn, allowed(drawn), { breaks: { at: 1, as: "Unreachable" } }),
           asker,
           drawn.wanted,
@@ -339,7 +340,7 @@ it.effect.prop(
   ({ drawn }) =>
     Effect.gen(function* () {
       const key = Law.keyAt(drawn.key);
-      const run = yield* Law.ask(worldOf(drawn, allowed(drawn)), askerOf(drawn), drawn.wanted);
+      const run = yield* World.ask(worldOf(drawn, allowed(drawn)), askerOf(drawn), drawn.wanted);
 
       expect(run.seen.map((seen) => seen.route)).toEqual([
         Law.APP_ROUTE,
@@ -377,7 +378,7 @@ it.effect.prop(
       const asker = askerOf(drawn);
       const world = worldOf(drawn, allowed(drawn));
       const { GITHUB_APP_KEY: _, ...rest } = world.env;
-      const missing = yield* Law.ask(
+      const missing = yield* World.ask(
         { ...world, env: absent === "unset" ? rest : { ...rest, GITHUB_APP_KEY: "" } },
         asker,
         drawn.wanted,
@@ -390,7 +391,7 @@ it.effect.prop(
       expect(missing.seen).toEqual([]);
 
       const bad = Law.unsignable(Law.keyAt(drawn.key).pkcs8, broken);
-      const login = yield* Law.ask(worldOf(drawn, allowed(drawn), { key: bad }), asker, drawn.wanted);
+      const login = yield* World.ask(worldOf(drawn, allowed(drawn), { key: bad }), asker, drawn.wanted);
 
       expect(login.status, login.body).toBe(502);
       expect(login.records.map((record) => record._tag)).toEqual(tags);
