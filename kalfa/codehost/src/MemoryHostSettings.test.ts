@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, HashMap, Layer, Option, Result, Stream, type Tracer } from "effect";
+import { Cause, Context, Effect, Exit, Fiber, HashMap, Layer, Option, Result, Scheduler, Stream, Tracer } from "effect";
 import { Filter } from "./ChangeRequest.ts";
-import { failureWord, plain, SEED, scene, traced, withMost, worldFrom } from "./CodeHost.test-support.ts";
+import { failureWord, path, plain, SEED, scene, traced, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
 import { HOST_SETTINGS_LAWS, hostSettings, type HostSettingsSubject, lawsRun } from "./CodeHostTest.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
@@ -180,6 +180,40 @@ it.effect.prop(
       checkWatchSpan(missing, absent.spans, "Failure");
     }).pipe(Effect.provide(layer(MemoryHost.empty))),
   run,
+);
+
+it.effect("HS5 scenario: interruption at a scheduler yield stays out of the direct memory settings span", () =>
+  Effect.gen(function* () {
+    const repository = path("Probe/Project");
+    const base = yield* Scheduler.Scheduler;
+    let yielded = false;
+    const scheduler: Scheduler.Scheduler = {
+      executionMode: base.executionMode,
+      makeDispatcher: () => base.makeDispatcher(),
+      // Force a scheduler yield inside a read that otherwise has no blocking I/O.
+      shouldYield: (fiber) => {
+        const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan));
+        if (yielded || span?._tag !== "Span" || span.name !== "codehost.hostSettings") return base.shouldYield(fiber);
+        yielded = true;
+        queueMicrotask(() => {
+          Effect.runFork(Fiber.interrupt(fiber));
+        });
+        return true;
+      },
+    };
+    const observation = yield* traced(
+      Effect.gen(function* () {
+        const read = MemoryHost.hostSettings(repository).pipe(Effect.provideService(Scheduler.Scheduler, scheduler));
+        const fiber = yield* Effect.forkChild(read);
+        return yield* Fiber.await(fiber);
+      }),
+    );
+    expect(Exit.hasInterrupts(observation.answer)).toBe(true);
+    expect(observation.spans.map((span) => span.name)).toEqual(["codehost.hostSettings"]);
+    for (const span of observation.spans) {
+      checkSettingsSpan(span, { "kalfa.codehost.repository": repository }, [], "Success");
+    }
+  }).pipe(Effect.provide(layer(MemoryHost.empty))),
 );
 
 it.effect.prop(
