@@ -1,6 +1,7 @@
-// P34's real runner, manager and ledger over reopenable SQLite and an alarm stand-in.
+// P34's real runner, manager and ledger over SQLite and an alarm stand-in.
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
+import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import { Effect, type Layer as LayerType, Layer, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Formatter from "effect/Formatter";
@@ -8,11 +9,12 @@ import * as Str from "effect/String";
 import { Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { InputId, lineFor } from "../ledger/Log.ts";
+import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { A, brain, data, first, from, ids, PIDS, storage } from "../processes/Process.test-support.ts";
 import { Down, Recipient } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import { mailChunk } from "../settings/Declarations.ts";
-import type { Sql } from "../Sql.ts";
+import type { Sql, SqlValue } from "../Sql.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { type Descriptor, ProgramRunner } from "./Runner.ts";
 
@@ -84,9 +86,21 @@ type Wiring = {
   fault: (cut: string) => Effect.Effect<void, LedgerError>;
 };
 
-/** The store's Sql, adding `checkpoint` to `trail` for each statement whose rows hold checkpoint text. */
-const trailing = (sql: Sql, trail: Array<string>): Sql => ({
+type StoreWrite = { readonly table: string; readonly process: SqlValue; readonly secondBind: SqlValue | undefined };
+
+const storeDml =
+  /^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+(process_state|process_checkpoint_parts|process_letters)\b/i;
+
+/** Keep write attempts even when SQLite skips them, and keep the checkpoint read marker. */
+const trailing = (sql: Sql, trail: Array<string | StoreWrite>): Sql => ({
   exec: (query, ...params) => {
+    const table = storeDml.exec(query)?.[1];
+    const [process, secondBind] = params;
+
+    if (table !== undefined && process !== undefined) {
+      trail.push({ table: table.toLowerCase(), process, secondBind });
+    }
+
     const rows = sql.exec(query, ...params);
 
     if (rows.some((row) => "checkpoint" in row)) {
@@ -101,7 +115,8 @@ const trailing = (sql: Sql, trail: Array<string>): Sql => ({
 
 const runnerLayer: (p: Descriptor, wiring: Wiring) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
 
-export const world = (
+const worldWithSql = (
+  { ledger, state, authority }: { ledger: Sql; state: Sql; authority: Sql },
   personOnly = false,
   platformActivity = false,
   wakeAt: number | null = null,
@@ -109,10 +124,6 @@ export const world = (
   refusalReason = "bad_msg",
   initialProcess = A,
 ) => {
-  const ledger = storage(),
-    state = storage(),
-    authority = storage();
-
   const next = ids(initialProcess, ...Arr.filter(PIDS, (process) => process !== initialProcess));
 
   const controls = {
@@ -134,8 +145,8 @@ export const world = (
     cut: "",
     wakeAt,
     hits: Array.of<string>(),
-    /** T2996 L3: each fault seam reached, by name, and `checkpoint` for each read of checkpoint text. */
-    trail: Array.of<string>(),
+    /** Fault seams, checkpoint text reads and process-store writes in the order they happen. */
+    trail: Array.of<string | StoreWrite>(),
     downs: Array.of<typeof Down.Type>(),
     timers: Array.of<number>(),
     /** P34c: when set, the poison step and the saved fold throw this instead of their fixed errors. */
@@ -144,16 +155,16 @@ export const world = (
   };
 
   // The platform has one activity key per object, shared by every selected process.
-  // Back it with a SQLite file so reopening drops all runner memory but keeps the key.
+  // Back it with SQLite so rebuilding the runner keeps the key.
   if (platformActivity) {
-    state.sql.exec("CREATE TABLE p34_activity (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    state.exec("CREATE TABLE p34_activity (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   }
 
   const activityStorage = platformActivity
     ? {
         put: (key: string, value: unknown) =>
           Effect.sync(() => {
-            state.sql.exec(
+            state.exec(
               "INSERT INTO p34_activity (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
               key,
               Formatter.formatJson(value),
@@ -161,7 +172,7 @@ export const world = (
           }),
         // A row this stand-in wrote itself: one that does not decode is a bug in the test, so a defect.
         get: (key: string) =>
-          Effect.sync(() => state.sql.exec("SELECT value FROM p34_activity WHERE key=?", key)).pipe(
+          Effect.sync(() => state.exec("SELECT value FROM p34_activity WHERE key=?", key)).pipe(
             Effect.flatMap(([row]) =>
               row === undefined
                 ? Effect.succeed(undefined)
@@ -285,8 +296,8 @@ export const world = (
 
   const base = () =>
     Layer.mergeAll(
-      data(ledger.sql),
-      SessionManager.layer(authority.sql, () => Effect.succeed(person), {
+      data(ledger),
+      SessionManager.layer(authority, () => Effect.succeed(person), {
         input: () => false,
         event: () => false,
       }),
@@ -360,7 +371,7 @@ export const world = (
       { id: initialProcess, name: NAME, program: "counter", build: controls.build, owner: person },
       {
         policy: limits.policy ?? policy,
-        recovery: { sql: state.sql, name: NAME, capacity: 1024 ** 3 },
+        recovery: { sql: state, name: NAME, capacity: 1024 ** 3 },
         chunk: mailChunk.default,
         fault: (cut) =>
           Effect.suspend(() => {
@@ -380,7 +391,7 @@ export const world = (
       Layer.provideMerge(
         Layer.mergeAll(
           loader,
-          ProcessStore.layer(trailing(state.sql, controls.trail), {
+          ProcessStore.layer(trailing(state, controls.trail), {
             process: initialProcess,
             storage: activityStorage,
           }),
@@ -422,9 +433,6 @@ export const world = (
   };
 
   return {
-    ledger,
-    state,
-    authority,
     controls,
     alarms,
     alarm: () => alarm,
@@ -436,6 +444,34 @@ export const world = (
     manager,
     layer,
     boot: ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager())),
+  };
+};
+
+export const world = (
+  personOnly?: boolean,
+  platformActivity?: boolean,
+  wakeAt?: number | null,
+  limits?: Limits,
+  refusalReason?: string,
+  initialProcess?: string,
+) => {
+  const ledger = storage(),
+    state = storage(),
+    authority = storage();
+
+  return {
+    ...worldWithSql(
+      { ledger: ledger.sql, state: state.sql, authority: authority.sql },
+      personOnly,
+      platformActivity,
+      wakeAt,
+      limits,
+      refusalReason,
+      initialProcess,
+    ),
+    ledger,
+    state,
+    authority,
     reopen: () => {
       ledger.reopen();
       state.reopen();
@@ -443,3 +479,12 @@ export const world = (
     },
   };
 };
+
+export const memoryWorld = Effect.fnUntraced(function* (personOnly = false) {
+  const memory = TestDatabase.make(":memory:").pipe(Effect.map(nodeSql));
+  const ledger = yield* memory;
+  const state = yield* memory;
+  const authority = yield* memory;
+
+  return { ...worldWithSql({ ledger, state, authority }, personOnly), stateSql: state };
+});

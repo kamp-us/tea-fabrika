@@ -230,6 +230,7 @@
         "next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts",
         "next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts",
         "next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerManualRestart.laws.test.ts",
         "next/packages/libfabrika/src/runtime/RunnerCheckpointReads.laws.test.ts",
         "next/packages/libfabrika/src/runtime/RunnerPhase.laws.test.ts",
         "next/packages/libfabrika/src/runtime/RunnerSupervision.test-support.ts",
