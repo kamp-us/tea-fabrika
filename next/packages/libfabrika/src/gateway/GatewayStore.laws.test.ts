@@ -211,6 +211,9 @@ it.effect("scenario: T2969 L3 cold DDL, step and commit faults all roll back and
       sent.checkStep(`${fault} retry`, schemaNames);
       expect(inventory(raw)).toEqual(gatewaySchema);
       expect(store.get("fixture", Schema.Int)).toBe(23);
+
+      expect(yield* store.atomic(() => store.get("fixture", Schema.Int)), `${fault}: value after retry`).toBe(23);
+      sent.checkStep(`${fault}: warm step after retry`, []);
     }
   }),
 );
