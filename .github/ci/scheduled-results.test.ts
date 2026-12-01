@@ -67,6 +67,8 @@ it("SR4: only guarded flat or named-leg evidence reaches the scheduled verdict",
         expect(scheduled.readReports(download, io)).toEqual([]);
         expect(opened).toEqual([]);
         entries.delete(`${download}/${leaf}`);
+        entries.set("/", "directory");
+        entries.set("/runner", "directory");
         entries.set(download, "directory");
         expect(scheduled.readReports(download, io)).toEqual([]);
         for (const path of [
@@ -169,6 +171,11 @@ it("SR4: only guarded flat or named-leg evidence reaches the scheduled verdict",
           opened.length = 0;
           expect(scheduled.readReports(download, io)).toEqual([{ files }]);
           expect(opened).toEqual([`${download}/${prefix}${leaf}`]);
+          entries.set("/runner", "other");
+          opened.length = 0;
+          expect(scheduled.readReports(download, io)).toEqual([]);
+          expect(opened).toEqual([]);
+          entries.set("/runner", "directory");
           const { send, calls } = fake();
           expect(await scheduled.mainFromDownloads(here, send, io)).toEqual({ line: "scheduled: red, open", code: 1 });
           const issue = calls.find((call) => call.method === "POST" && call.url.endsWith("/issues"));
