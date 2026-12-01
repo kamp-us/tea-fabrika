@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, HashMap, Layer, Option, Result } from "effect";
+import { Cause, Effect, Exit, HashMap, Layer, Option, Result, Stream, type Tracer } from "effect";
 import { Filter } from "./ChangeRequest.ts";
 import { failureWord, plain, SEED, scene, traced, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
@@ -126,6 +126,59 @@ it.effect.prop(
         }
       }).pipe(Effect.provideContext(first));
     }),
+  run,
+);
+
+it.effect.prop(
+  "HS5 a memory settings watch returns its values and original failure but keeps neither in its span",
+  { drawn: hostSettingsDraw },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { repository, missing, current, changed, failures, branchMarker, causeMarker } = hostSettingsWorld(drawn);
+      const watch = MemoryHost.watch(Read.hostSettings(repository));
+      const value = new HostSettings(current);
+      const checkWatchSpan = (
+        path: RepositoryPath,
+        spans: ReadonlyArray<Tracer.NativeSpan>,
+        outcome: "Success" | "Failure",
+      ) => {
+        expect(spans.map((span) => span.name)).toEqual(["codehost.watch"]);
+        for (const span of spans) {
+          checkSettingsSpan(
+            span,
+            { "kalfa.codehost.read": "hostSettings", "kalfa.codehost.repository": path },
+            [branchMarker, causeMarker],
+            outcome,
+          );
+        }
+      };
+      // The unreadable fixture carries a hidden diagnostic.
+      for (const error of [...failures].reverse()) {
+        yield* subject.set(repository, value);
+        const rejected = yield* traced(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const pull = yield* Stream.toPull(watch);
+              expect(yield* pull).toEqual([value]);
+              const next = new HostSettings(changed);
+              yield* subject.set(repository, next);
+              expect(yield* pull).toEqual([next]);
+              yield* subject.fail(Option.some(error));
+              expect(yield* Effect.flip(pull)).toBe(error);
+              yield* subject.fail(Option.none());
+              expect(yield* Effect.flip(pull)).toBe(error);
+            }),
+          ),
+        );
+        checkWatchSpan(repository, rejected.spans, "Failure");
+      }
+      const stopped = yield* traced(Stream.runHead(watch));
+      expect(stopped.answer).toEqual(Option.some(new HostSettings(changed)));
+      checkWatchSpan(repository, stopped.spans, "Success");
+      const absent = yield* traced(Effect.flip(Stream.runHead(MemoryHost.watch(Read.hostSettings(missing)))));
+      expect(failureWord(absent.answer)).toBe("HostRefused missing");
+      checkWatchSpan(missing, absent.spans, "Failure");
+    }).pipe(Effect.provide(layer(MemoryHost.empty))),
   run,
 );
 
