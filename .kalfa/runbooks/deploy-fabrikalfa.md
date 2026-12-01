@@ -93,7 +93,17 @@ green CI config run. Keep one writer during rollout because GitHub offers no con
 Remove the CLI's temporary allowance after the cleanup is verified.
 [Strict validator PR](https://github.com/kamp-us/tea-fabrika/pull/2797)
 
-A pending or unknown result stops later writes with 409. Use the ask ID to inspect the existing
-ledger and confirm the host request has finished. Confirm the current GitHub value before any
-owner-approved recovery. A matching hash shows what GitHub holds at that time. Keep the block in
-place until the owner approves how to resolve the ledger entry.
+A pending or unknown result stops later writes with 409 and returns the blocking ask ID. Inspect the
+ledger and confirm the original host request has finished. Read the current GitHub value and hash its
+exact UTF-8 bytes, or confirm the variable is absent. A matching hash shows what GitHub holds at that
+time.
+
+The owner signs a `POST /grants` with tag `ResolveRepositoryVariable`, repository
+`kamp-us/tea-fabrika`, name `CI_CONFIG`, the returned ask ID in `blocked`, and one of these in
+`observed`:
+
+- `{ "_tag": "Present", "hash": "<64 lowercase hex digits>" }`
+- `{ "_tag": "Missing" }`
+
+A 200 means the ledger kept the resolution. A 409 means the requested ask is no longer the current
+block. The request uses the ledger only.

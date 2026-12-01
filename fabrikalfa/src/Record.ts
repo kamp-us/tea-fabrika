@@ -11,6 +11,8 @@
 import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
 import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger, type Revision } from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 import { target } from "./ConfigVariable.ts";
 import { AskerName } from "./Settings.ts";
 
@@ -22,6 +24,10 @@ import { AskerName } from "./Settings.ts";
 export const AskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).pipe(Schema.brand("fabrikalfa/AskId"));
 
 export type AskId = typeof AskId.Type;
+
+export const drawId = SecureRandom.SecureRandom.use((random) =>
+  Effect.map(random.randomBytes(16), (bytes) => AskId.make(Hex.encode(bytes))),
+);
 
 /** What every record has: who asked, which ask, and when. */
 const fields = { asker: AskerName, ask: AskId, at: Schema.DateTimeUtc };
@@ -113,6 +119,17 @@ export class VariableWriteFinished extends Schema.TaggedClass<
   result: Schema.Literals(["written", "unchanged", "failed", "unknown"]),
 }) {}
 
+export const ResolveVariable = Schema.TaggedStruct("ResolveRepositoryVariable", {
+  ...target,
+  blocked: AskId,
+  observed: VariableHash,
+});
+
+export class VariableWriteResolved extends Schema.TaggedClass<
+  VariableWriteResolved,
+  { readonly brand: unique symbol }
+>()("VariableWriteResolved", { ...fields, ...target, blocked: AskId, observed: VariableHash }) {}
+
 /**
  * Every record fabrikalfa keeps.
  *
@@ -122,7 +139,7 @@ export const GrantRecord = Schema.Union([Decided, Granted, GrantFailed]);
 
 export type GrantRecord = typeof GrantRecord.Type;
 
-export const Record = Schema.Union([GrantRecord, VariableWriteStarted, VariableWriteFinished]);
+export const Record = Schema.Union([GrantRecord, VariableWriteStarted, VariableWriteFinished, VariableWriteResolved]);
 
 export type Record = typeof Record.Type;
 
@@ -153,6 +170,7 @@ const nameOf = (record: Record, n: number): EntryName =>
       GrantFailed: () => "grant-failed",
       VariableWriteStarted: () => "variable-write-started",
       VariableWriteFinished: () => "variable-write-finished",
+      VariableWriteResolved: () => "variable-write-resolved",
     }),
   );
 
@@ -177,7 +195,10 @@ export const keep = (
 
 export const variableStream = "fabrikalfa/repository-variables/CI_CONFIG";
 
-export const keepVariable = (record: VariableWriteStarted | VariableWriteFinished, expectedRevision: Revision) =>
+export const keepVariable = (
+  record: VariableWriteStarted | VariableWriteFinished | VariableWriteResolved,
+  expectedRevision: Revision,
+) =>
   RemoteLedger.use((ledger) =>
     ledger.append(
       variableStream,

@@ -19,7 +19,8 @@ import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import * as Grant from "./Grant.ts";
-import { AskId, Record } from "./Record.ts";
+import { AskId, Record, ResolveVariable } from "./Record.ts";
+import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
 
 /** A stored hash: the SHA-256 of a token, as 64 lowercase hex digits. Anything else lets nothing in. */
@@ -30,6 +31,7 @@ const BEARER = /^Bearer (\S+)$/u;
 
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeWanted = Schema.decodeUnknownOption(Grant.Wanted);
+const decodeResolve = Schema.decodeUnknownOption(ResolveVariable, { onExcessProperty: "error" });
 const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessProperty: "error" });
 
 const encodeAnswer = Schema.encodeSync(Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })));
@@ -60,11 +62,15 @@ const signIn = Effect.fnUntraced(function* (shown: string) {
   return Option.fromNullishOr(matching[0]?.name);
 });
 
+const variableAnswer = (reply: RepositoryVariable.Response) =>
+  HttpServerResponse.jsonUnsafe("ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply), { status: reply.code });
+
 /** The answer of an outcome: its status, and its records as JSON. */
 const answer = (outcome: Grant.Outcome) => {
-  const reply = outcome._tag === "Variable" ? outcome.reply : outcome;
-  const encoded = "ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply);
-  return HttpServerResponse.jsonUnsafe(encoded, {
+  if (outcome._tag === "Variable") {
+    return variableAnswer(outcome.reply);
+  }
+  return HttpServerResponse.jsonUnsafe(encodeAnswer(outcome), {
     status: Grant.Outcome.$match(outcome, {
       Granted: () => 200,
       Refused: () => 403,
@@ -100,6 +106,11 @@ export const serve = Effect.gen(function* () {
   }
 
   const input = parsed.value;
+  if (Predicate.isTagged(input, "ResolveRepositoryVariable")) {
+    const wanted = decodeResolve(input);
+    if (Option.isNone(wanted)) return status(400);
+    return yield* RepositoryVariable.resolve(asker.value, wanted.value).pipe(Effect.map(variableAnswer));
+  }
   if (Predicate.isTagged(input, "SetRepositoryVariable")) {
     const wanted = decodeSet(input);
     if (Option.isNone(wanted)) {

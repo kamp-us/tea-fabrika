@@ -632,7 +632,7 @@ const run = Effect.fn("github.call")(function* (
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
  * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
- * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when GitHub sent one) of the last limit; and
+ * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
  * only when it happened.
  *

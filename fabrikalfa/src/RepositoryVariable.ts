@@ -6,12 +6,15 @@ import * as Hex from "effect/encoding/Hex";
 import type * as ConfigVariable from "./ConfigVariable.ts";
 import {
   type AskId,
+  drawId,
   hash,
   keepVariable,
   type Record,
   RecordJson,
+  type ResolveVariable,
   variableStream,
   VariableWriteFinished,
+  VariableWriteResolved,
   VariableWriteStarted,
 } from "./Record.ts";
 import type { AskerName } from "./Settings.ts";
@@ -23,8 +26,26 @@ const sha256 = (value: string) =>
     Effect.map(digest.digest(Digest.sha256, encoder.encode(value)), (bytes) => hash(Hex.encode(bytes))),
   );
 
+const head = RemoteLedger.use((ledger) =>
+  ledger.read(variableStream, Revision.make(0)).pipe(
+    Stream.runLast,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (entry) =>
+          decode(entry.body).pipe(
+            Effect.map((record) => Option.some({ revision: entry.revision, record, type: entry.type })),
+          ),
+      }),
+    ),
+  ),
+);
+
+const blocks = (record: Record): boolean =>
+  record._tag === "VariableWriteStarted" || (record._tag === "VariableWriteFinished" && record.result === "unknown");
+
 export type Response =
-  | { readonly code: 200 | 502; readonly records: ReadonlyArray<Record> }
+  | { readonly code: 200 | 403 | 502; readonly records: ReadonlyArray<Record> }
   | { readonly code: 409 | 503; readonly ask: AskId; readonly records: ReadonlyArray<Record> };
 
 export const set = (
@@ -38,17 +59,14 @@ export const set = (
   const stopped = (code: 409 | 503, kept = records): Response => ({ code, ask, records: kept });
 
   return Effect.gen(function* () {
-    const ledger = yield* RemoteLedger;
-    const latest = yield* ledger.read(variableStream, Revision.make(0)).pipe(Stream.runLast);
+    const latest = yield* head;
     const revision = Option.isSome(latest) ? latest.value.revision : Revision.make(0);
     if (Option.isSome(latest)) {
-      const previous = yield* decode(latest.value.body);
-      if (
-        previous._tag !== "VariableWriteFinished" ||
-        previous.result === "unknown" ||
-        latest.value.type !== previous._tag
-      ) {
-        return { code: 409, ask: previous.ask, records } satisfies Response;
+      const { record, type } = latest.value;
+      const clear =
+        record._tag === "VariableWriteResolved" || (record._tag === "VariableWriteFinished" && !blocks(record));
+      if (type !== record._tag || !clear) {
+        return { code: 409, ask: record.ask, records } satisfies Response;
       }
     }
 
@@ -112,3 +130,37 @@ export const set = (
     );
   }).pipe(Effect.catch(() => Effect.succeed(stopped(503))));
 };
+
+/** An owner can close the current block once the original host request is finished. */
+export const resolve = (asker: AskerName, request: typeof ResolveVariable.Type) =>
+  Effect.gen(function* () {
+    if (asker !== "owner") {
+      return { code: 403, records: [] } satisfies Response;
+    }
+    const { blocked, name, observed, repository } = request;
+    const latest = yield* head;
+    if (
+      Option.isNone(latest) ||
+      latest.value.type !== latest.value.record._tag ||
+      !blocks(latest.value.record) ||
+      latest.value.record.ask !== blocked
+    ) {
+      return { code: 409, ask: blocked, records: [] } satisfies Response;
+    }
+
+    const resolution = new VariableWriteResolved({
+      asker,
+      ask: yield* drawId,
+      at: yield* DateTime.now,
+      repository,
+      name,
+      blocked,
+      observed,
+    });
+    return yield* keepVariable(resolution, latest.value.revision).pipe(
+      Effect.as({ code: 200, records: [resolution] } satisfies Response),
+      Effect.catchTag("RevisionConflict", () =>
+        Effect.succeed({ code: 409, ask: blocked, records: [] } satisfies Response),
+      ),
+    );
+  }).pipe(Effect.catch(() => Effect.succeed({ code: 503, ask: request.blocked, records: [] } satisfies Response)));

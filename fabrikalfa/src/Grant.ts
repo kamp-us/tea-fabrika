@@ -42,7 +42,6 @@ import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Result, Schema } from "effect";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Hex from "effect/encoding/Hex";
 import type { HttpClient } from "effect/http";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import {
@@ -57,7 +56,7 @@ import {
   MayRead,
   model,
 } from "./Model.ts";
-import { AskId, Decided, Granted, GrantFailed, keep, type Record, type Why } from "./Record.ts";
+import { type AskId, Decided, drawId, Granted, GrantFailed, keep, type Record, type Why } from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
 
@@ -252,11 +251,6 @@ const unsent: GitHub.GitHub["Service"] = {
   poll: Duration.seconds(30),
 };
 
-/** 128 random bits as 32 lowercase hex digits: one ask's id. */
-const drawId: Effect.Effect<AskId, never, SecureRandom.SecureRandom> = SecureRandom.SecureRandom.use((random) =>
-  Effect.map(random.randomBytes(16), (bytes) => AskId.make(Hex.encode(bytes))),
-);
-
 /** Why a grant that every check allowed did not come: the host's refusal or failure, or a login that failed. */
 const whyOf = (error: Errors.GrantError | GitHub.GitHubError | GitHub.RateLimited): Why =>
   Match.value(error).pipe(
@@ -374,7 +368,9 @@ const run = (
     );
     const use = Effect.gen(function* () {
       const given = yield* (
-        variable === undefined ? provision : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke))
+        variable === undefined
+          ? provision
+          : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke), { interruptible: true })
       ).pipe(Effect.result);
       if (Result.isFailure(given)) {
         return yield* failed(checks, whyOf(given.failure));
