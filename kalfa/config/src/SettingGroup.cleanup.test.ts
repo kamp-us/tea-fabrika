@@ -6,7 +6,8 @@
 // - It takes the folder away only while the folder is empty, in one call (`removeEmptyDir`, which the system refuses for a
 //   folder that holds anything). A lock, a finished file, a file of another name or a folder that another writer has put in it
 //   since stays, and the folder with it.
-// - That is no failure and no log line. The set still fails with its own first error, as it fails alone.
+// - Only an actual removal refusal logs that the folder was not removed, once at Warn. The set still fails with its own
+//   first error, as it fails alone.
 //
 // CU1 draws one writer and puts what arrives in its folder just before its clean-up. CU2 draws two writers on one disk, in a
 // forced order (no sleep, no clock: three `Deferred`s), and holds B to finish whole whatever A's clean-up does. Both run on the
@@ -44,9 +45,10 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 // lock write, remove the folder with `recursive: true` inside `replace`: (w) loses the entry, red; the same on a refused
 // rename: (r), red. Log "left" at `Warn`: the line shows, red. For the refused removal: set the options of `Effect.ignore` in
 // `unmake` to `{}`: no line is logged, red; replace `Effect.ignore({...})` by `Effect.orDie`: the set dies and no longer fails
-// as it fails alone, red.
+// as it fails alone, red. Ticket 2370: change `log: "Warn"` to `log: "Debug"` in `unmake` alone: the matching event has the
+// wrong level, red.
 it.effect.prop(
-  "CU1 a failed set's clean-up leaves what another writer put in the folder: for each place, each fault and each arrival, the folder stays with what arrived and the set fails as it fails with nothing arriving, and a removal the disk refuses is logged once and changes no answer",
+  "CU1 a failed set's clean-up leaves what another writer put in the folder: for each place, each fault and each arrival, the folder stays with what arrived and the set fails as it fails with nothing arriving, and only a refused removal logs that the folder was not removed, once at Warn",
   CleanupDraw.fields,
   (draw) =>
     Effect.gen(function* () {
