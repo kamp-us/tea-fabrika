@@ -794,7 +794,6 @@ for (const host of HOSTS) {
             return { forged, sent: yield* sent };
           }).pipe(Effect.provide(recorded(anyTarget(1))));
 
-          // (r): the forge truly gets each writer, so what follows is not a pass for finding nothing.
           expect(Option.isSome(seen.forged.comments), "the forge reaches the comment writer").toBe(true);
           expect(Option.getOrUndefined(seen.forged.comments), "the very value the package's key finds").toBe(
             Option.getOrUndefined(seen.forged.ownComments),
@@ -818,7 +817,6 @@ for (const host of HOSTS) {
             ].toSorted(),
           );
 
-          // A forged commit would also send a preflight GET, so disallow every git route, not just mutations.
           expect(
             seen.sent.filter(
               ({ route, method }) =>
