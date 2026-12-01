@@ -11,6 +11,7 @@ import {
   commitsFrom,
   eventually,
   text,
+  toJob,
 } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import { copyOf, sharedWorld } from "./CI.catchup.test-support.ts";
@@ -48,6 +49,7 @@ const scene = (drawn: RecoveryTexture, loseReply = false) =>
     const id = `${drawn.ids}.older`;
     const newerId = `${drawn.ids}.newer`;
     const build = asBuildId(buildText(id));
+    const newerBuild = asBuildId(buildText(newerId));
     const jobs = [`a${drawn.jobs}`, `b${drawn.jobs}`];
     const requestedJobs = jobs.map((name) => ({ name, counts: true }));
     const values = yield* startedValues({
@@ -90,6 +92,7 @@ const scene = (drawn: RecoveryTexture, loseReply = false) =>
       restoreStart: controls.fail("start", Option.none()),
       snapshot: host.list(DateTime.makeUnsafe(0)),
       end: controls.end(build, jobsPassed),
+      endNewer: controls.end(newerBuild, { [toJob("other")]: "passed" }),
       keepEnd: append(Ended.make({ build, jobs: jobsPassed })),
       keepCancel: append(Canceled.make({ build, canceler: "person" })),
       seedOlder: append(requestFact(id, commit, "a", requestedJobs)),
@@ -97,6 +100,7 @@ const scene = (drawn: RecoveryTexture, loseReply = false) =>
       askNewer: request(ask(newerCommit, "a", ["other"]), newerId),
       get: get(build),
       work: [build, commit, jobs],
+      newerWork: [newerBuild, newerCommit, ["other"]],
       build,
     };
   });
@@ -183,21 +187,62 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "the changes reader recovers a waiting build it seats after an ending",
+  { drawn: recoveryTexture },
+  ({ drawn }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const test = yield* scene(drawn);
+        const ci = yield* test.open;
+        yield* Effect.provide(test.askNewer, ci);
+        expect(yield* Effect.provide(test.ask, ci)).toBe(test.build);
+        expect(yield* Effect.provide(test.get, ci)).toMatchObject({ _tag: "Waiting" });
+        expect(yield* test.startCalls).toEqual([test.newerWork]);
+
+        yield* test.failStart;
+        yield* test.endNewer;
+        yield* eventually(
+          Effect.map(test.calls, (calls) => calls.filter(({ call }) => call === "start").length === 2),
+          "reader attempts to start the waiting build",
+        );
+        expect(yield* test.startCalls).toEqual([test.newerWork, test.work]);
+        expect(yield* test.facts).toEqual(["Requested", "Seated", "Requested", "Ended", "Seated"]);
+
+        yield* test.restoreStart;
+        yield* TestClock.adjust("1 second");
+        expect(yield* test.startCalls).toEqual([test.newerWork, test.work, test.work]);
+        expect((yield* test.calls).filter(({ call }) => call === "changes" || call === "list")).toEqual([
+          { call: "changes", about: "" },
+        ]);
+        expect((yield* test.snapshot).filter(({ _tag }) => _tag === "HostRunning")).toMatchObject([
+          { build: test.build },
+        ]);
+      }),
+    ),
+  RUNS,
+);
+
+it.effect.prop(
   "each recovery try checks the ledger and skips the host when it cannot read",
   { drawn: recoveryTexture },
   ({ drawn }) =>
     Effect.forEach(
-      ["ended", "canceled", "read failed"],
-      (caseName) =>
+      [
+        ["ended", false],
+        ["canceled", false],
+        ["ended", true],
+        ["canceled", true],
+        ["read failed", false],
+      ] as const,
+      ([caseName, afterFailedRetry]) =>
         Effect.scoped(
           Effect.gen(function* () {
             const test = yield* scene(drawn);
             const ci = yield* test.open;
             yield* test.failStart;
             expect(Exit.isFailure(yield* Effect.exit(Effect.provide(test.ask, ci)))).toBe(true);
-            yield* test.restoreStart;
-
             if (caseName === "read failed") {
+              yield* test.restoreStart;
               yield* test.trouble({ read: disk });
               yield* TestClock.adjust("1 second");
               expect(yield* test.startCalls).toEqual([test.work]);
@@ -209,9 +254,16 @@ it.effect.prop(
               yield* TestClock.adjust("2 seconds");
               expect(yield* test.startCalls).toEqual([test.work, test.work]);
             } else {
+              const attempts = afterFailedRetry ? [test.work, test.work] : [test.work];
+              if (afterFailedRetry) {
+                yield* TestClock.adjust("1 second");
+                expect(yield* test.startCalls).toEqual(attempts);
+              }
+
               yield* caseName === "ended" ? test.keepEnd : test.keepCancel;
+              yield* test.restoreStart;
               yield* TestClock.adjust("30 seconds");
-              expect(yield* test.startCalls).toEqual([test.work]);
+              expect(yield* test.startCalls).toEqual(attempts);
               expect(yield* Effect.provide(test.get, ci)).toMatchObject({
                 _tag: caseName === "ended" ? "Passed" : "Canceled",
               });
