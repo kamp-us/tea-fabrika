@@ -91,21 +91,37 @@ const session = (
       });
 
       /** Records the exit code, and the output when `data` says how to read it. */
-      const step = Effect.fnUntraced(function* (
+      const record = Effect.fnUntraced(function* (
         cwd: string,
         args: ReadonlyArray<string>,
         data?: "commits" | "objects",
       ) {
         const { code, out } = yield* git(cwd, args);
+        const command = `git ${Function.pipe(Arr.join(args, " "), Str.replaceAll(root, "<root>"))}`;
         transcript.push(
-          `git ${Function.pipe(Arr.join(args, " "), Str.replaceAll(root, "<root>"))} => ${code}${data === undefined ? "" : ` ${data === "commits" ? named(out) : out}`}`,
+          `${command} => ${code}${data === undefined ? "" : ` ${data === "commits" ? named(out) : out}`}`,
         );
 
-        return out;
+        return { command, code, out };
       });
 
-      yield* step(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
-      yield* step(root, ["clone", origin, repo]);
+      const step = (cwd: string, args: ReadonlyArray<string>, data?: "commits" | "objects") =>
+        Effect.map(record(cwd, args, data), ({ out }) => out);
+
+      const setup = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>, expected?: string) {
+        const { command, code, out } = yield* record(cwd, args, expected === undefined ? undefined : "objects");
+        const at = Function.pipe(cwd, Str.replaceAll(root, "<root>"));
+        expect(code, `setup in ${at}: ${command} exited ${code}`).toBe(0);
+        if (expected !== undefined) expect(out, `setup in ${at}: ${command}`).toBe(expected);
+      });
+
+      yield* setup(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
+      yield* setup(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, repo]);
+      yield* setup(repo, ["config", "--local", "remote.origin.url", origin]);
+      yield* setup(repo, ["config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+      for (const cwd of [origin, repo]) {
+        yield* setup(cwd, ["rev-parse", "--show-object-format"], `${format}\n`);
+      }
       yield* fs.makeDirectory(path.join(root, "outside"));
 
       for (const [n, { op, pick, flag }] of cells.entries()) {
