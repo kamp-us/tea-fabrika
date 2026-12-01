@@ -408,6 +408,11 @@ position. A reviewed commit can be from a fork or earlier in the request. For ch
 repository commit. These steps use `update`, and a bad target or dismissal position leaves the host unchanged. Both reads give an empty
 list for a held target without entries, or fail with `HostRefused` (`missing`) for an unheld target.
 
+For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
+then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
+and `ReadError` as `CodeHost.get`. This is a memory-only proof, not a watch on the root `CodeHost` service or the GitHub adapter. The `/test`
+entry point gives `watches` and `WATCH_LAWS` for runners that can supply a watch and deterministic host changes.
+
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
