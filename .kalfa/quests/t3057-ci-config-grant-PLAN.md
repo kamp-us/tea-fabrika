@@ -1,6 +1,6 @@
 Plancheck-Version: 3
 
-# Plan for ticket 3057 — Set CI_CONFIG through fabrikalfa
+# Plan for ticket 3057: Set CI_CONFIG through fabrikalfa
 
 Keep `CI_CONFIG` as a GitHub repository variable. An authorized asker can send a full replacement.
 The Worker checks it, writes through a one-repository grant, and records who asked, when, and the
