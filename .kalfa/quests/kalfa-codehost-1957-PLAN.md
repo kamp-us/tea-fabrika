@@ -69,3 +69,5 @@ Paths below are relative to `kalfa/codehost/`.
 ## Findings
 
 No unrelated fix proposed. This slice cannot show GitHub watch support or establish live delivery timing, volume, or cleanup. Its proof is the typed contract, including ordered synthetic memory changes and scoped cleanup, not completion of the public capability.
+
+The F8 context-map law reflects the private controls constructor to make an isolated attacker's host. Keep every F8 assertion and case unchanged, but update its synthetic cell and constructor arguments to match the new private shape. Do not support the old shape in product code.
