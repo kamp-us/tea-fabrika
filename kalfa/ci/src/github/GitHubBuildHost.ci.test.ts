@@ -32,8 +32,8 @@ import {
 } from "./GitHubBuildHost.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 
-// G7's poll: the shortest the clock moves by, so the suite's moves each get a poll of their own.
-const SUITE_POLL = "1 millis";
+// Each move advances one poll. Match GitHub's whole-second timestamps so idle readers do little work during a late join.
+const SUITE_POLL = "1 second";
 
 /**
  * The GitHub host as the shared laws reach it. The suite waits for a change without moving the clock, and a host that polls reports nothing until the clock
