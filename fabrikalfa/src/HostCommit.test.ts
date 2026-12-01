@@ -28,7 +28,7 @@ type Draw = {
 };
 
 const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) => {
-  const repository = `kamp-us/${place}`;
+  const repository = "kamp-us/tea-fabrika";
   const branch = `fabrikalfa/try/${word}`;
   const parent = `a${hex.slice(0, 39)}`;
   const held = `b${hex.slice(0, 39)}`;
@@ -40,6 +40,7 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
 
   return {
     repository,
+    otherRepository: `kamp-us/other-${place}`,
     branch,
     parent,
     held,
@@ -138,10 +139,8 @@ it.effect.prop(
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(saved(run).at(-1)?.body).toMatchObject({
           asker: draw.asker.name,
-          repository: draw.repository,
-          branch: draw.branch,
-          old: draw.parent,
-          result: { _tag: "Committed", new: draw.made },
+          for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
+          result: { _tag: "Committed", next: draw.made },
         });
         expect(run.seen.find((entry) => entry.route === TOKEN_ROUTE)?.body).toBe(
           JSON.stringify({
@@ -158,6 +157,8 @@ it.effect.prop(
           message: draw.message,
           parents: [draw.parent],
         });
+        expect(JSON.parse(step(routes.writeCommit)?.body ?? "{}")).not.toHaveProperty("author");
+        expect(JSON.parse(step(routes.writeCommit)?.body ?? "{}")).not.toHaveProperty("committer");
         expect(step(routes.move)).toMatchObject({
           token: draw.token,
           path: `/repos/${draw.repository}/git/refs/${encodeURIComponent(`heads/${draw.branch}`)}`,
@@ -186,10 +187,18 @@ it.effect.prop(
         [401, { ...signed, authorization: `Bearer ${draw.asker.token}-other` }],
         [400, { ...signed, body: "{" }],
         [400, request(draw, { ...draw.input, repository: "not-a-repo" })],
-        [400, request(draw, { ...draw.input, asker: "owner", actions: ["push"] })],
+        [400, request(draw, { ...draw.input, actions: ["push"] })],
+        [400, request(draw, { ...draw.input, asker: "owner" })],
+        [400, request(draw, { ...draw.input, repository: draw.otherRepository })],
+        [400, request(draw, { ...draw.input, repository: draw.repository.toUpperCase() })],
         [400, request(draw, { ...draw.input, changes: [["../other", draw.contents]] })],
         [400, request(draw, { ...draw.input, changes: [[draw.path, "%%%"]] })],
         [400, request(draw, { ...draw.input, message: "a\0b" })],
+        [400, request(draw, on({ branch: "main" }))],
+        [400, request(draw, on({ branch: `someone/${draw.path}` }))],
+        [400, request(draw, on({ branch: `fabrikalfa/try-${draw.path}` }))],
+        [400, request(draw, on({ branch: "fabrikalfa/try" }))],
+        [400, request(draw, on({ _tag: "NewBranch" }))],
         [400, request(draw, on({ branch: "bad..branch" }))],
         [400, request(draw, on({ parent: "not-a-commit" }))],
         [400, request(draw, on({ extra: true }))],
@@ -213,7 +222,7 @@ it.effect.prop(
       const draw = example(data);
       const cases = [
         [Law.holds(draw.asker.name, "read", draw.repository), Law.FETCHER],
-        [Law.holds(draw.asker.name, "push", `${draw.repository}-other`), Law.FETCHER],
+        [Law.holds(draw.asker.name, "push", draw.otherRepository), Law.FETCHER],
         [Law.holds(draw.asker.name, "push", draw.repository.toUpperCase()), Law.FETCHER],
         [Law.holds(draw.asker.name, "push", draw.repository)],
       ];
@@ -332,11 +341,10 @@ it.effect.prop(
       expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
       expect(saved(run).at(-1)?.body).toMatchObject({
         asker: draw.asker.name,
-        repository: draw.repository,
-        branch: draw.branch,
-        old: draw.parent,
+        for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
         result: { _tag: "Failed", why: { reason: "ref_moved" } },
       });
+      expect(saved(run).at(-1)?.body).not.toHaveProperty("result.next");
       expect(seenRoutes(run).slice(-2)).toEqual([routes.ref, REVOKE_ROUTE]);
       expect(seenRoutes(run)).not.toContain(routes.move);
       expect(seenRoutes(run)).not.toContain(routes.create);
