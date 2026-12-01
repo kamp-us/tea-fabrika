@@ -6,6 +6,7 @@ import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
+import { GrantRecord, STREAM } from "./Record.ts";
 
 const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
 
@@ -51,9 +52,13 @@ const askNow = (drawn: Draw, world: World.World) =>
  * action and the asked repository; the fetch's names the app, `fetch` and the key; a grant's names the repository and the asked actions, each
  * once, in order.
  */
+const encodeGrantRecord = Schema.encodeSync(Schema.toCodecJson(GrantRecord));
 const expectPinned = (run: World.Run, drawn: Draw) => {
   const asker = askerOf(drawn);
   const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.includes(action));
+  expect(run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body }))).toEqual(
+    run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })),
+  );
 
   for (const record of run.records) {
     expect(record.asker, record._tag).toBe(asker.name);
