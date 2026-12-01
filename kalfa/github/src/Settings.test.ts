@@ -4,6 +4,7 @@
 // pattern with an exact JSON Schema form. Nothing reads a disk.
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Setting, SettingGroup } from "@kalfa/config";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -597,4 +598,53 @@ it.effect.prop(
       }
     }),
   { arbitrary: { seed: SEED, runs: 20 } },
+);
+
+it.effect.prop(
+  "C9 the real settings group names, defaults and validates remembered answers",
+  {
+    draw: Arbitrary.all({ positive: between(1, 100000), pad: between(0, 10), marker: word }),
+  },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const file = (value: string) => ({
+        [REPO_FILE]: `${"# note\n".repeat(draw.pad)}[github]\nremembered-answers = ${value}\n`,
+      });
+      const remembered = (exit: Exit.Exit<unknown, unknown>) => {
+        const value = Exit.isSuccess(exit) ? exit.value : undefined;
+        return typeof value === "object" && value !== null && "rememberedAnswers" in value
+          ? value.rememberedAnswers
+          : undefined;
+      };
+      expect(remembered(yield* started({}, {}))).toBe(500);
+      expect(remembered(yield* started(file(String(draw.positive)), {}))).toBe(draw.positive);
+      expect(remembered(yield* started(file(String(draw.positive)), { DEMO_GITHUB_REMEMBERED_ANSWERS: "0" }))).toBe(0);
+      const editors = (["repo", "user"] as const).map((kind) => editorFor(SettingGroup.jsonSchema(group, kind)));
+      for (const [value, accepted] of [
+        [0, true],
+        [draw.positive, true],
+        [Number.MAX_SAFE_INTEGER, true],
+        [-draw.positive, false],
+        [draw.positive + 0.5, false],
+        [Number.MAX_SAFE_INTEGER + 1, false],
+        [draw.marker, false],
+      ] as const) {
+        const exit = yield* started(file(JSON.stringify(value)), {});
+        expect(Exit.isSuccess(exit), String(value)).toBe(accepted);
+        if (Exit.isFailure(exit)) {
+          expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+            reason: "invalid",
+            place: {
+              _tag: "repo",
+              path: ".demo/demo.toml",
+              line: draw.pad + 2,
+            },
+          });
+        }
+        for (const editor of editors) {
+          expect(editorAccepts(editor, { github: { "remembered-answers": value } }), String(value)).toBe(accepted);
+        }
+      }
+    }),
+  { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 30 }) } },
 );

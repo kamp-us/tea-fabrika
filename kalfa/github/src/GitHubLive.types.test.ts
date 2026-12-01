@@ -18,7 +18,9 @@ const liveTypes = () => {
   const redirects = Schema.decodeUnknownSync(GitHubSettings.Redirects)(20);
   const longestWait = Schema.decodeUnknownSync(GitHubSettings.LongestWait)("15 minutes");
 
-  const settings = { apiUrl, pollInterval, redirects, longestWait };
+  const rememberedAnswers = Schema.decodeUnknownSync(GitHubSettings.RememberedAnswers)(500);
+
+  const settings = { apiUrl, pollInterval, redirects, longestWait, rememberedAnswers };
   const login = new GitHub.Login.Token({ token: Redacted.make("ghp_x") });
 
   const layer = GitHubLive.layer({ login, settings });
@@ -56,11 +58,14 @@ const liveTypes = () => {
   // @ts-expect-error nor is a plain text a longest wait the setting checked
   const plainWait = GitHubLive.layer({ login, settings: { ...settings, longestWait: "15 minutes" } });
 
+  // @ts-expect-error a plain number is not a checked bound
+  const plainBound = GitHubLive.layer({ login, settings: { ...settings, rememberedAnswers: 500 } });
+
   // A token is held as a `Redacted`, so a plain text is no login.
   // @ts-expect-error a plain text is no Redacted
   const plainToken = new GitHub.Login.Token({ token: "ghp_x" });
 
-  expectTypeOf([plainAddress, plainLength, plainLimit, plainWait, plainToken]).toBeArray();
+  expectTypeOf([plainAddress, plainLength, plainLimit, plainWait, plainBound, plainToken]).toBeArray();
   expectTypeOf(login.token).toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf(login).toExtend<GitHub.Login.Login>();
 
@@ -69,6 +74,7 @@ const liveTypes = () => {
     readonly pollInterval: typeof GitHubSettings.PollInterval.Type;
     readonly redirects: typeof GitHubSettings.Redirects.Type;
     readonly longestWait: typeof GitHubSettings.LongestWait.Type;
+    readonly rememberedAnswers: number & Brand.Brand<"@kalfa/github/RememberedAnswers">;
   }>();
 };
 

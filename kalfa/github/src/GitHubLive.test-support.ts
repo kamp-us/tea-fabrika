@@ -1,7 +1,8 @@
 // What the laws of the live Layer share: the generators, and the helpers that build a reply, the settings and a request. The stand-in for
 // `fetch` is in GitHubLive.test.ts, since it makes Promises. Each law applies, to each value it draws, one made from it for every class of odd value, so every case a law must reach is
 // in every run and no run can pass on less.
-import { Arbitrary, Array as Arr, Option, Schema } from "effect";
+import { SettingGroup } from "@kalfa/config";
+import { Arbitrary, Array as Arr, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { between, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import * as Settings from "./Settings.ts";
@@ -31,6 +32,17 @@ export const liveSettings = (options: {
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(options.redirects ?? 20),
   longestWait: Schema.decodeUnknownSync(Settings.LongestWait)(options.longestWait ?? "0 seconds"),
 });
+
+/** Start the real settings group with an in-memory environment and no settings files. */
+export const githubGroupSettings = (env: Record<string, string> = {}) => {
+  const group = SettingGroup.make("demo", ...Settings.all);
+
+  return group.pipe(
+    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
+    Effect.provide(Layer.merge(Layer.succeed(FileSystem.FileSystem)(FileSystem.makeNoop({})), Path.layer)),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+  );
+};
 
 /** A request the service is handed by hand, as `call` would build it. */
 export const makeRequest = (parts: {

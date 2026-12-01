@@ -5,6 +5,7 @@
 // network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
 // GitHubLive.types.test.ts.
 import { assert, beforeEach, describe, expect, it } from "@effect/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -15,13 +16,10 @@ import {
   Exit,
   Fiber,
   Inspectable,
-  Layer,
-  Logger,
   Option,
   Predicate,
   Queue,
   Redacted,
-  References,
   Schema,
   Stream,
   Tracer,
@@ -34,16 +32,30 @@ import {
   failure,
   GetRepo,
   ListCheckRuns,
+  LooseQuery,
   reachable,
   reasonHeld,
   SEED,
   spanText,
   tokenForms,
-  untyped,
   word,
   Zen,
+  ZenAsLogin,
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
+import {
+  API_VERSION,
+  bounded,
+  liveLayer,
+  type Options,
+  repoPath,
+  resetBoundedRun,
+  type Script,
+  type Seen,
+  standIn,
+  through,
+  validators,
+} from "./GitHubLive.fetch.test-support.ts";
 import {
   addresses,
   atTheEdge,
@@ -68,7 +80,6 @@ import {
   queryClasses,
   queryString,
   queryText,
-  liveSettings,
   makeRequest,
   REPO_ANSWER,
   reply,
@@ -84,7 +95,6 @@ import {
   waits,
   withResource,
 } from "./GitHubLive.test-support.ts";
-import * as GitHubLive from "./GitHubLive.ts";
 import {
   app,
   atStart,
@@ -102,165 +112,11 @@ import {
 import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
-// ---- the stand-in for `fetch`
-
-/** What the stand-in `fetch` was handed for one request, read back from the real `Request` it made. */
-interface Seen {
-  readonly url: string;
-  readonly method: string;
-  /** Each header by its lowercase name, as a real `Request` holds them. */
-  readonly headers: Readonly<Record<string, string>>;
-  /** How the request said a redirect is followed: `fetch` follows by itself unless it is `manual`. */
-  readonly redirect: string;
-  readonly body: string | undefined;
-}
-
-/** What the stand-in answers for a request: a `Response`, or a throw or a rejection, which `fetch` does for a failed exchange. */
-type Script = (seen: Seen, index: number) => Response | Promise<Response>;
-
-/** A `fetch` that makes a real `Request`, records it, and answers as `script` says, with every request it saw. */
-const standIn = (script: Script) => {
-  const seen: Array<Seen> = [];
-
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    // As the real `fetch` does first: a header value it cannot carry throws here, and the message holds the value.
-    const request = new Request(input, init);
-    const body = request.body === null ? undefined : await request.text();
-
-    const entry: Seen = {
-      url: request.url,
-      method: request.method,
-      headers: Object.fromEntries(request.headers),
-      redirect: request.redirect,
-      body,
-    };
-
-    seen.push(entry);
-
-    // A turn of the event loop before each answer, so a law whose code sends again with no wait still lets `bounded`'s real
-    // timer fire: a loop of Promises alone would starve it, and the law would hang with no message.
-    await new Promise((resolve) => setImmediate(resolve));
-
-    return script(entry, seen.length - 1);
-  };
-
-  return { fetch, seen };
-};
-
-// ---- running a program over the live Layer
-
-/** What one run did: how it ended, what the stand-in `fetch` saw, every span it made and every log line it wrote. */
-interface Run<A, E> {
-  readonly exit: Exit.Exit<A, E>;
-  readonly seen: ReadonlyArray<Seen>;
-  readonly spans: ReadonlyArray<Tracer.Span>;
-  readonly logs: ReadonlyArray<string>;
-}
-
-/**
- * What a run over the live Layer takes: the login's token (or, in `as`, an App or installation login in its place), the
- * address, and how many redirects one call follows.
- */
-interface Options {
-  readonly login: string;
-  readonly as?: GitHub.Login.App | GitHub.Login.Installation;
-  readonly apiUrl?: string;
-  /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
-  readonly unchecked?: string;
-  readonly redirects?: number;
-  /** The longest wait, as the setting's text: `0 seconds` unless given, so a limit fails at once. */
-  readonly longestWait?: string;
-}
-
-/** How long, on the real clock, one run may take: a loop that never waits never moves `TestClock`, so it would hang the law. */
-const HUNG = Duration.seconds(10);
-
-const HUNG_TEXT = "the run did not end within 10 seconds of real time: it loops with no wait";
-
-// Whether a run of the law now running has hung. Once one has, every later run of that law (fast-check's shrinks) dies at once,
-// so the law fails in about 10 seconds, not after a hung run per shrink. Each law starts clear.
-let hung = false;
-
-beforeEach(() => {
-  hung = false;
-});
-
-/** Runs `effect`, or dies saying it ran on past `HUNG` of real time, so a law fails with a message where it would hang. */
-const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.suspend(() =>
-    hung
-      ? Effect.die(HUNG_TEXT)
-      : Effect.raceFirst(
-          effect,
-          TestClock.withLive(Effect.sleep(HUNG)).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                hung = true;
-
-                return Effect.die(HUNG_TEXT);
-              }),
-            ),
-          ),
-        ),
-  );
-
-/** The live Layer over the real `FetchHttpClient.layer`, for a login's token and the settings. */
-const liveLayer = (options: Options) =>
-  GitHubLive.layer({
-    login: options.as ?? new GitHub.Login.Token({ token: Redacted.make(options.login) }),
-    settings:
-      options.unchecked === undefined
-        ? liveSettings(options)
-        : { ...liveSettings(options), apiUrl: untyped(options.unchecked) },
-  }).pipe(Layer.provide(FetchHttpClient.layer));
-
-/** Runs `program` over the live Layer on the stand-in `fetch`, under a recording tracer and a recording logger at every level. */
-const through = <A, E>(
-  program: Effect.Effect<A, E, GitHub.GitHub>,
-  options: Options,
-  script: Script,
-): Effect.Effect<Run<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
-  Effect.gen(function* () {
-    const stand = standIn(script);
-    const spans: Array<Tracer.Span> = [];
-    const logs: Array<string> = [];
-
-    const delegate = yield* Tracer.Tracer;
-
-    const tracer = Tracer.make({
-      span(spanOptions) {
-        const span = delegate.span(spanOptions);
-        spans.push(span);
-
-        return span;
-      },
-    });
-
-    const logger = Logger.map(Logger.formatStructured, (entry) => {
-      logs.push(JSON.stringify(entry));
-    });
-
-    const exit = yield* program.pipe(
-      Effect.provide(liveLayer(options)),
-      Effect.provideService(FetchHttpClient.Fetch, stand.fetch),
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
-      Effect.provideService(References.MinimumLogLevel, "All"),
-      Effect.exit,
-    );
-
-    return { exit, seen: stand.seen, spans, logs };
-  }).pipe(bounded);
-
-const API_VERSION = "2022-11-28";
+beforeEach(resetBoundedRun);
 
 const REPO_JSON = { id: 1296269, full_name: "o/r", private: false };
 
 const ZEN_TEXT = "Approachable is better than simple.";
-
-/** A path as `call` writes it: a filled `{owner}` and `{repo}`, each percent-encoded. */
-const repoPath = (owner: string, repo: string): string =>
-  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
 const originFrom = (url: string): string => new URL(url).origin;
 
@@ -2357,7 +2213,7 @@ describe("W8, an installation's call waits above its login", () => {
 
               return reads === 2
                 ? reply("{}", 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) })
-                : reply(JSON.stringify(REPO_ANSWER));
+                : reply(JSON.stringify(REPO_ANSWER), 200, { etag: '"installation"' });
             },
             both,
           );
@@ -2372,6 +2228,12 @@ describe("W8, an installation's call waits above its login", () => {
             repoReads.map((each) => each.headers.authorization),
             "(a) the resend carries the new token",
           ).toStrictEqual([`Bearer ${first}`, `Bearer ${first}`, `Bearer ${second}`]);
+
+          expect(validators(repoReads), "C3 renewal selects anew after the ordinary rate-limit wait").toEqual([
+            undefined,
+            '"installation"',
+            undefined,
+          ]);
 
           // (b) An hour on, the cached token is gone, and the token ask the call needs is limited: one wait, in the call's span.
           yield* bothTo(0);

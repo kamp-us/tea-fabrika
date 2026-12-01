@@ -1,0 +1,757 @@
+// Conditional GET laws for the live GitHub Layer, through a scripted fetch with no network.
+import { assert, beforeEach, expect, it } from "@effect/vitest";
+import { runsFor } from "@kalfa/quality/vitest";
+import {
+  Arbitrary,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Inspectable,
+  Redacted,
+  Schema,
+  SchemaGetter,
+  Stream,
+} from "effect";
+import {
+  between,
+  failure,
+  GetRepo,
+  LooseQuery,
+  SEED,
+  spanText,
+  untyped,
+  word,
+  Zen,
+  ZenAsLogin,
+} from "./GitHub.test-support.ts";
+import * as GitHub from "./GitHub.ts";
+import {
+  API_VERSION,
+  repoPath,
+  resetBoundedRun,
+  type Run,
+  type Script,
+  through,
+  validators,
+} from "./GitHubLive.fetch.test-support.ts";
+import { githubGroupSettings, REPO_ANSWER, reply, showsAny } from "./GitHubLive.test-support.ts";
+import { app, drawn, keyAt } from "./Login.test-support.ts";
+import { ListBranches } from "./Pages.test-support.ts";
+import type * as Settings from "./Settings.ts";
+
+beforeEach(resetBoundedRun);
+
+const conditionalDraw = Arbitrary.all({
+  marker: word,
+  capacity: between(2, 6),
+  pages: between(2, 4),
+  size: between(1, 5),
+});
+const conditionalRuns = { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 30 }) } };
+const saved = (text: string, etag?: string, headers: Record<string, string> = {}, status = 200) =>
+  reply(text, status, { ...headers, ...(etag === undefined ? {} : { etag }) });
+const unchanged = (headers: HeadersInit = {}) => reply(null, 304, headers);
+const readZen = (token?: string) =>
+  GitHub.call(ZenAsLogin, {}, token === undefined ? undefined : { token: Redacted.make(token) });
+const conditionalLogin = { login: "ghp_mock" };
+
+const scriptedReplies =
+  (...answers: ReadonlyArray<Response | "fails">): Script =>
+  (_seen, index) => {
+    const answer = answers[index];
+    if (answer === undefined || answer === "fails") throw new Error("the stand-in did not answer");
+    return answer;
+  };
+
+const readValues = <A, E>(run: Run<A, E>): A => {
+  assert.isTrue(Exit.isSuccess(run.exit), Exit.isFailure(run.exit) ? Cause.pretty(run.exit.cause) : undefined);
+  if (Exit.isSuccess(run.exit)) return run.exit.value;
+  throw new Error("expected the program to return its reads");
+};
+
+const reason = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
+  const error = failure(exit);
+  return error?._tag === "GitHubError" ? error.reason : error;
+};
+
+const unpaired = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
+  expect(failure(exit)?._tag).toBe("GitHubError");
+  expect(reason(exit)).toMatchObject({
+    _tag: "Undecodable",
+    side: "answer",
+    message: "GitHub answered 304, which this client does not read",
+  });
+};
+
+it.effect.prop(
+  "C1 repeat GETs send exactly the usable last validator",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const text = `answer:${draw.marker}`;
+      const tag = `"${encodeURIComponent(draw.marker)}"`;
+      const read = readZen();
+      for (const etag of [tag, `W/${tag}`, '""', `"left,${encodeURIComponent(draw.marker)}"`]) {
+        const run = yield* through(
+          Effect.all([read, read, read, read, read, Effect.exit(read)]),
+          conditionalLogin,
+          scriptedReplies(
+            saved(text, etag),
+            unchanged(),
+            saved("new", tag),
+            unchanged(),
+            saved("tagless"),
+            unchanged(),
+          ),
+        );
+        expect(validators(run.seen)).toEqual([undefined, etag, etag, tag, tag, undefined]);
+        const [first, confirmed, newer, confirmedNewer, tagless, refused] = readValues(run);
+        expect([first, confirmed, newer, confirmedNewer, tagless]).toEqual([text, text, "new", "new", "tagless"]);
+        unpaired(refused);
+      }
+      for (const first of [
+        saved(text),
+        saved(text, "*"),
+        saved(text, `${tag}, "other"`),
+        saved(text, "unquoted"),
+        saved(text, '"with space"'),
+        saved(text, '"bad\"quote"'),
+        saved(text, tag, {}, 206),
+        saved(text, tag, { "cache-control": "private, NO-STORE" }),
+        saved(text, tag, { vary: "*" }),
+        saved(text, tag, { vary: "Accept, X-Unknown" }),
+        saved(text, tag, {}, 404),
+      ]) {
+        const run = yield* through(
+          Effect.all([Effect.exit(read), Effect.exit(read)]),
+          conditionalLogin,
+          scriptedReplies(first, unchanged()),
+        );
+        expect(validators(run.seen)).toEqual([undefined, undefined]);
+        unpaired(readValues(run)[1]);
+      }
+      for (const [failed, tagOfFailure] of [
+        [saved("{}", '"bad"', {}, 404), "ClientError"],
+        [saved("{}", '"bad"', {}, 500), "ServerError"],
+        ["fails", "Unavailable"],
+        [saved("{}", '"bad"', { "retry-after": "2" }, 429), "RateLimited"],
+        [
+          reply(new ReadableStream({ start: (controller) => controller.error(new Error("incomplete reply")) }), 200, {
+            etag: '"bad"',
+          }),
+          "Unavailable",
+        ],
+      ] as const) {
+        const run = yield* through(
+          Effect.all([read, Effect.exit(read), read]),
+          conditionalLogin,
+          scriptedReplies(
+            saved(text, tag, { vary: " Accept, ACCEPT-ENCODING, Authorization, User-Agent, X-GitHub-Api-Version " }),
+            failed,
+            unchanged(),
+          ),
+        );
+        expect(validators(run.seen)).toEqual([undefined, tag, tag]);
+        const [first, refused, last] = readValues(run);
+        expect([first, last]).toEqual([text, text]);
+        expect(reason(refused)?._tag).toBe(tagOfFailure);
+      }
+    }),
+  conditionalRuns,
+);
+
+it.effect.prop(
+  "C2 the emitted target and effective headers select the representation",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const tag = '"same"';
+      const params = { owner: draw.marker, repo: "r", ref: "main" };
+      const value = `${draw.marker} +&=%/#?`;
+      const alternate = GitHub.route(LooseQuery.route, {
+        body: "text",
+        success: Schema.String,
+        query: untyped({ filter: Schema.optionalKey(Schema.Unknown), other: Schema.optionalKey(Schema.Unknown) }),
+        accept: "application/vnd.github.raw+json",
+      });
+      const defaulted = GitHub.route(LooseQuery.route, {
+        body: "text",
+        success: Schema.String,
+        query: untyped({ filter: Schema.optionalKey(Schema.Unknown), other: Schema.optionalKey(Schema.Unknown) }),
+        accept: "application/vnd.github+json",
+      });
+      const read = GitHub.route(LooseQuery.route, {
+        body: "text",
+        success: Schema.String,
+        query: untyped({ filter: Schema.optionalKey(Schema.Unknown), other: Schema.optionalKey(Schema.Unknown) }),
+      });
+      const reversed = GitHub.route(LooseQuery.route, {
+        body: "text",
+        success: Schema.String,
+        query: untyped({ other: Schema.optionalKey(Schema.Unknown), filter: Schema.optionalKey(Schema.Unknown) }),
+      });
+      const call = (query: unknown, op = read, p = params) => GitHub.call(op, { params: p, query: untyped(query) });
+      for (const [name, first, second, equal] of [
+        ["path", call({ filter: value }), call({ filter: value }, read, { ...params, ref: "other" }), false],
+        ["encoded value", call({ filter: value }), call({ filter: `${value}+` }), false],
+        ["scalar/list", call({ filter: value }), call({ filter: [value] }), false],
+        ["list order", call({ filter: [value, "other"] }), call({ filter: ["other", value] }), false],
+        [
+          "query order",
+          call({ filter: value, other: "other" }),
+          call({ other: "other", filter: value }, reversed),
+          false,
+        ],
+        ["media type", call({ filter: value }), call({ filter: value }, alternate), false],
+        ["default media type", call({ filter: value }), call({ filter: value }, defaulted), true],
+        ["empty list", call({}), call({ filter: [] }), true],
+      ] as const) {
+        const run = yield* through(
+          Effect.all([first, second, first]),
+          conditionalLogin,
+          scriptedReplies(saved("one", tag), equal ? unchanged() : saved("two", tag), unchanged()),
+        );
+        expect(validators(run.seen), name).toEqual([undefined, equal ? tag : undefined, tag]);
+        expect(readValues(run), name).toEqual(["one", equal ? "one" : "two", "one"]);
+        expect(
+          run.seen.map((each) => each.headers["x-github-api-version"]),
+          name,
+        ).toEqual(Array(3).fill(API_VERSION));
+        const parts = run.seen.map((each) => [each.url, each.headers.accept]);
+        expect(JSON.stringify(parts[0]) === JSON.stringify(parts[1]), name).toBe(equal);
+      }
+      for (const apiUrl of ["https://api.github.com", "https://enterprise.test/api/v3", "https://api.github.com"]) {
+        const run = yield* through(
+          Effect.all([readZen(), readZen()]),
+          { ...conditionalLogin, apiUrl },
+          scriptedReplies(saved(apiUrl, tag), unchanged()),
+        );
+        expect(run.seen.map((each) => each.url)).toEqual([`${apiUrl}/zen`, `${apiUrl}/zen`]);
+        expect(validators(run.seen)).toEqual([undefined, tag]);
+        expect(readValues(run)).toEqual([apiUrl, apiUrl]);
+      }
+    }),
+  conditionalRuns,
+);
+
+it.effect.prop(
+  "C3 each GET selects by its exact effective credential",
+  { draw: conditionalDraw, login: drawn },
+  ({ draw, login }) =>
+    Effect.gen(function* () {
+      const tag = '"same"';
+      const first = `ghp_a${encodeURIComponent(draw.marker).replace(/[^A-Za-z0-9._~+/-]/gu, "_")}`;
+      const second = `${first}b`;
+      const anonymous = GitHub.call(Zen, {});
+      const run = yield* through(
+        Effect.all([
+          readZen(),
+          readZen(second),
+          readZen(first),
+          anonymous,
+          readZen(second),
+          anonymous,
+          Effect.exit(readZen(`${first}\nx`)),
+        ]),
+        { login: first },
+        scriptedReplies(
+          saved("default", tag),
+          saved("override", tag),
+          unchanged(),
+          saved("anonymous", tag),
+          unchanged(),
+          unchanged(),
+        ),
+      );
+      expect(validators(run.seen)).toEqual([undefined, undefined, tag, undefined, tag, tag]);
+      expect(run.seen.map((each) => each.headers.authorization)).toEqual([
+        `Bearer ${first}`,
+        `Bearer ${second}`,
+        `Bearer ${first}`,
+        undefined,
+        `Bearer ${second}`,
+        undefined,
+      ]);
+      const [a, b, aAgain, c, bAgain, cAgain, refused] = readValues(run);
+      expect([a, b, aAgain, c, bAgain, cAgain]).toEqual([
+        "default",
+        "override",
+        "default",
+        "anonymous",
+        "override",
+        "anonymous",
+      ]);
+      expect(reason(refused)).toMatchObject({ _tag: "Undecodable", side: "input" });
+      const overrides = yield* through(
+        Effect.all([readZen(first), readZen(second), readZen(first)]),
+        conditionalLogin,
+        scriptedReplies(saved("one", tag), saved("two", tag), unchanged()),
+      );
+      expect(validators(overrides.seen)).toEqual([undefined, undefined, tag]);
+      expect(readValues(overrides)).toEqual(["one", "two", "one"]);
+      const pair = keyAt(login.key);
+      const asApp = yield* through(
+        Effect.all([readZen(), readZen(second), readZen()]),
+        { login: "", as: app(login, pair.privatePem) },
+        scriptedReplies(
+          reply(JSON.stringify({ id: login.appId })),
+          saved("app", tag),
+          saved("override", tag),
+          unchanged(),
+        ),
+      );
+      const auth = asApp.seen.map((each) => each.headers.authorization);
+      expect(readJwt(auth[1]?.slice(7) ?? "", pair.publicPem)?.verified).toBe(true);
+      expect(auth.slice(2)).toEqual([`Bearer ${second}`, auth[1]]);
+      expect(validators(asApp.seen)).toEqual([undefined, undefined, undefined, tag]);
+      expect(readValues(asApp)).toEqual(["app", "override", "app"]);
+    }),
+  conditionalRuns,
+);
+
+it.effect.prop(
+  "C4 validated wire replies go through the current reader and preserve page metadata",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const tag = '"read"';
+      const input = { params: { owner: draw.marker, repo: "r" } };
+      const body = JSON.stringify({ ...REPO_ANSWER, full_name: draw.marker });
+      const id = GitHub.route(GetRepo.route, { success: Schema.Struct({ id: Schema.Int }) });
+      const name = GitHub.route(GetRepo.route, { success: Schema.Struct({ full_name: Schema.String }) });
+      const strict = GitHub.route(GetRepo.route, {
+        success: Schema.Struct({ id: Schema.Int.check(Schema.isLessThan(0)) }),
+      });
+      const text = GitHub.route(GetRepo.route, { body: "text", success: Schema.String });
+      let decodes = 0;
+      const counted = GitHub.route(GetRepo.route, {
+        body: "text",
+        success: Schema.String.pipe(
+          Schema.decodeTo(Schema.String, {
+            decode: SchemaGetter.transformEffect((value: string) => Effect.sync(() => `${++decodes}:${value}`)),
+            encode: SchemaGetter.passthrough(),
+          }),
+        ),
+      });
+      const program = Effect.all([
+        GitHub.call(id, input),
+        GitHub.call(name, input),
+        GitHub.call(text, input),
+        GitHub.call(counted, input),
+        Effect.exit(GitHub.call(strict, input)),
+      ]);
+      const fresh = yield* through(program, conditionalLogin, () => saved(body));
+      decodes = 0;
+      const confirmed = yield* through(program, conditionalLogin, (_seen, index) =>
+        index === 0 ? saved(body, tag) : unchanged(),
+      );
+      expect(validators(confirmed.seen)).toEqual([undefined, tag, tag, tag, tag]);
+      const results = (run: typeof fresh) => {
+        const [one, two, three, four, refused] = readValues(run);
+        return [one, two, three, four, reason(refused)];
+      };
+      expect(results(confirmed)).toEqual(results(fresh));
+      expect(results(confirmed).slice(0, 4)).toEqual([
+        { id: REPO_ANSWER.id },
+        { full_name: draw.marker },
+        body,
+        `1:${body}`,
+      ]);
+      expect(results(confirmed)[4]).toMatchObject({ _tag: "Undecodable", side: "answer" });
+      expect(decodes).toBe(1);
+      const calls = confirmed.spans.filter((span) => span.name === "github.call");
+      expect(calls.map((span) => span.attributes.get("kalfa.github.remembered_answer"))).toEqual([
+        undefined,
+        true,
+        true,
+        true,
+        undefined,
+      ]);
+
+      const star = GitHub.route("GET /user/starred/{owner}/{repo}", { successStatus: 204 });
+      const empty = yield* through(
+        Effect.all([GitHub.call(star, input), GitHub.call(star, input)]),
+        conditionalLogin,
+        scriptedReplies(reply(null, 204, { etag: tag }), unchanged()),
+      );
+      expect(validators(empty.seen)).toEqual([undefined, tag]);
+      expect(readValues(empty)).toEqual([undefined, undefined]);
+      const status = GitHub.route(GetRepo.route, { body: "text", success: Schema.String, successStatus: 200 });
+      const statuses = yield* through(
+        Effect.all([
+          GitHub.call(text, input),
+          Effect.exit(GitHub.call(status, input)),
+          Effect.exit(GitHub.call(status, input)),
+        ]),
+        conditionalLogin,
+        scriptedReplies(saved(body, tag, {}, 201), unchanged(), saved(body, undefined, {}, 201)),
+      );
+      expect(validators(statuses.seen)).toEqual([undefined, tag, tag]);
+      const [, replayedStatus, freshStatus] = readValues(statuses);
+      expect(reason(replayedStatus)).toEqual(reason(freshStatus));
+      expect(reason(replayedStatus)).toMatchObject({
+        _tag: "Undecodable",
+        side: "answer",
+        message: "unexpected GitHub success status",
+      });
+
+      const { pages, size } = draw;
+      const link = (page: number) =>
+        `<https://api.github.com/repositories/42/branches?per_page=${size}&page=${page}>; rel="next"`;
+      const tags = (page: number, revision = 0) => `W/"${page}-${revision}"`;
+      const pageText = (page: number, revision = 0) => `${draw.marker}:${page}:${revision}`;
+      const answerPage = (page: number, revision = 0) =>
+        saved(
+          JSON.stringify([{ name: pageText(page, revision) }]),
+          tags(page, revision),
+          page === pages ? {} : { link: link(page + 1) },
+        );
+      const traversal = Stream.runCollect(GitHub.pages(ListBranches, { ...input, query: { per_page: size } }));
+      const sequence = Array.from({ length: pages }, (_, n) => n + 1);
+      const pageRun = yield* through(
+        Effect.all([traversal, traversal, traversal, traversal, traversal]),
+        conditionalLogin,
+        scriptedReplies(
+          ...sequence.map((n) => answerPage(n)),
+          ...sequence.map((n) => (n === 2 ? answerPage(n, 1) : unchanged())),
+          ...sequence.map(() => unchanged()),
+          unchanged({ link: link(pages) }),
+          unchanged(),
+          unchanged(),
+          unchanged(),
+        ),
+      );
+      expect(validators(pageRun.seen)).toEqual([
+        ...sequence.map(() => undefined),
+        ...sequence.map((n) => tags(n)),
+        ...sequence.map((n) => tags(n, n === 2 ? 1 : 0)),
+        tags(1),
+        tags(pages, pages === 2 ? 1 : 0),
+        tags(1),
+        tags(pages, pages === 2 ? 1 : 0),
+      ]);
+      expect(pageRun.seen.map(({ url }) => new URL(url).search)).toEqual(
+        [...sequence, ...sequence, ...sequence, 1, pages, 1, pages].map(
+          (n) => `?per_page=${size}${n === 1 ? "" : `&page=${n}`}`,
+        ),
+      );
+      expect(readValues(pageRun)).toEqual(
+        [sequence, sequence, sequence, [1, pages], [1, pages]].map((list, index) =>
+          list.map((n) => [{ name: pageText(n, index > 0 && n === 2 ? 1 : 0) }]),
+        ),
+      );
+    }),
+  conditionalRuns,
+);
+
+it.effect.prop(
+  "C5 an unusable 304 fails once on the answer side",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const etag = `"${encodeURIComponent(draw.marker)}"`;
+      const read = readZen();
+      for (const [name, prefix, next, sent, answer] of [
+        ["cold", [], read, undefined, unchanged()],
+        ["other selection", [saved("other", etag)], readZen("ghp_other"), undefined, unchanged()],
+        ["tagless replacement", [saved("old", etag), saved("new")], read, undefined, unchanged()],
+        ["wrong tag", [saved("old", etag)], read, etag, unchanged({ etag: '"other"' })],
+        ["malformed tag", [saved("old", etag)], read, etag, unchanged({ etag: `${etag}, "other"` })],
+        ["strong is not identical", [saved("old", `W/${etag}`)], read, `W/${etag}`, unchanged({ etag })],
+        ["changed Vary", [saved("old", etag)], read, etag, unchanged({ vary: "Accept, X-Unknown" })],
+        ["no store", [saved("old", etag)], read, etag, unchanged({ "cache-control": "no-store" })],
+      ] as const) {
+        const run = yield* through(
+          Effect.andThen(Effect.all(prefix.map(() => read)), Effect.exit(next)),
+          conditionalLogin,
+          scriptedReplies(...prefix, answer),
+        );
+        expect(run.seen, name).toHaveLength(prefix.length + 1);
+        expect(validators(run.seen).at(-1), name).toBe(sent);
+        unpaired(readValues(run));
+        expect(
+          run.spans
+            .filter((span) => span.name === "github.call")
+            .at(-1)
+            ?.attributes.has("kalfa.github.remembered_answer"),
+          name,
+        ).toBe(false);
+      }
+      for (const displaced of ["evicted", "replaced"] as const) {
+        const settings = yield* githubGroupSettings({ DEMO_GITHUB_REMEMBERED_ANSWERS: "1" });
+        const waiting = yield* Deferred.make<void>();
+        const complete = yield* Deferred.make<Response>();
+        const replacing = displaced === "evicted" ? readZen("ghp_other") : read;
+        const program = Effect.gen(function* () {
+          yield* read;
+          const pending = yield* Effect.forkChild(Effect.exit(read));
+          yield* Deferred.await(waiting);
+          yield* replacing;
+          yield* Deferred.succeed(complete, unchanged({ etag }));
+          return yield* Fiber.join(pending);
+        });
+        const run = yield* through(program, { ...conditionalLogin, settings }, (_seen, index) => {
+          if (index === 1) {
+            return Effect.runPromise(
+              Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Deferred.await(complete))),
+            );
+          }
+          return saved(index === 0 ? "old" : "new", etag);
+        });
+        expect(validators(run.seen), displaced).toEqual([undefined, etag, displaced === "evicted" ? undefined : etag]);
+        unpaired(readValues(run));
+      }
+      const confirms = yield* through(
+        Effect.all([read, read, read]),
+        conditionalLogin,
+        scriptedReplies(saved("original", etag), unchanged({ etag: `W/${etag}` }), unchanged()),
+      );
+      expect(validators(confirms.seen)).toEqual([undefined, etag, `W/${etag}`]);
+      expect(readValues(confirms)).toEqual(["original", "original", "original"]);
+    }),
+  conditionalRuns,
+);
+
+const checkCapacity = (capacity: number, settings: Settings.Values, prefix: string, replace: boolean) =>
+  Effect.gen(function* () {
+    const get = (index: number) => readZen(`ghp_${prefix}${index}`);
+    const tag = (index: number) => `"tag-${index}"`;
+    const warm = Array.from({ length: Math.max(capacity, 1) }, (_, index) => get(index));
+    const evicted = replace ? 1 : 0;
+    const survivor = replace ? 0 : 1;
+    const run = yield* through(
+      Effect.all([...warm, get(0), get(warm.length), Effect.exit(get(evicted)), Effect.exit(get(survivor))]),
+      { ...conditionalLogin, settings },
+      (_seen, index) => {
+        if (index < warm.length) return saved(`answer-${index}`, tag(index));
+        if (index === warm.length) return replace || capacity === 0 ? saved("replacement", tag(0)) : unchanged();
+        if (index === warm.length + 1) return saved("extra", tag(warm.length));
+        return unchanged();
+      },
+    );
+    expect(validators(run.seen)).toEqual([
+      ...warm.map(() => undefined),
+      capacity === 0 ? undefined : tag(0),
+      undefined,
+      undefined,
+      capacity === 0 ? undefined : tag(survivor),
+    ]);
+    const values = readValues(run);
+    const missing = values.at(-2);
+    const last = values.at(-1);
+    if (!Exit.isExit(missing) || !Exit.isExit(last)) throw new Error("expected the two probes");
+    unpaired(untyped(missing));
+    if (capacity === 0) unpaired(untyped(last));
+    else expect(last).toEqual(Exit.succeed(replace ? "replacement" : capacity === 1 ? "extra" : "answer-1"));
+  });
+
+it.effect.prop(
+  "C6 one global insertion-ordered bound counts stored answers, not reads",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const prefix = encodeURIComponent(draw.marker).replace(/[^A-Za-z0-9]/gu, "_");
+      for (const capacity of [0, 1, draw.capacity]) {
+        const settings = yield* githubGroupSettings({ DEMO_GITHUB_REMEMBERED_ANSWERS: String(capacity) });
+        yield* checkCapacity(capacity, settings, prefix, false);
+        if (capacity > 1) yield* checkCapacity(capacity, settings, prefix, true);
+      }
+    }),
+  conditionalRuns,
+);
+
+it.effect("C6 scenario: the real settings group supplies the stock bound of 500", () =>
+  Effect.gen(function* () {
+    const settings = yield* githubGroupSettings();
+    yield* checkCapacity(500, settings, "default", false);
+  }),
+);
+
+it.effect.prop(
+  "C7 writes and redirected replies stay outside conditional GET",
+  { draw: conditionalDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const tag = '"warm"';
+      const params = { owner: draw.marker, repo: "r", issue_number: 42, comment_id: 42 };
+      const writes = [
+        [
+          GitHub.route("GET /repos/{owner}/{repo}/issues"),
+          GitHub.call(
+            GitHub.route("POST /repos/{owner}/{repo}/issues", { payload: Schema.Struct({ title: Schema.String }) }),
+            { params, payload: { title: draw.marker } },
+          ),
+          "POST",
+        ],
+        [
+          GitHub.route("GET /user/starred/{owner}/{repo}"),
+          GitHub.call(GitHub.route("PUT /user/starred/{owner}/{repo}"), { params }),
+          "PUT",
+        ],
+        [
+          GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}"),
+          GitHub.call(GitHub.route("PATCH /repos/{owner}/{repo}/issues/{issue_number}"), { params }),
+          "PATCH",
+        ],
+        [
+          GitHub.route("GET /repos/{owner}/{repo}/issues/comments/{comment_id}"),
+          GitHub.call(GitHub.route("DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}"), { params }),
+          "DELETE",
+        ],
+      ] as const;
+      for (const [get, write, method] of writes) {
+        const read = GitHub.call(get, { params });
+        const run = yield* through(
+          Effect.all([read, write, write, Effect.exit(write), read]),
+          conditionalLogin,
+          scriptedReplies(
+            reply(null, 204, { etag: tag }),
+            reply(null, 204, { etag: '"write"' }),
+            reply(null, 204, { etag: '"write"' }),
+            unchanged(),
+            unchanged(),
+          ),
+        );
+        expect(run.seen.map((entry) => entry.method)).toEqual(["GET", method, method, method, "GET"]);
+        expect(new Set(run.seen.map((entry) => entry.url)).size).toBe(1);
+        expect(validators(run.seen)).toEqual([undefined, undefined, undefined, undefined, tag]);
+        unpaired(readValues(run)[3]);
+      }
+      const post = GitHub.route("POST /repos/{owner}/{repo}/issues", {
+        payload: Schema.Struct({ title: Schema.String }),
+      });
+      const write = GitHub.call(post, { params, payload: { title: draw.marker } });
+      const zenUrl = "https://api.github.com/zen";
+      const writeRedirect = yield* through(
+        Effect.all([readZen(), write, readZen()]),
+        conditionalLogin,
+        scriptedReplies(
+          saved("warm", tag),
+          reply(null, 303, { location: zenUrl }),
+          saved("from write", '"write"'),
+          unchanged(),
+        ),
+      );
+      expect(writeRedirect.seen.map((each) => each.method)).toEqual(["GET", "POST", "GET", "GET"]);
+      expect(validators(writeRedirect.seen)).toEqual([undefined, undefined, undefined, tag]);
+      expect(readValues(writeRedirect)).toEqual(["warm", undefined, "warm"]);
+
+      const repo = GitHub.route(GetRepo.route, { body: "text", success: Schema.String });
+      const destination = `https://api.github.com${repoPath(draw.marker, "r")}`;
+      const away = "https://elsewhere.test/hop";
+      const other = GitHub.call(repo, { params });
+      for (const offOrigin of [false, true]) {
+        for (const final304 of [false, true]) {
+          const hops = offOrigin
+            ? [reply(null, 307, { location: away }), reply(null, 307, { location: destination })]
+            : [reply(null, 307, { location: destination })];
+          const origin = readZen();
+          const run = yield* through(
+            Effect.all([other, origin, Effect.exit(origin), origin, other]),
+            conditionalLogin,
+            scriptedReplies(
+              saved("destination", '"dest"'),
+              saved("origin", tag),
+              ...hops,
+              final304 ? unchanged() : saved("redirected", '"redirect"'),
+              unchanged(),
+              unchanged(),
+            ),
+          );
+          expect(run.seen.map((each) => each.url)).toEqual([
+            destination,
+            zenUrl,
+            zenUrl,
+            ...(offOrigin ? [away] : []),
+            destination,
+            zenUrl,
+            destination,
+          ]);
+          expect(run.seen.every((each) => each.method === "GET")).toBe(true);
+          expect(validators(run.seen)).toEqual([
+            undefined,
+            undefined,
+            tag,
+            ...(offOrigin ? [undefined] : []),
+            undefined,
+            tag,
+            '"dest"',
+          ]);
+          expect(run.seen.slice(3, -2).map((each) => each.headers.authorization)).toEqual(
+            offOrigin ? [undefined, undefined] : ["Bearer ghp_mock"],
+          );
+          const [dest, src, redirected, srcAgain, destAgain] = readValues(run);
+          expect([dest, src, srcAgain, destAgain]).toEqual(["destination", "origin", "origin", "destination"]);
+          if (final304) unpaired(redirected);
+          else expect(redirected).toEqual(Exit.succeed("redirected"));
+        }
+      }
+      const direct = yield* through(
+        Effect.all([readZen(), readZen()]),
+        conditionalLogin,
+        scriptedReplies(saved("original", tag), unchanged({ location: away })),
+      );
+      expect(validators(direct.seen)).toEqual([undefined, tag]);
+      expect(readValues(direct)).toEqual(["original", "original"]);
+    }),
+  conditionalRuns,
+);
+
+const traceDraw = Arbitrary.all({ path: word, query: word, token: word, payload: word, etag: word, link: word });
+
+it.effect.prop(
+  "C8 confirmed reads trace the actual status and only a successful hit marker",
+  { draw: traceDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const marker = (name: keyof typeof draw) => `private-${name}-${encodeURIComponent(draw[name])}`;
+      const read = GitHub.route(LooseQuery.route, {
+        body: "text",
+        success: Schema.String,
+        query: untyped({ filter: Schema.Unknown }),
+      });
+      const input = {
+        params: { owner: marker("path"), repo: "r", ref: "main" },
+        query: untyped({ filter: marker("query") }),
+      };
+      const go = GitHub.call(read, input);
+      const post = GitHub.route("POST /repos/{owner}/{repo}/issues", {
+        payload: Schema.Struct({ title: Schema.String }),
+      });
+      const write = GitHub.call(post, { params: input.params, payload: { title: marker("payload") } });
+      const tag = `"${marker("etag")}"`;
+      const run = yield* through(
+        Effect.all([go, go, write, Effect.exit(go)]),
+        { login: marker("token").replaceAll("%", "_") },
+        scriptedReplies(
+          saved(marker("payload"), tag, { link: `<https://api.github.com/${marker("link")}>; rel="next"` }),
+          unchanged(),
+          reply(null, 204, { etag: tag }),
+          unchanged({ etag: '"different"' }),
+        ),
+      );
+      const status = "http.response.status_code";
+      const hit = "kalfa.github.remembered_answer";
+      const base = ["http.request.method", status, "kalfa.github.operation"];
+      const spans = run.spans.filter((span) => span.name === "github.call");
+      expect(spans.map((span) => [span.attributes.get(status), span.attributes.get(hit)])).toEqual([
+        [200, undefined],
+        [304, true],
+        [204, undefined],
+        [304, undefined],
+      ]);
+      expect(spans.map((span) => [...span.attributes.keys()].sort())).toEqual(
+        [base, [...base, hit], base, base].map((keys) => keys.toSorted()),
+      );
+      const [first, second, , refused] = readValues(run);
+      expect([first, second]).toEqual([marker("payload"), marker("payload")]);
+      unpaired(refused);
+      const sought = Object.keys(draw).map((name) => `private-${name}-`);
+      expect(
+        showsAny([...run.spans.map(spanText), ...run.logs, Inspectable.toStringUnknown(reason(refused))], sought),
+      ).toEqual([]);
+    }),
+  conditionalRuns,
+);
