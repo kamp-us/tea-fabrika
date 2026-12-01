@@ -279,14 +279,19 @@ it.each([
   expect(calls.map(({ argv }) => argv[1])).toEqual(kind === "ignored" ? ["lint:oxlint", "--no-bail"] : ["lint-pr"]);
 });
 
-it("AL3 pinned: a replacement HEAD cannot make a sibling commit an ancestral base", () => {
+it.each(["replacement ref", "graft"])("AL3 pinned: a %s cannot make a sibling commit an ancestral base", (rewrite) => {
   const f = fixture();
   const sibling = f.git("commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Sibling");
-  const replacement = f.git("commit-tree", `${f.head}^{tree}`, "-p", sibling, "-m", "Replacement");
-  f.git("replace", f.head, replacement);
+  const ancestry = () => f.exec("git", "merge-base", "--is-ancestor", sibling, f.head).status;
+  expect(ancestry()).toBe(1);
+  if (rewrite === "replacement ref") {
+    const replacement = f.git("commit-tree", `${f.head}^{tree}`, "-p", sibling, "-m", "Replacement");
+    f.git("replace", f.head, replacement);
+  } else {
+    f.put(".git/info/grafts", `${f.head} ${sibling}\n`);
+  }
+  expect(ancestry()).toBe(0);
   expect(f.git("status", "--porcelain=v1")).toBe("");
-  expect(f.exec("git", "merge-base", "--is-ancestor", sibling, f.head).status).toBe(0);
-  expect(f.exec("git", "--no-replace-objects", "merge-base", "--is-ancestor", sibling, f.head).status).toBe(1);
 
   const { run, calls } = record({ ...f, base: sibling });
   expect(runAffectedLint(f.root, ["--base", sibling], run)).toBe(0);
