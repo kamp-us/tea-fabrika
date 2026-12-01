@@ -16,8 +16,14 @@ import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
 import { A, ExitReason, fcErrorClass, from } from "../../processes/Process.test-support.ts";
+import {
+  invalidReasons,
+  legacyReasonExamples,
+  legacyReasons,
+  overlongReasons,
+} from "../../processes/RestartReason.test-support.ts";
 import { syncTest } from "../../Testing.ts";
-import { Policy, Supervision, supervisor } from "./supervisor.ts";
+import { NewDown, Policy, RESTART, Supervision, SupervisorMsg, supervisor } from "./supervisor.ts";
 import {
   BUILD,
   ctx,
@@ -77,6 +83,89 @@ const roomAt = (restarts: ReadonlyArray<number>, t: number, p: Policy): number =
     ) ?? t
   );
 };
+
+describe("R1 fresh supervisor reasons", () => {
+  it("a new down admits exactly the crash phases, not restart", () => {
+    expect(RESTART).toBe("restart");
+    expectTypeOf<Parameters<typeof NewDown.make>[0]["reason"]>().toEqualTypeOf<
+      "step" | "saved_letter" | "interrupted"
+    >();
+    fc.assert(
+      fc.property(legacyReasons, overlongReasons, (legacy, overlong) => {
+        const fields = { process: A, crashes: 1, until: 0 };
+        const decode = Schema.decodeUnknownSync(NewDown);
+        for (const reason of ["step", "saved_letter", "interrupted"] as const) {
+          expect(decode({ ...fields, reason })).toEqual(NewDown.make({ ...fields, reason }));
+        }
+        for (const reason of [legacy, "restart", ...invalidReasons(overlong)]) {
+          expect(() => decode(reason === undefined ? fields : { ...fields, reason })).toThrow();
+        }
+      }),
+      { seed: SEED, numRuns: RUNS, examples: legacyReasonExamples.map((reason) => [reason, "x".repeat(258)]) },
+    );
+  });
+
+  it("both manual routes and each crash phase keep their own word through the brake and due", () => {
+    const msg = SupervisorMsg.cases;
+    fc.assert(
+      fc.property(fc.nat({ max: 100_000 }), fc.string({ minLength: 1, maxLength: 64 }), (at, build) => {
+        const initial = supervisor.init(null, { ...ctx(), at, build })[0];
+        const send = (s: Supervision, message: SupervisorMsg) => applyCell(supervisor, s, message)[0];
+        const exited = { process: A, at, program: PROGRAM };
+        const crash = (s: Supervision, restarts: ReadonlyArray<number>) =>
+          send(s, msg.exit_written.make({ ...exited, restarts }));
+        const fromCall = from();
+        for (const live of [true, false]) {
+          const asked = send(
+            initial,
+            msg.restart_requested.make({
+              id: "manual",
+              build,
+              live,
+              process: A,
+              program: PROGRAM,
+              from: fromCall,
+            }),
+          );
+          const ready = live ? crash(asked, []) : asked;
+          expect(ready.journal).toMatchObject({
+            _tag: "waiting_start",
+            request: { reason: "restart" },
+          });
+        }
+        for (const [phase, reason] of [
+          ["fresh", "step"],
+          ["saved", "saved_letter"],
+          ["interrupted", "interrupted"],
+        ] as const) {
+          const letter = "letter";
+          const exit = ExitReason.cases.crashed.make({ phase: reason, error: "TypeError" });
+          let state = initial;
+          if (phase === "interrupted") {
+            state = send(state, msg.interrupted.make({ process: A, letter, build, reason: exit, from: fromCall, at }));
+          } else {
+            state = send(state, msg.begin.make({ process: A, letter, build, phase, at }));
+            if (phase === "fresh") {
+              state = send(state, msg.admitted.make({ seq: 1, receipt: receiptFor(letter, A) }));
+            }
+            state = send(state, msg.threw.make({ seq: 1, error: "TypeError", reason: exit, from: fromCall }));
+          }
+          expect(crash(state, []).journal).toMatchObject({ _tag: "waiting_start", request: { reason } });
+          const down = crash(
+            state,
+            Array.from({ length: policy.intensity }, () => at),
+          );
+          const until = at + policy.periodMs + 1;
+          expect(down.journal).toMatchObject({ _tag: "writing_down", recovery: { reason, until } });
+          const waiting = send(down, msg.down_written.make({ process: A }));
+          const due = send(waiting, msg.due.make({ at: until, program: PROGRAM, from: fromCall }));
+          expect(due.journal).toMatchObject({ _tag: "waiting_start", request: { reason } });
+        }
+      }),
+      { seed: SEED, numRuns: RUNS },
+    );
+  });
+});
 
 describe("P34c slice 2: one saved recovery journal", () => {
   // p80, kept from P34: a refused policy never changes the caller's bytes; the default decodes.

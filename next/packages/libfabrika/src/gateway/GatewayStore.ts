@@ -11,15 +11,17 @@ import { BadRow, GatewayError, Storage } from "./GatewayError.ts";
  *
  * **Details**
  *
- * `atomic` runs one synchronous step in a transaction, creating the tables first. When the step
- * throws, it fails with that `GatewayError` as it is, or with reason `Storage` for any other
- * throw. `get` and `set` read and write a named state value through a schema. `get` answers null
- * when the name is absent and throws a `GatewayError` with reason `BadRow` when the saved text does
- * not decode, so call it inside `atomic`.
+ * `atomic` runs one synchronous step in a transaction. Until the first commit, it ensures the
+ * schema inside that same transaction. If the transaction throws, `atomic` keeps a `GatewayError`
+ * as it is, or wraps any other throw in `Storage`. `get` and `set` read and write a named state
+ * value through a schema. `get` answers null when the name is absent and throws a `GatewayError`
+ * with reason `BadRow` when the saved text does not decode, so call it inside `atomic`.
  *
  * @category constructors
  */
 export const gatewayStore = (sql: Sql) => {
+  let ready = false;
+
   const ensure = () => {
     sql.exec("CREATE TABLE IF NOT EXISTS gateway_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS gateway_starts (id TEXT PRIMARY KEY)");
@@ -36,12 +38,19 @@ export const gatewayStore = (sql: Sql) => {
 
   const atomic = Effect.fnUntraced(function* <A>(step: () => A) {
     return yield* Effect.try({
-      try: () =>
-        sql.transaction(() => {
-          ensure();
+      try: () => {
+        const answer = sql.transaction(() => {
+          if (!ready) {
+            ensure();
+          }
 
           return step();
-        }),
+        });
+        // Schema creation rolls back if the step or commit fails.
+        ready = true;
+
+        return answer;
+      },
       catch: (cause) => (Schema.is(GatewayError)(cause) ? cause : new GatewayError({ reason: new Storage({ cause }) })),
     });
   });

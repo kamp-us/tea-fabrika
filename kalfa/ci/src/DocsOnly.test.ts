@@ -7,7 +7,7 @@ import * as fc from "fast-check";
 import { TABLE } from "./DocsOnly.test-support.ts";
 import { docsOnly, kind } from "./DocsOnly.ts";
 
-const options = { seed: 119120, numRuns: runsFor({ fast: 50, full: 200 }) };
+const options = { numRuns: runsFor({ fast: 50, full: 200 }) };
 
 // Lowercase words only, so a generated name is never AGENTS.md or CLAUDE.md, which are capitalized.
 const word = fc.stringMatching(/^[a-z][a-z0-9]{0,6}$/);

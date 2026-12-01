@@ -711,6 +711,8 @@ export interface Handed {
 /** An honest adapter over a plain list: every answer is about what was asked. */
 export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>): Read.Reads => ({
   changeRequest: (id) => Effect.succeed(Option.fromNullishOr(held.find((each) => sameId(each.id, id)))),
+  reviews: () => Effect.die("review read not set up"),
+  checks: () => Effect.die("check read not set up"),
   changeRequests: (repository, filter) => Effect.succeed(modelList(held, repository, filter)),
 });
 
@@ -722,7 +724,7 @@ export const lying = (held: ReadonlyArray<ChangeRequest.ChangeRequest>, lie: Par
 
 /** An adapter that answers a list of the given items whatever it was asked, and keeps what `most` it was handed. */
 export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, handed: Handed): Read.Reads => ({
-  changeRequest: () => Effect.succeed(Option.none()),
+  ...truthfulReads([]),
   changeRequests: (_repository, _filter, limit) =>
     Effect.sync(() => {
       handed.most.push(limit);

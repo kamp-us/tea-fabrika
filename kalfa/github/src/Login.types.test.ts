@@ -1,4 +1,4 @@
-// T20 and T21, the types of the App and installation logins (ticket 2661). They are checked by the compiler (`tsc`, and the root
+// T29 and T30, the types of the App and installation logins (ticket 2661). They are checked by the compiler (`tsc`, and the root
 // `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake the plan names, and it must stay a compile error.
 // The helpers hold the laws' lines, and each `it` only names them.
 import { expectTypeOf, it } from "@effect/vitest";
@@ -8,7 +8,7 @@ import * as GitHub from "./GitHub.ts";
 
 const key = Redacted.make("k");
 
-// T20. Plant: widen `Check.Settings.auth` to `string`, and the `"nobody"` line compiles; let `CallOptions` give `token` to app
+// T29. Plant: widen `Check.Settings.auth` to `string`, and the `"nobody"` line compiles; let `CallOptions` give `token` to app
 // routes, and the per-call token line compiles; type `permissions` as a record of texts, and both permission lines compile.
 const appRoutes = () => {
   const findInstallation = GitHub.route("GET /repos/{owner}/{repo}/installation", {
@@ -57,7 +57,7 @@ const appRoutes = () => {
   expectTypeOf([nobody, capital, sent, withToken, narrowed, unknownPermission, readWorkflows]).toBeArray();
 };
 
-// T21. Plant: leave `workflows` out of `Permissions`, and the first line fails; give it `"read"`, and it fails too.
+// T30. Plant: leave `workflows` out of `Permissions`, and the first line fails; give it `"read"`, and it fails too.
 const permissionTypes = () => {
   expectTypeOf<typeof GitHub.Login.Permissions.Type>().toEqualTypeOf<
     Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>
@@ -67,12 +67,12 @@ const permissionTypes = () => {
   >();
 };
 
-it("T20 type: a route may say auth: app and no other text, an app route takes no per-call token, and an installation takes only GitHub's permissions at GitHub's levels", () => {
+it("T29 type: a route may say auth: app and no other text, an app route takes no per-call token, and an installation takes only GitHub's permissions at GitHub's levels", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(appRoutes).toBeFunction();
 });
 
-it("T21 type: Permissions matches the pinned description plus Repository Variables read and write", () => {
+it("T30 type: Permissions matches the pinned description plus Repository Variables read and write", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(permissionTypes).toBeFunction();
 });

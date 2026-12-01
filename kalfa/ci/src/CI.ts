@@ -140,8 +140,8 @@ const since = (running: ReadonlyArray<Seat>): Option.Option<DateTime.Utc> =>
     DateTime.startOf(DateTime.makeUnsafe(millis), "second"),
   );
 
-/** The wait between passes after a failure: exponential from 1 second, at most 30 seconds, jittered, for ever. */
-const catchUpRetry = Schedule.min([Schedule.exponential("1 second", 2), Schedule.spaced("30 seconds")]).pipe(
+/** The wait after a failed pass or recovery attempt: exponential from 1 second, capped and jittered. */
+const retrySchedule = Schedule.min([Schedule.exponential("1 second", 2), Schedule.spaced("30 seconds")]).pipe(
   Schedule.jittered,
 );
 
@@ -187,6 +187,7 @@ export const layer = (
     Effect.gen(function* () {
       const ledger = yield* RemoteLedger;
       const host = yield* BuildHost;
+      const scope = yield* Effect.scope;
       const stream = `ci/${repository}`;
 
       const apply = (folded: Folded, fact: Fact, at: number): Result.Result<Folded, unknown> =>
@@ -280,6 +281,22 @@ export const layer = (
 
       const unavailableHost = (error: HostError) => new CiUnavailable({ reason: error });
 
+      const recoverStart = (work: Start) =>
+        Effect.gen(function* () {
+          const folded = yield* fold;
+          const build = folded.slots.build(work.build);
+
+          if (Option.exists(build, (each) => Predicate.isTagged(each, "Running"))) {
+            yield* start(work);
+          }
+        }).pipe(Effect.retry(retrySchedule), Effect.delay("1 second"));
+
+      const startSeated = (work: Start) =>
+        start(work).pipe(
+          Effect.tapError(() => recoverStart(work).pipe(Effect.forkIn(scope))),
+          Effect.mapError(unavailableHost),
+        );
+
       // Seating rounds: read, fold, seat one, start it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row.
       const rounds: Effect.Effect<void, CiRefused | CiUnavailable> = Effect.gen(function* () {
         let conflicts = 0;
@@ -314,7 +331,7 @@ export const layer = (
           const applied = Result.getOrThrow(folded.slots.apply(next.value));
 
           for (const work of applied.work) {
-            yield* start(work).pipe(Effect.mapError(unavailableHost));
+            yield* startSeated(work);
           }
         }
       });
@@ -529,7 +546,7 @@ export const layer = (
             Effect.logWarning("ci: the catch-up or the host's changes failed; trying again", error),
           ),
         ),
-        Effect.retry(catchUpRetry),
+        Effect.retry(retrySchedule),
         Effect.forkScoped,
       );
       yield* Deferred.await(ready);

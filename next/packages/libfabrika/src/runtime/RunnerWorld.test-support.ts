@@ -15,12 +15,13 @@ import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
 import { InputId } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { Owner, Recipient, Start } from "../processes/Process.ts";
+import type { Accounting } from "../processes/Quotas.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import type { Sql } from "../Sql.ts";
 import { Archive } from "../telemetry/Archive.ts";
 import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import { Alarm, CheckedWriter, type Incoming, type Loaded, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { workerExecution } from "./Execution.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { Step, stepper } from "./Program.ts";
@@ -160,24 +161,23 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     SpanSink.layer(sql, { object: PID }),
   );
 
+  const loaded: Loaded = {
+    stepper: pure,
+    execution,
+    declaration: {
+      name: "counter",
+      v: 1,
+      inputs: { save: { write: true, personOnly: false } },
+      writes: {},
+      cmds: [],
+    },
+    handler: () => Option.none(),
+  };
+
   const dependencies = Layer.mergeAll(
     Mailbox.layer,
     ProcessStore.layer(sql, { process: PID }),
-    Layer.succeed(ProgramLoader, {
-      load: () =>
-        Effect.succeed({
-          stepper: pure,
-          execution,
-          declaration: {
-            name: "counter",
-            v: 1,
-            inputs: { save: { write: true, personOnly: false } },
-            writes: {},
-            cmds: [],
-          },
-          handler: () => Option.none(),
-        }),
-    }),
+    Layer.succeed(ProgramLoader, { load: () => Effect.succeed(loaded) }),
     Layer.succeed(Alarm, { set: () => Effect.void }),
     Layer.succeed(WatcherManager, { publish: () => Effect.void }),
     Layer.succeed(Recording, { flush: Effect.void }),
@@ -255,17 +255,30 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     return { id: d.id, rev: appended.rev, pos: appended.pos };
   });
 
+  /** Builds a fresh runner over the same rows, without seeding or opening it. */
+  const cold = Effect.fnUntraced(function* (measured?: {
+    readonly accounting: Accounting;
+    readonly loadHash: (requestedBuild: string | undefined) => string;
+  }) {
+    const initial = { id: PID, name: NAME, program: "counter", build: BUILD, owner: OWNER };
+    const layer =
+      measured === undefined
+        ? ProgramRunner.layer(initial, { recovery, chunk: mailChunk.default })
+        : ProgramRunner.withLoader(
+            initial,
+            { load: (_name, build) => Effect.sync(() => ({ ...loaded, hash: measured.loadHash(build) })) },
+            { recovery: { ...recovery, accounting: measured.accounting }, chunk: mailChunk.default },
+          );
+    const built = yield* Layer.build(layer.pipe(Layer.provide(Layer.succeedContext(context))));
+
+    return Context.get(built, ProgramRunner);
+  });
+
   /** Saves the placings as accepted, then opens a runner, which folds every saved letter. */
   const open = Effect.fnUntraced(function* (placed: ReadonlyArray<{ id: string; rev: number; pos: number }>) {
     yield* store.save({ saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] }, placed);
 
-    const built = yield* Layer.build(
-      ProgramRunner.layer(
-        { id: PID, name: NAME, program: "counter", build: BUILD, owner: OWNER },
-        { recovery, chunk: mailChunk.default },
-      ).pipe(Layer.provide(Layer.succeedContext(context))),
-    );
-    const runner = Context.get(built, ProgramRunner);
+    const runner = yield* cold();
     yield* runner.open("watcher");
 
     return runner;
@@ -299,9 +312,8 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
   /** The ids of every letter in the inbox, in order. */
   const inbox = Stream.runCollect(mailbox.receive(NAME, 0)).pipe(Effect.map(Arr.map((letter) => letter.id)));
 
-  const savedJournal = recoveryStore(sql, { ...recovery, schema: Supervision }).load.pipe(
-    Effect.map((saved) => saved?.journal._tag),
-  );
+  const savedRecovery = recoveryStore(sql, { ...recovery, schema: Supervision }).load;
+  const savedJournal = savedRecovery.pipe(Effect.map((saved) => saved?.journal._tag));
 
-  return { seed, open, reads, earlier, inbox, state, savedJournal };
+  return { seed, open, cold, reads, earlier, inbox, state, savedJournal, savedRecovery };
 });

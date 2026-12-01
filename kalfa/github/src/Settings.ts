@@ -47,7 +47,7 @@ const PATTERN = new RegExp(
  *
  * @category models
  */
-export const ApiUrl = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}` }))
+export const ApiUrl = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}.` }))
   .annotate({
     title: "an https address",
     description:
