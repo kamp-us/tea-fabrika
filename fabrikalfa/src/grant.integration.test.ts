@@ -5,6 +5,7 @@
 // laptop. One draw per run, a fixed seed and no shrinking: each draw is a workerd start.
 import { NodeServices } from "@effect/platform-node";
 import { expect, layer } from "@effect/vitest";
+import { Entry } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
@@ -29,6 +30,7 @@ import {
   WORKER_PULL,
 } from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
+import { RecordJson } from "./Record.ts";
 import * as Settings from "./Settings.ts";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
@@ -56,6 +58,7 @@ const settingsOf = (token: string) =>
   });
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const boardToken = (token: string) => `board-${token}`;
 
 class Deployed extends Context.Service<
   Deployed,
@@ -104,6 +107,7 @@ const deployed = Layer.effect(
       DO_NOT_TRACK: "1",
       [KEY_VARIABLE]: pair.pkcs8,
       [HASH_VARIABLE]: Law.sha256(token),
+      FABRIKALFA_LAW_BOARD_HASH: Law.sha256(boardToken(token)),
     });
 
     const snapshot = yield* Settings.snapshot.pipe(
@@ -151,17 +155,18 @@ const deployed = Layer.effect(
   }).pipe(Effect.provide([NodeServices.layer])),
 );
 
-/** One request to the Worker: its status and its body as text. */
-const call = (method: "GET" | "POST", path: string, body?: unknown) =>
+const call = (method: "GET" | "POST", path: string, body?: unknown, as: "asker" | "board" | "anonymous" = "asker") =>
   Effect.gen(function* () {
     const { url, token } = yield* Deployed;
     const request = HttpClientRequest.make(method)(`${url}${path}`).pipe(
-      HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+      as === "anonymous"
+        ? (self) => self
+        : HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? boardToken(token) : token}`),
       body === undefined ? (self) => self : HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
     );
     const response = yield* HttpClient.execute(request);
 
-    return { status: response.status, body: yield* response.text };
+    return { status: response.status, headers: response.headers, body: yield* response.text };
   }).pipe(Effect.orDie);
 
 const Seen = Schema.Array(
@@ -173,7 +178,15 @@ const Seen = Schema.Array(
   }),
 );
 
-const Entries = Schema.Array(Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Unknown }));
+const Entries = Schema.Array(Entry);
+const decodeEntries = Schema.decodeUnknownSync(Schema.fromJsonString(Entries));
+const recordTime = Schema.decodeUnknownSync(Schema.Struct({ at: Schema.String }));
+const replyJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(Schema.Json) })),
+);
+const decodeRecords = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(RecordJson) })),
+);
 
 const seenDetails = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
   Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Seen))(body)),
@@ -182,9 +195,7 @@ const seenNow = Effect.map(seenDetails, (entries) =>
   entries.map(({ route, token }) => (token === undefined ? { route } : { route, token })),
 );
 
-const ledgerNow = Effect.flatMap(call("GET", "/ledger"), ({ body }) =>
-  Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Entries))(body)),
-);
+const ledgerNow = Effect.map(call("GET", "/ledger"), ({ body }) => decodeEntries(body));
 
 const kinds = (entries: typeof Entries.Type) =>
   entries
@@ -440,6 +451,141 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
           body: JSON.stringify({ sha: next, force: false }),
         });
         expect(written.body).not.toContain(INSTALLATION_TOKEN);
+      }),
+    );
+
+    it.effect("B6 scenario: workerd returns the full ordered board feed without allowing writes", () =>
+      Effect.gen(function* () {
+        const input = { repository: `${REPOSITORY}-other`, actions: ["open"] };
+        const seenBeforeRefusal = yield* seenDetails;
+        const ledgerBeforeRefusal = (yield* ledgerNow).toSorted((a, b) => a.position - b.position);
+        const refused = yield* call("POST", "/grants", input);
+        expect(refused.status).toBe(403);
+        const refusal = decodeRecords(refused.body);
+        expect(refusal.records).toMatchObject([
+          { _tag: "Decided", asker: "law", result: "refused" },
+          { _tag: "Decided", asker: "law", result: "refused" },
+        ]);
+        expect(yield* seenDetails).toEqual(seenBeforeRefusal);
+        const ledgerAfterRefusal = (yield* ledgerNow).toSorted((a, b) => a.position - b.position);
+        expect(ledgerAfterRefusal.slice(0, ledgerBeforeRefusal.length)).toEqual(ledgerBeforeRefusal);
+        const refusedEntries = ledgerAfterRefusal
+          .slice(ledgerBeforeRefusal.length)
+          .map(({ stream, type, body }) => ({ stream, type, body }));
+        expect(refusedEntries).toEqual(
+          replyJson(refused.body).records.map((body) => ({ stream: "fabrikalfa/records", type: "Decided", body })),
+        );
+        const comment = yield* call("POST", "/grants", {
+          _tag: "CommentOnIssue",
+          on: { repository: REPOSITORY, number: 2411 },
+          text: "Comment for the board Feed",
+        });
+        expect(comment.status).toBe(200);
+        const posted = decodeRecords(comment.body);
+        expect(posted.records.map(({ _tag }) => _tag)).toEqual(["Decided", "Decided", "Granted", "CommentWritten"]);
+        expect(posted.records.at(-1)).toMatchObject({
+          _tag: "CommentWritten",
+          result: { _tag: "Posted", link: `https://github.com/${REPOSITORY}/issues/2411#issuecomment-77` },
+        });
+
+        const variable = yield* call("POST", "/grants", {
+          _tag: "SetRepositoryVariable",
+          repository: REPOSITORY,
+          name: "CI_CONFIG",
+          value: '{ "fast_times_retention_days": 46 }',
+        });
+        expect(variable.status).toBe(200);
+        expect(decodeRecords(variable.body).records.slice(-2)).toMatchObject([
+          { _tag: "VariableWriteStarted" },
+          { _tag: "VariableWriteFinished", result: "written" },
+        ]);
+
+        const before = JSON.parse((yield* call("GET", "/ledger")).body);
+        const entries = Schema.decodeUnknownSync(Entries)(before);
+        const shared = entries.filter((entry) => entry.stream === "fabrikalfa/records");
+        const variables = entries.filter((entry) => entry.stream === "fabrikalfa/repository-variables/CI_CONFIG");
+        const variableReply = replyJson(variable.body).records;
+        const sharedBodies = shared.map(({ body }) => body);
+        for (const record of variableReply.slice(0, -2)) {
+          expect(sharedBodies).toContainEqual(record);
+        }
+        const variableBodies = variables.map(({ body }) => body);
+        for (const record of variableReply.slice(-2)) {
+          expect(variableBodies).toContainEqual(record);
+        }
+        expect(entries.some(({ stream }) => stream.startsWith("secrets/uses/"))).toBe(true);
+        const records = [...shared, ...variables]
+          .map(({ body, position }) => ({ body, position, at: Date.parse(recordTime(body).at) }))
+          .toSorted((a, b) => b.at - a.at || b.position - a.position)
+          .map(({ body }) => body);
+        const seen = yield* seenDetails;
+
+        const response = yield* call("GET", "/records", undefined, "board");
+        expect(response.status).toBe(200);
+        expect(response.headers["content-type"]).toContain("application/json");
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(JSON.parse(response.body)).toEqual({ records });
+        const feed = decodeRecords(response.body).records;
+        const decodeRecord = Schema.decodeUnknownSync(RecordJson);
+        const saved = sharedBodies.map((body) => decodeRecord(body));
+        const savedAskInFeed = (ask: (typeof RecordJson.Type)["ask"]) => {
+          const kept = saved.filter((record) => record.ask === ask);
+          const read = feed.filter((record) => record.ask === ask);
+          expect(read).toHaveLength(kept.length);
+          expect(read).toEqual(expect.arrayContaining(kept));
+          expect(kept.map(({ asker }) => asker)).toEqual(kept.map(() => "law"));
+          return kept;
+        };
+        for (const { records: reply } of [refusal, posted]) {
+          const asks = new Set(reply.map(({ ask }) => ask));
+          expect(asks.size).toBe(1);
+          for (const ask of asks) {
+            expect(savedAskInFeed(ask)).toEqual(reply);
+          }
+        }
+
+        const { repository, source, target, number } = WORKER_PULL;
+        const { branch, parent, next } = workerdCommit;
+        const opens = feed.filter((record) => record._tag === "ChangeRequestOpenAttempt");
+        const closes = feed.filter((record) => record._tag === "ChangeRequestCloseAttempt");
+        const commits = feed.filter((record) => record._tag === "CommitWritten");
+        const on = { repository, number };
+        expect(opens).toMatchObject(
+          [0, 1].map(() => ({
+            for: { repository, source, target },
+            result: { _tag: "FoundOrOpened", id: on, state: "Draft" },
+          })),
+        );
+        expect(closes).toMatchObject([{ for: on, result: { _tag: "Closed" } }]);
+        expect(commits).toMatchObject([
+          { for: { repository: REPOSITORY, branch, old: parent }, result: { _tag: "Committed", next } },
+        ]);
+        const writes = [...opens, ...closes, ...commits];
+        expect(new Set(writes.map(({ ask }) => ask)).size).toBe(4);
+        for (const write of writes) {
+          const kept = savedAskInFeed(write.ask);
+          const actions = write._tag === "CommitWritten" ? ["push"] : ["open", "close"];
+          expect(kept).toMatchObject([
+            ...[...actions, "fetch"].map((permission) => ({ _tag: "Decided", for: { permission }, result: "allowed" })),
+            { _tag: "Granted", for: { repository: REPOSITORY, actions } },
+            write,
+          ]);
+        }
+
+        for (const as of ["anonymous", "asker"] as const) {
+          const denied = yield* call("GET", "/records", undefined, as);
+          expect([denied.status, denied.body]).toEqual([401, ""]);
+          expect(denied.headers["www-authenticate"]).toBe("Bearer");
+          expect(denied.headers["cache-control"]).toBe("no-store");
+        }
+        const wrongMethod = yield* call("POST", "/records", input, "board");
+        expect([wrongMethod.status, wrongMethod.body]).toEqual([405, ""]);
+        expect(wrongMethod.headers.allow).toBe("GET");
+        expect(wrongMethod.headers["cache-control"]).toBe("no-store");
+        const boardAsk = yield* call("POST", "/grants", input, "board");
+        expect([boardAsk.status, boardAsk.body]).toEqual([401, ""]);
+        expect(JSON.parse((yield* call("GET", "/ledger")).body)).toEqual(before);
+        expect(yield* seenDetails).toEqual(seen);
       }),
     );
   },
