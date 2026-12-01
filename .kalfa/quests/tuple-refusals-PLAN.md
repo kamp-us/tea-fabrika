@@ -1,7 +1,8 @@
 # Plan: tuple refusals say how many items the list can hold
 
-Ticket: [#3044](https://github.com/kamp-us/tea-fabrika/issues/3044). Today's `@kalfa/config`, branch
-`umut/3044-tuple-refusals`. Plan only. The build changes two sentences and no accepted values.
+Ticket: [#3044](https://github.com/kamp-us/tea-fabrika/issues/3044). Today's `@kalfa/config`. The build changes two
+sentences and no accepted values. [Review of PR #3098](https://github.com/kamp-us/tea-fabrika/pull/3098#issuecomment-7310560766)
+at `a4ca2561` confirmed the production fix; the recheck changes only the plan and, in the renewed build, the laws.
 
 ```ts
 // Sketch: two synthetic declarations and the sentence each refused value adds.
@@ -13,8 +14,7 @@ Schema.TupleWithRest(Schema.Tuple([]), [Schema.String, Schema.Finite]); // [] â†
 
 Checked main at `e7fc8ee1126b016ecac1ea875a9282a7d949eccd`. [PR #3043](https://github.com/kamp-us/tea-fabrika/pull/3043)
 landed [the non-empty array plan](empty-nonempty-array-PLAN.md), including its RF10. The later
-[PR #3050](https://github.com/kamp-us/tea-fabrika/pull/3050) added RF11 for a filter's own message. No open PR for
-#3044 or PR for this branch was found.
+[PR #3050](https://github.com/kamp-us/tea-fabrika/pull/3050) added RF11 for a filter's own message.
 
 - In [`check.ts`](../../kalfa/config/src/internal/check.ts), `rule` follows the first `Composite` issue and unwraps
   the `Pointer`. For `[1, 2, 3]` and a two-item fixed tuple, the value's issue is
@@ -63,7 +63,7 @@ case "UnexpectedKey":
 ```
 
 - **Upper bound, 95%:** read `UnexpectedKey.ast` at the leaf, using the installed `SchemaAST.isArrays` guard. It is
-  the container that rejected the key, not an outer list containing a table. Count every fixed position, optional or
+  the container that rejected the key, not an enclosing list containing a table or another list. Count every fixed position, optional or
   not, because every position may be filled. No rest guard is needed: Effect produces this array issue only for
   no-rest tuples. Do not use an input length, pointer index, or the production helper to compute the test answer.
 - **Lower bound, 99%:** keep the RF10 composite and direct `MissingKey` guard. Add the trailing required count,
@@ -96,10 +96,14 @@ repo file `.demo/demo.toml` has `[sample]` on line 1 and `items = [1, 2, 3]` on 
 
 ## Laws
 
-Use [`Cli.refusals.test.ts`](../../kalfa/config/src/Cli.refusals.test.ts) and its existing `it.effect.prop`, `check`
-run counts, `Reach` and `startOn` over memory files. Run each listed class once per draw, not a cross product.
-For every rejected class, `refusal` proves one `SettingsError` and no defect. Assert `reason === "invalid"`,
-`place === filePlace("repo", repoName(draw), keyLine(draw))` by value, and the full message exactly:
+Put RF12 and RF13 in `kalfa/config/src/SettingGroup.tuple-refusals.test.ts`. These laws only start a setting group,
+so [ADR 0098](../decisions/0098-each-package-owns-its-own-parts.md) places them with `SettingGroup`, not the CLI.
+Reuse `startOn(group, app, { repo: text })`, `Reach` and `filePlace` from `SettingGroup.edit.test-support.ts`: that
+runner uses `SettingGroup.layer` and `MemoryFiles` and returns the start's `Exit`. Both files are in the
+`kalfa-config` layer; do not import `Cli.refusals.test-support.ts` from the higher `kalfa-config-cli` layer.
+Use `it.effect.prop` and the existing refusal suite's run counts. Run each listed class once per draw, not a cross
+product. For every rejected class, assert the `Exit` has one typed `SettingsError` failure and no defect. Assert
+reason `invalid`, the typed place equal to `filePlace("repo", repoName, keyLine)`, and the full message exactly:
 
 ```text
 <repoName>, line <keyLine>: <settingName> is not a valid value. <sentence>
@@ -112,18 +116,25 @@ law: memory TOML runs through the same parser and formatter. These are runtime b
 
 | Law | Kind and inputs | Holds | Plant in `internal/check.ts` |
 | --- | --- | --- | --- |
-| RF12, a tuple with extra items gives its upper bound | Test, (x0) to (x4) | The three overflows say `Expected a value with a length of at most N.` with their declared upper bound; (x3) and (x4) keep their own sentences. The full optional tuple still starts. | (x1) leave `UnexpectedKey` at the table sentence (main) or say `input length - 1`; (x0), (x2) hard-code a maximum; (x0) treat zero as no bound; (x2) use `needed` instead of the fixed position count; (x3) apply the list limit to any `UnexpectedKey` reached under an array; (x4) replace first-issue traversal with a length diagnosis on every fixed-tuple composite. |
+| RF12, a tuple with extra items gives its upper bound | Test, (x0) to (x5) | The four overflows say `Expected a value with a length of at most N.` with the failing tuple's declared upper bound, including the inner tuple in (x5); (x3) and (x4) keep their own sentences. The full optional tuple still starts. | (x1) leave `UnexpectedKey` at the table sentence (main) or say `input length - 1`; (x0), (x2) hard-code a maximum; (x0) treat zero as no bound; (x2) use `needed` instead of the fixed position count; (x3) apply the list limit to any `UnexpectedKey` reached under an array; (x4) replace first-issue traversal with a length diagnosis on every fixed-tuple composite; (x5) keep `SchemaAST.isArrays(issue.ast)` at the leaf but count positions on the first enclosing `Arrays` AST, whose `elements.length` is `0`. |
 | RF13, a tuple too short counts the required items after its rest | Test, (t1) and (t2) | The too-short values say `Expected a value with a length of at least N.` for required head plus required tail. A full head and tail still start both with and without repeated items. | (t1) leave out the tail (main gives `at least 0`), or count the repeatable slot as required; (t2) count only the tail or count only one trailing item, or infer the minimum from the first missing index plus one. |
 | RF1 (n), (i4); RF9 (u); RF10 (k) to (k4) | Existing tests, unchanged | Table missing and extra keys still use table words; non-empty arrays, tuples with a repeatable slot and no required trailing items, and fixed tuples with optional items keep the RF10 behavior. A missing key in a list item's table stays a table failure. | RF1/RF9: change the table fallback. RF10 (k), (k2): count the repeated slot. (k3): use an unclamped `rest.length - 1` or count optional positions in the minimum. (k4): treat every array-child fault as length. |
 
 RF2 already proves each source carries its issue into `wanted`. RF1, RF5, RF6 and RF11 keep their declared text,
-privacy and tracing checks. Do not duplicate the two new laws for other sources or change an old assertion.
+privacy and tracing checks. Leave every existing `Cli.refusals` law untouched; remove only the RF12/RF13 additions
+from the reviewed diff. Do not duplicate the new laws for other sources.
+
+The review's scratch plant kept the leaf guard but counted the outer array's fixed positions. The original RF12
+stayed green even though `[[1, 2, 3]]` against an array of two-item tuples said `at most 0`; the exact reviewed
+head said `at most 2`. The renewed build must show RF12 (x5) red under that plant and green again after restoration.
 
 ## Generators
 
-Use `RuleDraw` and the existing file helpers. Each test case declares a single synthetic setting with
-`Setting.make(settingName(draw), schema).pipe(Setting.withDescription("A setting."))`, no schema title, description,
-filter, or default. Use `fileText` for its one key, and provide the file and synthetic `HOME` through `startOn`.
+Keep schema draws and one-key TOML construction local to the new test. Draw a synthetic app and setting name,
+comment padding and the counts below. Each case declares one setting with
+`Setting.make(name, schema).pipe(Setting.withDescription("A setting."))`, no schema title, description, filter or
+default. Put the declared key after the drawn comments and table header; `keyLine` is padding plus two. Pass the
+repo text to `startOn`; the runner supplies the in-memory file and a synthetic `HOME`.
 The short arrays use homogeneous numeric items where an item must pass; the rest has a distinct string type.
 
 - **(x0)** Empty fixed tuple, one number. Bound `0`. The only possible issue is an extra item after zero positions.
@@ -136,6 +147,11 @@ The short arrays use homogeneous numeric items where an item must pass; the rest
   and the first fault is `UnexpectedKey(ast: Objects)` inside the item. Expect `Expected a table with no other keys.`
 - **(x4)** `Schema.Tuple([Schema.Finite])` with `["sample", 2]`. The first issue is `InvalidType` at the declared
   position, even though the tuple is also too long. Expect `Expected number.`
+- **(x5)** Draw an inner width `n` from 2 to 4. Use `Schema.Array(Schema.Tuple(...))` with `n` fixed
+  `Schema.Finite` positions in the inner tuple. Feed an outer list with one inner list of `n + 1` numbers, all
+  valid through the declared prefix. The first fault is the inner extra index, with the inner `Arrays` AST at the
+  leaf. Assert the exact sentence `Expected a value with a length of at most N.` with `N = n`, not `0` from
+  the outer array or `n + 1` from the input.
 - **(t1)** `Schema.TupleWithRest(Schema.Tuple([]), [Schema.String, Schema.Finite])` with `[]`. The repeatable slot
   takes zero items, the required final number is missing. Bound `1`.
 - **(t2)** Draw `head` from 1 to 3 and `tail` from 2 to 4. Use `head` fixed `Schema.Finite` items, then
@@ -151,8 +167,9 @@ separate `Reach` sets for RF12 and RF13 and mark a class only after its refusal 
 
 | File | Build change | Product lines expected |
 | --- | --- | --- |
-| `kalfa/config/src/internal/check.ts` | Include the required items after rest in `needed`; use an array-specific `UnexpectedKey` sentence. | About 8 changed lines |
-| `kalfa/config/src/Cli.refusals.test.ts` | Add RF12 and RF13 with local cases and plants, alongside RF10 and RF11. Reuse the existing runner and draw helpers. | 0 (about 90 to 120 test lines) |
+| `kalfa/config/src/internal/check.ts` | Keep the reviewed fix: count required items after rest in `needed` and use the failing array AST for the `UnexpectedKey` sentence. | About 8 changed lines versus main; 0 in the recheck |
+| `kalfa/config/src/SettingGroup.tuple-refusals.test.ts` | Add RF12 and RF13 with local draws and cases, including (x5), using the memory-backed SettingGroup runner. | 0 (about 150 test lines) |
+| `kalfa/config/src/Cli.refusals.test.ts` | Restore the file to its pre-ticket state by removing the reviewed RF12/RF13 additions; leave existing laws untouched. | 0 |
 
 No support file, product settings, docs, or lockfile changes in the build. No new domain word in Configuration's
 [glossary](../../kalfa/config/GLOSSARY.md).
@@ -162,10 +179,11 @@ No support file, product settings, docs, or lockfile changes in the build. No ne
 1. One slice, about one agent hour. Write the two laws first. Run the narrow file and see **both** new laws red on
    unchanged main: RF12 gets the table sentence on overflow; RF13 gets a minimum of `0` for (t1) and only `head`
    for (t2). Check the two baseline red branches independently so an earlier failing class cannot hide another.
-   Then fix the two branches, see all laws green, plant the wrong rules one at a time and restore the fix each time.
-   Run `nice -n 15 pnpm exec vitest run kalfa/config/src/Cli.refusals.test.ts`, then the `@kalfa/config` package
-   tests and typecheck and the repo's format and lint checks when building. The unchanged refusal file passed
-   all 10 baseline tests at plan time.
+   Then run the revised laws with the reviewed production fix unchanged. Plant the wrong rules one at a time,
+   including the first-enclosing-array count in RF12 (x5), and restore the fix each time. Run
+   `nice -n 15 pnpm exec vitest run kalfa/config/src/SettingGroup.tuple-refusals.test.ts kalfa/config/src/Cli.refusals.test.ts`,
+   then the `@kalfa/config` package tests and typecheck and the repo's format and whole lint checks in the renewed
+   build. The unchanged CLI refusal file passed all 10 baseline tests at plan time.
 
 ## Open questions
 
