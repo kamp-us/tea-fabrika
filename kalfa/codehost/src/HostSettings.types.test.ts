@@ -23,6 +23,9 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
   expectTypeOf<Pick<HostSettings.HostSettings, keyof Value>>().toEqualTypeOf<Value>();
   expectTypeOf<HostSettings.Field>().toEqualTypeOf<keyof Value>();
   expectTypeOf<HostSettings.Patch>().toEqualTypeOf<Patch>();
+  expectTypeOf<(typeof HostSettings.Patch)["Encoded"]>().toEqualTypeOf<{
+    readonly [Field in keyof Value]?: Field extends "defaultBranch" ? string : Value[Field];
+  }>();
   expectTypeOf(new HostSettings.HostSettings(value).differences({})).toEqualTypeOf<ReadonlyArray<keyof Value>>();
   expectTypeOf(MemoryHost.hostSettings).toEqualTypeOf<
     (

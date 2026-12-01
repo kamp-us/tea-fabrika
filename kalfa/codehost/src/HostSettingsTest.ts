@@ -81,19 +81,29 @@ export const hostSettingsSuite = <R>(
     );
 
     it.effect.prop(
-      "HS5 each settings read ends one span with only the exact repository path and no events",
+      "HS5 each settings read ends one span with only the exact repository path and no exit payload or events",
       draws,
       ({ drawn }) =>
         Effect.gen(function* () {
           const { repository, missing, current, failures, branchMarker, causeMarker } = hostSettingsWorld(drawn);
           yield* subject.set(repository, new HostSettings(current));
+          const exits: Array<{ readonly outcome: string; readonly payloadFree: boolean }> = [];
           const observe = (path: RepositoryPath, expected: string) =>
             Effect.gen(function* () {
               const { answer, spans } = yield* traced(Effect.exit(subject.read(path)));
               expect(said(answer)).toBe(expected);
               expect(spans.map((span) => span.name)).toEqual(["codehost.hostSettings"]);
               for (const span of spans) {
-                expect(span.status._tag).toBe("Ended");
+                const status = span.status;
+                expect(status._tag).toBe("Ended");
+                if (status._tag === "Ended") {
+                  exits.push({
+                    outcome: expected,
+                    payloadFree: Exit.isSuccess(status.exit)
+                      ? status.exit.value === undefined
+                      : status.exit.cause.reasons.length === 0,
+                  });
+                }
                 expect([...span.attributes]).toEqual([["kalfa.codehost.repository", path]]);
                 expect(span.events).toEqual([]);
                 for (const text of shown(span)) {
@@ -110,6 +120,7 @@ export const hostSettingsSuite = <R>(
             yield* observe(repository, failureWord(error));
             yield* observe(missing, failureWord(error));
           }
+          expect(exits.filter((exit) => !exit.payloadFree).map((exit) => exit.outcome)).toEqual([]);
           yield* done("HS5");
         }).pipe(Effect.provide(subject.host())),
       run,

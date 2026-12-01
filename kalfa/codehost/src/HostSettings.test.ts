@@ -31,6 +31,10 @@ it.effect.prop(
         expect({ ...decoded }).toEqual(value);
         expect(Object.keys(decoded).toSorted()).toEqual(fields.toSorted());
         expect(encode(decoded)).toEqual(value);
+        const inherited = { autoMerge: value.autoMerge };
+        Reflect.setPrototypeOf(inherited, { ...value, autoMerge: !value.autoMerge });
+        expect(readPatch(inherited), "only own keys decode").toStrictEqual({ autoMerge: value.autoMerge });
+        expect(writePatch(inherited), "only own keys encode").toStrictEqual({ autoMerge: value.autoMerge });
         expect(readPatch(raw)).toEqual(value);
         expect(writePatch(raw)).toEqual(value);
       }
@@ -102,6 +106,7 @@ it.effect.prop(
         const inherited = { squash: held.squash };
         Reflect.setPrototypeOf(inherited, { autoMerge: different.autoMerge });
         compare(inherited, []);
+        compare(Schema.decodeUnknownSync(Patch)(inherited), []);
       }
     }),
   run,
