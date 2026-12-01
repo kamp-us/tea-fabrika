@@ -68,6 +68,8 @@ run_case() {
   before[i]=$(outbox_count "$dir")
   initial_step[i]=$(cat "$dir/step")
   receipt[i]=$(receipt_status "$dir")
+  intent_record[i]=$(cat "$dir/intent")
+  outbox_record[i]=$(cat "$dir/outbox")
   "${toy[@]}" inspect "$dir" >> "$transcript"
   case "$lane" in
     unknown|toy-first)
@@ -88,7 +90,8 @@ run_case() {
   final_step[i]=$(cat "$dir/step")
   duplicates[i]=$((after[i] - before[i]))
   if [[ ${initial_step[i]} != pending || ${receipt[i]} != "$expected_receipt" ||
-        ${final_step[i]} != "$expected" || ${before[i]} != 1 || ${after[i]} != 1 ]] ||
+        ${final_step[i]} != "$expected" || ${before[i]} != 1 || ${after[i]} != 1 ||
+        ${intent_record[i]} != 'toy-001 send item=sample' || ${outbox_record[i]} != "$record" ]] ||
       ! printf '%s\n' "$record" | cmp -s - "$dir/outbox"; then
     printf 'Evidence check failed: %s\n' "$dir" >&2
     cat "$transcript" >&2
@@ -126,11 +129,20 @@ summary() {
 }
 
 json_report() {
-  local i sep=''
+  local i sep='' reason
   printf '{"schema_version":1,"scratch":"%s","cases":[' "$root"
   for i in "${!lanes[@]}"; do
     printf '%s{"id":"%s","receipt":"%s","step_before":"%s","step_after":"%s",' \
       "$sep" "${lanes[i]}" "${receipt[i]}" "${initial_step[i]}" "${final_step[i]}"
+    if [[ $1 == --agent ]]; then
+      case "${receipt[i]}" in
+        matched) reason=outbox_matches_intent ;;
+        unlinked) reason=outbox_has_no_run_id ;;
+      esac
+      # These strings are restricted to the checked toy records in run_case.
+      printf '"run_id":"%s","evidence":{"intent":"%s","outbox_record":"%s","reason":"%s"},' \
+        "${intent_record[i]%% *}" "${intent_record[i]}" "${outbox_record[i]}" "$reason"
+    fi
     printf '"recovery_order":%s,"observer":{"outbox_before":%s,"outbox_after":%s,"duplicate_sends":%s}}' \
       "${order[i]}" "${before[i]}" "${after[i]}" "${duplicates[i]}"
     sep=','
@@ -187,14 +199,14 @@ html_case() {
 demo() {
   local format=$1 source root i
   local -a lanes=(toy-first bash-first unknown)
-  local -a before after initial_step final_step receipt duplicates order
+  local -a before after initial_step final_step receipt duplicates order intent_record outbox_record
   source=$(cd -P -- "$(dirname -- "$0")" && pwd)
   root=$(mktemp -d /tmp/fabsh-handoff-toy.XXXXXXXX)
   for i in "${!lanes[@]}"; do
     run_case "${lanes[i]}" "$root/case-${lanes[i]}"
   done
   case "$format" in
-    --json) json_report ;;
+    --agent|--json) json_report "$format" ;;
     --html) html_report > "$root/index.html"; printf '%s\n' "$root/index.html" ;;
     *)
       summary
@@ -205,7 +217,7 @@ demo() {
           cat "$root/${lanes[i]}.log"
         done
       else
-        printf '\n%s\n' 'More: --details or --json'
+        printf '\n%s\n' 'More: --details or --agent'
       fi
       ;;
   esac
@@ -214,9 +226,9 @@ demo() {
 case "${1:-demo}" in
   demo)
     [[ $# -le 2 ]]
-    case "${2:-summary}" in
-      summary|--verbose|--details|--json|--html) demo "${2:-summary}" ;;
-      *) printf 'Use: toy.sh demo [--details | --verbose | --json | --html]\n' >&2; exit 64 ;;
+    case "${2:---human}" in
+      --human|summary|--agent|--verbose|--details|--json|--html) demo "${2:---human}" ;;
+      *) printf 'Use: toy.sh demo [--human | --agent | --details | --verbose | --json | --html]\n' >&2; exit 64 ;;
     esac
     ;;
   start)

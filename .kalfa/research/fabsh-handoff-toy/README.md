@@ -10,7 +10,31 @@ From the study checkout, run:
 
 No setup, services, or agents. The terminal follows the interrupted send through two receipt cases, then shows the measured duplicate count across all three runs. The evidence and next move are indented under each case. Color distinguishes the receipt cases on a TTY; the labels work without color. Set `NO_COLOR=1` for plain output. Each demo invocation runs fresh cases.
 
-Add `--details` (or `--verbose`) for the subprocess transcript, checked exit codes, and the path to the private, disposable `/tmp/fabsh-handoff-toy.*` folder. Use `--json` for versioned evidence facts from the same checks. The files are left in scratch so you can inspect and delete them afterward. Pass the folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` to inspect an existing case. The older `--html` export is still available.
+`demo --human` is the explicit form of the default. Add `--details` (or `--verbose`) for the subprocess transcript, checked exit codes, and the path to the private, disposable `/tmp/fabsh-handoff-toy.*` folder. Pass the folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` to inspect an existing case. Delete the scratch folder when done. The older `--html` export is still available.
+
+## Consume the evidence with `--agent`
+
+```sh
+/bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo --human
+/bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo --agent
+```
+
+`--agent` writes one JSON document (`schema_version: 1`), with no color even on a terminal. The case `id` is a stable fixture name. `run_id` comes from the persisted intent, and is reused across the three isolated cases. `scratch` distinguishes separate demo invocations. `step_before` and `evidence` describe what recovery can read: the intent, the recipient record, and whether the record matches the intent or lacks a run ID. `step_after` is the observed local result. An `unlinked` receipt means the send outcome is unknown, not that the send failed. The separate `observer` object is the demo's outbox audit, not proof that any line belongs to this send. `--json` retains the earlier version 1 shape without `run_id` and `evidence`.
+
+For example, with `jq` installed, find cases still pending without a matching receipt, and read why. This selector doesn't use observer counts:
+
+```sh
+/bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo --agent |
+  jq -ce 'select(.schema_version == 1) | .cases[] |
+    select(.step_after == "pending" and .receipt == "unlinked") |
+    {run_id, case_id: .id, why: .evidence.reason}'
+```
+
+```json
+{"run_id":"toy-001","case_id":"unknown","why":"outbox_has_no_run_id"}
+```
+
+This is a selector for the completed demo report, not the input to a future blind comparison. Keep the report and selector out of that comparison's inputs.
 
 ## What happened on this Mac
 
