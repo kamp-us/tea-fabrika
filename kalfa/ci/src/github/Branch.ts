@@ -15,9 +15,13 @@ import { BuildId } from "../Build.ts";
  *
  * @category models
  */
-export const BranchPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+(?:\/[A-Za-z0-9-]+)*$/u)).pipe(
-  Schema.brand("@kalfa/ci/github/BranchPrefix"),
-);
+export const BranchPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]+(?:\/[A-Za-z0-9-]+)*$/u))
+  .annotate({
+    title: "a branch prefix with one or more nonempty parts",
+    description:
+      "Separate parts with a single slash (/), as in kalfa-ci or build/check-2. Use only ASCII letters, digits and hyphens (-) in each part.",
+  })
+  .pipe(Schema.brand("@kalfa/ci/github/BranchPrefix"));
 
 export type BranchPrefix = typeof BranchPrefix.Type;
 
