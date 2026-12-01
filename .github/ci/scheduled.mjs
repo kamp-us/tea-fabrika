@@ -31,7 +31,7 @@
 // canceled, by the leg's run time, since GitHub ends that leg `cancelled` as it ends one its
 // matrix's fail-fast stopped (run 43723335863 opened no issue for two timed-out legs).
 import { lstatSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The one label automation's issues carry. */
@@ -676,9 +676,20 @@ const projection = (report) => {
 export const readReports = (folder, io = { kind: fileKind, readText: (path) => readFileSync(path, "utf8") }) => {
   if (folder === "") return [];
   const root = resolve(folder);
+  // lstat checks only its final component, so check the chain from the filesystem root.
+  const directories = [root];
+  for (let dir = root; dir !== dirname(dir);) {
+    dir = dirname(dir);
+    directories.push(dir);
+  }
+  try {
+    if (!directories.reverse().every((dir) => io.kind(dir) === "directory")) return [];
+  } catch {
+    return [];
+  }
   return [root, ...["integration", "test", "visual"].map((leg) => join(root, `results-${leg}`))].flatMap((dir) => {
     try {
-      if (io.kind(root) !== "directory" || (dir !== root && io.kind(dir) !== "directory")) return [];
+      if (dir !== root && io.kind(dir) !== "directory") return [];
       const path = join(dir, "vitest-results.json");
       if (io.kind(path) !== "file") return [];
       const report = projection(JSON.parse(io.readText(path)));
