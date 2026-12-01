@@ -303,7 +303,19 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         expect(entries.map((entry) => entry.type)).toEqual(["Decided", "Decided", "Granted", "CommentWritten"]);
         expect(JSON.parse(posted.body)).toEqual({ records: entries.map((entry) => entry.body) });
         const seen = (yield* seenDetails).slice(before);
-        expect(seen.slice(-3).map(({ route, token }) => [route, token])).toEqual([
+        const { pair } = yield* Deployed;
+        expect(seen.map(({ route }) => route)).toEqual([
+          ...Law.APP_ROUTES,
+          Law.USER_ROUTE,
+          ISSUE_ROUTE,
+          COMMENT_ROUTE,
+          Law.REVOKE_ROUTE,
+        ]);
+        for (const { route, token } of seen.filter(({ route }) => Law.APP_ROUTES.includes(route))) {
+          expect(Law.jwtProof(token, pair.publicPem), route).toEqual({ verified: true, issuer: String(APP_ID) });
+        }
+        expect(seen.slice(Law.APP_ROUTES.length).map(({ route, token }) => [route, token])).toEqual([
+          [Law.USER_ROUTE, INSTALLATION_TOKEN],
           [ISSUE_ROUTE, INSTALLATION_TOKEN],
           [COMMENT_ROUTE, INSTALLATION_TOKEN],
           [Law.REVOKE_ROUTE, INSTALLATION_TOKEN],

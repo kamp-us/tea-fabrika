@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { BadRow, type RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
+  APP_ID,
   APP_ROUTE,
+  APP_ROUTES,
   COMMENT_ROUTE,
   INSTALLATION_ROUTE,
   ISSUE_ROUTE,
@@ -24,6 +26,7 @@ const drawn = {
   place: Law.askerName,
   number: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
   word: Law.askerName,
+  key: Law.pick([0, 1]),
   bearer: Law.token,
   token: Law.token,
 };
@@ -33,6 +36,7 @@ const example = ({
   place,
   number,
   word,
+  key,
   bearer,
   token,
 }: {
@@ -40,6 +44,7 @@ const example = ({
   readonly place: string;
   readonly number: number;
   readonly word: string;
+  readonly key: number;
   readonly bearer: string;
   readonly token: string;
 }) => {
@@ -51,6 +56,7 @@ const example = ({
     number,
     text,
     asker,
+    pair: Law.keyAt(key),
     token: `ghs_law_${token}`,
     link: `https://github.com/${repository}/issues/${number}#issuecomment-${number + 1}`,
     input: { _tag: "CommentOnIssue", on: { repository, number }, text },
@@ -81,13 +87,13 @@ const world = (draw: Example, options: Setup = {}): World.World => ({
   file:
     (options.wider ? "[codehost.grant]\nwider = true\n\n" : "") +
     Law.tomlOf({
-      appId: 4242,
+      appId: APP_ID,
       askers: [draw.asker],
       rows: options.rows ?? [Law.holds(draw.asker.name, "comment", draw.repository), Law.FETCHER],
     }),
-  env: Law.envOf(Law.keyAt(0).pkcs8, [draw.asker]),
+  env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
   answers: [
-    ...Law.answers({ appId: 4242, repository: draw.repository, installationToken: draw.token, host: "good" }).filter(
+    ...Law.answers({ appId: APP_ID, repository: draw.repository, installationToken: draw.token, host: "good" }).filter(
       (answer) => answer.route !== TOKEN_ROUTE,
     ),
     {
@@ -157,11 +163,26 @@ const tags = (run: World.Run) => records(run).map((entry) => entry.type);
 const routes = (run: World.Run) => run.seen.map((entry) => entry.route);
 const kept = ["Decided", "Decided", "Granted", "CommentWritten"];
 const foot = (run: World.Run) => records(run).at(-1)?.body;
+const encodings = (mark: string) => [
+  mark,
+  JSON.stringify(mark).slice(1, -1),
+  encodeURIComponent(mark),
+  Buffer.from(mark).toString("base64"),
+  Buffer.from(mark).toString("base64url"),
+  Buffer.from(mark).toString("hex"),
+];
+
 const noMarks = (run: World.Run, draw: Example) => {
-  const replied = run.body + JSON.stringify(run.entries);
-  for (const mark of [JSON.stringify(draw.text).slice(1, -1), draw.token, draw.asker.token, privateMessage]) {
-    expect(replied).not.toContain(mark);
-  }
+  const jwt = run.seen.flatMap(({ route, token }) =>
+    APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
+  );
+  const pem = draw.pair.pkcs8;
+  const keyMarks = [
+    ...encodings(Law.pemBody(pem)).flatMap(Law.windows),
+    ...encodings(pem).slice(1).flatMap(Law.windows),
+  ];
+  const marks = [...keyMarks, ...[draw.text, draw.token, draw.asker.token, privateMessage, ...jwt].flatMap(encodings)];
+  expect(World.leaks(run, marks).length, "comment text, credentials or host diagnostics escaped").toBe(0);
 };
 
 it.effect.prop(
@@ -210,6 +231,14 @@ it.effect.prop(
           "post",
           "CommentWritten",
         ]);
+        expect(
+          run.seen
+            .filter(({ route }) => APP_ROUTES.includes(route))
+            .map(({ route, token }) => ({
+              route,
+              ...Law.jwtProof(token, draw.pair.publicPem),
+            })),
+        ).toEqual([...APP_ROUTES, ...APP_ROUTES].map((route) => ({ route, verified: true, issuer: String(APP_ID) })));
         const wires = run.seen.filter(({ route }) => [ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE].includes(route));
         const path = `/repos/${draw.repository}/issues/${draw.number}`;
         const sent = [
@@ -489,9 +518,16 @@ it.effect.prop(
           Effect.gen(function* () {
             const asking = yield* Effect.forkChild(World.requestIn(signed(draw)));
             yield* Effect.raceFirst(Deferred.await(stalled), Effect.asVoid(Fiber.await(asking)));
-            return yield* Fiber.interrupt(asking);
+            yield* Fiber.interrupt(asking);
+            return yield* Fiber.await(asking);
           }),
-        () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+        (exit) =>
+          Effect.succeed({
+            status: 0,
+            headers: [],
+            body: "",
+            failures: Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : [],
+          }),
       );
       expect(tags(stopped)).toEqual(kept);
       expect(foot(stopped)).toMatchObject({ result: { _tag: "Failed", why: { reason: "write_may_have_applied" } } });

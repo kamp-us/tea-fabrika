@@ -251,6 +251,19 @@ export const spanText = (span: Tracer.Span): string =>
     ),
   ].join("\n");
 
+/** Secret marks found in what the Worker exposed, excluding the stand-in's private wire log. */
+export const leaks = (run: Run, marks: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const shown = [
+    ...run.spans.map(spanText),
+    ...run.logs,
+    ...run.entries.map((entry) => JSON.stringify(entry)),
+    run.body,
+    JSON.stringify(run.headers),
+    ...run.failures,
+  ];
+  return marks.filter((mark) => shown.some((text) => text.includes(mark)));
+};
+
 /** Asks for a grant through the route as `asker`, with a JSON body of `wanted`. */
 export const ask = (
   world: World,
