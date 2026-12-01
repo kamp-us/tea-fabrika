@@ -13,7 +13,20 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import type { Array as Arr } from "effect";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Predicate, Ref, Schedule, Schema, Stream } from "effect";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Ref,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { type BuildId, JobName } from "../Build.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import { HostError } from "../Errors.ts";
@@ -279,21 +292,23 @@ export const layer = (options: {
 
         yield* Effect.annotateCurrentSpan({ "cicd.pipeline.run.id": build, "vcs.ref.head.name": name });
 
-        // Done when GitHub deleted it or it is gone already; any other answer keeps it for the next poll, and never fails the reader.
+        // Done when GitHub deleted it or it is gone already. A limit with timing stops this poll; other failures keep the branch for the next poll.
         return yield* GitHub.call(Routes.DeleteRef, { params: { ...repo, ref: `heads/${name}` } }).pipe(
           Effect.as(true),
           Effect.catch((error) =>
             isMissing(error)
               ? Effect.succeed(true)
-              : Effect.as(
-                  Effect.andThen(
-                    noted(error),
-                    Effect.logWarning(
-                      "ci.github: CI's branch could not be deleted, and is tried again at the next poll",
+              : Predicate.isTagged(error, "RateLimited") && error.wait !== undefined
+                ? Effect.andThen(noted(error), Effect.fail(error))
+                : Effect.as(
+                    Effect.andThen(
+                      noted(error),
+                      Effect.logWarning(
+                        "ci.github: CI's branch could not be deleted, and is tried again at the next poll",
+                      ),
                     ),
+                    false,
                   ),
-                  false,
-                ),
           ),
         );
       });
@@ -314,10 +329,19 @@ export const layer = (options: {
 
           const poll = Effect.fn("ci.github.list")(
             function* () {
+              const pending = deletes;
               const kept: Array<BuildId> = [];
 
-              for (const build of deletes) {
-                if (!(yield* deleted(build))) {
+              for (const [index, build] of pending.entries()) {
+                const result = yield* Effect.result(deleted(build));
+
+                if (Result.isFailure(result)) {
+                  deletes = [...kept, ...pending.slice(index)];
+
+                  return yield* Effect.fail(result.failure);
+                }
+
+                if (!result.success) {
                   kept.push(build);
                 }
               }

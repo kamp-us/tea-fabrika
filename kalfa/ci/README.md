@@ -160,7 +160,10 @@ build.
   `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
   canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as
   the note `has exceeded the maximum execution time of`. Otherwise it is a cancel, which CI keeps as canceled by a
-  person. CI's branch is deleted at the poll after its ending was reported.
+  person. CI's branch is deleted at the poll after its ending was reported. If the client gives up on a delete and
+  returns a rate limit with a `wait`, the reader sends no more requests in that poll. After the wait and usual poll
+  spacing, the next poll starts with the pending deletes. Ordinary delete failures keep the branch queued but still
+  allow reads.
 - **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
 - **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
   `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
