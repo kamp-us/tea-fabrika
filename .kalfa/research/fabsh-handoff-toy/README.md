@@ -10,6 +10,14 @@ From the study checkout, run:
 
 No setup, services, or agents. The default shows what the next process can learn and do, then the observer's duplicate counts. Add `--details` (or `--verbose`) to `demo` for the full subprocess transcript and checked exit codes, or `--json` for versioned evidence facts from the same checks. Each demo invocation runs fresh cases.
 
+For a browser view on this Mac, open a report built from a fresh run:
+
+```sh
+open "$(/bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo --html)"
+```
+
+The page is a local file, not a server. Open a case to read its actual transcript. With a keyboard, use Tab to select a case and Space to open it.
+
 The demo prints the path to a new private, disposable `/tmp/fabsh-handoff-toy.*` folder. It leaves the files there so you can look at them and delete that folder afterward. To inspect again, pass the printed folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` instead of running `demo`.
 
 ## What happened on this Mac

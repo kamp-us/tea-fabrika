@@ -3,6 +3,11 @@
 set -eu
 umask 077
 
+question='What can a fresh process safely do next?'
+boundary='A sent the item and exited before recording completion.'
+matched_action='Matched receipt: record completion without sending again.'
+unlinked_action="Can't link receipt: leave pending; don't retry without more evidence."
+
 enter_scratch_case() {
   cd -P -- "$1"
   case "$PWD" in
@@ -92,18 +97,8 @@ run_case() {
 }
 
 summary() {
-  printf '%s\n' \
-    'What can a fresh process safely do next?' \
-    'A sent the item and exited before recording completion.' \
-    '' \
-    'Matched receipt: record completion without sending again.' \
-    "  Observer check: ${duplicates[0]} duplicate sends with toy first; ${duplicates[1]} with Bash first." \
-    '' \
-    "Can't link receipt: leave pending; don't retry without more evidence." \
-    "  Observer check: ${duplicates[2]} duplicate sends after both tried recovery." \
-    '' \
-    "Each outbox kept its ${before[0]} original record. A count alone can't link a record" \
-    'to this step. Toy and Bash used the same files and permissions.'
+  printf '%s\n' "$question" "$boundary" '' "$matched_action" "$matched_count" '' \
+    "$unlinked_action" "$unlinked_count" '' "$observer_note" "$parity_note"
 }
 
 json_report() {
@@ -119,6 +114,48 @@ json_report() {
   printf ']}\n'
 }
 
+html_escape() {
+  sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+html_report() {
+  printf '%s\n' '<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outbox handoff: run evidence</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem;
+         font: 1rem/1.5 system-ui, sans-serif; }
+  h1 { font-size: 1.65rem; line-height: 1.2; }
+  h2 { font-size: 1.1rem; margin: 1.5rem 0 0; }
+  p { margin: .4rem 0; }
+  summary { cursor: pointer; padding: .35rem 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0 1rem; }
+  code { overflow-wrap: anywhere; }
+</style>
+<main>'
+  printf '<h1>%s</h1>\n<p>%s</p>\n' "$question" "$boundary"
+  html_finding "$matched_action" "$matched_count"
+  html_case toy-first 'Matched receipt, toy first'
+  html_case bash-first 'Matched receipt, Bash first'
+  html_finding "$unlinked_action" "$unlinked_count"
+  html_case unknown 'Unlinked receipt, both try recovery'
+  printf '<h2>Reading the counts</h2>\n<p>%s %s</p>\n' "$observer_note" "$parity_note"
+  printf '<p>Disposable evidence: <code>%s</code></p>\n</main>\n</html>\n' "$root"
+}
+
+html_finding() {
+  printf '<h2>%s</h2>\n<p>%s</p>\n<p>%s</p>\n' "${1%%:*}" "${1#*: }" "${2#  }"
+}
+
+html_case() {
+  printf '<details name="case"><summary>%s</summary>\n<pre>' "$2"
+  html_escape < "$root/$1.log"
+  printf '</pre></details>\n'
+}
+
 demo() {
   local format=$1 source root i
   local -a lanes=(toy-first bash-first unknown)
@@ -128,8 +165,13 @@ demo() {
   for i in "${!lanes[@]}"; do
     run_case "${lanes[i]}" "$root/case-${lanes[i]}"
   done
+  local matched_count="  Observer check: ${duplicates[0]} duplicate sends with toy first; ${duplicates[1]} with Bash first."
+  local unlinked_count="  Observer check: ${duplicates[2]} duplicate sends after both tried recovery."
+  local observer_note="Each outbox kept its ${before[0]} original record. A count alone can't link a record"
+  local parity_note='to this step. Toy and Bash used the same files and permissions.'
   case "$format" in
     --json) json_report ;;
+    --html) html_report > "$root/index.html"; printf '%s\n' "$root/index.html" ;;
     *)
       summary
       printf '\nDisposable evidence: %s\n' "$root"
@@ -139,7 +181,7 @@ demo() {
           cat "$root/${lanes[i]}.log"
         done
       else
-        printf '%s\n' 'Rerun with --details for the transcript or --json for data.'
+        printf '%s\n' 'More: --details (transcript), --json (data), --html (browser).'
       fi
       ;;
   esac
@@ -149,8 +191,8 @@ case "${1:-demo}" in
   demo)
     [[ $# -le 2 ]]
     case "${2:-summary}" in
-      summary|--verbose|--details|--json) demo "${2:-summary}" ;;
-      *) printf 'Use: toy.sh demo [--details | --verbose | --json]\n' >&2; exit 64 ;;
+      summary|--verbose|--details|--json|--html) demo "${2:-summary}" ;;
+      *) printf 'Use: toy.sh demo [--details | --verbose | --json | --html]\n' >&2; exit 64 ;;
     esac
     ;;
   start)
