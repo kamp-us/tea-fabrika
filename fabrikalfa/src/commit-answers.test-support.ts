@@ -32,15 +32,19 @@ interface Seed {
   readonly commits: ReadonlyArray<string>;
   readonly branches: ReadonlyArray<readonly [branch: string, commit: string]>;
   readonly made: string;
+  readonly files?: ReadonlyArray<string>;
+  readonly onReadCommit?: () => void;
 }
 
 // The stand-in keeps branch state so a stale lease can prove the branch stayed put.
-export const gitData = ({ commits, branches, made }: Seed) => {
+export const gitData = ({ commits, branches, made, files = [], onReadCommit }: Seed) => {
   const refs = new Map<string, string>(branches.map(([branch, sha]) => [`refs/heads/${branch}`, sha]));
+  const tree = files.map((path) => ({ path, mode: "100644", type: "blob", sha: "4".repeat(40) }));
   const answers: ReadonlyArray<GitHubTest.Answer> = [
     {
       route: routes.commit,
       reply: ({ params }) => {
+        onReadCommit?.();
         const sha = params["commit_sha"];
         return sha !== undefined && commits.includes(sha) ? json({ sha, tree: { sha: parentTree } }) : missing;
       },
@@ -48,7 +52,7 @@ export const gitData = ({ commits, branches, made }: Seed) => {
     {
       route: routes.tree,
       reply: ({ params }) =>
-        params["tree_sha"] === parentTree ? json({ sha: parentTree, truncated: false, tree: [] }) : missing,
+        params["tree_sha"] === parentTree ? json({ sha: parentTree, truncated: false, tree }) : missing,
     },
     { route: routes.blob, reply: () => json({ sha: blob }, 201) },
     { route: routes.writeTree, reply: () => json({ sha: newTree }, 201) },

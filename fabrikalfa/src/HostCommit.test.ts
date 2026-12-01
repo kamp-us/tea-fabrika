@@ -1,8 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { runsFor } from "@kalfa/quality/vitest";
-import { Arbitrary, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
+import { HttpClient } from "effect/http";
 import { gitData, routes } from "./commit-answers.test-support.ts";
 import { APP_ID, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
@@ -34,6 +35,7 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
   const held = `b${hex.slice(0, 39)}`;
   const made = `c${hex.slice(0, 39)}`;
   const path = `${word}-試し.txt`;
+  const removed = `${word}-old.txt`;
   const contents = Base64.encode(Uint8Array.from(bytes));
   const message = `  ${word} 試し\n`;
   const asker = { name, token: bearer, binding: Law.bindingOf(name) };
@@ -46,6 +48,7 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
     held,
     made,
     path,
+    removed,
     contents,
     message,
     asker,
@@ -55,7 +58,10 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
       _tag: "CommitOnBranch",
       repository,
       on: { _tag: "OnBranch", branch, parent },
-      changes: [[path, contents]],
+      changes: [
+        [path, contents],
+        [removed, "absent"],
+      ],
       message,
     },
   };
@@ -64,18 +70,23 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
 type Example = ReturnType<typeof example>;
 
 interface Setup {
-  readonly head?: string;
+  readonly head?: string | null;
   readonly rows?: ReadonlyArray<ReturnType<typeof Law.holds>>;
   readonly tokenFields?: object;
   readonly tokenStatus?: number;
   readonly wider?: boolean;
+  readonly events?: Array<string>;
 }
 
 const setupFor = (draw: Example, setup: Setup = {}) => {
   const host = gitData({
     commits: [draw.parent, draw.held],
-    branches: [[draw.branch, setup.head ?? draw.parent]],
+    branches: setup.head === null ? [] : [[draw.branch, setup.head ?? draw.parent]],
     made: draw.made,
+    files: [draw.removed],
+    onReadCommit: () => {
+      setup.events?.push("read commit");
+    },
   });
   const world: World.World = {
     file:
@@ -109,6 +120,18 @@ const setupFor = (draw: Example, setup: Setup = {}) => {
       ),
       ...host.answers,
     ],
+    mapLedger: (inner) =>
+      Effect.succeed({
+        ...inner,
+        append: (stream, id, entry, placement) =>
+          inner.append(stream, id, entry, placement).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                setup.events?.push(entry.type);
+              }),
+            ),
+          ),
+      }),
   };
   return { host, world };
 };
@@ -123,6 +146,7 @@ const saved = (run: World.Run) => run.entries.filter((entry) => entry.stream ===
 const recordTags = (run: World.Run) => saved(run).map((entry) => entry.type);
 const seenRoutes = (run: World.Run) => run.seen.map((entry) => entry.route);
 const wrote = ["Decided", "Decided", "Granted", "CommitWritten"];
+const readAsk = Schema.decodeUnknownSync(Schema.Struct({ ask: Schema.String }));
 
 it.effect.prop(
   "H1: the signed host commit uses only push and keeps the result after moving its branch",
@@ -131,12 +155,15 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       for (const tokenPermissions of [{ contents: "write" }, { contents: "write", metadata: "read" }]) {
-        const { host, world } = setupFor(draw, { tokenFields: { permissions: tokenPermissions } });
+        const events: Array<string> = [];
+        const { host, world } = setupFor(draw, { tokenFields: { permissions: tokenPermissions }, events });
         const run = yield* World.send(world, request(draw));
         expect(run.status).toBe(200);
         expect(host.at(draw.branch)).toBe(draw.made);
         expect(recordTags(run)).toEqual(wrote);
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
+        expect(new Set(saved(run).map(({ body }) => readAsk(body).ask)).size).toBe(1);
+        expect(events.slice(-3)).toEqual(["Granted", "read commit", "CommitWritten"]);
         expect(saved(run).at(-1)?.body).toMatchObject({
           asker: draw.asker.name,
           for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
@@ -153,18 +180,34 @@ it.effect.prop(
           token: draw.token,
           body: JSON.stringify({ content: draw.contents, encoding: "base64" }),
         });
-        expect(JSON.parse(step(routes.writeCommit)?.body ?? "{}")).toMatchObject({
+        expect(JSON.parse(step(routes.writeTree)?.body ?? "{}")).toMatchObject({
+          tree: [{ path: draw.path, mode: "100644", type: "blob", sha: "2".repeat(40) }],
+        });
+        const posted = JSON.parse(step(routes.writeCommit)?.body ?? "{}");
+        expect(posted).toMatchObject({
           message: draw.message,
           parents: [draw.parent],
         });
-        expect(JSON.parse(step(routes.writeCommit)?.body ?? "{}")).not.toHaveProperty("author");
-        expect(JSON.parse(step(routes.writeCommit)?.body ?? "{}")).not.toHaveProperty("committer");
+        expect(posted).not.toHaveProperty("author");
+        expect(posted).not.toHaveProperty("committer");
         expect(step(routes.move)).toMatchObject({
           token: draw.token,
           path: `/repos/${draw.repository}/git/refs/${encodeURIComponent(`heads/${draw.branch}`)}`,
           body: JSON.stringify({ sha: draw.made, force: false }),
         });
         expect(seenRoutes(run).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+        for (const route of [
+          routes.commit,
+          routes.tree,
+          routes.blob,
+          routes.writeTree,
+          routes.writeCommit,
+          routes.ref,
+          routes.move,
+          REVOKE_ROUTE,
+        ]) {
+          expect(step(route)?.token, route).toBe(draw.token);
+        }
         expect(World.leaks(run, [draw.message, draw.token, draw.asker.token])).toEqual([]);
       }
     }),
@@ -189,10 +232,14 @@ it.effect.prop(
         [400, request(draw, { ...draw.input, repository: "not-a-repo" })],
         [400, request(draw, { ...draw.input, actions: ["push"] })],
         [400, request(draw, { ...draw.input, asker: "owner" })],
+        [400, request(draw, { ...draw.input, author: "owner" })],
+        [400, request(draw, { ...draw.input, committer: "owner" })],
+        [400, request(draw, { ...draw.input, date: "2026-11-30T00:00:00Z" })],
         [400, request(draw, { ...draw.input, repository: draw.otherRepository })],
         [400, request(draw, { ...draw.input, repository: draw.repository.toUpperCase() })],
         [400, request(draw, { ...draw.input, changes: [["../other", draw.contents]] })],
         [400, request(draw, { ...draw.input, changes: [[draw.path, "%%%"]] })],
+        [400, request(draw, { ...draw.input, message: "" })],
         [400, request(draw, { ...draw.input, message: "a\0b" })],
         [400, request(draw, on({ branch: "main" }))],
         [400, request(draw, on({ branch: `someone/${draw.path}` }))],
@@ -207,6 +254,7 @@ it.effect.prop(
       for (const [status, input] of checks) {
         const run = yield* World.send(world, input);
         expect(run.status).toBe(status);
+        if (status === 405) expect(new Map(run.headers).get("allow")).toBe("POST");
         expect(run.entries).toEqual([]);
         expect(run.seen).toEqual([]);
       }
@@ -221,6 +269,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       const cases = [
+        [Law.FETCHER],
         [Law.holds(draw.asker.name, "read", draw.repository), Law.FETCHER],
         [Law.holds(draw.asker.name, "push", draw.otherRepository), Law.FETCHER],
         [Law.holds(draw.asker.name, "push", draw.repository.toUpperCase()), Law.FETCHER],
@@ -239,15 +288,30 @@ it.effect.prop(
           object: `repository:${draw.repository}`,
         };
         expect(saved(run).map((entry) => entry.body)).toEqual(
-          index === 3
+          index === 4
             ? [
                 expect.objectContaining({ for: permission, result: "allowed" }),
                 expect.objectContaining({ for: expect.objectContaining({ permission: "fetch" }), result: "refused" }),
               ]
             : [expect.objectContaining({ for: permission, result: "refused" })],
         );
-        expect(recordTags(run)).toEqual(index === 3 ? ["Decided", "Decided"] : ["Decided"]);
+        expect(recordTags(run)).toEqual(index === 4 ? ["Decided", "Decided"] : ["Decided"]);
       }
+
+      const { host, world } = setupFor(draw);
+      const noKey = yield* World.send(
+        { ...world, env: { [draw.asker.binding]: Law.sha256(draw.asker.token) } },
+        request(draw),
+      );
+      expect(noKey.status).toBe(503);
+      expect(noKey.seen).toEqual([]);
+      expect(recordTags(noKey)).toEqual(["Decided", "Decided", "GrantFailed"]);
+      const noGrantRecord = yield* World.send({ ...world, breaks: { at: 4, as: "Unreachable" } }, request(draw));
+      expect(noGrantRecord.status).toBe(503);
+      expect(recordTags(noGrantRecord)).toEqual(["Decided", "Decided"]);
+      expect(seenRoutes(noGrantRecord).some((route) => route.includes("/git/"))).toBe(false);
+      expect(seenRoutes(noGrantRecord).at(-1)).toBe(REVOKE_ROUTE);
+      expect(host.at(draw.branch)).toBe(draw.parent);
     }),
   runs,
 );
@@ -298,17 +362,114 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "H6: host failures and interrupted moves keep a bounded reason and revoke the grant",
+  cases,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const marker = "synthetic private host detail";
+      const cases = [
+        { route: routes.commit, status: 404, reason: "no_such_commit" },
+        {
+          route: routes.commit,
+          status: 200,
+          reason: "host_unreadable",
+          body: { sha: draw.held, tree: { sha: "1".repeat(40) } },
+        },
+        { route: routes.move, status: 403, reason: "host_refused" },
+        { route: routes.move, status: 200, reason: "write_may_have_applied", apply: true },
+        { reason: "no_change", changes: [] },
+        {
+          reason: "path_in_the_way",
+          changes: [
+            [draw.path, draw.contents],
+            [`${draw.path}/nested`, draw.contents],
+          ],
+        },
+      ];
+      const failed = (run: World.Run, reason: string) => {
+        expect(recordTags(run)).toEqual(wrote);
+        expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
+        const outward = JSON.stringify([run.body, run.entries]);
+        for (const detail of [marker, draw.message, draw.path, draw.token]) {
+          expect(outward).not.toContain(detail);
+        }
+        expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
+      };
+
+      for (const each of cases) {
+        const { host, world } = setupFor(draw);
+        const answers = world.answers.map((answer) =>
+          answer.route !== each.route
+            ? answer
+            : {
+                ...answer,
+                reply: (...input: Parameters<typeof answer.reply>) => {
+                  if (each.apply === true) answer.reply(...input);
+                  return {
+                    status: each.status,
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(each.body ?? { message: marker }),
+                  };
+                },
+              },
+        );
+        const input = request(draw, each.changes === undefined ? draw.input : { ...draw.input, changes: each.changes });
+        const run = yield* World.send({ ...world, answers }, input);
+        expect(run.status).toBe(502);
+        expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
+        const moves = seenRoutes(run).filter((route) => route === routes.move);
+        expect(moves).toHaveLength(each.route === routes.move ? 1 : 0);
+        failed(run, each.reason);
+        expect(host.at(draw.branch)).toBe(each.apply === true ? draw.made : draw.parent);
+      }
+
+      const { host, world } = setupFor(draw);
+      const stalled = yield* Deferred.make<void>();
+      const interrupted = yield* World.within(
+        {
+          ...world,
+          mapClient: HttpClient.transform((response, request) =>
+            request.method === "PATCH" && request.url.includes("/git/refs/")
+              ? Effect.andThen(response, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+              : response,
+          ),
+        },
+        () =>
+          Effect.gen(function* () {
+            const asking = yield* Effect.forkChild(World.requestIn(request(draw)));
+            yield* Effect.raceFirst(Deferred.await(stalled), Effect.asVoid(Fiber.await(asking)));
+            yield* Fiber.interrupt(asking);
+          }),
+        () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+      );
+      expect(host.at(draw.branch)).toBe(draw.made);
+      failed(interrupted, "write_may_have_applied");
+      expect(seenRoutes(interrupted).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+    }),
+  runs,
+);
+
+it.effect.prop(
   "H5: an out-of-scope installation token is revoked before it can reach Git Data",
   cases,
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
+      const repositories = [draw.repository, draw.otherRepository].map((full_name, index) => ({
+        id: index + 1,
+        name: full_name.split("/")[1],
+        full_name,
+      }));
       const cases: ReadonlyArray<Setup> = [
         { tokenFields: { permissions: { contents: "read" } } },
         { tokenFields: { permissions: { contents: "write", issues: "read" } } },
         { tokenFields: { permissions: { contents: "write", metadata: "write" } } },
         { tokenFields: { permissions: { contents: "write", issues: "write" } }, wider: true },
+        { tokenFields: { repositories: repositories.slice(1) } },
+        { tokenFields: { repositories } },
         { tokenFields: { repository_selection: "all" } },
+        { tokenFields: { repository_selection: undefined } },
         { tokenFields: { single_file: "one.txt" } },
         { tokenStatus: 200 },
       ];
@@ -318,14 +479,32 @@ it.effect.prop(
         const run = yield* World.send(world, request(draw));
         expect(run.status).toBe(502);
         expect(recordTags(run)).toEqual(["Decided", "Decided", "GrantFailed"]);
-        expect(saved(run).at(-1)?.body).toMatchObject({ why: { reason: "host_unreadable" } });
-        expect(seenRoutes(run).slice(-2)).toEqual([TOKEN_ROUTE, REVOKE_ROUTE]);
+        expect(seenRoutes(run)).toContain(TOKEN_ROUTE);
+        expect(seenRoutes(run).some((route) => route.includes("/git/"))).toBe(false);
+        expect(seenRoutes(run).filter((route) => route === REVOKE_ROUTE)).toHaveLength(1);
+        expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
         expect(run.seen.at(-1)?.token).toBe(draw.token);
         expect(host.at(draw.branch)).toBe(draw.parent);
+        expect(World.leaks(run, [draw.token, draw.asker.token])).toEqual([]);
       }
     }),
   runs,
 );
+
+const expectStale = (draw: Example, run: World.Run) => {
+  expect(run.status).toBe(409);
+  expect(recordTags(run)).toEqual(wrote);
+  expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
+  expect(saved(run).at(-1)?.body).toMatchObject({
+    asker: draw.asker.name,
+    for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
+    result: { _tag: "Failed", why: { reason: "ref_moved" } },
+  });
+  expect(saved(run).at(-1)?.body).not.toHaveProperty("result.next");
+  expect(seenRoutes(run).slice(-2)).toEqual([routes.ref, REVOKE_ROUTE]);
+  expect(seenRoutes(run)).not.toContain(routes.move);
+  expect(seenRoutes(run)).not.toContain(routes.create);
+};
 
 it.effect.prop(
   "H2: a stale parent keeps a failed record and leaves the branch where it was",
@@ -333,21 +512,21 @@ it.effect.prop(
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
-      const { host, world } = setupFor(draw, { head: draw.held });
-      const run = yield* World.send(world, request(draw));
-      expect(run.status).toBe(409);
-      expect(host.at(draw.branch)).toBe(draw.held);
-      expect(recordTags(run)).toEqual(wrote);
-      expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
-      expect(saved(run).at(-1)?.body).toMatchObject({
-        asker: draw.asker.name,
-        for: { repository: draw.repository, branch: draw.branch, old: draw.parent },
-        result: { _tag: "Failed", why: { reason: "ref_moved" } },
-      });
-      expect(saved(run).at(-1)?.body).not.toHaveProperty("result.next");
-      expect(seenRoutes(run).slice(-2)).toEqual([routes.ref, REVOKE_ROUTE]);
-      expect(seenRoutes(run)).not.toContain(routes.move);
-      expect(seenRoutes(run)).not.toContain(routes.create);
+      const input = request(draw);
+      for (const head of [draw.held, null]) {
+        const { host, world } = setupFor(draw, { head });
+        expectStale(draw, yield* World.send(world, input));
+        expect(host.at(draw.branch)).toBe(head ?? undefined);
+      }
+
+      const { host, world } = setupFor(draw);
+      const first = yield* World.send(world, input);
+      expect(first.status).toBe(200);
+      expect(host.at(draw.branch)).toBe(draw.made);
+      const repeated = yield* World.send(world, input);
+      expectStale(draw, repeated);
+      expect(host.at(draw.branch)).toBe(draw.made);
+      expect(saved(repeated).at(-1)?.id).not.toBe(saved(first).at(-1)?.id);
     }),
   runs,
 );
