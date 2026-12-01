@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { ExitReason } from "../../processes/ExitReason.ts";
 import { From } from "../../processes/Mailbox.ts";
-import { canRestart, Start } from "../../processes/Process.ts";
+import { canRestart, RESTART, type RestartReason, Start, StartAgain } from "../../processes/Process.ts";
 import { ProcessId } from "../../ProcessId.ts";
 import { Checkpoint } from "../ProcessStore.ts";
 import { crashWord } from "./exitReason.ts";
@@ -27,7 +27,7 @@ import {
 import { Reply } from "./reply.ts";
 
 /** @internal */
-export { Policy };
+export { Policy, RESTART };
 
 /** @internal */
 export const defaultPolicy: Policy = {
@@ -51,6 +51,11 @@ const FreshAttempt = Schema.Struct({ ...Attempt.fields, phase: Schema.Literal("f
 const RestartRequest = Schema.Struct({ id: Text, build: Text });
 
 const DownRecord = Schema.Struct({ process: ProcessId, reason: Text, crashes: Count, until: Millis });
+
+const CrashPhase = ExitReason.cases.crashed.fields.phase;
+
+/** @internal The record a supervisor makes when it trips the brake, not the saved journal's decoder. */
+export const NewDown = DownRecord.mapFields((fields) => ({ ...fields, reason: CrashPhase }));
 
 /** Why a process is being replaced: a captured crash, or a person's restart request. */
 const Origin = Schema.TaggedUnion({
@@ -226,16 +231,21 @@ const DEAD = Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }).
 
 const unchanged = (s: Supervision) => [s, []] as const;
 
-const crashReason = (failure: Failure) =>
+const crashReason = (failure: Failure): typeof CrashPhase.Type =>
   Failure.match(failure, {
     saved: () => crashWord("saved"),
     fresh: () => crashWord("fresh"),
-    interrupted: () => "interrupted",
+    interrupted: (): "interrupted" => "interrupted",
   });
 
 /** The successor's start request, after the process that ended. */
-const again = (s: Supervision, id: string, after: string, reason: string, code: { program: string; hash: string }) =>
-  Start.cases.again.make({ id, name: s.name, after, reason, code });
+const again = (
+  s: Supervision,
+  id: string,
+  after: string,
+  reason: typeof RestartReason.Type,
+  code: { program: string; hash: string },
+) => StartAgain.make({ id, name: s.name, after, reason, code });
 
 /** A captured crash's exit, still to write. */
 const exiting = (failure: Failure, reason: ExitReason, from: From) =>
@@ -520,7 +530,7 @@ export const supervisor = Machine.make({
         // A person's restart starts its successor at once, on the build it asked for.
         manual: (origin) => {
           const { id, build } = origin.request;
-          const request = again(s, id, m.process, "restart", { program: m.program, hash: build });
+          const request = again(s, id, m.process, RESTART, { program: m.program, hash: build });
           const timing = StartTiming.cases.immediate.make({});
 
           return Journal.cases.waiting_start.make({ request, origin, timing, from });
@@ -551,7 +561,7 @@ export const supervisor = Machine.make({
 
           const edge = times[times.length - s.policy.intensity];
           const held = edge === undefined ? until : Math.max(until, edge + s.policy.periodMs + 1);
-          const recovery = { process: m.process, reason, crashes, until: held };
+          const recovery = NewDown.make({ process: m.process, reason, crashes, until: held });
 
           return Journal.cases.writing_down.make({ recovery, origin, from });
         },
@@ -577,7 +587,14 @@ export const supervisor = Machine.make({
       }
 
       const { process, reason, until } = j.recovery;
-      const request = again(s, `recover:${process}:${s.seq}`, process, reason, { program: m.program, hash: s.build });
+      // This continues saved work, whose reason can be any text the journal accepted.
+      const request = Start.cases.again.make({
+        id: `recover:${process}:${s.seq}`,
+        name: s.name,
+        after: process,
+        reason,
+        code: { program: m.program, hash: s.build },
+      });
       const timing = StartTiming.cases.scheduled.make({ until });
 
       return [
@@ -650,7 +667,7 @@ export const supervisor = Machine.make({
       const journal = m.live
         ? Journal.cases.writing_exit.make({ process: m.process, origin, from: m.from })
         : Journal.cases.waiting_start.make({
-            request: again(s, m.id, m.process, "restart", { program: m.program, hash: m.build }),
+            request: again(s, m.id, m.process, RESTART, { program: m.program, hash: m.build }),
             origin,
             timing: StartTiming.cases.immediate.make({}),
             from: m.from,

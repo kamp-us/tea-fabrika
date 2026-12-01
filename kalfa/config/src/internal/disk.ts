@@ -3,7 +3,7 @@
  *
  * Nothing here holds a value or the file's text: a failure names the file as the start does, never an absolute path, and the span says only which setting and file, and whether the text changed.
  */
-import { ConfigProvider, Effect, Exit, FileSystem } from "effect";
+import { ConfigProvider, Effect, Exit, FileSystem, Path } from "effect";
 import type * as PlatformError from "effect/PlatformError";
 import type * as Setting from "../Declaration.ts";
 import * as change from "./change.ts";
@@ -62,11 +62,12 @@ const nothing = (call: Call) => call.edit("", call.names).pipe(Effect.as(false))
 
 /**
  * Makes the lock, empty and with `"wx"`, so it is made only when no one holds it. Answers false when the file's folder is not there and the call is a remove: it has nothing to take out.
+ * Only an eligible lock create passes its own `NotFound` through for retry.
  */
-const take = (fs: FileSystem.FileSystem, call: Call, lock: string) =>
+const take = (fs: FileSystem.FileSystem, call: Call, lock: string, canRetry: boolean) =>
   fs.writeFileString(lock, "", { flag: "wx" }).pipe(
     Effect.as(true),
-    Effect.catchTag("PlatformError", (cause) => {
+    Effect.catchTag("PlatformError", (cause): Effect.Effect<boolean, SettingsError | PlatformError.PlatformError> => {
       switch (cause.reason._tag) {
         case "AlreadyExists":
           return Effect.fail(
@@ -79,7 +80,11 @@ const take = (fs: FileSystem.FileSystem, call: Call, lock: string) =>
             ),
           );
         case "NotFound":
-          return call.kind === "remove" ? nothing(call) : Effect.fail(unwritten(call, cause));
+          return canRetry
+            ? Effect.fail(cause)
+            : call.kind === "remove"
+              ? nothing(call)
+              : Effect.fail(unwritten(call, cause));
         default:
           return Effect.fail(unwritten(call, cause));
       }
@@ -140,23 +145,29 @@ const onDisk = Effect.fnUntraced(function* (call: Call, place: Place) {
   const real = yield* fs.realPath(path).pipe(Effect.orElseSucceed(() => path));
   const lock = `${real}.lock`;
 
-  const locked = Effect.acquireUseRelease(
-    take(fs, call, lock),
-    (taken) => (taken ? replace(fs, call, real, lock) : Effect.succeed(false)),
-    // Only a lock this call made is taken out, and only when the call did not finish: a finished one has renamed it away.
-    (taken, exit) =>
-      taken && Exit.isFailure(exit)
-        ? fs
-            .remove(lock, { force: true })
-            .pipe(Effect.ignore({ log: "Warn", message: `${call.name}.lock was not removed.` }))
-        : Effect.void,
+  const allowedFolder = call.kind === "set" ? place.folder : undefined;
+  const lockParentMatches = allowedFolder !== undefined && (yield* Path.Path).dirname(lock) === allowedFolder;
+
+  // On failure, each attempt releases only what it acquired, lock before folder, before any retry.
+  const attempt = Effect.acquireUseRelease(
+    folder(fs, call, allowedFolder),
+    (made) =>
+      Effect.acquireUseRelease(
+        take(fs, call, lock, lockParentMatches && made === undefined),
+        (taken) => (taken ? replace(fs, call, real, lock) : Effect.succeed(false)),
+        (taken, exit) =>
+          taken && Exit.isFailure(exit)
+            ? fs
+                .remove(lock, { force: true })
+                .pipe(Effect.ignore({ log: "Warn", message: `${call.name}.lock was not removed.` }))
+            : Effect.void,
+      ),
+    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(call, made) : Effect.void),
   );
 
-  // Only a folder this call made goes again when the call fails, after the lock in it has gone.
-  return yield* Effect.acquireUseRelease(
-    call.kind === "set" ? folder(fs, call, place.folder) : Effect.undefined,
-    () => locked,
-    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(call, made) : Effect.void),
+  return yield* attempt.pipe(
+    Effect.retry({ times: 1, while: (cause) => cause._tag === "PlatformError" && cause.reason._tag === "NotFound" }),
+    Effect.catchTag("PlatformError", (cause) => Effect.fail(unwritten(call, cause))),
   );
 });
 

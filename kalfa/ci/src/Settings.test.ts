@@ -6,7 +6,6 @@ import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
-import { SEED } from "./BuildHost.test-support.ts";
 import {
   acceptedJobs,
   acceptedSettings,
@@ -120,7 +119,7 @@ it.effect.prop(
         expect(fault?.reason, `(c) ${twin.label} is no TOML`).toBe("syntax");
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 /** Whether the setting takes a value as a file's JSON form holds it, with a key no schema names refused, as the start reads it. */
@@ -164,7 +163,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 const encode = Schema.encodeUnknownResult(Settings.jobs.schema);
@@ -188,7 +187,7 @@ it.effect.prop(
         expect(Result.isFailure(encode(twin.jobs)), `(g) ${twin.label}: refused`).toBe(true);
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 const NO_RULE = "Its schema names no rule.";
@@ -221,5 +220,5 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 50, seed: SEED } },
+  { arbitrary: { runs: 50 } },
 );

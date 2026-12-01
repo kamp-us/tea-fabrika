@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import { type Numbered } from "./Build.ts";
-import { asBuildId, buildText, commitsFrom, SEED } from "./BuildHost.test-support.ts";
+import { asBuildId, buildText, commitsFrom } from "./BuildHost.test-support.ts";
 import { HostCanceled, HostEnded } from "./BuildHost.ts";
 import {
   type Followed,
@@ -148,7 +148,7 @@ it.effect.prop(
         expect(seen.still, `${label}: endings never end by themselves`).toBe(true);
       }
     }),
-  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50 }, timeout: 120_000 },
 );
 
 // N2 and C10, amended. Plant: key `Canceled` under its own id, so an end after a cancel lands too: (ak) red; keep a cancel of any build on record: (ak) red;

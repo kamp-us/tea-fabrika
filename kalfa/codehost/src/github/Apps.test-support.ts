@@ -20,7 +20,7 @@ import { gitData, gitDataHost, recordingCommits, seededData, type GitData } from
 import { grantOf } from "./Grants.test-support.ts";
 
 /** A host of `/github`, not yet over a `GitHub` service. */
-type HostLayer = Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub>;
+type HostLayer = ReturnType<typeof CodeHostGitHub.layer>;
 
 /** What `granted` checks for every write, the test's own copy: `read` and `comment` for a comment, `push` for a commit. */
 const WRITE_ACTIONS: ReadonlyArray<AccessGrant.Action> = ["read", "comment", "push"];

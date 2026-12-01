@@ -1,7 +1,6 @@
-// T878, next/, L14/L15. An open fetches only when the clone lacks the commit the origin advertises,
-// runs one command per job, and names an object it could not read. Each law runs on the git layers of
-// GitLaws: memory git at every depth, and real git too at depth `full` (0535). Its spawner hands
-// commands to Node's real one and it makes temp folders, so it is `.integration.` (0584).
+// T878, next/, L14–L16. An open fetches on a miss, including when a blobless clone lacks a reused
+// settings blob. L14 and L15 use memory git at every depth and real git at `full` (0535). The
+// blobless scenarios need real git. These laws make temp folders, so they are `.integration.` (0584).
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -103,13 +102,13 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                     yield* git(f.root, ["clone", f.origin, other]);
 
                     if (body === null) {
-                      yield* git(other, ["rm", "-q", settings]);
+                      yield* f.fs.remove(f.path.join(other, settings), { force: true });
                     } else {
                       yield* f.fs.makeDirectory(f.path.join(other, ".fabrika"), { recursive: true });
                       yield* f.fs.writeFileString(f.path.join(other, settings), body);
-                      yield* git(other, ["add", "-A"]);
                     }
 
+                    yield* git(other, ["add", "-A"]);
                     yield* git(other, ["commit", "-q", "--allow-empty", "-m", `elsewhere ${n}`]);
                     yield* git(other, ["push", "origin", f.branch]);
                   });
@@ -298,5 +297,61 @@ describe("T878 a blob-less partial clone, real git", () => {
         ).pipe(Effect.provide(GitLaws.gits.at(-1)!.services)),
       ),
     60_000,
+  );
+
+  it.effect.runIf(GitLaws.realOnly)(
+    "L16 scenario: a blobless miss pins the advertised commit and reads reused settings without moving refs or populating the checkout",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* fixture("sha1", "release");
+        const partial = f.path.join(f.root, "partial");
+        const origin = (yield* f.path.toFileUrl(f.origin)).href;
+        const text = yield* f.fs.readFileString(f.path.join(f.repo, settings));
+        const blob = yield* settingsBlob(f.repo);
+        expect(blob).not.toBe("");
+
+        yield* git(f.origin, ["config", "uploadpack.allowFilter", "true"]);
+        yield* git(f.root, ["clone", "--filter=blob:none", "--no-checkout", origin, partial]);
+        yield* f.fs.writeFileString(f.path.join(f.repo, "source.txt"), "advanced source\n");
+        yield* git(f.repo, ["commit", "-qam", "advance only the source"]);
+        yield* git(f.repo, ["push", origin, f.branch]);
+        const advertised = yield* git(f.origin, ["rev-parse", "HEAD"]);
+        expect(yield* settingsBlob(f.repo)).toBe(blob);
+
+        // Do not let lazy fetching fill the very object this fixture is missing.
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const probe = (args: ReadonlyArray<string>) =>
+          ChildProcess.make("git", [...args], {
+            cwd: partial,
+            extendEnv: true,
+            env: { GIT_ALLOW_PROTOCOL: "" },
+          });
+        expect(yield* spawner.exitCode(probe(["rev-parse", "--verify", `${advertised}^{commit}`]))).not.toBe(0);
+        const objects = yield* spawner.string(probe(["rev-list", "--objects", "--missing=print", "HEAD"]));
+        expect(objects.split("\n")).toContain(`?${blob}`);
+
+        const symbolicHead = ["symbolic-ref", "HEAD"];
+        const resolvedHead = ["rev-parse", "HEAD"];
+        const trackingRefs = ["for-each-ref", "--format=%(refname) %(objectname) %(symref)", "refs/remotes/origin/"];
+        const beforeSymbolic = yield* git(partial, symbolicHead);
+        const beforeResolved = yield* git(partial, resolvedHead);
+        const beforeTracking = yield* git(partial, trackingRefs);
+        const index = f.path.join(partial, ".git", "index");
+        expect(yield* f.fs.readDirectory(partial)).toEqual([".git"]);
+        expect(yield* f.fs.exists(index)).toBe(false);
+
+        const opened = yield* withReader(
+          f.person,
+          Repositories.use((service) => service.open(partial)),
+        );
+
+        expect(opened.snapshot.commit, "pinned commit").toBe(advertised);
+        expect(opened.snapshot.text, "settings text").toBe(text);
+        expect(yield* git(partial, symbolicHead), "symbolic HEAD").toBe(beforeSymbolic);
+        expect(yield* git(partial, resolvedHead), "resolved HEAD").toBe(beforeResolved);
+        expect(yield* git(partial, trackingRefs), "origin tracking refs").toBe(beforeTracking);
+        expect(yield* f.fs.readDirectory(partial), "checkout entries").toEqual([".git"]);
+        expect(yield* f.fs.exists(index), "index exists").toBe(false);
+      }).pipe(Effect.provide(GitLaws.gits.at(-1)!.services)),
   );
 });

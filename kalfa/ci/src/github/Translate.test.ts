@@ -2,7 +2,7 @@
 // GitHub sends them and decoded with the routes' own Schemas, so the laws read what the host reads. Pure, in memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Predicate, Schema } from "effect";
-import { asBuildId, buildText, SEED, toJob } from "../BuildHost.test-support.ts";
+import { asBuildId, buildText, toJob } from "../BuildHost.test-support.ts";
 import type { HostBuild } from "../BuildHost.ts";
 import * as Routes from "./Routes.ts";
 import {
@@ -86,7 +86,7 @@ it.effect.prop(
         expect(translate(each), `(e) ${each.label}`).toEqual(each.expected);
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // R2. Plant: read any `failure` as an ending, so the freeze case ends failed: (f) red; read every `cancelled` as a cancel: (f) red; read the time-limit
@@ -109,7 +109,7 @@ it.effect.prop(
         expect(answer, `(f) ${each.label}, with each asked job's verdict`).toEqual(each.expected);
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // R2, the vectors. Plant: as R2 above; and match the time-limit note in any note of a job, so the freeze's "canceled by" note is a time limit: red.
