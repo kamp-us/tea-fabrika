@@ -172,13 +172,12 @@ const noted = (held: GitHub.RateLimited) =>
 /**
  * Runs `send`, and again one second past each rate limit's time, while all the waiting stays within `longest`; past it, fails
  * with the last limit read. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
- * again). Nothing but `RateLimited` is sent again.
+ * again). A zero budget sends once even if the wake time has already passed. Nothing but `RateLimited` is sent again.
  */
 export const sending = (
   send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
 ): Effect.Effect<GitHub.Reply, Failure> =>
-  send.pipe(
-    Effect.retry(waits(longest)),
+  (Duration.isZero(longest) ? send : Effect.retry(send, waits(longest))).pipe(
     Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
   );
