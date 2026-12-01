@@ -246,6 +246,11 @@
               }
             }
           },
+          // Ticket 1952 uses Effect's native GraphQL declarations in the GitHub adapter only.
+          {
+            "include": ["kalfa/github/src/**/*.ts"],
+            "options": { "allowedExperimentalApis": ["effect/graphql"] }
+          },
           // Effect's unstable parts are used on purpose, to stay on its leading edge, and each one
           // we use is named once here (0574, E1 of the Effect-check sweep). `unstableApiUsage` blocks
           // in the folders that reach zero once our own `@stability` tags are gone; a part not named

@@ -175,10 +175,10 @@ it("R1 scenario: the README carries each route that is checked only at run time"
 const sources = (): ReadonlyArray<string> =>
   files().filter((path) => path.startsWith("src/") && !path.endsWith(".test.ts") && !path.endsWith(".test-support.ts"));
 
-// P3, widened in 1945 to the four reasons and in 2661 to LoginFailed. Plant: add a reason class named `Unreachable` to the union,
+// P3, widened in 1945 to the four reasons in 2661 to LoginFailed, and in 1952 to GraphQLErrors. Plant: add a reason class named `Unreachable` to the union,
 // and a reason of that tag is read; write the word in a source file; leave `Unavailable` or `LoginFailed` out of the union, and
 // its reason is refused.
-it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, Undecodable or LoginFailed and nothing else, and no source file names Unreachable", () => {
+it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, Undecodable, LoginFailed or GraphQLErrors and nothing else, and no source file names Unreachable", () => {
   // scenario: the module's own Schema and the package's source at head; no generated input says which tags a union holds.
   const clientError = new GitHub.GitHubError({
     operation: "GET /zen",
@@ -220,6 +220,14 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, 
   });
 
   expect(accepted(encode(loginFailed)), "a login that failed").toBe(true);
+  expect(
+    accepted({
+      ...encode(clientError),
+      operation: "ReadNode",
+      reason: { _tag: "GraphQLErrors", errors: [{ message: "mock refusal", path: ["node", 1] }] },
+    }),
+    "a GraphQL error envelope",
+  ).toBe(true);
 
   for (const tag of ["Unreachable", "Timeout", "NotFound", "RateLimited", "KeyRefused"]) {
     const foreign = Schema.TaggedStruct(tag, { status: Schema.Int, message: Schema.String }).make({
