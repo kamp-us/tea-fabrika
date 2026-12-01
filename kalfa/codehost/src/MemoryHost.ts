@@ -18,6 +18,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Exit,
   HashMap,
   HashSet,
   Layer,
@@ -28,6 +29,7 @@ import {
   Ref,
   Result,
   Schema,
+  Scope,
 } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
@@ -145,7 +147,6 @@ export interface HeldComment {
 }
 
 type MemoryReadName = Read.Name | "hostSettings";
-
 /**
  * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
@@ -697,20 +698,19 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
  */
 export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
 
-/** Reads the synthetic settings held for this exact repository, or fails if none are held. */
-export const hostSettings = Effect.fn("codehost.hostSettings")(function* (
-  repository: RepositoryPath,
-): Effect.fn.Return<HostSettings, ReadError, MemoryHost> {
-  yield* Effect.annotateCurrentSpan({ "kalfa.codehost.repository": repository });
-  const host = yield* get;
-  const failure = host.failing.get("hostSettings");
-  if (failure !== undefined) return yield* Effect.fail(failure);
-
-  return yield* Effect.fromOption(
-    HashMap.get(host.hostSettings, repository),
-    () => new HostRefused({ reason: "missing" }),
-  );
-});
+/** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
+export const hostSettings = (repo: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
+  Effect.flatMap(Scope.make(), (scope) => {
+    const read = Effect.flatMap(get, (host) => {
+      const failure = host.failing.get("hostSettings");
+      if (failure !== undefined) return Effect.fail(failure);
+      return Effect.fromOption(HashMap.get(host.hostSettings, repo), () => new HostRefused({ reason: "missing" }));
+    });
+    const traced = Effect.withSpanScoped(read, "codehost.hostSettings", {
+      attributes: { "kalfa.codehost.repository": repo },
+    });
+    return Scope.provide(traced, scope).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
+  });
 
 /**
  * Takes one step on the host. A step that fails changes nothing.

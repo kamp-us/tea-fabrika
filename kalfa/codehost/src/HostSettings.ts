@@ -1,6 +1,6 @@
 /** The six settings Code hosting names on one repository. */
 import * as Ref from "@kalfa/git/Ref";
-import { Schema } from "effect";
+import { Predicate, Schema, SchemaParser } from "effect";
 
 const fields = {
   mergeCommit: Schema.Boolean,
@@ -23,8 +23,7 @@ const orderedFields: ReadonlyArray<Field> = [
   "autoMerge",
 ];
 
-/** Values supplied for comparison, with omitted fields left out. */
-export const Patch = Schema.Struct({
+const patchFields = Schema.Struct({
   mergeCommit: Schema.optionalKey(fields.mergeCommit),
   squash: Schema.optionalKey(fields.squash),
   rebase: Schema.optionalKey(fields.rebase),
@@ -32,6 +31,21 @@ export const Patch = Schema.Struct({
   deleteSourceBranch: Schema.optionalKey(fields.deleteSourceBranch),
   autoMerge: Schema.optionalKey(fields.autoMerge),
 });
+
+/** Values supplied for comparison, with omitted fields left out. */
+export const Patch = Schema.declareConstructor<typeof patchFields.Type, typeof patchFields.Encoded>()(
+  [patchFields],
+  ([codec]) =>
+    (input, _ast, options) => {
+      if (!Predicate.isObject(input)) return SchemaParser.decodeUnknownEffect(codec)(input, options);
+      // The struct parser can read inherited properties. Pass it only known own keys.
+      const own = Object.fromEntries(
+        orderedFields.filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]]),
+      );
+      Reflect.setPrototypeOf(own, null);
+      return SchemaParser.decodeUnknownEffect(codec)(own, options);
+    },
+);
 
 /** The host settings patch as a value. */
 export type Patch = typeof Patch.Type;
