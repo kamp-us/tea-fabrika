@@ -82,9 +82,10 @@ const CheckState = Schema.Union([
 ### Open
 
 - Use `POST /repos/{owner}/{repo}/pulls` (201). Encode `head`, `base`, `title`, `body` and `draft` from
-  the core ask. If 1963 supports a source repo in the ask, use bare branch for the same repo and
-  `owner:branch` for a fork. Send `head_repo` for a different repository under the same owner as GitHub
-  documents. The target branch is always in the repository named by the call.
+  the core ask. Use the bare branch as `head` for the same repository. For a fork under the same owner,
+  also use the bare branch as `head` and send `head_repo` as the full `OWNER/REPO` of the fork. For a
+  fork under another owner, send `owner:branch` as `head`. The target branch is in the repository
+  named by the call. [GitHub CLI maintainer guidance and working example](https://github.com/cli/cli/issues/6462#issuecomment-1395446421).
 - Reuse the `Pull` schema and the existing pull-to-change-request conversion in a private module shared by the
   read and write. Return a decoded `Draft` or `Open`. If the returned state, branches or repository identify
   a different change request, fail `WriteMayHaveApplied`. Compare same-repo identity by the existing repo-id
@@ -94,11 +95,17 @@ const CheckState = Schema.Union([
   pull request entry with the `PullRequest` resource, `custom` code and the exact existing-request message form
   for that head. Recognize missing head/base entries by the field and documented code where present, or the
   specific `Head sha can't be blank` / `Base sha can't be blank` custom entries. Use a verified JSON example of
-  each before treating its shape as exact. If GitHub gives a structured invalid head/base without a clear
-  missing-branch marker, confirm the named ref with the existing exact ref read only when the granted token
-  permits it. Otherwise keep the original refusal. Do not infer missing from `No commits between`, generic
-  422, 404, a rate limit, or a protected-branch message. If a known duplicate and a missing entry coexist,
-  prefer the proven matching duplicate. Unrecognized input returns the ordinary write error.
+  each before treating its shape as exact. GitHub also uses the generic `invalid` code for `base` and for
+  an ambiguous same-owner fork `head`. Those replies alone cannot prove a branch is missing. The raw
+  open call in the wire PR uses pull request permissions. It returns a definite `HostRefused` for these
+  replies because it cannot read Contents. The public writer can ask the narrow exact-branch lookup from
+  1963 once that contract lands and the login permits the lookup. Without an authorized lookup that
+  confirms absence, keep the original refusal. If a known duplicate and a missing entry coexist,
+  prefer the proven matching duplicate. Preserve the ordinary write error for `No commits between`,
+  generic 422, 404, a rate limit, or a protected-branch message.
+  [Invalid base report](https://github.com/SWE-agent/SWE-agent/issues/1158),
+  [Invalid head report](https://github.com/cli/cli/issues/6462),
+  [Wire PR](https://github.com/kamp-us/tea-fabrika/pull/3065),
   [GitHub validation errors](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#validation-failed).
 
 ### Close
@@ -219,8 +226,8 @@ set reached. A raw reply is for a response shape the OpenAPI description cannot 
 
 | Law | Kind | Inputs | Plant, the wrong rule that turns it red |
 |---|---|---|---|
-| G1 Open sends one POST with the exact encoded ask and returns GitHub's decoded Draft or Open | test | (o) | swap head/base, drop draft, use bare branch on a supported fork, or construct the result from the ask |
-| G2 Only proven duplicate and missing branches get their specific errors | test | (o) | call any 422 AlreadyOpen, label an empty diff missing, match a duplicate for the wrong head, or drop a known missing branch entry |
+| G1 Open sends one POST with the exact encoded ask and returns GitHub's decoded Draft or Open | test | (o) | swap head/base, drop draft, omit the full head_repo for a same-owner fork, use a bare head for a different-owner fork, or construct the result from the ask |
+| G2 Only proven duplicate and missing branches get their specific errors | test | (o) | call any 422 AlreadyOpen, label an empty diff or an ambiguous invalid field missing, probe Contents from the raw open call, match a duplicate for the wrong head, or drop a known missing branch entry |
 | G3 Close makes GET then only the writes its state and note need, against the exact requested number | test | (c) | PATCH Closed, POST for Merged, write after 404 or mismatched number, or put the note in PATCH |
 | G4 Error tag reflects every visible write so far | test | (p) | map preflight 5xx to WriteMayHaveApplied, ignore mayHaveApplied, return a definite note error after closing, treat a malformed success as definite, or send a note after an unclear PATCH |
 | G5 Same commit and exact name updates the same run and returns the host value, across all states including None | test | (k) | stop after page one, probe by branch, compare names ignoring case, select another commit, drop the check id, write a commit status, leave the prior conclusion in the Pending request, or emit GitHub's reserved pending status |
