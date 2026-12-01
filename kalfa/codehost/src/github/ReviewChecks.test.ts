@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
+import { secretNeedles } from "../AccessGrant.test-support.ts";
 import { between, changeId, failureWord, forms, path, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import {
   check,
@@ -254,6 +256,72 @@ it.effect.prop(
     }),
   property,
 );
+
+const outcome = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
+  Result.isFailure(answer) ? failureWord(answer.failure) : "success";
+
+for (const field of ["updated_at", "started_at", "completed_at"] as const) {
+  it.effect.prop(
+    `GH-RC3 rejects impossible calendar dates in ${field}`,
+    {
+      ...worldDraw,
+      leapCycle: between(0, 24),
+      commonYear: between(1, 3),
+      shortMonth: between(1, 4),
+      second: between(0, 59),
+    },
+    ({ world: { repository, head, marker }, leapCycle, commonYear, shortMonth, second }) =>
+      Effect.gen(function* () {
+        const leapYear = 2000 + 4 * leapCycle;
+        const dates = [
+          ["leap year", `${leapYear}-02`, 29],
+          ["ordinary common year", `${leapYear + commonYear}-02`, 28],
+          ["common century", "2100-02", 28],
+          ["short month", `${leapYear}-${["04", "06", "09", "11"][shortMonth - 1]}`, 30],
+        ] as const;
+        const goodStatus = statusPage(head, statusAt(marker, "success"));
+        const readAt = (at: string) =>
+          checksOf(repository, head).pipe(
+            Effect.result,
+            Effect.provide(
+              host(
+                field === "updated_at"
+                  ? [
+                      pages(STATUS, goodStatus, statusPage(head, statusAt(`later ${marker}`, "success", at))),
+                      pages(RUNS, runPage()),
+                    ]
+                  : [
+                      pages(STATUS, goodStatus),
+                      pages(
+                        RUNS,
+                        runPage(),
+                        runPage(
+                          field === "started_at"
+                            ? runRow(head, `later ${marker}`, "queued", null, null, at)
+                            : runRow(head, `later ${marker}`, "completed", "neutral", at),
+                        ),
+                      ),
+                    ],
+                3,
+              ),
+            ),
+          );
+        const seconds = String(second).padStart(2, "0");
+        for (const [label, month, lastDay] of dates) {
+          for (const time of [`T10:00:${seconds}Z`, `T00:01:${seconds}.125+05:30`, `T23:59:${seconds}-02:00`]) {
+            const bad = yield* readAt(`${month}-${lastDay + 1}${time}`);
+            expect(outcome(bad), label).toBe("HostUnreadable");
+            expect(
+              Result.isFailure(bad) && bad.failure._tag === "HostUnreadable" && Redacted.isRedacted(bad.failure.cause),
+              label,
+            ).toBe(true);
+            expect(outcome(yield* readAt(`${month}-${lastDay}${time}`)), label).toBe("success");
+          }
+        }
+      }),
+    property,
+  );
+}
 
 it.effect.prop(
   "GH-RC4 newest candidate, not first source",
@@ -511,8 +579,7 @@ it.effect.prop(
   property,
 );
 
-const outcome = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
-  Result.isFailure(answer) ? failureWord(answer.failure) : "success";
+type ReadPage = readonly [route: typeof REVIEWS | typeof STATUS | typeof RUNS, page: number];
 
 it.effect.prop(
   "GH-RC7 keep the exact grant boundary and safe spans",
@@ -527,10 +594,11 @@ it.effect.prop(
       const wrongAction = yield* grantOf(repository, ["push"], expiry);
       const alias = path(repository.toUpperCase());
       expect(alias).not.toBe(repository);
-      const login = `private-login-${marker}`;
-      const name = `private-check-${marker}`;
-      const payload = `private-payload-${marker}`;
-      const failure = `private-failure-${marker}`;
+      const login = `public-test-login-${marker}`;
+      const name = `public-test-check-${marker}`;
+      const payload = `public-test-payload-${marker}`;
+      const failure = `public-test-failure-${marker}`;
+      const needles = [...[login, name, payload, failure].flatMap(forms), ...secretNeedles(GRANT_SECRET)];
       const review = reviewRow(request, 1);
       const reviewWithMarkers = { ...review, user: { ...review.user, login }, body: payload };
       const full = [
@@ -547,50 +615,112 @@ it.effect.prop(
         target: typeof repository,
         answers: ReadonlyArray<GitHubTest.Answer>,
         expected: string,
-        routes: ReadonlyArray<GitHub.RouteName>,
+        sentPages: ReadonlyArray<ReadPage>,
         granted: boolean,
       ) {
         yield* Effect.gen(function* () {
           const reviews = yield* traced(Effect.result(reviewsOf(changeId(target, id.number))));
           const checks = yield* traced(Effect.result(checksOf(target, head)));
           const requests = yield* sent;
-          expect(requests.map(({ route }) => route)).toEqual(routes);
+          const [owner, repo] = target.split("/");
+          const expectedRequests = sentPages.map(([route, page]) => ({
+            route,
+            method: "GET",
+            path: `/repos/${encodedPath(target)}/${route === REVIEWS ? `pulls/${id.number}/reviews` : `commits/${head}/${route === STATUS ? "status" : "check-runs"}`}`,
+            params: route === REVIEWS ? { owner, repo, pull_number: String(id.number) } : { owner, repo, ref: head },
+            query: queryOf(route, page),
+          }));
+          expect(
+            isDeepStrictEqual(
+              requests.map(({ auth: _auth, ...rest }) => rest),
+              expectedRequests,
+            ),
+            "exact non-auth requests",
+          ).toBe(true);
           expect(
             requests.every(({ auth }) =>
-              granted ? auth._tag === "Token" && Redacted.value(auth.token) === GRANT_SECRET : auth._tag === "Login",
+              granted
+                ? auth._tag === "Token" &&
+                  isDeepStrictEqual(new Set(Reflect.ownKeys(auth)), new Set(["_tag", "token"])) &&
+                  Redacted.isRedacted(auth.token) &&
+                  Redacted.value(auth.token) === GRANT_SECRET
+                : isDeepStrictEqual(auth, GitHub.Auth.Login()),
             ),
+            "only the intended auth on each request",
           ).toBe(true);
           for (const [read, capture, revision] of [
             ["reviews", reviews, ["vcs.change.id", String(id.number)]],
             ["checks", checks, ["vcs.ref.head.revision", head]],
           ] as const) {
-            expect(outcome(capture.answer)).toBe(
-              expected === "overflow" && read === "checks" ? "TooMany" : expected === "overflow" ? "success" : expected,
-            );
-            const spans = capture.spans.filter(({ name }) => name.startsWith("codehost."));
-            expect(spans.map(({ name }) => name)).toEqual(["codehost.get"]);
-            const [span] = spans;
-            expect(span?.attributes.get("kalfa.codehost.read")).toBe(read);
-            expect(span?.attributes.get("kalfa.codehost.repository")).toBe(target);
-            expect(span?.attributes.get(revision[0])).toBe(revision[1]);
-            expect(span?.attributes.get("kalfa.codehost.count")).toBe(
-              outcome(capture.answer) === "success" ? 1 : undefined,
-            );
+            const answer = expected === "overflow" ? (read === "checks" ? "TooMany" : "success") : expected;
+            expect(outcome(capture.answer)).toBe(answer);
+            const expectedSpans = [
+              {
+                name: "codehost.get",
+                attributes: {
+                  "kalfa.codehost.read": read,
+                  "kalfa.codehost.repository": target,
+                  [revision[0]]: revision[1],
+                  ...(answer === "success" ? { "kalfa.codehost.count": 1 } : {}),
+                },
+              },
+              ...sentPages
+                .filter(([route]) => (route === REVIEWS) === (read === "reviews"))
+                .flatMap(([route, page]) => {
+                  const attributes = { "http.request.method": "GET", "kalfa.github.operation": route };
+                  return [
+                    ...(page === 1 ? [{ name: "github.pages", attributes }] : []),
+                    {
+                      name: "github.call",
+                      attributes: {
+                        ...attributes,
+                        "kalfa.github.page": page,
+                        "http.response.status_code": expected === "HostRefused denied" ? 403 : 200,
+                      },
+                    },
+                  ];
+                }),
+            ];
+            const spans = capture.spans.map(({ name, attributes }) => ({
+              name,
+              attributes: Object.fromEntries(attributes),
+            }));
+            expect(isDeepStrictEqual(spans, expectedSpans), `${read}: exact span names and attributes`).toBe(true);
+            expect(
+              capture.spans.every(({ events }) => events.length === 0),
+              `${read}: no span events`,
+            ).toBe(true);
             const wire = capture.spans.flatMap(shown);
             expect(
-              [login, name, payload, failure, GRANT_SECRET]
-                .flatMap(forms)
-                .some((secret) => wire.some((text) => text.includes(secret))),
+              needles.some((needle) => wire.some((text) => text.includes(needle))),
+              read,
             ).toBe(false);
           }
         }).pipe(Effect.provide(environment.pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))))));
       });
-      const routes = [REVIEWS, REVIEWS, STATUS, STATUS, RUNS, RUNS] as const;
+      const sentPages = [
+        [REVIEWS, 1],
+        [REVIEWS, 2],
+        [STATUS, 1],
+        [STATUS, 2],
+        [RUNS, 1],
+        [RUNS, 2],
+      ] as const;
       const local = withMost(2);
-      yield* verify(CodeHostGitHub.layer(local), repository, full, "success", routes, false);
-      yield* verify(CodeHostGitHub.granted(read, local), repository, full, "success", routes, true);
-      yield* verify(CodeHostGitHub.granted(read, withMost(1)), repository, full, "overflow", routes, true);
-      yield* verify(CodeHostGitHub.layer(local), repository, refused, "HostRefused denied", [REVIEWS, STATUS], false);
+      yield* verify(CodeHostGitHub.layer(local), repository, full, "success", sentPages, false);
+      yield* verify(CodeHostGitHub.granted(read, local), repository, full, "success", sentPages, true);
+      yield* verify(CodeHostGitHub.granted(read, withMost(1)), repository, full, "overflow", sentPages, true);
+      yield* verify(
+        CodeHostGitHub.layer(local),
+        repository,
+        refused,
+        "HostRefused denied",
+        [
+          [REVIEWS, 1],
+          [STATUS, 1],
+        ],
+        false,
+      );
       yield* verify(CodeHostGitHub.granted(wrongRepo, local), repository, full, "HostRefused grant", [], true);
       yield* verify(CodeHostGitHub.granted(wrongAction, local), repository, full, "HostRefused grant", [], true);
       yield* verify(CodeHostGitHub.granted(read, local), alias, full, "HostRefused grant", [], true);
