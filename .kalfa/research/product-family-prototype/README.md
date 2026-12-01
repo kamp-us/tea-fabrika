@@ -1,5 +1,7 @@
 # Three ways into the Fabrika family
 
+**Start the discussion with the [unapproved product-family principles](principles.md).** The earlier rounds below are evidence, not picks.
+
 **Looking for the visual identities?** [Open the identity study](visual.html) · [Compare the dark impressions](shots/identity/wide-dark.png) · [Compare the light impressions](shots/identity/wide-light.png). The earlier reading-order study below is unchanged.
 
 [Download and open the specimen](index.html) · [Compare all three](shots/compare-wide.png) · [Try each direction](#press-it)
