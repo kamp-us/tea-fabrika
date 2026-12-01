@@ -1,5 +1,5 @@
 /**
- * The services of a code host, `CodeHost`, which reads, and one writer for each kind of write, `CommitWriter` and `CommentWriter`, and `make`, which wraps an adapter's reads.
+ * The services of a code host, `CodeHost`, which reads, and one writer for each kind of write, and `make`, which wraps an adapter's reads.
  *
  * **Details**
  *
@@ -64,6 +64,12 @@ export class CommitWriter extends Context.Service<CommitWriter, Write.Writer<"co
 export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"comment">>()(
   "@kalfa/codehost/CommentWriter",
 ) {}
+
+/** Opens change requests through this host. */
+export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()("@kalfa/codehost/OpenWriter") {}
+
+/** Closes change requests and posts any note through this host. */
+export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()("@kalfa/codehost/CloseWriter") {}
 
 /** Reads and writes repository variables through a grant for that repository. */
 export class RepositoryVariables extends Context.Service<
