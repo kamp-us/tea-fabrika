@@ -416,8 +416,23 @@ it.live.prop(
             ]);
           }
 
-          if (cut === "exhausted" && found.b._tag === "failed") {
-            expect(found.b.message).toContain("its folder is not there");
+          if (cut === "exhausted") {
+            expect(found.recovery.slice(3), `${label}: the peer owns the folder and B never takes the lock`).toEqual([
+              ["makeDirectory", "AlreadyExists"],
+              ["wx", "NotFound"],
+            ]);
+            expect(bSteps(found).map(stepName), `${label}: B cleans up neither a lock nor the folder`).toEqual([
+              ...recoveryPrefix,
+              "wx",
+            ]);
+            expect(found.after, `${label}: the peer's empty folder remains`).toEqual({
+              files: found.before.files,
+              folders: [...found.before.folders, scene.dir].sort(),
+            });
+
+            if (found.b._tag === "failed") {
+              expect(found.b.message).toContain("its folder is not there");
+            }
           }
 
           reach.mark(label);
