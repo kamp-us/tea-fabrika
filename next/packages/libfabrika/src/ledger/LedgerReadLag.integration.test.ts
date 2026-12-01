@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-import { Effect, Layer, Tracer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import type { Sql } from "../Sql.ts";
 import { Doorbell } from "./Ledger.ts";
@@ -31,6 +33,8 @@ const line: Line = {
   _tag: "saved",
   body: "test-body",
 };
+
+const depths = [0, 1, PAGE - 1, PAGE, PAGE + 1, 2 * PAGE + 1];
 
 it.effect.prop(
   "K7: paged span lag counts past the page across global rev gaps",
@@ -59,22 +63,7 @@ it.effect.prop(
         Effect.provide(RefereeSql.layer(sql).pipe(Layer.provide(doorbell))),
       );
       const count = PAGE + extra;
-      yield* TestClock.setTime(1_000);
-      for (let index = 0; index < count; index++) {
-        yield* ledger.append("gap", `id-${index}`, line);
-        yield* ledger.append("test", `id-${index}`, line);
-      }
-      yield* TestClock.setTime(1_037);
-      const head = 2 * count;
-      for (const { stream, after, top, lag } of [
-        { stream: "empty", after: 0, top: 0, lag: 0 },
-        { stream: "test", after: 0, top: head, lag: count },
-        { stream: "test", after: 3, top: head, lag: count - 1 },
-        { stream: "test", after: 2 * extra, top: head, lag: PAGE },
-        { stream: "test", after: 2 * PAGE, top: head, lag: extra },
-        { stream: "test", after: head, top: head, lag: 0 },
-        { stream: "test", after: head + 3, top: head, lag: 0 },
-      ]) {
+      const readAt = Effect.fnUntraced(function* (stream: string, after: number, top: number, lag: number) {
         const rows = yield* ledger.read(stream, after, "test-reader");
         const span = reads.at(-1)?.attributes;
         expect(rows.map(({ rev }) => rev)).toEqual(
@@ -87,9 +76,43 @@ it.effect.prop(
           Math.min(lag, PAGE),
           lag === 0 ? undefined : 37,
         ]);
+      });
+      let size = 0;
+      const grow = Effect.fnUntraced(function* (target: number) {
+        yield* TestClock.setTime(1_000);
+        for (; size < target; size++) {
+          yield* ledger.append("gap", `id-${size}`, line);
+          yield* ledger.append("test", `id-${size}`, line);
+        }
+        yield* TestClock.setTime(1_037);
+      });
+      const cold: number[] = [];
+      for (const depth of depths) {
+        if (depth > count && size < count) {
+          yield* grow(count);
+          const head = 2 * count;
+          yield* readAt("empty", 0, 0, 0);
+          yield* readAt("test", 0, head, count);
+          yield* readAt("test", 3, head, count - 1);
+          yield* readAt("test", 2 * extra, head, PAGE);
+          yield* readAt("test", 2 * PAGE, head, extra);
+          yield* readAt("test", head, head, 0);
+          yield* readAt("test", head + 3, head, 0);
+        }
+        yield* grow(depth);
+        yield* readAt("test", 0, 2 * depth, depth);
+        cold.push(depth);
       }
-      expect(metadata).toEqual(
-        Array(7).fill("SELECT rev, pos FROM entries WHERE stream = ? ORDER BY rev DESC LIMIT 1"),
+      expect(cold).toEqual(depths);
+      const suffixes: number[] = [];
+      for (const depth of depths) {
+        const after = 2 * (size - depth) + (extra % 2);
+        yield* readAt("test", after, 2 * size, depth);
+        suffixes.push(depth);
+      }
+      expect(suffixes).toEqual(depths);
+      expect(metadata.splice(0)).toEqual(
+        Array(2 * depths.length + 7).fill("SELECT rev, pos FROM entries WHERE stream = ? ORDER BY rev DESC LIMIT 1"),
       );
     }).pipe(Effect.withTracer(tracer));
   },

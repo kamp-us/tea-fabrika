@@ -1,17 +1,25 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-import { Array as Arr, Deferred, Effect, Fiber, Layer, Stream, Tracer } from "effect";
+import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
-import { type Appended, type Line, PAGE, lineFor } from "../ledger/Log.ts";
+import { Appended, type Line, PAGE, lineFor } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type { Sql, SqlValue } from "../Sql.ts";
 import { eventId, MemberEvent } from "./Access.ts";
@@ -77,20 +85,46 @@ type Checked = (key: string, write: Write) => Effect.Effect<Appended, LedgerErro
 type AuthorizationModule = typeof Authorization & {
   readonly makeAppendAdmitted?: (transaction: LedgerTransaction["Service"]) => Checked;
 };
-const authorization = (transaction: LedgerTransaction["Service"]) =>
-  Effect.promise(() => vi.importActual<AuthorizationModule>("./Authorization.ts")).pipe(
-    Effect.map(({ appendAdmitted, makeAppendAdmitted }) => ({
-      factory: makeAppendAdmitted !== undefined,
-      check:
-        makeAppendAdmitted?.(transaction) ??
-        ((key: string, write: Write) =>
-          appendAdmitted(key, write).pipe(Effect.provideService(LedgerTransaction, transaction))),
-    })),
-  );
+const authorization = Effect.fnUntraced(function* (transaction: LedgerTransaction["Service"]) {
+  const publicModule = yield* Effect.promise(() => vi.importActual<AuthorizationModule>("./Authorization.ts"));
+  const { makeAppendAdmitted } = existsSync(new URL("./internal/appendAdmitted.ts", import.meta.url))
+    ? yield* Effect.promise(() =>
+        vi.importActual<Pick<AuthorizationModule, "makeAppendAdmitted">>("./internal/appendAdmitted.ts"),
+      )
+    : publicModule;
+
+  return {
+    factory: makeAppendAdmitted !== undefined,
+    check:
+      makeAppendAdmitted?.(transaction) ??
+      ((key: string, write: Write) =>
+        publicModule.appendAdmitted(key, write).pipe(Effect.provideService(LedgerTransaction, transaction))),
+  };
+});
+
+it.effect("K8: package entry points do not expose internal fold and turn helpers", () =>
+  Effect.gen(function* () {
+    const publicAuthorization = yield* Effect.promise(() => vi.importActual("./Authorization.ts"));
+    const publicFold = yield* Effect.promise(() => vi.importActual("./AccessFold.ts"));
+    expect(publicAuthorization).toHaveProperty("appendAdmitted");
+    expect.soft(publicAuthorization).not.toHaveProperty("makeAppendAdmitted");
+    expect(publicFold).toHaveProperty("foldAccess");
+    expect.soft(publicFold).not.toHaveProperty("decodeMemberEntry");
+    const require = createRequire(import.meta.url);
+    for (const name of ["Authorization", "AccessFold"]) {
+      expect(require.resolve(`@kampus/libfabrika/access/${name}`)).toBe(require.resolve(`./${name}.ts`));
+    }
+    for (const name of ["appendAdmitted", "decodeMemberEntry"]) {
+      expect(() => require.resolve(`@kampus/libfabrika/access/internal/${name}`)).toThrow(
+        expect.objectContaining({ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }),
+      );
+    }
+  }),
+);
 
 const place = Effect.fnUntraced(function* (ledger: Ledger["Service"], stream: string, id: string, line: Line) {
   const placement = yield* ledger.append(stream, id, line);
-  if (placement._tag !== "placed") return expect.unreachable(`${stream}/${id}: ${placement.reason}`);
+  if (Appended.guards.refused(placement)) return expect.unreachable(`${stream}/${id}: ${placement.reason}`);
   return placement.rev;
 });
 const put = (ledger: Ledger["Service"], n: number, event: MemberEvent) =>
@@ -372,6 +406,8 @@ it.effect.prop(
       const writes: Array<{ id: string; seen: number; result: Appended }> = [];
       let beforeFounding = true;
       let beforeLoser = true;
+      const appendPaused = yield* Deferred.make<void>();
+      const appendResume = yield* Deferred.make<void>();
       const observed: Ledger["Service"] = {
         ...ledger,
         append: (stream, id, line) =>
@@ -382,7 +418,8 @@ it.effect.prop(
             }
             if (id === loserId && beforeLoser) {
               beforeLoser = false;
-              expect(yield* other.write(winner, from(n + 1))).toEqual({ _tag: "applied", rev: 2 });
+              yield* Deferred.succeed(appendPaused, undefined);
+              yield* Deferred.await(appendResume);
             }
             const result = yield* ledger.append(stream, id, line);
             writes.push({ id, seen: line.seen, result });
@@ -404,8 +441,17 @@ it.effect.prop(
       expect(writes[0]).toEqual({ id: "founded", seen: 0, result: { _tag: "refused", reason: "id_reused" } });
       view(1, 2, 0);
       reads.length = 0;
-      expect.soft(yield* clients.write(loser, from(n + 1))).toEqual({ _tag: "ignored", rev: 3, reason: "not_allowed" });
-      expect.soft(starts(reads.splice(0), "page")).toEqual([1, 1, 1, 1]);
+      const writing = yield* Effect.forkChild(clients.write(loser, from(n + 1)), { startImmediately: true });
+      yield* Deferred.await(appendPaused);
+      expect(yield* other.write(winner, from(n + 1))).toEqual({ _tag: "applied", rev: 2 });
+      const beforePeer = reads.length;
+      const peer = yield* Effect.forkChild(clients.members, { startImmediately: true });
+      expect.soft(starts(reads.slice(beforePeer), "page"), "same-layer read starts while append waits").toEqual([1]);
+      yield* Deferred.succeed(appendResume, undefined);
+      expect(yield* Fiber.join(peer)).toEqual(foldAccess([found(n + 1), winner]));
+      view(2, 3, 0);
+      expect.soft(yield* Fiber.join(writing)).toEqual({ _tag: "ignored", rev: 3, reason: "not_allowed" });
+      expect.soft(starts(reads.splice(0), "page")).toEqual([1, 1, 1, 1, 2]);
       expect(yield* clients.members).toEqual(foldAccess([found(n + 1), winner, loser]));
       view(3, 3, 1);
       yield* place(ledger, MEMBERS, unknownId, plain(n));
@@ -500,6 +546,132 @@ it.effect.prop(
   laws,
 );
 
+// Rotate the suffix depths so every run exercises both sets of boundaries with a generated pairing.
+const depths = (n: number) =>
+  boundary.map((size, index) => ({ size, count: boundary[(n + index) % boundary.length] ?? expect.unreachable() }));
+
+const seedDepth = Effect.fnUntraced(function* (ledger: Ledger["Service"], n: number, size: number) {
+  if (size > 0) {
+    yield* put(ledger, n, found(n));
+    yield* fill(ledger, n, size - 1, "depth-history");
+  }
+});
+
+const changeDepth = Effect.fnUntraced(function* (ledger: Ledger["Service"], n: number, count: number) {
+  if (count === 0) return [];
+  const cut = n % count;
+  const change = grant(n, `depth-grant-${n}`, `depth-client-${n}`);
+  yield* fill(ledger, n, cut, "depth-before");
+  yield* put(ledger, n, change);
+  yield* fill(ledger, n, count - cut - 1, "depth-after");
+  return [change];
+});
+
+it.effect.prop(
+  "K3: interruption preserves the catch-up cursor at every depth",
+  [suffixSeed],
+  ([n]) =>
+    Effect.gen(function* () {
+      const cases = depths(n);
+      expect(cases.map(({ size }) => size)).toEqual(boundary);
+      expect(cases.map(({ count }) => count).sort((a, b) => a - b)).toEqual(boundary);
+      for (const { size, count } of cases) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { ledger, reads } = yield* open(yield* file);
+            const paused = yield* Deferred.make<void>();
+            let pause = false;
+            const clients = yield* manager(n, {
+              ...ledger,
+              read: (stream, after) => {
+                const body = ledger.read(stream, after);
+                if (!pause) return body;
+                pause = false;
+                return body.pipe(
+                  Stream.concat(
+                    Stream.fromEffectDrain(Deferred.succeed(paused, undefined).pipe(Effect.andThen(Effect.never))),
+                  ),
+                );
+              },
+            });
+            yield* seedDepth(ledger, n, size);
+            expect(yield* clients.members).toEqual(foldAccess([found(n)]));
+            expect(bodies(reads, "page")).toBe(Math.max(size, 1));
+            const head = Math.max(2 * size - 1, 1);
+            const changes = yield* changeDepth(ledger, n, count);
+            const suffix = (yield* entries(ledger)).filter(({ rev }) => rev > head);
+            const froms = [head, ...suffix.filter((_, index) => (index + 1) % PAGE === 0).map(({ rev }) => rev)];
+            expect(suffix).toHaveLength(count);
+            reads.length = 0;
+            pause = true;
+            const reader = yield* Effect.forkChild(clients.members, { startImmediately: true });
+            yield* Deferred.await(paused);
+            expect(starts(reads, "page")).toEqual(froms);
+            expect(bodies(reads.splice(0), "page")).toBe(count);
+            yield* Fiber.interrupt(reader);
+            expect(Exit.hasInterrupts(yield* Fiber.await(reader))).toBe(true);
+            const expected = foldAccess([found(n), ...changes]);
+            const retried = yield* clients.members;
+            expect(starts(reads, "page"), "interrupted catch-up must retry at the confirmed rev").toEqual(froms);
+            expect(bodies(reads.splice(0), "page")).toBe(count);
+            expect(retried).toEqual(expected);
+            expect(yield* clients.members).toEqual(expected);
+            expect(starts(reads, "page")).toEqual([suffix.at(-1)?.rev ?? head]);
+            expect(bodies(reads, "page")).toBe(0);
+          }),
+        );
+      }
+    }),
+  laws,
+);
+
+it.effect.prop(
+  "K4: the transactional suffix has no page limit at any depth",
+  [suffixSeed],
+  ([n]) =>
+    Effect.gen(function* () {
+      const cases = depths(n);
+      expect(cases.map(({ size }) => size)).toEqual(boundary);
+      expect(cases.map(({ count }) => count).sort((a, b) => a - b)).toEqual(boundary);
+      for (const { size, count } of cases) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { ledger, transaction, reads } = yield* open(yield* file);
+            const { check } = yield* authorization(transaction);
+            const key = founder(n).window;
+            const write = note(n, "depth-note");
+            yield* seedDepth(ledger, n, size);
+            if (size === 0) {
+              expect(yield* Effect.flip(check(key, write))).toMatchObject({ _tag: "NotGranted" });
+            } else {
+              expect(yield* check(key, write)).toEqual({ _tag: "placed", rev: 2 * size, pos: 1 });
+            }
+            expect(starts(reads, "turn")).toEqual([0]);
+            expect(bodies(reads.splice(0), "turn")).toBe(size);
+            if (size === 0) {
+              yield* put(ledger, n, found(n));
+              expect(yield* check(key, write)).toEqual({ _tag: "placed", rev: 2, pos: 1 });
+              expect(starts(reads, "turn")).toEqual([0]);
+              expect(bodies(reads.splice(0), "turn")).toBe(1);
+            }
+            const head = Math.max(2 * size - 1, 1);
+            yield* changeDepth(ledger, n, count);
+            const suffix = (yield* entries(ledger)).filter(({ rev }) => rev > head);
+            expect(suffix).toHaveLength(count);
+            const receipt = { _tag: "placed", rev: head + 1, pos: 1 };
+            expect(yield* check(key, write)).toEqual(receipt);
+            expect(starts(reads, "turn")).toEqual([head]);
+            expect(bodies(reads.splice(0), "turn")).toBe(count);
+            expect(yield* check(key, write)).toEqual(receipt);
+            expect(starts(reads, "turn")).toEqual([suffix.at(-1)?.rev ?? head]);
+            expect(bodies(reads, "turn")).toBe(0);
+          }),
+        );
+      }
+    }),
+  laws,
+);
+
 it.effect.prop(
   "K4: a Gateway turn reads its suffix and checks each attempt before append",
   [suffixSeed],
@@ -568,12 +740,34 @@ it.effect.prop(
       const finish = yield* Deferred.make<void>();
       const bell = { ring: () => Deferred.succeed(ringing, undefined).pipe(Effect.andThen(Deferred.await(finish))) };
       const { ledger, transaction, fault, reads } = yield* open(yield* file, bell);
-      const { check } = yield* authorization(transaction);
+      const queueEntered = yield* Deferred.make<void>();
+      const queueRelease = yield* Deferred.make<void>();
+      const beforePublish = yield* Deferred.make<void>();
+      let pause: "before-turn" | "before-publish" | undefined;
+      const { check } = yield* authorization({
+        transact: <A>(step: (turn: LedgerTurn) => A) =>
+          Effect.suspend(() => {
+            const cut = pause;
+            pause = undefined;
+            const turn = transaction.transact(step);
+            if (cut === "before-turn") {
+              return Deferred.succeed(queueEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(queueRelease)),
+                Effect.andThen(turn),
+              );
+            }
+            return cut === "before-publish"
+              ? turn.pipe(
+                  Effect.tap(() => Deferred.succeed(beforePublish, undefined).pipe(Effect.andThen(Effect.never))),
+                )
+              : turn;
+          }),
+      });
       const writer = yield* manager(n, ledger);
       const key = founder(n).window;
       const head = yield* put(ledger, n, found(n));
       const cold = yield* check(key, note(n, "cold"));
-      if (cold._tag !== "placed") return expect.unreachable();
+      if (!Appended.guards.placed(cold)) return expect.unreachable();
       const middle = yield* place(ledger, MEMBERS, "suffix", plain(n));
       const rejected = note(n, `rollback-${n}`);
       fault("commit");
@@ -593,6 +787,34 @@ it.effect.prop(
       expect(yield* check(key, note(n, "final"))).toEqual({ _tag: "placed", rev: middle + 4, pos: 4 });
       expect.soft(starts(reads, "turn")).toEqual([head, head, middle + 2]);
       expect((yield* entries(ledger, NOTES)).map(({ id }) => id)).toEqual(["cold", `earlier-${n}`, "later", "final"]);
+
+      const queuedHead = yield* place(ledger, MEMBERS, "queued-membership", plain(n));
+      reads.length = 0;
+      pause = "before-turn";
+      const queued = yield* Effect.forkChild(check(key, note(n, `queued-${n}`)), { startImmediately: true });
+      yield* Deferred.await(queueEntered);
+      expect(starts(reads, "turn")).toEqual([]);
+      expect(yield* check(key, note(n, "ahead-of-queue"))).toEqual({ _tag: "placed", rev: queuedHead + 1, pos: 5 });
+      yield* Deferred.succeed(queueRelease, undefined);
+      expect(yield* Fiber.join(queued)).toEqual({ _tag: "placed", rev: queuedHead + 2, pos: 6 });
+      expect.soft(starts(reads.splice(0), "turn")).toEqual([middle + 2, queuedHead]);
+
+      const interruptedHead = yield* place(ledger, MEMBERS, "interrupted-membership", plain(n));
+      pause = "before-publish";
+      const interrupted = yield* Effect.forkChild(check(key, note(n, `interrupted-${n}`)), { startImmediately: true });
+      yield* Deferred.await(beforePublish);
+      yield* Fiber.interrupt(interrupted);
+      expect(Exit.hasInterrupts(yield* Fiber.await(interrupted))).toBe(true);
+      expect(yield* check(key, note(n, "after-interrupt"))).toEqual({
+        _tag: "placed",
+        rev: interruptedHead + 2,
+        pos: 8,
+      });
+      expect(starts(reads, "turn")).toEqual([queuedHead, queuedHead]);
+      expect((yield* entries(ledger, NOTES)).slice(-2).map(({ id }) => id)).toEqual([
+        `interrupted-${n}`,
+        "after-interrupt",
+      ]);
     }),
   laws,
 );
