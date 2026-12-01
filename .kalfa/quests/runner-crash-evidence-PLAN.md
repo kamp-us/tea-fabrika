@@ -190,3 +190,91 @@ No separate defect established by this plan. #2952 and #2991 prove a stuck-attem
 observation. The proposed experiment can show which facts survive this rollback and this post-commit cut on a
 controlled in-memory store. It cannot show how a real disk, platform eviction, lost commit acknowledgement,
 concurrent replacement or exhausted restart window behaves, or decide what should count.
+
+## Measured evidence for the proposal (draft, not a decision)
+
+On `cd790c373eb8c879ddb9d0b9fcc23b5f6de81abd`, a same-Runner retry after a rolled-back crash save cleared the open
+attempt without recording a crash. A rebuilt Runner recorded an **interruption** under the original attempt identity,
+not the lost throw. Both resumed an already committed observation as written. The first caller saw the same typed
+`ProgramDown` across the two cuts for each phase: `load` / `TypeError` for init, `step` / `RangeError` for the update.
+That answer does not tell whether the crash observation committed.
+
+**Identity and cut.** Each row booted only `counter:1`, build `build-a`, at `10000` ms. `P` is
+`process_0000000000e008000000000000`; successor `Q` is `process_0000000000e008000000000001`. Every first candidate named
+`(P, letter, build-a, seq=1, at=10000)`. The init letter was `<P>/init`, with the same `open("crash-evidence-client")`;
+the step reused one `Incoming` for `add(1)`, ID `crash-evidence-add`, parent `input_0000000000e008000000000001`.
+Before the call, init had no saved journal and step had `idle(P)`, seq `0`, with no receipts or observations. Neither
+baseline had exits, restarts or inbox placements. The candidate was `writing_exit` in every row.
+
+- **(a–d), rolled back:** One direct `RecoveryStoreError` / `Storage` at the journal INSERT inside the real transaction.
+  For the step, the wrapper read the admitted receipt before the transaction (`0`, `[]`) and then its changed row
+  inside it (`1`, `[RangeError]`). An independent load after rollback still read `stepping` with the same attempt,
+  zero observations, `crashes=0` and the original `0` / `[]` receipt for step. No `after_observation` hit.
+- **(e–h), committed:** No rejected write. One `after_observation` hit (`LedgerError` / `unreachable`), before exit.
+  Independent reload read `writing_exit`, one original observation and `crashes=1`. The fresh step's receipt had
+  `1` / `[RangeError]`, committed with the observation. Init had no receipt on either cut. In all eight rows the
+  first call added no exit, restart or inbox entry; both restart arrays were empty.
+
+`wait` below means the first exact retry at `10000` returned `ProgramDown(saved_letter)`, with `waiting_start`,
+request `recover:<P>:1`, and deadline/alarm `10100`. One explicit `due(10100)` succeeded. No other wait was needed.
+`full` and `digest` describe whether the step receipt still held the input or only its digest. `result` was `null`
+throughout, and the receipt always named `P` even when the eventual fold ran on `Q`.
+
+| Row | Cut, retry | First retry | Settled observations (ordered), crash streak | Step receipt from post-cut to settled (`tries`, `errors`, input) | Settled process; step placement (`rev`, `pos`) |
+| --- | --- | --- | --- | --- | --- |
+| a | Init, rollback, same | Opened | `[]`, 0 | none | `P`; none |
+| b | Init, rollback, rebuilt | Wait | `[interrupted]`, 1 | none | `Q`; none |
+| c | Step, rollback, same | Accepted | `[]`, 0 | `0, [], full` to `0, [], digest` | `P`; `3, 1` |
+| d | Step, rollback, rebuilt | Wait | `[interrupted]`, 1 | `0, [], full` to `0, [], digest` | `Q`; `6, 1` |
+| e | Init, committed, same | Wait | `[saved / TypeError]`, 1 | none | `Q`; none |
+| f | Init, committed, rebuilt | Wait | `[saved / TypeError]`, 1 | none | `Q`; none |
+| g | Step, committed, same | Wait | `[fresh / RangeError]`, 1 | `1, [RangeError], full` unchanged | `Q`; `6, 1` |
+| h | Step, committed, rebuilt | Wait | `[fresh / RangeError]`, 1 | `1, [RangeError], full` unchanged | `Q`; `6, 1` |
+
+**Order and restart window.** All rows settled `idle` (seq `1` for init, `3` for step). In (a)/(c) no lifecycle entry
+was added and both restart arrays stayed `[]`. In the six waiting rows, the first retry appended `exited(P)` at
+`10000` with both restart arrays still `[]`. Reasons were `crashed(interrupted)` without a class in (b)/(d),
+`crashed(saved_letter, TypeError)` in (e)/(f), and `crashed(step, RangeError)` in (g)/(h). The observation in each
+waiting row still named the original `seq=1` and `at=10000`. Only after `due` did `started(Q)` then
+`restarted(P → Q, build-a)` appear at `10100`, with restart reasons `interrupted`, `saved_letter` and `step`,
+respectively. `Supervision.restarts` and `ProcessManager.status().restarts` then both read `[10100]`. No `down`
+entry or duplicate observation, exit or restart was seen. In particular, (d) has a restart and crash streak of `1`
+without a delivery charge; (g)/(h) retain the prior charge after acceptance.
+
+**Callbacks and exact retry.** Init rows entered init twice, with only the first entry throwing; the second was on
+`P` for (a), and on `Q` during `due` otherwise. Each step row first opened successfully, then ran one fresh check
+and the throwing update. The successful retry ran a fresh check, update, one inbox append, then the accepted fold.
+(c) ran that on `P`; (d)/(g)/(h) initialized `Q` during `due` before the successful retry. Every step row's additional
+exact resend returned the original placement with the same input ID/parent, no new inbox entry or callback and
+final view `{count: 1, replies: 0}` at view rev `1`. Init opened at rev `0` with `{count: 0, replies: 0}`.
+
+**Review input.** Two final runs on Node `26.13.0` and pnpm `12.16.1` passed all eight rows and emitted byte-identical
+projections in matrix order. Package typecheck, narrow format and narrow oxlint passed with the probe in place.
+From the repo root, with the scratch patch applied:
+
+```sh
+nice -n 15 pnpm --filter @kampus/libfabrika run typecheck
+nice -n 15 pnpm --filter @kampus/libfabrika exec vitest run src/runtime/RunnerCrashEvidence.probe.test.ts
+```
+
+Review artifacts (SHA-256):
+
+- `probe.patch`: `732e962670d36072f64676c4b274f3b0a633055c9badfab8caebb4d1b4ec2e29`
+- `run-1.jsonl`, `run-2.jsonl`: `a00c42662cfadfa2cf9fd194722c61d1300f503dd616b1e94dcf18df89e06b8b` (both)
+
+The scratch TS and fixture changes were removed after recording, and the full patch passes `git apply --check`.
+
+**Owner options after a rolled-back observation save (undecided):**
+
+1. **Keep the split.** Let the same Runner clear the open attempt and retry on the current process, while a rebuilt
+   Runner records an interruption. This avoids an exit, restart and backoff on the same-Runner path, but crash and
+   restart history will still depend on whether the Runner was rebuilt.
+2. **Record an interruption on the same Runner too.** Use the saved attempt identity to record `interrupted`, not the
+   uncommitted throw or its error class. This gives both retry paths the same restart-relevant fact, but would put an
+   otherwise immediately retryable call through exit, backoff and restart.
+
+Whether an interruption should charge the delivery receipt is a separate decision. The rebuilt rollback probe recorded
+an interruption and restarted without changing `tries` or `errors`; neither option here decides receipt accounting.
+
+The result is limited to these two cut points on SQLite `:memory:` with the fixture policy and one fixed backoff.
+It says nothing about real storage loss, unknown commit outcomes, repeated crashes, or what the policy should count.
