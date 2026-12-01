@@ -279,6 +279,36 @@ it.each([
   expect(calls.map(({ argv }) => argv[1])).toEqual(kind === "ignored" ? ["lint:oxlint", "--no-bail"] : ["lint-pr"]);
 });
 
+it("AL3 pinned: a replacement HEAD cannot make a sibling commit an ancestral base", () => {
+  const f = fixture();
+  const sibling = f.git("commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Sibling");
+  const replacement = f.git("commit-tree", `${f.head}^{tree}`, "-p", sibling, "-m", "Replacement");
+  f.git("replace", f.head, replacement);
+  expect(f.git("status", "--porcelain=v1")).toBe("");
+  expect(f.exec("git", "merge-base", "--is-ancestor", sibling, f.head).status).toBe(0);
+  expect(f.exec("git", "--no-replace-objects", "merge-base", "--is-ancestor", sibling, f.head).status).toBe(1);
+
+  const { run, calls } = record({ ...f, base: sibling });
+  expect(runAffectedLint(f.root, ["--base", sibling], run)).toBe(0);
+  expect(calls).toEqual([{ argv: full, cwd: f.root }]);
+});
+
+it("AL3 scenario: a tracked edit during Turbo selection delegates once to full PR lint", () => {
+  const f = fixture();
+  let selectedAfterEdit = false;
+  const { run, calls } = record(f, {
+    turbo: (filtered) => {
+      if (!filtered) return success(listing(inventory));
+      f.put(changed, passSource);
+      selectedAfterEdit = true;
+      return success(listing(selected));
+    },
+  });
+  expect(runAffectedLint(f.root, ["--base", f.base], run)).toBe(0);
+  expect(selectedAfterEdit).toBe(true);
+  expect(calls).toEqual([{ argv: full, cwd: f.root }]);
+});
+
 it.each([
   "failure",
   "json",
