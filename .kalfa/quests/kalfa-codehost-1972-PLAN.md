@@ -256,6 +256,20 @@ remain. No Telemetry import, dependency or setting.
 [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
 [OpenTelemetry VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/).
 
+### Shared trace law for an instrumented adapter
+
+The PC5 shared law also applies when a `codehost.postCheck` call contains the real adapter's GitHub client spans.
+The memory subject still expects exactly one span total. The GitHub subject expects exactly one domain span, a
+`github.pages` child and its first `github.call` for the named lookup. A held commit also gets one direct
+`github.call` for its create or update; a missing commit gets none. The law checks the exact count, names,
+parentage and route for every expected client span, not a filtered subset that could hide an extra span.
+It checks ended status, the domain span's exact attributes, and privacy across all captured spans and events.
+An extra domain or client span must fail the shared check. Do not disable the client tracing or change PC1.
+
+The independent combined read keeps its documented error when GitHub cannot establish the newest state.
+A separate GitHub fixture proves the confirmed Pending write and a subsequent ambiguous same-name read.
+The existing PC1 fixture and its immediate readback assertion remain unchanged.
+
 ## Trace one close
 
 1. The caller asks to close `org/project` change request 7 with a note. The grant opens `close` on that exact
