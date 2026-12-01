@@ -43,7 +43,7 @@ import {
 } from "../BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import * as Branch from "./Branch.ts";
-import { garbledReply, rateLimitReply, reply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
+import { reply, scriptedReply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Settings from "./Settings.ts";
 
@@ -305,29 +305,14 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
     /** Take the next scripted reply off its route's queue only if it matches the request. */
     const replied = (request: GitHub.Request): GitHub.Reply | undefined => {
-      const queued = troubles.get(request.route) ?? [];
-      const head = queued[0];
+      const queued = troubles.get(request.route);
+      const answer = scriptedReply(queued?.[0], request.params["ref"]);
 
-      if (
-        head === undefined ||
-        head.kind === "drop" ||
-        head.kind === "login" ||
-        head.kind === "legacy-limit" ||
-        (head.kind === "limit" && head.ref !== undefined && head.ref !== request.params["ref"])
-      ) {
-        return undefined;
+      if (answer !== undefined) {
+        queued?.shift();
       }
 
-      queued.shift();
-
-      switch (head.kind) {
-        case "status":
-          return reply(head.status, { message: head.message ?? "trouble" });
-        case "garbled":
-          return garbledReply;
-        case "limit":
-          return rateLimitReply(head);
-      }
+      return answer;
     };
 
     const number = (value: GitHub.QueryValue | undefined): number => Number(value);
