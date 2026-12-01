@@ -236,17 +236,24 @@ export const changeRequestSuite = <R>(
             }).pipe(Effect.provide(layer(world, [world.closed])));
             for (const change of [world.draft, world.closed]) {
               yield* Effect.gen(function* () {
+                const before = yield* readChange(change.id);
+                const beforeComments = (yield* subject.comments).map(plainComment);
+                expect(before).toEqual(Option.some(change));
+                const expected = applied
+                  ? Option.some(plain(new ChangeRequest.Closed({ ...change, _tag: "Closed" })))
+                  : Option.map(before, plain);
                 yield* subject.trouble("close", Option.some(trouble));
                 expect(outcome(yield* Effect.result(ChangeRequests.close(change.id, world.note)))).toBe(tag);
-                expect(yield* readChange(change.id)).toMatchObject({
-                  value: { _tag: applied ? "Closed" : change._tag },
-                });
-                const comments = yield* subject.comments;
-                expect(comments).toHaveLength(applied ? 1 : 0);
+                expect(Option.map(yield* readChange(change.id), plain)).toEqual(expected);
+                const comments = (yield* subject.comments).map(plainComment);
                 if (applied) {
-                  expect(comments.map(plainComment)).toMatchObject([
+                  expect(comments).toHaveLength(beforeComments.length + 1);
+                  expect(comments.slice(0, beforeComments.length)).toEqual(beforeComments);
+                  expect(comments.slice(beforeComments.length)).toMatchObject([
                     { text: world.note, on: `OnChangeRequest ${change.id.repository}#${change.id.number}` },
                   ]);
+                } else {
+                  expect(comments).toEqual(beforeComments);
                 }
               }).pipe(Effect.provide(layer(world, [change])));
             }
@@ -311,6 +318,7 @@ export const changeRequestSuite = <R>(
               const matching = spans.filter((span) => span.name === name);
               expect(matching).toHaveLength(1);
               expect(Object.fromEntries(matching[0]?.attributes ?? [])).toEqual(attributes);
+              expect(matching[0]?.events).toEqual([]);
             };
             check(opening, "codehost.open", wip);
             check(opening, "codehost.openOrFind", wip);
@@ -335,7 +343,9 @@ export const changeRequestSuite = <R>(
               ...closeRefused,
               ...helperRefused,
             ]) {
-              expect(shown(span).join(" ")).not.toContain(world.marker);
+              const visible = shown(span).join(" ");
+              expect(visible).not.toContain(world.marker);
+              expect(visible).not.toContain(encodeURIComponent(world.marker));
             }
           }).pipe(
             Effect.provide(

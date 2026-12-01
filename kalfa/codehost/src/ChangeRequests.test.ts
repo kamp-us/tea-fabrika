@@ -248,11 +248,28 @@ it.effect.prop(
       expect(received).toHaveLength(2);
       expect(firstHostAsks).toEqual([ask]);
 
-      const looks = [
-        ...first.writes.map((write) => [write, write.answered(opened)] as const),
-        ...closeRecords.map((write) => [write, write.answered(closed)] as const),
-      ];
-      expect(JSON.stringify(looks)).not.toContain(world.marker);
+      const repository = { "kalfa.codehost.repository": world.repository };
+      const change = { "vcs.change.id": String(opened.id.number) };
+      expect(first.writes).toHaveLength(2);
+      for (const write of first.writes) {
+        expect(write.attributes).toEqual({
+          ...repository,
+          "vcs.ref.head.name": ask.source.name,
+          "vcs.ref.base.name": ask.target,
+        });
+        expect(write.answered(opened)).toEqual({ ...change, "vcs.change.state": "open" });
+      }
+      expect(closeRecords).toHaveLength(1);
+      for (const write of closeRecords) {
+        expect(write.attributes).toEqual({ ...repository, ...change });
+        expect(write.answered(closed)).toEqual({ ...change, "vcs.change.state": "closed" });
+      }
+      const records = JSON.stringify([
+        ...first.writes.map((write) => [write, write.answered(opened)]),
+        ...closeRecords.map((write) => [write, write.answered(closed)]),
+      ]);
+      expect(records).not.toContain(world.marker);
+      expect(records).not.toContain(encodeURIComponent(world.marker));
 
       const bad = new ChangeRequests.OpenAsk({ ...ask, source: { ...ask.source } });
       Reflect.set(bad.source, "repository", "invalid path");
