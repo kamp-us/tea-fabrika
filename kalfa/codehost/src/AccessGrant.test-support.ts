@@ -1,11 +1,12 @@
 // The values and generators the access grant laws share: a scene drawn from plain text and numbers, the asks, answers and proofs it makes (every
-// class of the plan's Generators section), a stand-in proof key and its guard, and a stand-in `give` that counts what it was handed.
+// class of the plan's Generators section), a stand-in proof key and its guard, a stand-in `give` that counts what it was handed, and a
+// stand-in revoke that logs each run.
 // `AccessGrantTest.ts` (loaded by the `/test` entry point) and this package's own laws both read them, so a host adapter passes the same laws as
 // `/memory` does.
 //
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the
 // generator fails the law that names it, loudly.
-import { Arbitrary, Context, DateTime, Duration, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Context, DateTime, Duration, Effect, Exit, Redacted, Result, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
 import * as AccessGrant from "./AccessGrant.ts";
 import { between, path } from "./CodeHost.test-support.ts";
@@ -72,26 +73,31 @@ interface GrantScene {
 }
 
 /** One drawn scene: everything a grant world is made of. */
-export const grantScene: Arbitrary.Arbitrary<GrantScene> = Arbitrary.all({
-  parts: Arbitrary.array(part, { minLength: 2, maxLength: 4 }),
-  other: part,
-  one: action,
-  picks: Arbitrary.array(action, { minLength: 1, maxLength: 9 }),
-  drop: between(0, 100),
-  add: between(0, 100),
-  start: between(1_600_000_000_000, 2_000_000_000_000),
-  lasts: pick(LASTS_TEXTS),
-  account: between(1_000_000, 9_999_999),
-  name: text(LOWER, 1, 6),
-  slow: between(1, 3_600_000),
-}).pipe(
-  // (b) is two to seven actions, `comment` among them.
-  Arbitrary.filter((drawn) => {
-    const distinct = new Set([...drawn.picks, "comment"]).size;
+const sceneWith = (action: Arbitrary.Arbitrary<AccessGrant.Action>): Arbitrary.Arbitrary<GrantScene> =>
+  Arbitrary.all({
+    parts: Arbitrary.array(part, { minLength: 2, maxLength: 4 }),
+    other: part,
+    one: action,
+    picks: Arbitrary.array(action, { minLength: 1, maxLength: 9 }),
+    drop: between(0, 100),
+    add: between(0, 100),
+    start: between(1_600_000_000_000, 2_000_000_000_000),
+    lasts: pick(LASTS_TEXTS),
+    account: between(1_000_000, 9_999_999),
+    name: text(LOWER, 1, 6),
+    slow: between(1, 3_600_000),
+  }).pipe(
+    // (b) is two to seven actions, `comment` among them.
+    Arbitrary.filter((drawn) => {
+      const distinct = new Set([...drawn.picks, "comment"]).size;
 
-    return distinct >= 2 && distinct <= 7;
-  }),
-);
+      return distinct >= 2 && distinct <= 7;
+    }),
+  );
+
+export const grantScene = sceneWith(action);
+export const legacyActions = AccessGrant.ACTIONS.filter((each) => each !== "putRepositoryVariable");
+export const legacyGrantScene = sceneWith(pick(legacyActions));
 
 // ---------------------------------------------------------------------------------------------------------
 // The world
@@ -107,7 +113,7 @@ const swapCase = (value: string): string =>
 export const notIn = (actions: ReadonlyArray<AccessGrant.Action>): ReadonlyArray<AccessGrant.Action> =>
   AccessGrant.ACTIONS.filter((each) => !actions.includes(each));
 
-/** An ask's class: (a) one action, (b) two to seven with `comment` among them, drawn in any order with repeats, (c) all eight. */
+/** An ask's class: (a) one action, (b) two to seven with `comment` among them, drawn in any order with repeats, (c) all nine. */
 export interface AskCase {
   readonly label: "(a)" | "(b)" | "(c)";
   /** The actions as drawn, before `ask` orders them. */
@@ -118,6 +124,7 @@ export interface AskCase {
 
 export interface GrantWorld {
   readonly scene: GrantScene;
+  readonly actions: ReadonlyArray<AccessGrant.Action>;
   readonly repository: RepositoryPath;
   /** (r1) another repository of the same owner. */
   readonly sibling: RepositoryPath;
@@ -137,7 +144,10 @@ const askCase = (
   drawn: readonly [AccessGrant.Action, ...Array<AccessGrant.Action>],
 ): AskCase => ({ label, drawn, actions: ordered(drawn) });
 
-export const grantWorld = (scene: GrantScene): GrantWorld => {
+export const grantWorld = (
+  scene: GrantScene,
+  actions: ReadonlyArray<AccessGrant.Action> = AccessGrant.ACTIONS,
+): GrantWorld => {
   const repository = path(scene.parts.join("/"));
   const owner = scene.parts.slice(0, -1).join("/");
   const last = scene.parts.at(-1) ?? "";
@@ -145,13 +155,14 @@ export const grantWorld = (scene: GrantScene): GrantWorld => {
 
   return {
     scene,
+    actions,
     repository,
     sibling: path(`${owner}/${other}`),
     folded: path(swapCase(repository)),
     asks: {
       a: askCase("(a)", [scene.one]),
       b: askCase("(b)", ["comment", ...scene.picks]),
-      c: askCase("(c)", ["putHostSettings", ...[...AccessGrant.ACTIONS].toReversed(), ...scene.picks]),
+      c: askCase("(c)", ["putHostSettings", ...actions.toReversed(), ...scene.picks]),
     },
     start: DateTime.makeUnsafe(scene.start),
     lasts: Schema.decodeSync(Schema.DurationFromString)(scene.lasts),
@@ -170,12 +181,12 @@ const identity: GivesOf = (asked) => asked;
 /**
  * The answers of each class, as the actions a host opens for an ask, with `g` what the host gives: (e) exactly `g(ask)`, (w) `g` of the ask and
  * one action outside `g(ask)`, (n) `g` of the ask less one asked action that `g` does not bring back, (n0) none, and (nw) one asked action
- * swapped for one not asked. The drawn indexes pick the action; (w) is undefined when `g(ask)` is all eight, (n) when no asked action can be
+ * swapped for one not asked. The drawn indexes pick the action; (w) is undefined when `g(ask)` is all nine, (n) when no asked action can be
  * left out. With the identity, these are the plain classes: one more, one less.
  */
 export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) => {
   const given = g(ask.actions);
-  const beyond = notIn(given);
+  const beyond = world.actions.filter((action) => !given.includes(action));
   const extra = beyond[world.scene.add % Math.max(beyond.length, 1)];
   const droppable = ask.actions
     .map((_, index) => ask.actions[(world.scene.drop + index) % ask.actions.length])
@@ -196,7 +207,7 @@ export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) =
   };
 };
 
-/** Every subset of `ACTIONS`, all 256, each in the order of `ACTIONS`: a set small enough to walk whole. */
+/** Every subset of `ACTIONS`, all 512, each in the order of `ACTIONS`: a set small enough to walk whole. */
 export const SUBSETS: ReadonlyArray<ReadonlyArray<AccessGrant.Action>> = Array.from(
   { length: 2 ** AccessGrant.ACTIONS.length },
   (_, mask) => AccessGrant.ACTIONS.filter((_, index) => (mask & (1 << index)) !== 0),
@@ -244,7 +255,7 @@ export const reachedGrants = (world: GrantWorld): string => {
   const reach: ReadonlyArray<readonly [string, boolean]> = [
     ["a", a.actions.length === 1],
     ["b", b.actions.length >= 2 && b.actions.length <= 7 && b.actions.includes("comment")],
-    ["c", c.actions.length === 8 && c.drawn.length > 8],
+    ["c", c.actions.length === world.actions.length && c.drawn.length > world.actions.length],
     ["w", opened(world, b).w !== undefined && opened(world, a).w !== undefined],
     ["n", (opened(world, b).n?.length ?? 0) === b.actions.length - 1],
     ["r", world.sibling !== world.repository && world.folded !== world.repository],
@@ -296,39 +307,62 @@ export interface GiveCalls {
 /** The secret of a stand-in's answer: marked, so a law finds it in any text. */
 const SECRET = `${MARKS[0]}stand-in-secret${MARKS[1]}`;
 
-/** An answer of a stand-in host: the asked repository, these actions, as this account, until this instant. */
+/** An answer of a stand-in host: the asked repository, these actions, as this account, until this instant, ended by `revoke`. */
 export const answerOf = (
   world: GrantWorld,
   actions: ReadonlyArray<AccessGrant.Action>,
   expires: DateTime.Utc,
   repositories: AccessGrant.Answer["repositories"] = [world.repository],
+  revoke: AccessGrant.Answer["revoke"] = Effect.void,
 ): AccessGrant.Answer => ({
   account: world.account,
   repositories,
   actions,
   expires,
   secret: Redacted.make(SECRET),
+  revoke,
 });
 
-/** A stand-in `give` that keeps what it was handed and answers with `answer`. */
+/** A stand-in revoke: writes `revoke` in the log each time it runs, then ends as `ends` does. */
+export const countingRevoke = (
+  log: Array<string>,
+  ends: AccessGrant.Answer["revoke"] = Effect.void,
+): AccessGrant.Answer["revoke"] =>
+  Effect.suspend(() => {
+    log.push("revoke");
+
+    return ends;
+  });
+
+/** A day after the start: a host time no law's `lasts` reaches. */
+export const later = (world: GrantWorld) => DateTime.addDuration(world.start, Duration.days(10));
+
+/** The typed error a grant's exit failed with, or none. */
+export const failureOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) =>
+  Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
+
+/** An answer as plain data, all of it but the secret and the revoke. */
+export const plainAnswer = (answer: Omit<AccessGrant.Answer, "secret" | "revoke">) => ({
+  account: [answer.account.id, answer.account.name],
+  repositories: answer.repositories,
+  actions: answer.actions,
+  expires: DateTime.toEpochMillis(answer.expires),
+});
+
+/** A stand-in `give` that keeps what it was handed and answers with `answer`, handing it the core's `restore`. */
 export const countingGive =
-  (
-    calls: GiveCalls,
-    answer: (
-      asked: AccessGrant.Asked,
-    ) => Effect.Effect<AccessGrant.Answer, Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>,
-  ): AccessGrant.Give =>
-  (asked) =>
+  (calls: GiveCalls, answer: AccessGrant.Give): AccessGrant.Give =>
+  (asked, restore) =>
     Effect.suspend(() => {
       calls.asked.push(asked);
 
-      return answer(asked);
+      return answer(asked, restore);
     });
 
 /** The three troubles a host gives a grant, each made new. */
 export const grantTroubles = (): ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> => [
   new Errors.HostUnavailable({}),
-  new Errors.HostRefused({}),
+  new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),
 ];
 

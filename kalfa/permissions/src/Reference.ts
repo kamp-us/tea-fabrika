@@ -3,9 +3,9 @@
  *
  * **Details**
  *
- * The type is one a model declares, and the id is not empty and holds no whitespace, no `#` and no `:`, so a reference splits one way. The types refuse a
- * reference that is not of a declared type. A value that got past them with a cast is refused when a check or a seed meets it, with a message that names
- * the model.
+ * The type is one a model declares, and the id is not empty and holds nothing a regular expression's `\s` matches under the `u` flag (which holds
+ * U+FEFF), no `#` and no `:`, so a reference splits one way. The types refuse a reference that is not of a declared type. A value that got past them
+ * with a cast is refused when a check or a seed meets it, with a message that names the model.
  */
 import { Schema } from "effect";
 

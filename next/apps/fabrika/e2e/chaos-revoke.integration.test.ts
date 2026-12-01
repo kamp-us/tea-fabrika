@@ -21,10 +21,10 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { localInstance } from "../src/local-instance.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs } from "../src/table.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 import { Outcome } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
@@ -40,7 +40,7 @@ import { Nemesis } from "@kampus/libfabrika/runtime/Nemesis";
 import * as NemesisLedger from "@kampus/libfabrika/runtime/NemesisLedger";
 import * as RevokeHold from "./chaos-revoke.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -363,7 +363,7 @@ const served = Effect.gen(function* () {
 
   const { port } = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-  const instance = yield* localInstance(
+  const { instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.settingsFixture({
       home,

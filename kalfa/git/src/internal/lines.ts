@@ -1,5 +1,7 @@
 // Lines of bytes, for the memory adapter's diff: split a file into lines that keep their own ends, tell a binary file as git
 // does, and find the fewest lines to remove and add to turn one text into another (Myers, in linear space).
+import { latin1 } from "./bytes.ts";
+
 const NEWLINE = 0x0a;
 
 // git looks for a NUL in the first 8000 bytes of a file, and calls it binary when it finds one.
@@ -41,27 +43,12 @@ export interface Block {
   readonly added: ReadonlyArray<Uint8Array>;
 }
 
-/**
- * A line's bytes as text, one character for each byte, so two lines are equal exactly when their texts are.
- *
- * @internal
- */
-export const key = (line: Uint8Array): string => {
-  let text = "";
-
-  for (const octet of line) {
-    text += String.fromCharCode(octet);
-  }
-
-  return text;
-};
-
 // Each line as a number, equal exactly when the lines are.
 const numbered = (before: ReadonlyArray<Uint8Array>, after: ReadonlyArray<Uint8Array>) => {
   const numbers = new Map<string, number>();
 
   const number = (line: Uint8Array): number => {
-    const text = key(line);
+    const text = latin1(line);
     const known = numbers.get(text) ?? numbers.size;
     numbers.set(text, known);
 

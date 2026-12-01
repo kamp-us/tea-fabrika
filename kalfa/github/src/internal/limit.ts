@@ -140,15 +140,33 @@ const waits = (longest: Duration.Duration) =>
     ),
   );
 
+// Only documented GitHub resource names can go in telemetry.
+const traceResources: ReadonlySet<string> = new Set([
+  "actions_runner_registration",
+  "code_scanning_autofix",
+  "code_scanning_upload",
+  "code_search",
+  "core",
+  "dependency_sbom",
+  "dependency_snapshots",
+  "graphql",
+  "integration_manifest",
+  "scim",
+  "search",
+  "source_import",
+]);
+
 /**
- * What the span keeps of the limit a request gave up on: the limit, GitHub's time, and the resource when GitHub named one.
+ * What the span keeps of the limit a request gave up on: the limit, GitHub's time, and the resource when its name is recognized.
  * Written once, from the last limit: a span attribute cannot be taken away, so an earlier try's resource would stay.
  */
 const noted = (held: GitHub.RateLimited) =>
   Effect.annotateCurrentSpan({
     "kalfa.github.limit": held.limit,
     "kalfa.github.until": DateTime.formatIso(held.until),
-    ...(held.resource === undefined ? {} : { "kalfa.github.resource": held.resource }),
+    ...(held.resource !== undefined && traceResources.has(held.resource)
+      ? { "kalfa.github.resource": held.resource }
+      : {}),
   });
 
 /**

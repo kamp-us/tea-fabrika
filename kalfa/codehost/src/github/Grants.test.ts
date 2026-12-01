@@ -1,28 +1,28 @@
-// N0 to N8, P1 to P5, Q1 to Q3: access grants on GitHub, and Code hosting sent with one. N0 to N7 run the shared grant laws of `/test` on
-// `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides; Q1 and Q2
+// N0 to N9, P1 to P5, Q1 to Q3: access grants on GitHub, and Code hosting sent with one. N0 to N7 and N9 run the shared grant laws of `/test` on
+// `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides (P6, the
+// revoke, is in Revoke.test.ts); Q1 and Q2
 // hold `granted` for reads and comments, and Q3 for a host commit. They run in memory on every pull request, on the test clock, so the
 // client's real decoding runs on GitHub's own JSON.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Duration, Effect, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   askOf,
   GRANT_REACHED,
-  grantScene,
-  grantSettings,
+  legacyActions,
+  legacyGrantScene,
   type GrantWorld,
   grantWorld,
-  granted,
   reachedGrants,
   secretNeedles,
   StandInProof,
 } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { changeId, SEED, withMost, type World } from "../CodeHost.test-support.ts";
+import { changeId, failureWord, SEED, withMost, type World } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as CodeHostTest from "../CodeHostTest.ts";
 import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
@@ -35,25 +35,32 @@ import {
   ManyPulls,
   OneIssue,
   OnePull,
+  onePull,
   PostAComment,
-  linkOf,
+  pullPages,
   recorded,
   sent,
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { linkOf } from "./CommentSteps.test-support.ts";
 import { gitData, held as heldGitData, seededData } from "./GitData.test-support.ts";
 import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./GitDataWorld.test-support.ts";
 import {
   addedByRows,
   type Broken,
+  causeOf,
   GRANT_SECRET,
   grantOf,
   grantSubject,
   grantsOn,
-  held,
+  grantWith,
   installationOf,
   leastOpened,
+  permissionsOf,
+  reasonOf,
+  REVOKE_ROUTE,
+  seen,
   SLUG,
   STEP_FAILURES,
   stepFailures,
@@ -64,18 +71,19 @@ import {
   TOKEN_ROUTE,
   type TokenJson,
   USER_ROUTE,
+  without,
 } from "./Grants.test-support.ts";
 import { needs, opened } from "./Permissions.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // ---------------------------------------------------------------------------------------------------------
-// N0 to N8: the shared grant laws on GitHub
+// N0 to N9: the shared grant laws on GitHub
 // ---------------------------------------------------------------------------------------------------------
 
-// N0 to N7, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
+// N0 to N7 and N9, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
 // `open` is refused as wider); read `gives` off the ask in place of the permissions (N0 red).
-CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000 });
+CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000, legacyActionsOnly: true });
 
 // N7 runs as the suite says. Plant: annotate the account on the grant's span (N7 red).
 // N8. Plant: leave the `accessGrants` call out (no N law runs, red).
@@ -91,11 +99,11 @@ it("N8 scenario: every shared grant law ran to its end on GitHub", () => {
 // Plant: drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join; give
 // `grants` the identity for `gives` (the service line red).
 it.effect(
-  "P1 test: for every one of the 256 action sets, the permissions sent are the test's own table joined with the higher level winning, GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names, and what the grants service gives for the set is that closure",
+  "P1 test: for every one of the 512 action sets, the permissions sent are the test's own table joined with the higher level winning, GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names, and what the grants service gives for the set is that closure",
   () =>
     Effect.gen(function* () {
       // test: the set of asks is small enough to walk whole, so every one is listed, not drawn.
-      expect(SUBSETS.length, "every set").toBe(256);
+      expect(SUBSETS.length, "every set").toBe(512);
 
       const gives = yield* AccessGrant.AccessGrants.use((grants) => Effect.succeed(grants.gives)).pipe(
         Effect.provide(
@@ -141,36 +149,6 @@ it.effect(
 // P2: each class of token answer
 // ---------------------------------------------------------------------------------------------------------
 
-/** A seed of a world: installed on the asked repository, as the world's account, opening what is asked, for twice its `lasts`. */
-const seedOf = (world: GrantWorld): CodeHostTest.GrantSeed => ({
-  installed: [world.repository],
-  account: { id: world.account.id, name: world.account.name },
-  opens: Option.none(),
-  lasts: Duration.times(world.lasts, 2),
-});
-
-/** A grant over the fake of this world, with this token answer and this broken route, on the test clock at the world's start. */
-const grantWith = (
-  world: GrantWorld,
-  ask: AccessGrant.Ask<StandInProof>,
-  wider: boolean,
-  how: { readonly token?: (written: TokenJson) => unknown; readonly broken?: readonly [string, Broken] } = {},
-) =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(world.start));
-    const answer = yield* granted(ask);
-    const now = yield* held;
-
-    return { answer, now };
-  }).pipe(
-    Effect.provide(
-      grantsOn(seedOf(world), grantSettings(world, wider), {
-        ...(how.token === undefined ? {} : { token: how.token }),
-        ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
-      }),
-    ),
-  );
-
 /** What the core's rule makes of an answer that opens `given`, written here: narrower than the ask, then wider than the test's least for it, else a grant. */
 const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<AccessGrant.Action>, wider: boolean) =>
   asked.some((action) => !given.includes(action))
@@ -179,27 +157,12 @@ const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<Ac
       ? "GrantRefused wider"
       : `a grant of [${given.join(", ")}]`;
 
-const seen = (answer: Result.Result<AccessGrant.AccessGrant, { readonly _tag: string }>) =>
-  Result.isSuccess(answer)
-    ? `a grant of [${answer.success.given.actions.join(", ")}]`
-    : Predicate.isTagged(answer.failure, "GrantRefused") && Predicate.hasProperty(answer.failure, "reason")
-      ? `GrantRefused ${String(answer.failure.reason)}`
-      : answer.failure._tag;
-
 /** One permission swapped for another level, or left out. */
 const withLevel = (permissions: Readonly<Record<string, string>>, name: string, level: string | undefined) =>
   Object.fromEntries([
     ...Object.entries(permissions).filter(([key]) => key !== name),
     ...(level === undefined ? [] : [[name, level] as const]),
   ]);
-
-/** A token answer with these keys left out. */
-const without = (written: TokenJson, keys: ReadonlyArray<string>) =>
-  Object.fromEntries(Object.entries(written).filter(([key]) => !keys.includes(key)));
-
-/** The permissions of a token answer as written: a record of texts. */
-const permissionsOf = (written: TokenJson): Readonly<Record<string, string>> =>
-  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(written.permissions);
 
 /** The asked path with one letter swapped to the other case: the first letter, which every part starts with. */
 const oneSwapped = (path: string): string => {
@@ -216,11 +179,11 @@ const readAsk = (world: GrantWorld) => AccessGrant.ask(world.repository, ["read"
 // as `read` ((k5) red); read absent permissions as none ((k6) red); pass the asked path in another case ((k9) red); give `"all"` with no
 // list ((k7b) red); pass only the first `full_name` ((k8b) red); pass the asked path for GitHub's ((k8) red); a far `expires` ((k11) red).
 it.effect.prop(
-  "P2 test: each class of GitHub's token answer, (k1) to (k11), gives what the plan's table says: the actions its permissions open by the core's rule, HostUnreadable for permissions that cannot be read or say more, GrantRefused repositories for another repository or all, HostRefused for the asked path in another letter case, and the instant GitHub wrote",
-  { drawn: grantScene },
+  "P2 test: each class of GitHub's token answer, (k1) to (k11), gives what the plan's table says: the actions its permissions open by the core's rule, HostUnreadable for permissions that cannot be read or say more, GrantRefused repositories for another repository or all, HostRefused letter_case for the asked path in another letter case, and the instant GitHub wrote",
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       const asks = [...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)), readAsk(world)];
@@ -325,7 +288,7 @@ it.effect.prop(
           [
             "(k9) every letter swapped",
             (written) => ({ ...written, repositories: [{ id: 1, name: "x", full_name: world.folded }] }),
-            "HostRefused",
+            "HostRefused letter_case",
           ],
           [
             "(k9) one letter swapped",
@@ -333,7 +296,7 @@ it.effect.prop(
               ...written,
               repositories: [{ id: 1, name: "x", full_name: oneSwapped(world.repository) }],
             }),
-            "HostRefused",
+            "HostRefused letter_case",
           ],
           ["(k10) expires soon", (written) => ({ ...written, expires_at: "soon" }), "HostUnreadable"],
           ["(k10) expires empty", (written) => ({ ...written, expires_at: "" }), "HostUnreadable"],
@@ -393,10 +356,10 @@ it.effect.prop(
 // login; hard-code the installation id.
 it.effect.prop(
   "P3 test: one grant sends exactly three requests, in order: the installation as the App with the asked owner and repository, the token as the App with GitHub's installation id, the repository name alone and exactly the permissions the actions need, then the App's own user with the token GitHub just gave, and no other request carries a token",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
@@ -437,28 +400,14 @@ it.effect.prop(
 // P4 and P5: the failures at each step, and the secret in none of them
 // ---------------------------------------------------------------------------------------------------------
 
-/** The client failure an error holds as its hidden cause. */
-const causeOf = (error: unknown): unknown =>
-  Predicate.hasProperty(error, "cause") && Redacted.isRedacted(error.cause) ? Redacted.value(error.cause) : undefined;
-
-/** The reason of a client failure, or `RateLimited`. */
-const reasonOf = (failure: unknown): string | undefined =>
-  Predicate.isTagged(failure, "RateLimited")
-    ? "RateLimited"
-    : Predicate.isTagged(failure, "GitHubError") &&
-        Predicate.hasProperty(failure, "reason") &&
-        Predicate.hasProperty(failure.reason, "_tag")
-      ? String(failure.reason._tag)
-      : undefined;
-
 // Plant: map 422 to `HostUnavailable` ((f2) red); map `LoginFailed` over a 5xx to `HostRefused` ((f8) red); drop the hidden cause ((f1)
 // red); go on after a failed token ask ((f1) at the token red); map a 5xx to `HostRefused` ((f4) red).
 it.effect.prop(
   "P4 test: each client failure (f1) to (f9) at each of the three steps fails the grant with the error the plan's table names, holding the client's failure as its hidden cause, and no later step is sent",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
       const ask = askOf(world, world.asks.b);
       let classes = 0;
@@ -481,8 +430,9 @@ it.effect.prop(
             expect(cause, `${label}: the very failure`).toBe(failure.broken.error);
           }
 
+          // P6 holds the revoke a failure after the token step sends.
           expect(
-            now.sent.map((request) => request.route),
+            now.sent.map((request) => request.route).filter((route) => route !== REVOKE_ROUTE),
             `${label}: no later step is sent`,
           ).toEqual(STEPS.slice(0, step + 1));
         }
@@ -497,10 +447,10 @@ it.effect.prop(
 // the answer red).
 it.effect.prop(
   "P5 test: no secret is in the error of an unreadable token answer, of a token-route Undecodable whose cause holds the answer, or of any failure at the user step after a token was given: not in its text, its JSON, Node's inspect, nor the inspect of its hidden cause, in any of the core's needle forms",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
       const ask = askOf(world, world.asks.b);
 
@@ -579,8 +529,10 @@ const readFake = (world: World) => {
   return {
     one,
     layer: GitHubTest.layer([
-      GitHubTest.answer(OnePull, ({ params }) => one?.pull ?? { number: Number(params["pull_number"]) }),
-      GitHubTest.pages(ManyPulls, [first, ...pages]),
+      one === undefined
+        ? GitHubTest.answer(OnePull, ({ params }) => ({ number: Number(params["pull_number"]) }))
+        : onePull(one.pull),
+      pullPages([first, ...pages]),
       GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
       GitHubTest.answer(PostAComment, ({ params }) => ({ id: 77, html_url: linkOf(params, 77) }), { status: 201 }),
     ]),
@@ -655,9 +607,10 @@ it.effect.prop(
 );
 
 // Plant: drop the guard ((g2) red: the fake sees a request); check the instant before (at expires red); let a comment pass without
-// `read` ((g3) red); compare paths in any case ((g4) red).
+// `read` ((g3) red); compare paths in any case ((g4) red); the guard fails `grant` for every refusal ((i) red); check the repository before
+// the time ((q3) red).
 it.effect.prop(
-  "Q2 test: granted refuses HostRefused and sends nothing for a comment without comment, for every call without read, on another repository or the asked path in another case, and at and after expires; just before expires every call is sent",
+  "Q2 test: granted refuses HostRefused grant and sends nothing for a comment without comment, for every call without read, on another repository or the asked path in another case, and HostRefused expired at and after expires, on another repository too; just before expires every call is sent",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {
@@ -679,14 +632,23 @@ it.effect.prop(
         readonly actions: ReadonlyArray<AccessGrant.Action>;
         readonly at: number;
         readonly refused: ReadonlyArray<string>;
+        readonly reason: "grant" | "expired";
       }> = [
-        { label: "(g2) no comment", on: world.repository, actions: others, at: 0, refused: ["onChange", "onIssue"] },
+        {
+          label: "(g2) no comment",
+          on: world.repository,
+          actions: others,
+          at: 0,
+          refused: ["onChange", "onIssue"],
+          reason: "grant",
+        },
         {
           label: "(g3) no read",
           on: world.repository,
           actions: noRead,
           at: 0,
           refused: ["one", "list", "onChange", "onIssue"],
+          reason: "grant",
         },
         {
           label: "(g4) another repository",
@@ -694,6 +656,7 @@ it.effect.prop(
           actions: AccessGrant.ACTIONS,
           at: 0,
           refused: ["one", "list", "onChange", "onIssue"],
+          reason: "grant",
         },
         ...(folded === world.repository
           ? []
@@ -704,6 +667,7 @@ it.effect.prop(
                 actions: AccessGrant.ACTIONS,
                 at: 0,
                 refused: ["one", "list", "onChange", "onIssue"],
+                reason: "grant" as const,
               },
             ]),
         {
@@ -712,6 +676,7 @@ it.effect.prop(
           actions: AccessGrant.ACTIONS,
           at: 3_600_000,
           refused: ["one", "list", "onChange", "onIssue"],
+          reason: "expired",
         },
         {
           label: "(i) after expires",
@@ -719,8 +684,24 @@ it.effect.prop(
           actions: AccessGrant.ACTIONS,
           at: 3_600_001,
           refused: ["one", "list", "onChange", "onIssue"],
+          reason: "expired",
         },
-        { label: "(i) just before", on: world.repository, actions: AccessGrant.ACTIONS, at: 3_599_999, refused: [] },
+        {
+          label: "(q3) after expires, on another repository",
+          on: sibling,
+          actions: AccessGrant.ACTIONS,
+          at: 3_600_001,
+          refused: ["one", "list", "onChange", "onIssue"],
+          reason: "expired",
+        },
+        {
+          label: "(i) just before",
+          on: world.repository,
+          actions: AccessGrant.ACTIONS,
+          at: 3_599_999,
+          refused: [],
+          reason: "grant",
+        },
       ];
 
       for (const each of cases) {
@@ -747,7 +728,9 @@ it.effect.prop(
           const label = `${each.label} ${call}`;
 
           if (refused) {
-            expect(Result.isFailure(answer) ? answer.failure._tag : "answers", `${label}: refused`).toBe("HostRefused");
+            expect(Result.isFailure(answer) ? failureWord(answer.failure) : "answers", `${label}: refused`).toBe(
+              `HostRefused ${each.reason}`,
+            );
           } else {
             expect(Result.isSuccess(answer), `${label}: answered`).toBe(true);
           }
@@ -763,9 +746,10 @@ it.effect.prop(
 // Q3: a host commit sent with one grant
 // ---------------------------------------------------------------------------------------------------------
 
-// Plant: guard the commit with `["read"]` (no push red); guard it after the parent read (every refusal sends a request, red).
+// Plant: guard the commit with `["read"]` (no push red); guard it after the parent read (every refusal sends a request, red); the guard
+// fails `grant` for every refusal ((i) red).
 it.effect.prop(
-  "Q3 test: a commit through granted fails HostRefused and sends nothing without push, on another repository, on the asked path in another case, and at and after expires; with push alone, just before expires, every request goes with the grant's secret and the commit is made",
+  "Q3 test: a commit through granted fails HostRefused grant and sends nothing without push, on another repository, on the asked path in another case, and HostRefused expired at and after expires, on another repository too; with push alone, just before expires, every request goes with the grant's secret and the commit is made",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -785,16 +769,43 @@ it.effect.prop(
         readonly on: RepositoryPath;
         readonly actions: ReadonlyArray<AccessGrant.Action>;
         readonly at: number;
-        readonly made: boolean;
+        readonly gives: "a commit" | "HostRefused grant" | "HostRefused expired";
       }> = [
-        { label: "(g) every action but push", on: repository, actions: noPush, at: 0, made: false },
-        { label: "(g) another repository", on: sibling, actions: AccessGrant.ACTIONS, at: 0, made: false },
+        { label: "(g) every action but push", on: repository, actions: noPush, at: 0, gives: "HostRefused grant" },
+        {
+          label: "(g) another repository",
+          on: sibling,
+          actions: AccessGrant.ACTIONS,
+          at: 0,
+          gives: "HostRefused grant",
+        },
         ...(folded === repository
           ? []
-          : [{ label: "(g) another letter case", on: folded, actions: AccessGrant.ACTIONS, at: 0, made: false }]),
-        { label: "(i) at expires", on: repository, actions: ["push"], at: 3_600_000, made: false },
-        { label: "(i) after expires", on: repository, actions: ["push"], at: 3_600_001, made: false },
-        { label: "(i) push alone, just before", on: repository, actions: ["push"], at: 3_599_999, made: true },
+          : [
+              {
+                label: "(g) another letter case",
+                on: folded,
+                actions: AccessGrant.ACTIONS,
+                at: 0,
+                gives: "HostRefused grant" as const,
+              },
+            ]),
+        { label: "(i) at expires", on: repository, actions: ["push"], at: 3_600_000, gives: "HostRefused expired" },
+        { label: "(i) after expires", on: repository, actions: ["push"], at: 3_600_001, gives: "HostRefused expired" },
+        {
+          label: "(q3) after expires, on another repository",
+          on: sibling,
+          actions: ["push"],
+          at: 3_600_001,
+          gives: "HostRefused expired",
+        },
+        {
+          label: "(i) push alone, just before",
+          on: repository,
+          actions: ["push"],
+          at: 3_599_999,
+          gives: "a commit",
+        },
       ];
 
       for (const each of cases) {
@@ -814,7 +825,7 @@ it.effect.prop(
           ),
         );
 
-        if (each.made) {
+        if (each.gives === "a commit") {
           expect(Result.isSuccess(answer), `${each.label}: the commit is made`).toBe(true);
           expect(
             requests.map((request) =>
@@ -823,8 +834,8 @@ it.effect.prop(
             `${each.label}: every request with the grant's secret`,
           ).toEqual(requests.map(() => GRANT_SECRET));
         } else {
-          expect(Result.isFailure(answer) ? answer.failure._tag : "a commit", `${each.label}: refused`).toBe(
-            "HostRefused",
+          expect(Result.isFailure(answer) ? failureWord(answer.failure) : "a commit", `${each.label}: refused`).toBe(
+            each.gives,
           );
           expect(requests, `${each.label}: nothing sent`).toEqual([]);
         }

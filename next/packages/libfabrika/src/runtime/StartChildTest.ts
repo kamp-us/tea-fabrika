@@ -75,7 +75,7 @@ import { ProgramRunner } from "./Runner.ts";
 import * as StartChild from "./StartChild.ts";
 
 /** The key of each input these laws hand a starter or a stopper, and of the raw Cmd and answer they
- *  read back, made by its schema (0569, 0562). A law sets the other fields, as the program's own
+ *  read back, made by its schema. A law sets the other fields, as the program's own
  *  schema then judges them. */
 const Tag = Schema.TaggedUnion({ start: {}, end: {}, stop: {}, start_child: {}, exit_err: {} });
 
@@ -1283,7 +1283,7 @@ const walk = (
           ).toBeGreaterThan(ROW_LIMIT);
           const before = (yield* answers(name)).length;
           yield* door(name, { ...Tag.cases.start.make({}), ask });
-          const rows = yield* all([target]);
+          const rows = yield* store.entries([target]);
           const starts = Arr.filter(rows, (row) => row._tag === "started" && body(row)["name"] === target);
           const letters = Arr.filter(rows, (row) => row.stream === `${target}/inbox`);
           expect(starts, "L6: a valid first letter survives an oversized full Cmd").toHaveLength(1);

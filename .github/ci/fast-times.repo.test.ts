@@ -4,11 +4,13 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "@effect/vitest";
+import { DEPTH_VARIABLE } from "@kalfa/quality/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
 import { parse } from "yaml";
 import {
+  ADVICE,
   BUDGET,
   filesTable,
   type LeftOut,
@@ -22,8 +24,8 @@ import {
 
 // Today's CI, serving both versions. Covers fast-times.ts, the fast-depth time tables of the turbo job: one table per
 // turbo run (each task, its seconds and whether the cache replayed it) and one of plain test files (each file, its
-// package and its seconds, with the files over D3's budget counted). The files table holds only files this run
-// measured: a report whose test task turbo replayed from its cache is left out, and a line names its task. Inputs are
+// package and its seconds, flagged over the advice bar, with the files over it and over D3's budget counted, and a line
+// on why the two differ). The files table holds only files this run measured: a report whose test task turbo replayed from its cache is left out, and a line names its task. Inputs are
 // shaped as turbo's `--summarize` and Vitest's JSON reporter write them; every other input is broken. Each plant was
 // run once on fast-times.ts and undone, and is named in the commit body.
 
@@ -155,19 +157,29 @@ it.prop(
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
 
-// A file of a Vitest JSON report from a plain run, each file once, with the package its path is in. Its time is any,
-// or at D3's budget's edge: just under, on and just over it.
+// A file of a Vitest JSON report from a plain run, each file once, with the package its path is in. Its time is any
+// (n), or at an edge of D3's budget, the goal (g), or of the advice bar, the flag (a): 1 ms under (-), on (=) and 1 ms
+// over (+) it.
 const FileDrawn = Schema.Struct({
   folder: Schema.Literals(["kalfa/ledger", "kalfa/git", "next/packages/vitest", ".github/ci"]),
   name: Schema.Literals(["Entry", "Ref", "Depth", "Ledger", "Plant", "Time"]),
   start: between(0, 2_000_000_000_000),
   ms: between(0, 900_000),
-  edge: Schema.Literals(["none", "under", "on", "over"]),
+  edge: Schema.Literals(["none", "g-", "g=", "g+", "a-", "a=", "a+"]),
 });
 
 type FileDrawn = typeof FileDrawn.Type;
 
-const EDGE = { under: BUDGET * 1000 - 1, on: BUDGET * 1000, over: BUDGET * 1000 + 1 } as const;
+const EDGE = {
+  "g-": BUDGET * 1000 - 1,
+  "g=": BUDGET * 1000,
+  "g+": BUDGET * 1000 + 1,
+  "a-": ADVICE * 1000 - 1,
+  "a=": ADVICE * 1000,
+  "a+": ADVICE * 1000 + 1,
+} as const;
+
+const EDGES = ["a+", "a-", "a=", "g+", "g-", "g=", "none"];
 
 const msOf = (f: FileDrawn) => (f.edge === "none" ? f.ms : EDGE[f.edge]);
 
@@ -209,7 +221,7 @@ const LeftDrawn = Schema.Struct({
 const ft2 = { cases: 0, kinds: new Set<string>() };
 
 it.prop(
-  "FT2: a Vitest report gives one row per test file, its path, its package and its seconds, slowest first, counts the files measured this run over the budget, and says what was left out",
+  "FT2: a Vitest report gives one row per test file, its path, its package and its seconds, slowest first, flags only the files over the advice bar, counts the files measured this run over the bar and over the budget, says why the two differ, and says what was left out",
   { files: Schema.Array(FileDrawn).check(Schema.isMaxLength(12)), left: LeftDrawn },
   ({ files: drawn, left: leftDrawn }) => {
     ft2.cases++;
@@ -224,7 +236,7 @@ it.prop(
     ft2.kinds.add(left.unread === 0 ? "all read" : "some unread");
 
     for (const f of files) {
-      ft2.kinds.add(msOf(f) === BUDGET * 1000 ? "on" : msOf(f) > BUDGET * 1000 ? "over" : "under");
+      ft2.kinds.add(f.edge);
     }
 
     const input = {
@@ -245,22 +257,25 @@ it.prop(
 
     const read = readTestFiles(input, root, packageOf);
     expect(read._tag === "read" ? byName(read.rows, (row) => row.path) : read).toEqual(byName(want, (row) => row.path));
-    // format: the table is the job summary's text, read back cell by cell; its last cell marks a file over budget,
-    // the line above it counts them among the files this run measured, and the next says what was left out.
+    // format: the table is the job summary's text, read back cell by cell; its last cell flags a file over the advice
+    // bar, the line above it counts the files this run measured over the bar and, apart, over D3's budget, a line says
+    // why the flag is not at the budget, and the last says what was left out. Both bars are strict.
     // Plant: count over the files plus the replayed ones, or drop the left-out line when nothing was left out.
     const table = filesTable(read, left, "fast depth, 3 workers");
     expect(table).toContain("fast depth, 3 workers");
+    expect(table).toContain(`| File | Package | Tests' seconds | Over ${ADVICE} s |`);
     expect(rowsUnder(table, "| File |")).toEqual(
       slowestFirst(want, (row) => row.path).map((row) => [
         row.path,
         row.package,
         row.seconds.toFixed(1),
-        row.seconds > BUDGET ? "yes" : "",
+        row.seconds > ADVICE ? "yes" : "",
       ]),
     );
     expect(table).toContain(
-      `${want.filter((row) => row.seconds > BUDGET).length} of ${want.length} files measured this run whose tests took over ${BUDGET} s`,
+      `${want.filter((row) => row.seconds > ADVICE).length} of ${want.length} files measured this run whose tests took over ${ADVICE} s (import and setup not counted), flagged as advice; ${want.filter((row) => row.seconds > BUDGET).length} took over D3's ${BUDGET} s budget, the goal for one plain test file.`,
     );
+    expect(table).toContain(`D3's goal is ${BUDGET} s; this table flags at ${ADVICE} s.`);
 
     for (const sentence of leftOutText(left)) {
       expect(table).toContain(sentence);
@@ -268,6 +283,19 @@ it.prop(
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
+
+// FT8. pinned: the measure in https://github.com/kamp-us/tea-fabrika/issues/2507#issuecomment-7274335468 (335
+// check.yaml runs, 2026-11-29 to 2026-11-30) found 20.1% of flags at D3's 20 s were runner noise, over the design
+// reference's 10% bar for advice, and 6.6% at 30 s. Every other law derives its edges from the two constants, so only
+// this pin turns red when one moves or the line's numbers drift from the measure.
+it("FT8: pinned: D3's goal stays 20 s, the table flags at 30 s, and the gap line states the measure and its source", () => {
+  // Plant: set ADVICE to BUDGET, set BUDGET to 30, or change a rate or the source in the line.
+  expect(BUDGET).toBe(20);
+  expect(ADVICE).toBe(30);
+  expect(filesTable({ _tag: "read", rows: [] }, { replayed: [], unread: 0 }, "fast depth")).toContain(
+    "D3's goal is 20 s; this table flags at 30 s. At 20 s, 20.1% of flags were runner noise, over the 10% bar for advice; at 30 s, 6.6% were, and the flag still named 42 of 44 slow files ([measured on 335 runs, 2026-11-29 to 2026-11-30](https://github.com/kamp-us/tea-fabrika/issues/2507#issuecomment-7274335468)).",
+  );
+});
 
 // What is not a summary or a report: no JSON object, a field of the wrong type, or a field missing.
 const BROKEN: readonly unknown[] = [
@@ -310,14 +338,17 @@ it.prop(
   ({ at }) => {
     ft3.cases++;
     // Plant: decode a summary's tasks without a schema, so a task with no execution or cache status still reads; or
-    // decode the pick's summaries without one, so a task with no cache status reads as a miss.
+    // decode the pick's summaries without one, so a task with no cache status reads as a miss; or state the gap line
+    // on an unavailable table, which has no count for it to explain.
     const input = BROKEN[at];
     const run = readRun(input);
     const files = readTestFiles(input, root, packageOf);
     expect(run.tasks._tag).toBe("unavailable");
     expect(files._tag).toBe("unavailable");
     expect(rowsUnder(runTable(run, "how"), "###")).toEqual([]);
-    expect(rowsUnder(filesTable(files, { replayed: [], unread: 0 }, "how"), "###")).toEqual([]);
+    const unavailable = filesTable(files, { replayed: [], unread: 0 }, "how");
+    expect(rowsUnder(unavailable, "###")).toEqual([]);
+    expect(unavailable).not.toContain("this table flags at");
     expect(pick([{ path: "a/b/.turbo/test-report.json", input }], [input], root, packageOf)).toEqual({
       files: [],
       left: { replayed: [], unread: 1 },
@@ -762,28 +793,50 @@ it("FT7: pinned: a summary whose typecheck and root check tasks have null output
   });
 });
 
+/** Runs `body` in a fresh folder, with a `write` that puts a value as JSON at a path under it; the folder goes after. */
+const inFolder = (body: (temp: string, write: (path: string, value: unknown) => void) => void) => {
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
+
+  try {
+    body(temp, (path, value) => {
+      mkdirSync(dirname(join(temp, path)), { recursive: true });
+      writeFileSync(join(temp, path), JSON.stringify(value));
+    });
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+/** The program run in `temp` over every package's test report, with `env` and no step summary: the tables it wrote. */
+const tablesIn = (temp: string, env: NodeJS.ProcessEnv): string => {
+  const { GITHUB_STEP_SUMMARY: _summary, ...rest } = env;
+
+  const done = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
+    { cwd: temp, env: rest, encoding: "utf8" },
+  );
+
+  expect(done.status, done.stderr).toBe(0);
+  return readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+};
+
+/** One passed test file's report, as Vitest's JSON reporter writes it. */
+const reportOf = (temp: string, path: string) => ({
+  testResults: [
+    { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
+  ],
+});
+
 // The entry end to end, in a folder of two packages' reports and one run summary: a's test task was replayed, b's ran.
 // The property FT5 covers the classes; this checks only that the entry tables what `pick` keeps.
 it("FT6: scenario: the program, run in a folder of reports and a run summary, tables only the files this run measured and names the replayed task", () => {
   // Plant: the entry keeps flattening every report itself.
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
-
-  try {
-    const write = (path: string, value: unknown) => {
-      mkdirSync(dirname(join(temp, path)), { recursive: true });
-      writeFileSync(join(temp, path), JSON.stringify(value));
-    };
-
-    const reportOf = (path: string) => ({
-      testResults: [
-        { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
-      ],
-    });
-
+  inFolder((temp, write) => {
     write("a/package.json", { name: "@a/a" });
     write("b/package.json", { name: "@b/b" });
-    write("a/.turbo/test-report.json", reportOf("a/src/A.test.ts"));
-    write("b/.turbo/test-report.json", reportOf("b/src/B.test.ts"));
+    write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+    write("b/.turbo/test-report.json", reportOf(temp, "b/src/B.test.ts"));
     write(
       ".turbo/runs/one.json",
       summaryOf("turbo run test --affected", [
@@ -792,20 +845,43 @@ it("FT6: scenario: the program, run in a folder of reports and a run summary, ta
       ]),
     );
 
-    const { GITHUB_STEP_SUMMARY: _summary, ...env } = process.env;
-
-    const done = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
-      { cwd: temp, env, encoding: "utf8" },
-    );
-
-    expect(done.status, done.stderr).toBe(0);
-    const text = readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+    const text = tablesIn(temp, process.env);
     expect(rowsUnder(text, "| File |").map((row) => row[0])).toEqual(["b/src/B.test.ts"]);
     expect(text).toContain("@a/a#test (1)");
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
+  });
+});
+
+// The entry's depth label, in both tables: each depth variable is named with its own value. The program runs twice,
+// the two variables set to the two depths and then swapped, so a dropped name, a swap of the values, or a value written
+// as a fixed word each shows in one of the runs.
+it("FT9: scenario: the program's tables name both depth variables, each with its own value", () => {
+  // Plant: drop the new name from the label; read `FABRIKA_TEST_DEPTH`'s value under the new name; misspell the
+  // new name's literal so it differs from `DEPTH_VARIABLE`; write either name's value as a fixed `unset` or `full`.
+  for (const [old, kalfa] of [
+    ["fast", "full"],
+    ["full", "fast"],
+  ] as const) {
+    inFolder((temp, write) => {
+      write("a/package.json", { name: "@a/a" });
+      write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+      write(
+        ".turbo/runs/one.json",
+        summaryOf("turbo run test --affected", [
+          { scope: "@a/a", name: "test", kind: "miss", start: BASE, ms: 1500, exit: 0, directory: "a" },
+        ]),
+      );
+
+      const text = tablesIn(temp, { ...process.env, FABRIKA_TEST_DEPTH: old, [DEPTH_VARIABLE]: kalfa });
+      const labels = text
+        .split("\n")
+        .filter((line) => line.includes("FABRIKA_TEST_DEPTH") || line.includes(DEPTH_VARIABLE));
+      expect(labels).toHaveLength(2);
+
+      for (const line of labels) {
+        expect(line).toContain(`FABRIKA_TEST_DEPTH ${old}`);
+        expect(line).toContain(`${DEPTH_VARIABLE} ${kalfa}`);
+      }
+    });
   }
 });
 
@@ -816,7 +892,7 @@ afterAll(() => {
   expect(ft3.cases).toBe(capped(RUNS));
   expect(ft5.cases).toBe(capped(RUNS));
   expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual(["hit", "miss", "none"]);
-  const ft2Kinds = ["all read", "none left out", "on", "over", "some left out", "some unread", "under"];
+  const ft2Kinds = [...EDGES, "all read", "none left out", "some left out", "some unread"].toSorted();
   expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ft2Kinds).toEqual(ft2Kinds);
   expect(ft5.cases === RUNS ? [...ft5.classes].toSorted() : FT5_CLASSES).toEqual(FT5_CLASSES);
 });

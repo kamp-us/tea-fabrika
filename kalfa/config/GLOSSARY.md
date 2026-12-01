@@ -92,6 +92,11 @@ to weeks. A package decodes it where it reads it. Nanos take a whole number, a f
 a number has a whole part of at most 15 digits.
 _Avoid_: duration string, time text, length, timeout
 
+**Rule**:
+A check written as JSON Schema, which the start runs and the editor's schema holds, so both take the same values.
+Only a check Effect does not have is written this way.
+_Avoid_: claim, JSON Schema annotation, hint, override
+
 ### When a change applies
 
 **Live setting**:

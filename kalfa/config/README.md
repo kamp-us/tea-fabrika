@@ -339,8 +339,11 @@ const page = SettingGroup.reference(Demo); // the Markdown page
 
 Both are made from the declarations alone, so a package can check a committed copy against them in a test.
 `jsonSchema` throws for a setting whose schema JSON Schema cannot hold exactly, as a bare `Schema.makeFilter` cannot:
-write a check as a pattern or a bound. A text's length check is exact only for a minimum of one character, because
-Effect counts UTF-16 units and JSON Schema counts code points. The `<app>-version` pattern reads a version as a start
+write a check as a pattern or a bound. A check's own `toJsonSchema` is refused too, since nothing checks that it says
+what the check does. For a rule none of Effect's checks says, use `JsonSchema.rule(type, form, { expected })` from
+`@kalfa/config/JsonSchema`: the start runs `form` with ajv, and the editor's schema holds the same `form`. A group of
+checks is written by its members. A text's length check is exact only for a minimum of one character, because Effect
+counts UTF-16 units and JSON Schema counts code points: bound a text's length with `Schema.isMaxCodePoints`. The `<app>-version` pattern reads a version as a start
 does, a number up to the largest safe integer included. The quiet window of a group with a live setting is in both.
 
 ## The config command

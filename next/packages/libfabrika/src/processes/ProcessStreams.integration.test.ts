@@ -35,6 +35,7 @@ import {
 } from "./Process.test-support.ts";
 import { brainOnly, Down, ProcessEvent, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy } from "./RestartReason.test-support.ts";
 
 // Match fc.jsonValue({maxDepth: depth}): finite numbers, strings/keys of
 // length 0..10, and arrays/objects of width 0..10. No required object keys.
@@ -73,7 +74,7 @@ const textInput = Schema.NonEmptyString.check(Schema.isMaxLength(40));
 // caller keys 1..40. Fixed-depth JSON below keeps width/string length 10.
 const options = { arbitrary: { seed: 119120, runs: 20, size: 60 } };
 
-const POLICY = { reason: "crashed", crashes: 1, until: 0 };
+const POLICY = { reason: "step", crashes: 1, until: 0 } satisfies DownPolicy;
 
 const toW = Recipient.cases.process.make({ process: W });
 

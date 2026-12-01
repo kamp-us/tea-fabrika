@@ -134,9 +134,20 @@ What runs builds for one repository: it finds or starts a build by its build id,
 repositories never share one.
 _Avoid_: runner, provider, backend, CI vendor
 
+**CI's branch**:
+The branch the GitHub host makes at a build's commit so GitHub starts the build, named from the build id and deleted
+after the build ends.
+_Avoid_: build branch, temp branch, trigger ref
+
+**Look-back**:
+How far before the time asked about the GitHub host reads runs when it lists what changed, so a run started earlier and
+still changing is not missed.
+_Avoid_: window, grace, buffer
+
 **Host build**:
-What the host says about one build now: running, ended with each job's verdict, or canceled.
-_Avoid_: run, workflow run, host status
+What the host says about one build now: running, ended with each job's verdict, or canceled. A running build carries
+the time it started, which does not move while it runs.
+_Avoid_: run, workflow run, host status; last seen, updated time (for a running build's time)
 
 **Job verdict**:
 Whether one job passed or failed. Only the jobs that count decide the build's verdict.
@@ -150,3 +161,13 @@ _Avoid_: results, summary, check runs
 **Work**:
 What CI must ask of the host after a fact is kept, such as starting a build.
 _Avoid_: command, effect, action, task
+
+**Catch-up**:
+What CI does when it starts, and again after it lost the host's changes: it asks the host what changed since the
+oldest running build was seated, starts each running build the host does not have, and keeps each ending it missed.
+_Avoid_: resync, reconcile, backfill, replay (the Ledger's word for reading a stream again)
+
+**Copy**:
+One running CI for a repository. Two copies keep their facts on the same Ledger stream, and the expected revision on
+each seat puts them in order, so they never both fill the last slot.
+_Avoid_: instance, replica, node, worker, leader

@@ -1,4 +1,5 @@
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 /**
  * GitHub's words: the operations Code hosting declares on GitHub's REST API, with only the fields it reads. Not exported by the
  * package: no route and no Schema of GitHub's leaves the `/github` entry point.
@@ -16,7 +17,8 @@ const Repository = Schema.Struct({ id: Schema.Int, full_name: Schema.String });
  * **Details**
  *
  * `null` is taken where GitHub really sends it, past its description: a fork that was deleted has `head.repo: null`, and an
- * account that was deleted is `user: null`. The translator reads both as an answer it cannot read.
+ * account that was deleted is `user: null`, or GitHub's `ghost` stand-in. The translator reads a gone fork as a source repository that is
+ * none, and both forms of a deleted account as the ghost.
  *
  * @category models
  */
@@ -53,6 +55,73 @@ export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
   success: Schema.Array(Pull),
 });
 
+/** GitHub lists reviews in chronological order. Only decision rows need an account and commit. */
+export const ListReviews = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
+  query: { per_page: Schema.Int },
+  success: Schema.Array(
+    Schema.Struct({
+      state: Schema.String,
+      user: Schema.optionalKey(Schema.Unknown),
+      commit_id: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
+});
+
+export const UnfinishedRunStatus = Schema.Literals(["queued", "in_progress", "requested", "waiting", "pending"]);
+
+// Check the date as written before DateTime can roll an impossible day forward or apply an offset.
+const CheckTime = Schema.String.check(
+  Schema.isPattern(
+    /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/iu,
+  ),
+  Schema.makeFilter(
+    (text) => {
+      const month = Number(text.slice(5, 7));
+      const day = Number(text.slice(8, 10));
+      if (month === 2) {
+        const year = Number(text.slice(0, 4));
+        const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+        return day <= (leap ? 29 : 28);
+      }
+      return day <= 30 || (month !== 4 && month !== 6 && month !== 9 && month !== 11);
+    },
+    { expected: "an existing calendar date" },
+  ),
+).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString));
+
+/** Every check run GitHub exposes for the ref, not only those selected by its latest filter. */
+export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+  query: { per_page: Schema.Int, filter: Schema.Literal("all") },
+  success: Schema.Struct({
+    check_runs: Schema.Array(
+      Schema.Struct({
+        head_sha: Schema.String,
+        name: Schema.String,
+        status: Schema.Union([UnfinishedRunStatus, Schema.Literal("completed")]),
+        // GitHub documents stale, but the pinned OpenAPI leaves it out. ReviewChecks closes the vocabulary.
+        conclusion: Schema.Unknown,
+        started_at: Schema.NullOr(CheckTime),
+        completed_at: Schema.NullOr(CheckTime),
+      }),
+    ),
+  }),
+});
+
+/** The paged combined status. Its aggregate verdict is not an individual check. */
+export const CombinedStatus = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/status", {
+  query: { per_page: Schema.Int },
+  success: Schema.Struct({
+    sha: Schema.String,
+    statuses: Schema.Array(
+      Schema.Struct({
+        context: Schema.String,
+        state: Schema.Literals(["pending", "success", "failure", "error"]),
+        updated_at: CheckTime,
+      }),
+    ),
+  }),
+});
+
 /**
  * The check before a comment on a change request: whether the number is a pull request. Only the number is read, so a pull request with odd
  * fields still counts as there. GitHub answers 404 for a number it has no pull request of, an issue's number included.
@@ -64,8 +133,8 @@ export const PullNumber = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_nu
 });
 
 /**
- * The check before a comment on an issue. GitHub answers a pull request here too, with a `pull_request` key, since every pull request is an
- * issue on GitHub.
+ * The check before a comment on an issue, and after the pulls route's 404 on a change request's check, to tell an issue's number from
+ * nothing at all. GitHub answers a pull request here too, with a `pull_request` key, since every pull request is an issue on GitHub.
  *
  * @category routes
  */
@@ -196,7 +265,7 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
  * @category routes
  */
 export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
-  success: Schema.Array(Schema.Struct({ ref: Schema.String })),
+  success: Schema.Array(Schema.Struct({ ref: Ref.RefName })),
 });
 
 /**
@@ -217,4 +286,25 @@ export const UpdateRef = GitHub.route("PATCH /repos/{owner}/{repo}/git/refs/{ref
 export const CreateRef = GitHub.route("POST /repos/{owner}/{repo}/git/refs", {
   payload: Schema.Struct({ ref: Schema.String, sha: CommitId }),
   success: Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) }),
+});
+
+/** Reads the named repository variable. */
+export const GetRepositoryVariable = GitHub.route("GET /repos/{owner}/{repo}/actions/variables/{name}", {
+  successStatus: 200,
+  success: Schema.Struct({
+    name: Schema.String,
+    value: Schema.RedactedFromValue(Schema.String),
+  }),
+});
+
+/** Creates a repository variable after a read returned 404. */
+export const CreateRepositoryVariable = GitHub.route("POST /repos/{owner}/{repo}/actions/variables", {
+  successStatus: 201,
+  payload: Schema.Struct({ name: Schema.String, value: Schema.RedactedFromValue(Schema.String) }),
+});
+
+/** Replaces a repository variable that was present when read. */
+export const UpdateRepositoryVariable = GitHub.route("PATCH /repos/{owner}/{repo}/actions/variables/{name}", {
+  successStatus: 204,
+  payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
 });

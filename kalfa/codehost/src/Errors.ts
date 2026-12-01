@@ -4,9 +4,13 @@
  * **Details**
  *
  * `HostUnavailable`, `HostRefused`, `HostUnreadable` and `WriteMayHaveApplied` may hold the failure under them as a hidden cause (`Hidden.Cause`): an adapter fills it with `Redacted.make(failure)`, a caller reads it on purpose with `Redacted.value`, and JSON writes `"<redacted>"` in its place. A guard of the core, which has no failure under it, gives none. `TooMany` wraps nothing.
+ *
+ * `HostRefused` always says why, by its `reason`: a plain word from a closed list, safe to record, that holds no text of the host's.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
+import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Schema } from "effect";
+import { ChangeRequestId } from "./ChangeRequest.ts";
 import { Action } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
 
@@ -24,14 +28,25 @@ export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { reado
 ) {}
 
 /**
- * The host said no: the access is missing, or the read or the write is not allowed.
+ * The host said no, and `reason` says why, in the order a call meets them:
+ *
+ * - `login`: the host did not take the login.
+ * - `grant`: the access grant does not open this action on this repository (exact text).
+ * - `expired`: the access grant's time is up.
+ * - `missing`: it is not there, as far as this login can see.
+ * - `kind`: a comment's target is there, as the other kind (an issue's number asked as a change request, or the other way).
+ * - `moved`: the host answered about another number than the one asked.
+ * - `letter_case`: the host holds the asked repository under another letter case; Code hosting's paths are exact text.
+ * - `denied`: the host's own no, for a reason it gave in its answer (a permission, a lock, a rule, a body it will not take).
+ *
+ * A failure under it is its hidden cause.
  *
  * @category errors
  */
-export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()(
-  "HostRefused",
-  fields,
-) {}
+export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()("HostRefused", {
+  reason: Schema.Literals(["login", "grant", "expired", "missing", "kind", "moved", "letter_case", "denied"]),
+  ...fields,
+}) {}
 
 /**
  * The host gave an answer this package cannot read, or one that is not about what was asked.
@@ -75,6 +90,36 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
  * @category errors
  */
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
+
+/** A live change request already has these source and target branches. */
+export class AlreadyOpen extends Schema.TaggedError<AlreadyOpen, { readonly brand: unique symbol }>()(
+  "AlreadyOpen",
+  fields,
+) {}
+
+/** The source branch or target branch does not exist. */
+export class NoSuchBranch extends Schema.TaggedError<NoSuchBranch, { readonly brand: unique symbol }>()(
+  "NoSuchBranch",
+  fields,
+) {}
+
+const changeFields = { id: ChangeRequestId, ...fields };
+
+/** The host has no change request with this id. */
+export class NoSuchChangeRequest extends Schema.TaggedError<NoSuchChangeRequest, { readonly brand: unique symbol }>()(
+  "NoSuchChangeRequest",
+  changeFields,
+) {}
+
+/** The host already merged the change request. */
+export class ChangeRequestEnded extends Schema.TaggedError<ChangeRequestEnded, { readonly brand: unique symbol }>()(
+  "ChangeRequestEnded",
+  changeFields,
+) {}
+
+export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
+export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
+export type PostCheckError = WriteError | NoSuchCommit;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is

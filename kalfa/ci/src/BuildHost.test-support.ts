@@ -232,3 +232,122 @@ export const changeFor = (move: HostMove): "HostRunning" | "HostEnded" | "HostCa
     Match.when({ kind: "cancel" }, () => "HostCanceled" as const),
     Match.exhaustive,
   );
+
+// ---- a running build's time: the plan's classes (al) to (an)
+
+/**
+ * What H5 draws once. (al): 1 to 3 progress moves of a running build. (am): a gap of 0 to 50 ms before each move, so a read falls in a start's own
+ * millisecond, in its second, or in a later one, and one move that first crosses into the next whole second. (an): a start of a running build again, after
+ * at least 1 ms. Builds started: 2 to 4; builds ended: 0 to 2. The gaps stay short because a host that polls polls once each millisecond of a law's clock.
+ */
+export const runningHostTexture = Arbitrary.all({
+  pool: text(HEX, 40, 40),
+  ids: text(ID_CHARS, 40, 40),
+  builds: between(2, 4),
+  ends: between(0, 2),
+  progress: between(1, 3),
+  rolls: Arbitrary.array(between(0, 1_000_000), { minLength: 16, maxLength: 16 }),
+  gaps: Arbitrary.array(between(0, 50), { minLength: 12, maxLength: 12 }),
+  verdicts: Arbitrary.array(pick(verdicts), { minLength: 3, maxLength: 3 }),
+});
+
+type RunningHostTexture = typeof runningHostTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** One move of a running scene: start a build (new, or one the host has), note progress on a running one, or end a running one. */
+type RunningMove =
+  | { readonly kind: "start"; readonly build: BuildId; readonly again: boolean }
+  | { readonly kind: "progress"; readonly build: BuildId }
+  | { readonly kind: "end"; readonly build: BuildId; readonly jobs: Report };
+
+/** A running scene: the commit every build runs under, its jobs, the moves, the clock's move before each, and the probes. */
+interface RunningScene {
+  readonly held: ReadonlyArray<CommitId>;
+  readonly commit: CommitId;
+  readonly jobs: Arr.NonEmptyReadonlyArray<JobName>;
+  readonly moves: ReadonlyArray<RunningMove>;
+  /** How long the clock moves before each move, in milliseconds: 0 to 50, so some fall in one second and some cross it. */
+  readonly gaps: ReadonlyArray<number>;
+  /** The move before which the clock first moves to the next whole second, then by its gap: a progress move, so a running build is read in a later second. */
+  readonly crossing: number;
+  /** A fresh build id for each probe a law sends. */
+  readonly probe: (index: number) => BuildId;
+}
+
+/**
+ * The running scene a texture makes, walked against a model of which builds run: progress, a repeated start and an end only of a running build. Every
+ * scene notes progress on a running build in a later whole second than the move before it (al, am), and starts a running build again after a gap of 1 ms
+ * or more (an).
+ */
+export const runningHostScene = (texture: RunningHostTexture): RunningScene => {
+  const commit = Arr.getUnsafe(commitsFrom(texture.pool, 1), 0);
+  const build = (name: string) => asBuildId(buildText(`${texture.ids.slice(0, 20)}.${name}`));
+  const jobs: Arr.NonEmptyReadonlyArray<JobName> = [toJob("check"), toJob("lint"), toJob("e2e.0")];
+  const running = new Set<BuildId>();
+  const moves: Array<RunningMove> = [];
+  const gaps: Array<number> = [];
+  let made = 0;
+  let ended = 0;
+  let progressed = 0;
+  let crossing = -1;
+  let roll = 0;
+  const next = (): number => texture.rolls[roll++ % texture.rolls.length] ?? 0;
+  const gap = (): number => texture.gaps[gaps.length % texture.gaps.length] ?? 0;
+  const some = (): BuildId => Arr.getUnsafe([...running], next() % running.size);
+
+  const push = (move: RunningMove, wait: number): void => {
+    moves.push(move);
+    gaps.push(wait);
+  };
+
+  const startNew = (): void => {
+    const id = build(`b${made}`);
+    made += 1;
+    running.add(id);
+    push({ kind: "start", build: id, again: false }, gap());
+  };
+
+  // (al), (am): progress on a running build; the first one in the next whole second, so it is read in a later second than its start.
+  const progress = (): void => {
+    if (progressed === 0) {
+      crossing = moves.length;
+    }
+
+    push({ kind: "progress", build: some() }, gap());
+    progressed += 1;
+  };
+
+  // (an): a start of a running build again, after time passed.
+  const again = (): void => push({ kind: "start", build: some(), again: true }, Math.max(1, gap()));
+
+  for (let index = 0; index < 8; index += 1) {
+    const word = next() % 4;
+
+    if (running.size === 0 || (word === 0 && made < texture.builds)) {
+      startNew();
+    } else if (word === 1 && progressed < texture.progress) {
+      progress();
+    } else if (word === 2 && ended < texture.ends && running.size > 1) {
+      const id = some();
+      const report = Object.fromEntries(jobs.map((job, at) => [job, Arr.getUnsafe(texture.verdicts, at)] as const));
+      running.delete(id);
+      ended += 1;
+      push({ kind: "end", build: id, jobs: decodeReport(report) }, gap());
+    } else {
+      again();
+    }
+  }
+
+  while (made < 2) {
+    startNew();
+  }
+
+  if (progressed === 0) {
+    progress();
+  }
+
+  if (!moves.some((move) => move.kind === "start" && move.again)) {
+    again();
+  }
+
+  return { held: [commit], commit, jobs, moves, gaps, crossing, probe: (index) => build(`probe${index}`) };
+};

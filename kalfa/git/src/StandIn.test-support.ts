@@ -1,7 +1,7 @@
 // A stand-in for the process spawner: it answers each git command from a script, records every command
-// with its environment and the bytes it was given on stdin, and counts how many child scopes have ended, so a law can
+// with its environment, the bytes it was given on stdin and on each extra input descriptor, and counts how many child scopes have ended, so a law can
 // see a child was ended without a real signal. A piped command (`ChildProcess.pipeTo`) is recorded as one command.
-import { Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
+import { Deferred, Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Command } from "effect/process/ChildProcess";
 import { byBytes } from "./internal/object.ts";
@@ -19,10 +19,21 @@ export interface Call {
   readonly input: Uint8Array;
   /** The command is a pipe of two commands, which the stand-in does not run apart. Its `verb` is `<piped>`. */
   readonly piped: boolean;
+  /** What each extra input descriptor (`fd3` and on) was given, by its name: none at all for a command with no extra descriptor. */
+  readonly fds: Readonly<Record<string, Descriptor>>;
 }
 
 /**
- * What a command does: exit with a code and output (stderr may come in several chunks), never exit, never exit and
+ * What one extra input descriptor was given. `bytes` is a copy made when the stand-in read the stream, which is when the child starts, and
+ * `chunks` are the very arrays the stream held, so a law that looks again after the call ended sees what became of them.
+ */
+interface Descriptor {
+  readonly bytes: Uint8Array;
+  readonly chunks: ReadonlyArray<Uint8Array>;
+}
+
+/**
+ * What a command does: exit with a code and output (stdout and stderr may come in several chunks), never exit, never exit and
  * ignore the first signal, or fail to start.
  *
  * A child that ignores the first signal ends only when its scope kills it outright, which the scope does after the
@@ -31,8 +42,10 @@ export interface Call {
 export type Reply =
   | {
       readonly code: number;
-      readonly stdout?: string | Uint8Array;
-      readonly stderr?: string | ReadonlyArray<string>;
+      readonly stdout?: string | Uint8Array | ReadonlyArray<string | Uint8Array>;
+      readonly stderr?: string | ReadonlyArray<string | Uint8Array>;
+      /** Its stdout ends only once its stderr is being read, and its stderr only once its stdout is, as a child does that fills one pipe while the parent waits on the other. */
+      readonly readTogether?: true;
     }
   | "hang"
   | "hang, ignores the first signal"
@@ -81,7 +94,30 @@ const stdinBytes = (command: Command): Effect.Effect<Uint8Array> => {
   return Effect.orDie(Stream.mkUint8Array(stream ?? Stream.empty));
 };
 
-const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
+// What each extra input descriptor of a standard command was given, whole: its chunks as they came, and one copy of all their bytes.
+const descriptors = (command: Command): Effect.Effect<Readonly<Record<string, Descriptor>>> =>
+  Effect.gen(function* () {
+    const found: Record<string, Descriptor> = {};
+
+    if (!ChildProcess.isStandardCommand(command)) {
+      return found;
+    }
+
+    for (const [name, config] of Object.entries(command.options.additionalFds ?? {})) {
+      if (config.type === "input" && config.stream !== undefined) {
+        const chunks = Array.from(yield* Effect.orDie(Stream.runCollect(config.stream)));
+        found[name] = { bytes: Uint8Array.from(chunks.flatMap((chunk) => Array.from(chunk))), chunks };
+      }
+    }
+
+    return found;
+  });
+
+const commandFrom = (
+  command: Command,
+  input: Uint8Array,
+  fds: Readonly<Record<string, Descriptor>>,
+): Call | undefined => {
   if (ChildProcess.isPipedCommand(command)) {
     return {
       args: [],
@@ -92,6 +128,7 @@ const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
       env: {},
       input: new Uint8Array(),
       piped: true,
+      fds: {},
     };
   }
 
@@ -113,7 +150,7 @@ const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
       ? undefined
       : Option.getOrUndefined(Duration.fromInput(command.options.forceKillAfter));
 
-  return { args, ...split(args), extendEnv: command.options.extendEnv, forceKillAfter, env, input, piped: false };
+  return { args, ...split(args), extendEnv: command.options.extendEnv, forceKillAfter, env, input, piped: false, fds };
 };
 
 /** A spawner that answers from `script`, which sees every command and says what it does. */
@@ -124,7 +161,7 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
     const spawn: ChildProcessSpawner.ChildProcessSpawner["Service"]["spawn"] = (command) =>
       Effect.gen(function* () {
-        const call = commandFrom(command, yield* stdinBytes(command));
+        const call = commandFrom(command, yield* stdinBytes(command), yield* descriptors(command));
 
         if (call === undefined) {
           return yield* Effect.die("the stand-in runs standard and piped commands only");
@@ -152,15 +189,38 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
         const stuck = reply === "hang" || reply === "hang, ignores the first signal";
 
-        const chunks = (text: string | Uint8Array | ReadonlyArray<string> | undefined) =>
+        // A chunk of bytes is given as it is, so a law can cut the text in the middle of a character; a chunk of text is its UTF-8. Each chunk
+        // comes in its own read, as a pipe hands its reader each write.
+        const chunks = (text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined) =>
           text instanceof Uint8Array
             ? Stream.make(text)
-            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""])).pipe(
-                Stream.map((chunk) => encoder.encode(chunk)),
+            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), { chunkSize: 1 }).pipe(
+                Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)),
               );
 
-        const out = stuck ? Stream.never : chunks(reply.stdout);
-        const err = stuck ? Stream.never : chunks(reply.stderr);
+        const outOpened = yield* Deferred.make<void>();
+        const errOpened = yield* Deferred.make<void>();
+
+        // A stream that says it is being read, and then waits for the other to be read before it gives anything.
+        const withOther = (
+          mine: Deferred.Deferred<void>,
+          other: Deferred.Deferred<void>,
+          stream: Stream.Stream<Uint8Array>,
+        ) => Stream.unwrap(Effect.andThen(Deferred.succeed(mine, undefined), Effect.as(Deferred.await(other), stream)));
+
+        const together = !stuck && reply.readTogether === true;
+
+        const out = stuck
+          ? Stream.never
+          : together
+            ? withOther(outOpened, errOpened, chunks(reply.stdout))
+            : chunks(reply.stdout);
+
+        const err = stuck
+          ? Stream.never
+          : together
+            ? withOther(errOpened, outOpened, chunks(reply.stderr))
+            : chunks(reply.stderr);
 
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),

@@ -1,13 +1,14 @@
-// T1 to T3, the narrowed installation token as one operation (`@kalfa/github/AccessToken`): what the ask sends and as whom, what
-// the answer gives, and that the token is Redacted the moment it is read. Each runs the real `GitHub.call` over the stand-in
+// T1 to T3 and T22, the narrowed installation token as one operation (`@kalfa/github/AccessToken`): what the ask sends and as
+// whom, what the answer gives, that the token is Redacted the moment it is read, and that it is read even when the rest of the
+// answer is not. Each runs the real `GitHub.call` over the stand-in
 // service of GitHub.test-support.ts, which answers in GitHub's own JSON. Nothing reaches the network.
 import { inspect } from "node:util";
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Exit, Redacted } from "effect";
-import { AccessToken } from "./AccessToken.ts";
-import { between, json, observed, SEED, tokenForms, word } from "./GitHub.test-support.ts";
+import { AccessToken, read } from "./AccessToken.ts";
+import { between, failure, json, observed, reachable, SEED, tokenForms, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { drawn, markerOf, narrowings, TOKEN_ROUTE } from "./Login.test-support.ts";
+import { changed, drawn, markerOf, narrowings, textless, TOKEN_ROUTE, unreadDetails } from "./Login.test-support.ts";
 
 const RUNS = { arbitrary: { seed: SEED, runs: 100 } } as const;
 
@@ -103,11 +104,12 @@ describe("T2, the answer", () => {
     ({ draw }) =>
       Effect.gen(function* () {
         const sent = body(draw);
-        const run = yield* observed(GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }), () =>
-          json(sent, 201),
+        const run = yield* observed(
+          GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }).pipe(Effect.flatMap(read)),
+          () => json(sent, 201),
         );
 
-        expect(Exit.isSuccess(run.exit), "the call succeeds").toBe(true);
+        expect(Exit.isSuccess(run.exit), "the call and its read succeed").toBe(true);
 
         if (Exit.isFailure(run.exit)) {
           return;
@@ -132,7 +134,7 @@ describe("T2, the answer", () => {
 describe("T3, the token never shows", () => {
   // Plant: read `token` as a plain `Schema.String` (every form of the token is found in the answer's text).
   it.effect.prop(
-    "no form of the token is in the answer's text, its JSON or Node's inspect of it",
+    "no form of the token is in the answer's text, its JSON or Node's inspect of it, and of what read gives",
     { draw: answers },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -147,11 +149,12 @@ describe("T3, the token never shows", () => {
           return;
         }
 
-        const texts = [
-          String(run.exit.value),
-          JSON.stringify(run.exit.value),
-          inspect(run.exit.value, { depth: null }),
-        ];
+        const answer = yield* read(run.exit.value);
+        const texts = [run.exit.value, answer].flatMap((value) => [
+          String(value),
+          JSON.stringify(value),
+          inspect(value, { depth: null }),
+        ]);
 
         expect(
           tokenForms(sent.token).filter((form) => texts.some((text) => text.includes(form))),
@@ -169,4 +172,86 @@ describe("T3, the token never shows", () => {
 
     expect(typeof ask).toBe("function");
   });
+});
+
+describe("T22, the token reads apart from the rest", () => {
+  // Plant: the route's answer stays `Answer` ((ud) red: the call fails); `read` fills a default for a bad `expires_at` ((ud1) red);
+  // `read` fails with `side: "input"` ((ud) red); `Issued` reads `token` as `Unknown` ((ut2) red: the call succeeds).
+  it.effect.prop(
+    "T22 test: the token reads whatever else GitHub's answer holds: for each detail that does not read, (ud1) to (ud8), the call gives the token, Redacted and GitHub's text, and read fails GitHubError of the token route with an Undecodable answer, with no form of the token in its text, its JSON, Node's inspect, its cause's inspect or any text its properties reach; for each token that is not text, (ut1) to (ut4), the call itself fails Undecodable answer; a readable answer reads to what T2 says",
+    { draw: answers },
+    ({ draw }) =>
+      Effect.gen(function* () {
+        const sent = body(draw);
+        const ask = GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} });
+
+        for (const [label, change] of unreadDetails) {
+          const run = yield* observed(ask, () => changed(change(sent)));
+
+          expect(Exit.isSuccess(run.exit), `${label}: the call succeeds`).toBe(true);
+
+          if (Exit.isFailure(run.exit)) {
+            continue;
+          }
+
+          const issued = run.exit.value;
+
+          expect(Redacted.isRedacted(issued.token), `${label}: the token is Redacted`).toBe(true);
+          expect(Redacted.value(issued.token), `${label}: and is GitHub's text`).toBe(sent.token);
+
+          const error = failure(yield* Effect.exit(read(issued)));
+
+          expect(
+            [
+              error?._tag,
+              error?.operation,
+              error?.reason._tag,
+              error?.reason._tag === "Undecodable" && error.reason.side,
+            ],
+            `${label}: read fails as the call did before`,
+          ).toEqual(["GitHubError", TOKEN_ROUTE, "Undecodable", "answer"]);
+
+          const texts = [
+            String(error),
+            JSON.stringify(error),
+            inspect(error, { depth: null }),
+            inspect(error?.reason.cause, { depth: null }),
+            ...(error === undefined ? [] : reachable(error)),
+          ];
+
+          expect(
+            tokenForms(sent.token).filter((form) => texts.some((text) => text.includes(form))),
+            `${label}: no form of the token in read's failure`,
+          ).toEqual([]);
+        }
+
+        for (const [label, change] of textless) {
+          const run = yield* observed(ask, () => changed(change(sent)));
+          const error = failure(run.exit);
+
+          expect(
+            [
+              error?._tag,
+              error?._tag === "GitHubError" && error.reason._tag,
+              error?._tag === "GitHubError" && error.reason._tag === "Undecodable" && error.reason.side,
+            ],
+            `${label}: the call fails Undecodable answer`,
+          ).toEqual(["GitHubError", "Undecodable", "answer"]);
+        }
+
+        const run = yield* observed(ask, () => json(sent, 201));
+
+        expect(Exit.isSuccess(run.exit), "readable: the call succeeds").toBe(true);
+
+        if (Exit.isSuccess(run.exit)) {
+          const answer = yield* read(run.exit.value);
+
+          expect(Redacted.value(answer.token), "readable: the same token").toBe(sent.token);
+          expect(DateTime.toEpochMillis(answer.expires_at), "readable: the instant GitHub wrote").toBe(
+            draw.seconds * 1000,
+          );
+        }
+      }),
+    RUNS,
+  );
 });

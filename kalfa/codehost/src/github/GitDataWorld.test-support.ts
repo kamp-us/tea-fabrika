@@ -1,5 +1,5 @@
 // The GitHub world the host commit laws of `@kalfa/codehost/github` draw: the core's commit world, and the GitHub-only classes (c1)
-// to (c8) of the plan, each read off the drawn world by `reachedGitData`, so a class dropped from the generator fails the law that
+// to (c9) of the plans, each read off the drawn world by `reachedGitData`, so a class dropped from the generator fails the law that
 // names it. The fake it runs on is GitData.test-support.ts.
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Tree from "@kalfa/git/Tree";
@@ -16,7 +16,8 @@ import {
 } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { stepFailures } from "./CodeHostGitHub.test-support.ts";
+import { raw } from "./CodeHostGitHub.test-support.ts";
+import { STEP_FAILURE_CLASSES, stepFailures } from "./CommentSteps.test-support.ts";
 import {
   Body,
   type GitData,
@@ -46,7 +47,7 @@ interface AtStep {
   readonly kind: "read" | "object" | "ref";
   readonly ask: HostCommit.HostCommit;
   readonly failure: ReturnType<typeof stepFailures>[number];
-  /** The tag the plan's table gives. */
+  /** The tag the plan's table gives, and for a refusal its reason. */
   readonly expected: string;
 }
 
@@ -66,7 +67,20 @@ interface Refused {
   readonly step: Step;
   readonly ask: HostCommit.HostCommit;
   readonly edit: (body: unknown) => unknown;
-  readonly expected: "HostUnavailable" | "WriteMayHaveApplied";
+  readonly expected: "HostUnreadable" | "WriteMayHaveApplied";
+}
+
+/** (c9): a new workflow file, and one answer GitHub may refuse it with at one step. */
+interface WorkflowRefused {
+  readonly label: string;
+  readonly ask: HostCommit.HostCommit;
+  /** The workflow file the ask adds. */
+  readonly path: Tree.Path;
+  /** The commit post, or the ask's own ref write. */
+  readonly step: "postCommit" | "patch" | "postRef";
+  readonly status: 403 | 404 | 422;
+  /** GitHub's message. */
+  readonly message: string;
 }
 
 interface GitDataWorld {
@@ -92,7 +106,11 @@ interface GitDataWorld {
     readonly decoys: ReadonlyArray<Ref.BranchName>;
     readonly inTheWay: Labeled & { readonly other: Ref.BranchName };
     readonly clear: Labeled;
+    /** A ref git holds and no branch name can be, `refs/heads/HEAD`, in the way of a new branch below it. */
+    readonly held: Labeled & { readonly ref: string };
   };
+  /** (c9): a workflow file on a branch and on a new one, each refused at each likely step with each likely answer. */
+  readonly workflows: ReadonlyArray<WorkflowRefused>;
 }
 
 interface GitDataScene {
@@ -196,7 +214,9 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
   const steps = stepKinds.flatMap(([step, kind, asked]) =>
     stepFailures(scene.word, until).map((failure): AtStep => {
       const notFound = failure.label === "(e3) ClientError 404";
-      const before = failure.check === "HostUnreadable" ? "HostUnavailable" : failure.check;
+      // A read refuses as the comment's check does. An object post refuses as a write does, since GitHub answers a workflow file a token
+      // may not change with a 404 too, and fails otherwise as a read does: nothing anyone can reach changed.
+      const before = kind === "object" && failure.check.startsWith("HostRefused") ? failure.post : failure.check;
       const expected =
         notFound && step === "commit"
           ? "NoSuchCommit"
@@ -262,13 +282,41 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       kept: Option.some([freshRef, (data) => repoOf(data, repository).refs.get(freshRef)] as const),
     },
     {
+      label:
+        "(c3) a person pushes a child of the parent right before the PATCH, and the read after GitHub's 422 cannot be read",
+      ask: onX,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, xRef, c1)(now),
+          refusals: new Map([[ROUTES.ref, raw(ROUTES.ref, 200, "{ not json")]]),
+        })),
+      }),
+      expected: { _tag: "HostUnreadable" },
+      kept: Option.some([xRef, (data) => repoOf(data, repository).refs.get(xRef)] as const),
+    },
+    {
+      label:
+        "(c3) a person makes the asked new branch right before the POST, and the read after GitHub's 422 cannot be read",
+      ask: newOne,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, freshRef, c1)(now),
+          refusals: new Map([[ROUTES.matching, raw(ROUTES.matching, 200, "{ not json")]]),
+        })),
+      }),
+      expected: { _tag: "HostUnreadable" },
+      kept: Option.some([freshRef, (data) => repoOf(data, repository).refs.get(freshRef)] as const),
+    },
+    {
       label: "(c3) nothing moves, and the PATCH answers 422 for a rule of GitHub's",
       ask: onX,
       set: (data) => ({
         ...data,
         refusals: new Map([[ROUTES.patch, unprocessable(ROUTES.patch, "Repository rule violations found")]]),
       }),
-      expected: { _tag: "HostRefused" },
+      expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
     },
     {
@@ -278,7 +326,7 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ...data,
         refusals: new Map([[ROUTES.postRef, unprocessable(ROUTES.postRef, "Repository rule violations found")]]),
       }),
-      expected: { _tag: "HostRefused" },
+      expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
     },
   ];
@@ -299,42 +347,42 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       step: "tree",
       ask: onX,
       edit: (body) => firstEntry(body, () => ({ mode: "100664" })),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a folder GitHub cut (truncated)",
       step: "tree",
       ask: onX,
       edit: (body) => ({ ...record(body), truncated: true }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a folder entry whose name holds a /",
       step: "tree",
       ask: onX,
       edit: (body) => firstEntry(body, (entry) => ({ path: `${String(entry["path"])}/x` })),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a sha256 id for the parent's tree",
       step: "commit",
       ask: onX,
       edit: (body) => ({ ...record(body), tree: { sha: "e".repeat(64) } }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a parent answer of another commit",
       step: "commit",
       ask: onX,
       edit: (body) => ({ ...record(body), sha: otherCommit }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a branch read answered with another branch's name",
       step: "ref",
       ask: onX,
       edit: (body) => ({ ...record(body), ref: `${xRef}-other` }),
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a matching-refs page that holds a ref outside the asked first part",
@@ -344,7 +392,27 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ...(Array.isArray(body) ? body : []),
         { ref: "refs/heads/zz-outside", object: { sha: c1, type: "commit" } },
       ],
-      expected: "HostUnavailable",
+      expected: "HostUnreadable",
+    },
+    {
+      label: "(c4) a matching-refs page that holds a ref in the new branch's way whose name git refuses",
+      step: "matching",
+      ask: newOne,
+      edit: (body) => [
+        ...(Array.isArray(body) ? body : []),
+        { ref: `${freshRef}/x.lock`, object: { sha: c1, type: "commit" } },
+      ],
+      expected: "HostUnreadable",
+    },
+    {
+      label: "(c4) (k) a matching-refs page that holds a name git refuses that is not in the new branch's way",
+      step: "matching",
+      ask: newOne,
+      edit: (body) => [
+        ...(Array.isArray(body) ? body : []),
+        { ref: `${freshRef}x.lock`, object: { sha: c1, type: "commit" } },
+      ],
+      expected: "HostUnreadable",
     },
     {
       label: "(c4) a PATCH answer at another commit",
@@ -361,6 +429,34 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       expected: "WriteMayHaveApplied",
     },
   ];
+
+  // (c9): which request GitHub refuses for a workflow file, and with what, is written nowhere read; these are the likely ones.
+  const workflow = filePath(`.github/workflows/${scene.word}.yaml`);
+  const added: ReadonlyArray<readonly [Tree.Path, Uint8Array]> = [[workflow, contents.main]];
+  const answers: ReadonlyArray<readonly [WorkflowRefused["status"], string]> = [
+    [403, "Resource not accessible by integration"],
+    [404, "Not Found"],
+    [
+      422,
+      `refusing to allow a GitHub App to create or update workflow \`${workflow}\` without \`workflows\` permission`,
+    ],
+  ];
+  const workflowAsks: ReadonlyArray<readonly [HostCommit.HostCommit, "patch" | "postRef"]> = [
+    [ask(on(branches.x), added), "patch"],
+    [ask(make(newOne.on.branch), added), "postRef"],
+  ];
+  const workflows = workflowAsks.flatMap(([asked, refStep]) =>
+    (["postCommit", refStep] as const).flatMap((step) =>
+      answers.map(([status, message]): WorkflowRefused => ({
+        label: `(c9) a workflow file by ${asked.on._tag}, refused ${status} at ${step}`,
+        ask: asked,
+        path: workflow,
+        step,
+        status,
+        message,
+      })),
+    ),
+  );
 
   const dirFiles = [...core.files1.keys()].filter((each) => each.startsWith(`${paths.folder}/`));
   const sub = filePath(`sub${mark}`);
@@ -403,11 +499,17 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         label: "(c8) a new branch only other names start with",
         ask: ask(make(branchOf("try!")), replaced),
       },
+      held: {
+        label: "(c8) a new branch HEAD/<name> below the ref refs/heads/HEAD, which no branch name can be",
+        ask: ask(make(branchOf(`HEAD/${p}`)), replaced),
+        ref: "refs/heads/HEAD",
+      },
     },
+    workflows,
   };
 };
 
-/** The classes (c1) to (c8) a GitHub world reaches, each read off the world, in the plan's order. */
+/** The classes (c1) to (c9) a GitHub world reaches, each read off the world, in the plan's order. */
 export const reachedGitData = (world: GitDataWorld): string => {
   const encodedNames = world.made.map((each) => each.ask.on.branch);
   const firstPart = (name: string) => name.split("/")[0] ?? name;
@@ -421,15 +523,15 @@ export const reachedGitData = (world: GitDataWorld): string => {
     [
       "c2",
       new Set(world.steps.map((each) => each.step)).size === Object.keys(ROUTES).length &&
-        world.steps.length === Object.keys(ROUTES).length * 24,
+        world.steps.length === Object.keys(ROUTES).length * STEP_FAILURE_CLASSES,
     ],
     [
       "c3",
-      ["RefMoved", "RefInTheWay", "HostRefused", "HostUnavailable"].every((tag) =>
+      ["RefMoved", "RefInTheWay", "HostRefused", "HostUnavailable", "HostUnreadable"].every((tag) =>
         world.races.some((each) => each.expected !== "a commit" && each.expected._tag === tag),
       ),
     ],
-    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 9],
+    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 11],
     [
       "c5",
       world.emptied.folders.length === 2 &&
@@ -447,11 +549,23 @@ export const reachedGitData = (world: GitDataWorld): string => {
       "c8",
       matching.length > 2 &&
         matching.indexOf(world.paging.inTheWay.other) >= 2 &&
-        world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)),
+        world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)) &&
+        world.paging.held.ask.on.branch.startsWith(`${world.paging.held.ref.slice("refs/heads/".length)}/`),
+    ],
+    [
+      "c9",
+      world.workflows.length === 12 &&
+        new Set(world.workflows.map((each) => `${each.ask.on._tag} ${each.step} ${each.status}`)).size === 12 &&
+        world.workflows.every(
+          (each) =>
+            each.path.startsWith(".github/workflows/") &&
+            each.ask.changes.has(each.path) &&
+            each.step !== (each.ask.on._tag === "OnBranch" ? "postRef" : "patch"),
+        ),
     ],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join("");
 };
 
-export const GIT_DATA_REACHED = "c1c2c3c4c5c6c7c8";
+export const GIT_DATA_REACHED = "c1c2c3c4c5c6c7c8c9";

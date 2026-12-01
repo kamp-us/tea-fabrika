@@ -1,9 +1,9 @@
 /**
- * The root entry point of `@kalfa/codehost`: read a change request from a code host, make a commit on a branch or post a comment through it, and what a host answers.
+ * The root entry point of `@kalfa/codehost`: read and write through a code host, and what the host answers.
  *
  * **Details**
  *
- * `CodeHost` is the service that reads and `Read` the value that asks it; `CodeHost.CommitWriter` and `CodeHost.CommentWriter` are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
+ * `CodeHost` is the service that reads and `Read` the value that asks it; the writer tags are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
  */
 /**
  * An access grant: the ask, what was given, the service that gives one, and `make`, which wraps an adapter's `give`.
@@ -13,11 +13,24 @@
 export * as AccessGrant from "./AccessGrant.ts";
 
 /**
+ * Who opened a change request: a host account, or the ghost.
+ *
+ * @category models
+ */
+export * as Author from "./Author.ts";
+
+/**
  * The change request classes, its id, source branch and filter.
  *
  * @category models
  */
 export * as ChangeRequest from "./ChangeRequest.ts";
+
+/** Opens, finds and closes change requests. */
+export * as ChangeRequests from "./ChangeRequests.ts";
+
+/** Check names, states, sets and tallies. */
+export * as Check from "./Check.ts";
 
 /**
  * The services that read from a host and write to it, and `make`, which wraps an adapter's reads.
@@ -74,6 +87,9 @@ export * as Read from "./Read.ts";
  * @category models
  */
 export * as RepositoryPath from "./RepositoryPath.ts";
+
+/** Review answers and their ordered list. */
+export * as Review from "./Review.ts";
 
 /**
  * The settings of the package: the most one list read gives.

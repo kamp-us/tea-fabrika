@@ -60,6 +60,8 @@ export const Permissions = Schema.Struct({
   security_events: Schema.optionalKey(ReadWrite),
   single_file: Schema.optionalKey(ReadWrite),
   statuses: Schema.optionalKey(ReadWrite),
+  // Repository Variables is absent from the pinned description. Verify live scope before rollout.
+  variables: Schema.optionalKey(ReadWrite),
   vulnerability_alerts: Schema.optionalKey(ReadWrite),
   workflows: Schema.optionalKey(WriteOnly),
   custom_properties_for_organizations: Schema.optionalKey(ReadWrite),

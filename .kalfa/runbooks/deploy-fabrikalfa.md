@@ -68,7 +68,42 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
 
   Deploy from one session at a time: the store's source shows no lock, so two deploys at once are not known to be safe.
   Durable Object migrations are read from Cloudflare, not from state. Secrets set outside Alchemy, in the dashboard,
-  survive a deploy.
+  survive a deploy. So do the ones set with `npx wrangler secret put <name> --name fabrikalfa`: the App's key,
+  `GITHUB_APP_KEY` (PKCS#8 PEM text), and each asker's token hash, such as `ASKER_OWNER_SHA256`, named in
+  `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. No agent sets or sees them.
 
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
   pull request. Write `<account-id>` and `<account-subdomain>` instead.
+
+## Enable CI_CONFIG writes
+
+The owner enables the App's repository Variables read and write permission and accepts the
+installation request. Before granting any asker access, verify that GitHub mints a token for exactly
+`kamp-us/tea-fabrika` with `variables: write` and `metadata: read`. Revoke the test token after that
+check. Stop rollout if the explicit permission is rejected or GitHub gives any other scope.
+
+The owner names one asker for rollout. Add its `variable_writer` relation on
+`repository:kamp-us/tea-fabrika` in `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. Use the same bearer setup
+as for a read grant. The signed `POST /grants` body has tag `SetRepositoryVariable`, repository
+`kamp-us/tea-fabrika`, name `CI_CONFIG`, and the replacement JSON text in `value`.
+
+For the strict validator migration, start from the current value. Keep every supported key and its
+value. Remove only the stale keys, validate the replacement, and confirm the recorded hash and a
+green CI config run. Keep one writer during rollout because GitHub offers no conditional update.
+Remove the CLI's temporary allowance after the cleanup is verified.
+[Strict validator PR](https://github.com/kamp-us/tea-fabrika/pull/2797)
+
+A pending or unknown result stops later writes with 409 and returns the blocking ask ID. Inspect the
+ledger and confirm the original host request has finished. Read the current GitHub value and hash its
+exact UTF-8 bytes, or confirm the variable is absent. A matching hash shows what GitHub holds at that
+time.
+
+The owner signs a `POST /grants` with tag `ResolveRepositoryVariable`, repository
+`kamp-us/tea-fabrika`, name `CI_CONFIG`, the returned ask ID in `blocked`, and one of these in
+`observed`:
+
+- `{ "_tag": "Present", "hash": "<64 lowercase hex digits>" }`
+- `{ "_tag": "Missing" }`
+
+A 200 means the ledger kept the resolution. A 409 means the requested ask is no longer the current
+block. The request uses the ledger only.

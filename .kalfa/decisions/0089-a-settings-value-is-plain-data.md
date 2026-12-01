@@ -25,8 +25,13 @@ and because `Object.freeze` can hold plain data all the way down.
   `Schema.optional`.
 - A value type written as an `interface` (`Schema.Opaque` included) is refused, because the type cannot tell it from a
   class. A caller writes it as a `type`.
-- A duration or a URL is declared as text, such as `"10 seconds"`, checked with `Schema.DurationFromString` or
-  `Schema.URLFromString` when the file is read, and decoded with the same schema where the package reads it. About 30
+- A duration or a URL is declared as text, such as `"10 seconds"`, and checked when the file is read by one pattern, so
+  the editor's JSON Schema takes exactly what the start takes. A length of time is `@kalfa/config`'s
+  `Setting.DurationText`, finite and above zero, and the package decodes it with `Schema.DurationFromString` where it
+  reads it. An address is an exact pattern of its own, as `@kalfa/github`'s `ApiUrl`, and is used as the text it is.
+  `Schema.DurationFromString` and `Schema.URLFromString` as the check itself were dropped (PRs
+  https://github.com/kamp-us/tea-fabrika/pull/2769 and https://github.com/kamp-us/tea-fabrika/pull/2803): they have
+  no JSON Schema form, and they take zero, negative and endless lengths, and odd spellings of an address. About 30
   settings drafted for later packages take this form.
 - Before this rule, a `Schema.Duration` setting took only Effect's JSON form in a settings file
   (`{ _tag = "Millis", value = 10000 }`), which no person should have to write, so text is the better form anyway.

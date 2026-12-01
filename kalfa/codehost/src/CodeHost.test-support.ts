@@ -5,6 +5,7 @@
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
 // class dropped from a generator fails the law that names it, loudly.
 import { Arbitrary, Effect, Option, Predicate, Schema, type Tracer, Tracer as Trace } from "effect";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
@@ -155,7 +156,7 @@ interface Spec {
   readonly mergedAs: CommitId;
   readonly title: string;
   readonly description: string;
-  readonly author: HostAccount.HostAccount;
+  readonly author: Author.Author;
 }
 
 const build = (spec: Spec): ChangeRequest.ChangeRequest => {
@@ -206,11 +207,32 @@ export const byId = (a: ChangeRequest.ChangeRequest, b: ChangeRequest.ChangeRequ
 const sameId = (a: ChangeRequest.ChangeRequestId, b: ChangeRequest.ChangeRequestId): boolean =>
   a.repository === b.repository && a.number === b.number;
 
-/** What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list) and the source is the filter's (or none). */
+/** The same source repository: two named ones of the same text, or two that are gone. */
+const sameRepository = (
+  a: Option.Option<RepositoryPath.RepositoryPath>,
+  b: Option.Option<RepositoryPath.RepositoryPath>,
+): boolean => (Option.isNone(a) ? Option.isNone(b) : Option.isSome(b) && a.value === b.value);
+
+const isGhost = Author.Author.isAnyOf(["Ghost"]);
+
+/** The same author, by hand and not by `Equal`: both the ghost, or two accounts of one id, whatever their names. */
+const sameAuthor = (a: Author.Author, b: Author.Author): boolean =>
+  Author.Author.match(a, {
+    Account: ({ account }) =>
+      Author.Author.match(b, { Account: (other) => other.account.id === account.id, Ghost: () => false }),
+    Ghost: () => isGhost(b),
+  });
+
+/**
+ * What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list), the source is the filter's (or
+ * none) and the author is the filter's (or none).
+ */
 export const passes = (filter: ChangeRequest.Filter, changeRequest: ChangeRequest.ChangeRequest): boolean =>
   (filter.states === undefined || filter.states.includes(changeRequest._tag)) &&
   (filter.source === undefined ||
-    (filter.source.repository === changeRequest.source.repository && filter.source.name === changeRequest.source.name));
+    (sameRepository(filter.source.repository, changeRequest.source.repository) &&
+      filter.source.name === changeRequest.source.name)) &&
+  (filter.author === undefined || sameAuthor(filter.author, changeRequest.author));
 
 /** The change requests of one repository that pass a filter, ordered by number: the answer every honest adapter gives. */
 export const modelList = (
@@ -240,7 +262,7 @@ export interface World {
   readonly held: ReadonlyArray<ChangeRequest.ChangeRequest>;
   /** The marker word: every title, description and account name of the world holds it, and no span may. */
   readonly marker: string;
-  /** The branch two change requests share by name: one is in `repository`, the other, a fork's, is in `other`. */
+  /** The branch three change requests share by name: one is in `repository`, one, a fork's, is in `other`, and one's repository is gone. */
   readonly shared: BranchName;
   /** Ids the host holds nothing for: a held number in a repository that has none (f), and a number the repository does not hold (g). */
   readonly unheld: { readonly f: ChangeRequest.ChangeRequestId; readonly g: ChangeRequest.ChangeRequestId };
@@ -258,7 +280,24 @@ const hostAccount = (id: number, name: string): HostAccount.HostAccount =>
   new HostAccount.HostAccount({ id: accountId(id), name });
 
 const sourceBranch = (repository: RepositoryPath.RepositoryPath, name: string): ChangeRequest.SourceBranch =>
-  new ChangeRequest.SourceBranch({ repository, name: branch(name) });
+  new ChangeRequest.SourceBranch({ repository: Option.some(repository), name: branch(name) });
+
+/** A source branch whose repository is gone: the host still names the branch. */
+const goneSource = (name: string): ChangeRequest.SourceBranch =>
+  new ChangeRequest.SourceBranch({ repository: Option.none(), name: branch(name) });
+
+/** Every text an author shows, its account's name and id, or none for the ghost, which holds neither. */
+export const accountTexts = (author: Author.Author): ReadonlyArray<string> =>
+  Author.Author.match(author, {
+    Account: ({ account }) => [...forms(account.name), String(account.id)],
+    Ghost: () => [],
+  });
+
+/** The branch of (l2), the change request by the ghost: a name of its own, so a filter can name its source. */
+const ghostBranch = (drawn: Scene): string => `${drawn.branches[1]}-8`;
+
+/** An author that is an account. */
+const by = (account: HostAccount.HostAccount): Author.Account => new Author.Account({ account });
 
 /** The world of a scene. */
 export const worldFrom = (drawn: Scene): World => {
@@ -279,7 +318,7 @@ export const worldFrom = (drawn: Scene): World => {
     target,
     newest: commit(`a${drawn.hexes[0]}`),
     mergedAs: commit(`b${drawn.hexes[1]}`),
-    author: a,
+    author: by(a),
   };
 
   const text = (n: number) => ({
@@ -290,17 +329,50 @@ export const worldFrom = (drawn: Scene): World => {
   const n = drawn.number;
 
   const inRepository: ReadonlyArray<Spec> = [
-    { ...base, ...text(0), tag: "Draft", number: n, source: sourceBranch(repository, shared), author: a },
-    { ...base, ...text(1), tag: "Open", number: n + 1, source: sourceBranch(repository, `${two}-1`), author: b },
+    { ...base, ...text(0), tag: "Draft", number: n, source: sourceBranch(repository, shared) },
+    {
+      ...base,
+      ...text(1),
+      tag: "Open",
+      number: n + 1,
+      source: sourceBranch(repository, `${two}-1`),
+      author: by(b),
+    },
     { ...base, ...text(2), tag: "Merged", number: n + 2, source: sourceBranch(repository, `${three}-2`) },
-    { ...base, ...text(3), tag: "Closed", number: n + 3, source: sourceBranch(repository, `${one}-3`), author: b },
+    {
+      ...base,
+      ...text(3),
+      tag: "Closed",
+      number: n + 3,
+      source: sourceBranch(repository, `${one}-3`),
+      author: by(b),
+    },
     // A fork's: its source branch is in another repository than its target, and it has the name of another one's.
     { ...base, ...text(4), tag: "Open", number: n + 4, source: sourceBranch(other, shared) },
     { ...base, ...text(5), tag: "Draft", number: n + 5, source: sourceBranch(repository, `${three}-5`) },
+    // (e2) and (q2): a source whose repository is gone, with the name the one here and the fork's share.
+    { ...base, ...text(6), tag: "Closed", number: n + 6, source: goneSource(shared) },
+    // (l2): an author the host no longer has, the ghost.
+    {
+      ...base,
+      ...text(8),
+      tag: "Draft",
+      number: n + 8,
+      source: sourceBranch(repository, ghostBranch(drawn)),
+      author: Author.ghost,
+    },
   ];
 
   const inOther: ReadonlyArray<Spec> = [
-    { ...base, ...text(6), repository: other, tag: "Open", number: n, source: sourceBranch(other, shared), author: b },
+    {
+      ...base,
+      ...text(6),
+      repository: other,
+      tag: "Open",
+      number: n,
+      source: sourceBranch(other, shared),
+      author: by(b),
+    },
     { ...base, ...text(7), repository: other, tag: "Draft", number: n + 7, source: sourceBranch(other, `${one}-7`) },
   ];
 
@@ -339,7 +411,7 @@ export const listing = (
       mergedAs: commit(`b${world.scene.hexes[1]}`),
       title: `${world.marker} list ${index}`,
       description: "",
-      author: hostAccount(world.scene.account, `${world.marker} person`),
+      author: by(hostAccount(world.scene.account, `${world.marker} person`)),
     }),
   );
 
@@ -358,9 +430,9 @@ export const revised = (changeRequest: ChangeRequest.ChangeRequest, world: World
 
 /** The filters of C4 for a world: each one cuts the repository's list another way. */
 export const filtersFor = (world: World): ReadonlyArray<readonly [label: string, filter: ChangeRequest.Filter]> => {
-  const here = new ChangeRequest.SourceBranch({ repository: world.repository, name: world.shared });
-  const fork = new ChangeRequest.SourceBranch({ repository: world.other, name: world.shared });
-  const nothing = new ChangeRequest.SourceBranch({ repository: world.repository, name: branch("zz-no-such-branch") });
+  const here = sourceBranch(world.repository, world.shared);
+  const fork = sourceBranch(world.other, world.shared);
+  const nothing = sourceBranch(world.repository, "zz-no-such-branch");
 
   return [
     ["no key", new ChangeRequest.Filter({})],
@@ -371,8 +443,22 @@ export const filtersFor = (world: World): ReadonlyArray<readonly [label: string,
     ["the source here", new ChangeRequest.Filter({ source: here })],
     ["the fork's source with the same name", new ChangeRequest.Filter({ source: fork })],
     ["a source no one has", new ChangeRequest.Filter({ source: nothing })],
+    ["the gone source with the same name", new ChangeRequest.Filter({ source: goneSource(world.shared) })],
     ["open from the fork", new ChangeRequest.Filter({ states: ["Open"], source: fork })],
     ["merged from here", new ChangeRequest.Filter({ states: ["Merged"], source: here })],
+    // (u): `a`'s id under another name, so only an account compared by id passes `a`'s change requests.
+    ["a by another name", new ChangeRequest.Filter({ author: by(world.accounts.sameId[1]) })],
+    // (u2)
+    ["the ghost", new ChangeRequest.Filter({ author: Author.ghost })],
+    // (u3): a state, a source and an author together.
+    [
+      "draft here by the ghost",
+      new ChangeRequest.Filter({
+        states: ["Draft"],
+        source: sourceBranch(world.repository, ghostBranch(world.scene)),
+        author: Author.ghost,
+      }),
+    ],
   ];
 };
 
@@ -386,13 +472,15 @@ export const reached = (world: World): string => {
   const inRepository = held.filter((each) => each.id.repository === world.repository);
   const inOther = held.filter((each) => each.id.repository === world.other);
   const names = held.map((each) => each.source.name);
+  const filters = filtersFor(world).map(([, filter]) => filter);
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
     ["a", held.some(Predicate.isTagged("Draft"))],
     ["b", held.some(Predicate.isTagged("Open"))],
     ["c", held.some((each) => Predicate.isTagged(each, "Merged") && each.mergedAs !== each.newest)],
     ["d", held.some(Predicate.isTagged("Closed"))],
-    ["e", held.some((each) => each.source.repository !== each.id.repository)],
+    ["e", held.some((each) => Option.exists(each.source.repository, (path) => path !== each.id.repository))],
+    ["e2", held.some((each) => Option.isNone(each.source.repository))],
     [
       "f",
       inOther.some((each) => inRepository.some((there) => there.id.number === each.id.number)) &&
@@ -407,6 +495,7 @@ export const reached = (world: World): string => {
         world.accounts.sameName[0].name === world.accounts.sameName[1].name &&
         world.accounts.sameName[0].id !== world.accounts.sameName[1].id,
     ],
+    ["l2", held.some((each) => isGhost(each.author))],
     [
       "p",
       held.some((each) => Predicate.isTagged(each, "Draft") || Predicate.isTagged(each, "Open")) &&
@@ -417,8 +506,21 @@ export const reached = (world: World): string => {
       held.some((each) =>
         held.some(
           (that) =>
-            that !== each && that.source.name === each.source.name && that.source.repository !== each.source.repository,
+            that !== each &&
+            that.source.name === each.source.name &&
+            Option.isSome(that.source.repository) &&
+            Option.isSome(each.source.repository) &&
+            that.source.repository.value !== each.source.repository.value,
         ),
+      ),
+    ],
+    [
+      "q2",
+      held.some(
+        (each) =>
+          Option.isNone(each.source.repository) &&
+          held.filter((that) => Option.isSome(that.source.repository) && that.source.name === each.source.name)
+            .length >= 2,
       ),
     ],
     [
@@ -427,16 +529,57 @@ export const reached = (world: World): string => {
         held.some((each) => each.title.includes("设") && each.title.includes("\u{1F600}")) &&
         held.some((each) => each.description.includes("\n")) &&
         held.some((each) => each.description === "") &&
-        held.every((each) => each.author.name.length > 0),
+        held.every((each) =>
+          Author.Author.match(each.author, { Account: ({ account }) => account.name.length > 0, Ghost: () => true }),
+        ),
     ],
     ["s", names.some((name) => name.includes("/") && /\P{ASCII}/u.test(name))],
+    [
+      "u",
+      filters.some(
+        (filter) =>
+          filter.author !== undefined &&
+          Author.Author.match(filter.author, {
+            Account: ({ account }) =>
+              inRepository.some((each) =>
+                Author.Author.match(each.author, {
+                  Account: (one) => one.account.id === account.id && one.account.name !== account.name,
+                  Ghost: () => false,
+                }),
+              ),
+            Ghost: () => false,
+          }) &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
+    [
+      "u2",
+      filters.some(
+        (filter) =>
+          filter.author !== undefined &&
+          isGhost(filter.author) &&
+          filter.states === undefined &&
+          filter.source === undefined &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
+    [
+      "u3",
+      filters.some(
+        (filter) =>
+          filter.states !== undefined &&
+          filter.source !== undefined &&
+          filter.author !== undefined &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
   ];
 
-  return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join("");
+  return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
 /** What `reached` must give for every world. */
-export const REACHED = "abcdefgklpqrs";
+export const REACHED = "a b c d e e2 f g k l l2 p q q2 r s u u2 u3";
 
 // ---------------------------------------------------------------------------------------------------------
 // Repository paths (t)
@@ -471,6 +614,9 @@ export const pathRefused = (p: string): ReadonlyArray<readonly [label: string, t
   ["DEL", `a${p}\u007F/b`],
   ["a lone high surrogate", `a${p}\uD800/b`],
   ["a lone low surrogate", `a${p}/b\uDC00`],
+  ["a colon", `a${p}:x/b`],
+  ["a hash", `a${p}#x/b`],
+  ["U+FEFF", `a${p}\uFEFF/b`],
 ];
 
 /** Every character of a Unicode class, read off the standard's own property: the classes below are in the Basic Multilingual Plane. */
@@ -485,10 +631,24 @@ export const CONTROLS = charactersMatching(/^\p{Cc}$/u);
 /** The whole of the White_Space property: the space, the tab and the other line breaks, U+0085, U+00A0, U+2028, U+2029, U+3000 and the rest. */
 export const WHITE_SPACE = charactersMatching(/^\p{White_Space}$/u);
 
+/**
+ * Every character a Permissions reference id refuses, written as Permissions' own law writes it: each code unit a regular expression's `\s` matches
+ * under the `u` flag (U+FEFF among them), then `#` and `:`.
+ */
+export const REFERENCE_REFUSED: ReadonlyArray<string> = [...charactersMatching(/^\s$/u), "#", ":"];
+
+/** A Permissions reference id, as Permissions' rule writes it: not empty, and no `\s` character, `#` or `:`. */
+export const REFERENCE_ID = /^[^\s#:]+$/u;
+
 /** The line breaks past ASCII, which Cc or White_Space alone could each miss. */
 const LINE_BREAKS = ["\u0085", "\u2028", "\u2029"] as const;
 
-export const WHOLE_CLASSES = ["a Unicode Cc character", "a White_Space character", "a line break past ASCII"] as const;
+export const WHOLE_CLASSES = [
+  "a Unicode Cc character",
+  "a White_Space character",
+  "a line break past ASCII",
+  "a character a Permissions reference id refuses",
+] as const;
 
 /** Where in a path a character of a whole class stands. */
 export const placement: Arbitrary.Arbitrary<"inside" | "start" | "end"> = pick(["inside", "start", "end"]);
@@ -503,6 +663,7 @@ const wholeClasses: ReadonlyArray<readonly [label: string, members: ReadonlyArra
   [WHOLE_CLASSES[0], CONTROLS],
   [WHOLE_CLASSES[1], WHITE_SPACE],
   [WHOLE_CLASSES[2], LINE_BREAKS],
+  [WHOLE_CLASSES[3], REFERENCE_REFUSED],
 ];
 
 /** Every member of every whole class, each put in a path at a drawn place, with the class it belongs to. */
@@ -550,6 +711,8 @@ export interface Handed {
 /** An honest adapter over a plain list: every answer is about what was asked. */
 export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>): Read.Reads => ({
   changeRequest: (id) => Effect.succeed(Option.fromNullishOr(held.find((each) => sameId(each.id, id)))),
+  reviews: () => Effect.die("review read not set up"),
+  checks: () => Effect.die("check read not set up"),
   changeRequests: (repository, filter) => Effect.succeed(modelList(held, repository, filter)),
 });
 
@@ -561,7 +724,7 @@ export const lying = (held: ReadonlyArray<ChangeRequest.ChangeRequest>, lie: Par
 
 /** An adapter that answers a list of the given items whatever it was asked, and keeps what `most` it was handed. */
 export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, handed: Handed): Read.Reads => ({
-  changeRequest: () => Effect.succeed(Option.none()),
+  ...truthfulReads([]),
   changeRequests: (_repository, _filter, limit) =>
     Effect.sync(() => {
       handed.most.push(limit);
@@ -577,9 +740,13 @@ export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, han
 /** The three failures a host sets on a read, each made new. */
 export const hostErrors: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> = [
   new Errors.HostUnavailable({}),
-  new Errors.HostRefused({}),
+  new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),
 ];
+
+/** A failure as a law compares it: its tag, and for a refusal by the host the reason it gives too, as `HostRefused kind`. */
+export const failureWord = (failure: { readonly _tag: string }): string =>
+  Schema.is(Errors.HostRefused)(failure) ? `${failure._tag} ${failure.reason}` : failure._tag;
 
 // ---------------------------------------------------------------------------------------------------------
 // Spans

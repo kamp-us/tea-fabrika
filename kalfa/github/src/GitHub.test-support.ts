@@ -10,9 +10,11 @@ import {
   Effect,
   Exit,
   Layer,
+  Logger,
   Option,
   Predicate,
   Ref,
+  References,
   Schema,
   SchemaGetter,
   Tracer,
@@ -106,6 +108,33 @@ const watching = Effect.gen(function* () {
 
   return { spans, tracer };
 });
+
+/** What a run showed: how it ended, every span it made and every log line it wrote. */
+interface Recorded<A, E> {
+  readonly exit: Exit.Exit<A, E>;
+  readonly spans: ReadonlyArray<Tracer.Span>;
+  readonly logs: ReadonlyArray<string>;
+}
+
+/** Runs `effect` under a recording tracer and a recording logger at every level, and reads back what it showed. */
+export const recordedRun = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<Recorded<A, E>, never, R> =>
+  Effect.gen(function* () {
+    const { spans, tracer } = yield* watching;
+    const logs: Array<string> = [];
+
+    const logger = Logger.map(Logger.formatStructured, (entry) => {
+      logs.push(JSON.stringify(entry));
+    });
+
+    const exit = yield* effect.pipe(
+      Effect.withTracer(tracer),
+      Effect.provide(Logger.layer([logger])),
+      Effect.provideService(References.MinimumLogLevel, "All"),
+      Effect.exit,
+    );
+
+    return { exit, spans, logs };
+  });
 
 /** What one run of a program did under the stand-in: how it ended, what was sent, and every span it made. */
 interface Observed<A, E> {

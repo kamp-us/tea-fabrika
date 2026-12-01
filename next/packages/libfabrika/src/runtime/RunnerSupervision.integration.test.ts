@@ -49,7 +49,7 @@ import { Refusal } from "./Program.ts";
 import { RecoveryStore, recoveryStore } from "./RecoveryStore.ts";
 import { type Descriptor, ProgramRunner } from "./Runner.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -120,6 +120,21 @@ type Wiring = {
   fault: (cut: string) => Effect.Effect<void, LedgerError>;
 };
 
+/** The store's Sql, adding `checkpoint` to `trail` for each statement whose rows hold checkpoint text. */
+const trailing = (sql: Sql, trail: Array<string>): Sql => ({
+  exec: (query, ...params) => {
+    const rows = sql.exec(query, ...params);
+
+    if (rows.some((row) => "checkpoint" in row)) {
+      trail.push("checkpoint");
+    }
+
+    return rows;
+  },
+  transaction: (step) => sql.transaction(step),
+  size: () => sql.size(),
+});
+
 const runnerLayer: (p: Descriptor, wiring: Wiring) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
 
 const world = (
@@ -155,6 +170,8 @@ const world = (
     cut: "",
     wakeAt,
     hits: Array.of<string>(),
+    /** T2996 L3: each fault seam reached, by name, and `checkpoint` for each read of checkpoint text. */
+    trail: Array.of<string>(),
     downs: Array.of<typeof Down.Type>(),
     timers: Array.of<number>(),
     /** P34c: when set, the poison step and the saved fold throw this instead of their fixed errors. */
@@ -383,6 +400,8 @@ const world = (
         chunk: mailChunk.default,
         fault: (cut) =>
           Effect.suspend(() => {
+            controls.trail.push(cut);
+
             if (controls.cut !== cut) {
               return Effect.void;
             }
@@ -397,7 +416,10 @@ const world = (
       Layer.provideMerge(
         Layer.mergeAll(
           loader,
-          ProcessStore.layer(state.sql, { process: initialProcess, storage: activityStorage }),
+          ProcessStore.layer(trailing(state.sql, controls.trail), {
+            process: initialProcess,
+            storage: activityStorage,
+          }),
           checked,
           Layer.succeed(WatcherManager, { publish: () => Effect.void }),
           Layer.succeed(Alarm, {
@@ -1079,6 +1101,44 @@ describe("P34 runner supervision", () => {
       });
     }
   }
+
+  it("T2996 L3: on resume after a cut at after_checkpoint, the replayed checkpointing step reads no checkpoint text for either process", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.uuid(), fc.integer({ min: 1, max: 1000 }), fc.boolean(), (id, n, history) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const w = world();
+            yield* w.boot;
+
+            if (history) {
+              yield* ProgramRunner.use((r) => r.msg(w.input(id, { ...Tag.cases.add.make({}), n }))).pipe(
+                Effect.provide(w.layer()),
+              );
+            }
+
+            yield* ProgramRunner.use((r) => failed(r.msg(w.input(`crash-${id}`)))).pipe(Effect.provide(w.layer()));
+            w.reopen();
+            const deadline = w.alarm()!;
+            yield* TestClock.setTime(deadline);
+            w.controls.cut = "after_checkpoint";
+            w.consumeAlarm();
+            yield* ProgramRunner.use((r) => failed(r.due(deadline))).pipe(Effect.provide(w.layer()));
+            expect(w.controls.hits).toEqual(["after_checkpoint"]);
+
+            // The successor already holds its checkpoint; the replay only asks whether it does.
+            w.reopen();
+            w.controls.trail.length = 0;
+            yield* ProgramRunner.use((r) => r.open("resume-live")).pipe(Effect.provide(w.layer()));
+            const window = w.controls.trail.slice(0, w.controls.trail.indexOf("after_checkpoint") + 1);
+            expect(window.at(-1), "the replay reached the after_checkpoint seam").toBe("after_checkpoint");
+            expect(Arr.filter(window, (entry) => entry === "checkpoint")).toEqual([]);
+            expect(yield* ProcessManager.use((p) => p.isLive(PIDS[1]!)).pipe(Effect.provide(w.manager()))).toBe(true);
+          }).pipe(Effect.provide(TestClock.layer())),
+        ),
+      ),
+      { seed: 2996, numRuns: runsFor({ fast: 3, full: 12 }) },
+    );
+  });
 
   it("p80 p55 plant, adopt without handoff: external successor folds unindexed person-only mail once across reopen", async () => {
     await fc.assert(

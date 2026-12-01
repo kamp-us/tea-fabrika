@@ -34,7 +34,8 @@ const program = Effect.gen(function* () {
 
 - `readCommit(id)` answers the commit, or `NoSuchCommit` when the repository holds no commit with that id.
 - `readRefs(under)` answers the ref `under` and every ref below `under/`, sorted by UTF-8 bytes, as git sorts. A ref
-  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`.
+  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`. `Ref.Order` is that order, and
+  `Ref.inTheWay(ref, among)` answers the first ref of `among`, by it, in the way of `ref`.
 - `walk({ include, exclude })` answers every commit an `include` commit reaches that no `exclude` commit reaches,
   oldest first. Each commit comes after its parents.
 - `mergeBases(a, b)` answers the best common ancestors, sorted by id.
@@ -80,13 +81,19 @@ a failure. A push that deletes a ref can trust it.
 
 - **The slot.** A fetch asks the `Credentials` slot once, with the URL git will use, so the call's requirement is the slot,
   and the program picks a filler at its top, by name. `Credentials.none` gives no credential. A repository that fetches only
-  from remotes that need none picks it. In this version the git adapter does not hand a credential to git, so a remote that
-  needs one fails `FetchFailed`.
+  from remotes that need none picks it. The `/process` adapter hands a credential to git through git's credential helper, for
+  that one transfer only. The helper is a fixed text that holds no secret. It reads the credential from an extra input
+  descriptor, number 3, of the one `git fetch` child, and prints it only when git asks with the protocol and the host the fetch
+  was given, once, and only for `get`, so a redirect to another host or port gets none. The credential is on no command line, in
+  no environment, file, socket, span, log or failure: git's stderr is scrubbed of both values before it is kept in `FetchFailed`,
+  as git prints it, so the call keeps at most `limits.bytes` of it however much git prints, and the bytes handed to the descriptor are zeroed after the child is gone, whatever the ending. A remote that needs a credential
+  and gets none, or a wrong one, fails `FetchFailed`.
 - **The remote.** `Remote.named(name)` or `Remote.url(url)`. A URL is `https://host[:port]/path`, `file:///abs/path` or an
   absolute path. It holds no user, password, query or fragment, no space, backslash or control character, and its host is what the
   URL parser reads from the text, compared with the text's capital letters A to Z lowered (a capital letter is accepted; no default
   port written out, an international name as `xn--`), so no character the parser drops, maps or decodes can hide a host. A file URL's
-  path does not start with two slashes. `http://`, `ssh://`,
+  path does not start with two slashes. `http://` is taken only to `127.0.0.1` and `[::1]`, written so, with or without a
+  port, for a local mirror and a test server; to any other host, `localhost` included, it is refused. `ssh://`,
   `git@host:path`, `ext::`, `fd::` and relative paths are refused. A named remote's URL is the configured text exactly: no
   `insteadOf` applies.
 - **Failures.** `NoSuchRemote` for a name this repository has no remote for, `BadRemoteUrl` for a named remote whose config
@@ -103,7 +110,7 @@ a failure. A push that deletes a ref can trust it.
   object folder borrows the repository's through `objects/info/alternates`, so git asks the remote only for what is missing.
   It runs `git fetch --no-tags --no-write-fetch-head --update-shallow` with `transfer.unpackLimit=1`,
   `pack.writeReverseIndex=true` (so every git from 2.38 on writes a `.rev` beside each pack, as git 2.41 and later do by default) and
-  `protocol.allow=never`, so only a local path, a `file://` URL and `https` are reached, and a refspec that writes the
+  `protocol.allow=never`, so only a local path, a `file://` URL, `https` and (to a loopback address) `http` are reached, and a refspec that writes the
   remote's refs under `refs/fetched/` in that directory only. The remote limit covers the call up to the stow, which then
   moves each pack into the repository only after a good answer: `.pack`, `.rev` if git wrote one, and `.idx` last. The stow
   is one step that neither the limit nor an interrupt cuts, so a fetch that fails adds nothing and one that answers adds every
@@ -523,7 +530,7 @@ holds. `bytes` is the most bytes one commit object holds, to read or to write, a
 longest one call may take, except a call that reaches a remote (so far only `fetch`). `remote` is the longest one such call may
 take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `stale` is how old a leftover fetch folder must be, by its mtime, before a layer that opens removes it. It must be above `remote` plus two `kill` waits, the longest a fetch holds its folder, and the settings refuse a smaller one naming `limits.stale`, so a fetch that another process runs with the same or shorter limits is never removed. A stow that runs past `stale` is the one case no limit covers: it is never cut, so its folder can be removed by another process's open. `committer` is the name and email every commit the package writes names as its
 committer. A name takes what a signature's name takes (no `<`, `>`, line break or NUL) and an email what its email
-takes. A setting's value is plain data, so a time is duration text, which the package decodes. When a
+takes. A setting's value is plain data, so a time is duration text, by the same rule as `@kalfa/config`'s `Setting.DurationText`, which the package decodes; git keeps an equal copy of that rule, since it imports no kalfa package. When a
 call runs out of time, git is asked to stop, and a git that ignores that is killed `limits.kill` later, so the
 call always ends.
 

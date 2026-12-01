@@ -12,17 +12,20 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
  * the root folder keeps the parent's tree. Then it posts the commit and moves or makes the branch. The ref step is a lease read and
  * then the write: `GET git/ref` then `PATCH git/refs` with `force: false` for a branch it is on, and `GET git/matching-refs` then
  * `POST git/refs` for a new one. GitHub's REST API has no compare-and-swap on a ref, so in the one round trip between the read and
- * the PATCH a person who moves the branch back to an ancestor of the parent loses that move; a move anywhere else is refused.
+ * the PATCH a person who moves the branch back to an ancestor of the parent loses that move; a move anywhere else is refused. That
+ * stays until the ref step moves to GraphQL `updateRefs` (ticket 2824), which waits on GraphQL in `@kalfa/github` (ticket 1952).
  *
  * A failure before the ref step changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no
- * ref points at is invisible, and a retry makes the same objects again. Only the ref step may have applied.
+ * ref points at is invisible, and a retry makes the same objects again. So every client failure there maps as a read's does, but a 4xx
+ * at an object post is the host's own no (`denied`), as a write's is, never `missing`: GitHub answers 404 for a workflow file a token may
+ * not change. An answer it cannot read, or one about something else, is `HostUnreadable`. Only the ref step may have applied.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { Effect, Match, Option, Predicate, Redacted, Stream } from "effect";
 import { Base64 } from "effect/encoding";
-import { HostRefused, HostUnavailable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
+import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type * as HostCommit from "../HostCommit.ts";
-import { type ClientFailure, loginError, split, writeError } from "./Client.ts";
+import { type ClientFailure, objectError, readError, split, writeError } from "./Client.ts";
 import {
   CreateRef,
   GetCommitObject,
@@ -56,27 +59,6 @@ const KIND: Readonly<Record<TreeEntry["mode"], CommitEdit.Kind>> = {
   "160000": "submodule",
 };
 
-/**
- * Every failure of the client before the ref step, a read or an object post: nothing anyone can reach changed. A rate limit, a 5xx,
- * no answer and an answer it cannot read are `HostUnavailable`; a 4xx and an input the client refuses are `HostRefused`.
- */
-const beforeRef = (error: ClientFailure): HostUnavailable | HostRefused => {
-  const cause = { cause: Redacted.make(error) };
-
-  return Match.valueTags(error, {
-    RateLimited: () => new HostUnavailable(cause),
-    GitHubError: ({ reason }) =>
-      Match.valueTags(reason, {
-        ClientError: () => new HostRefused(cause),
-        ServerError: () => new HostUnavailable(cause),
-        Unavailable: () => new HostUnavailable(cause),
-        // A commit's failures hold no `HostUnreadable`, and nothing changed: the host could not answer now.
-        Undecodable: ({ side }) => (side === "answer" ? new HostUnavailable(cause) : new HostRefused(cause)),
-        LoginFailed: (failed) => loginError(failed, cause),
-      }),
-  });
-};
-
 /** A call that answers 404 as none, and fails every other failure as it is. */
 const orNone = <A, R>(call: Effect.Effect<A, ClientFailure, R>): Effect.Effect<Option.Option<A>, ClientFailure, R> =>
   call.pipe(
@@ -90,24 +72,24 @@ const orNone = <A, R>(call: Effect.Effect<A, ClientFailure, R>): Effect.Effect<O
 const parentTree = (where: Where, parent: CommitId) =>
   Effect.gen(function* () {
     const found = yield* orNone(GitHub.call(GetCommitObject, { params: { ...where, commit_sha: parent } })).pipe(
-      Effect.mapError(beforeRef),
+      Effect.mapError(readError),
     );
 
     if (Option.isNone(found)) {
       return yield* new NoSuchCommit({ id: parent });
     }
 
-    return found.value.sha === parent ? found.value.tree.sha : yield* new HostUnavailable({});
+    return found.value.sha === parent ? found.value.tree.sha : yield* new HostUnreadable({});
   });
 
 /** One folder by its id, whole: a folder GitHub cut, or an answer of another id, is not about what was asked. */
 const folder = (where: Where, sha: string) =>
   GitHub.call(GetTree, { params: { ...where, tree_sha: sha } }).pipe(
-    Effect.mapError(beforeRef),
+    Effect.mapError(readError),
     Effect.flatMap((found) =>
       found.sha === sha && !found.truncated
         ? Effect.succeed<Folder>({ sha, entries: found.tree })
-        : Effect.fail(new HostUnavailable({})),
+        : Effect.fail(new HostUnreadable({})),
     ),
   );
 
@@ -172,7 +154,7 @@ const sameEntries = (a: ReadonlyArray<TreeEntry>, b: ReadonlyArray<TreeEntry>): 
 /** One new content, posted as base64 so any bytes survive. */
 const blob = (where: Where, bytes: Uint8Array) =>
   GitHub.call(PostBlob, { params: where, payload: { content: Base64.encode(bytes), encoding: "base64" } }).pipe(
-    Effect.mapError(beforeRef),
+    Effect.mapError(objectError),
     Effect.map((posted) => posted.sha),
   );
 
@@ -247,7 +229,7 @@ const writeFolders = (where: Where, read: Read, changes: HostCommit.HostCommit["
         made.set(at, Option.none());
       } else {
         const posted = yield* GitHub.call(PostTree, { params: where, payload: { tree: list } }).pipe(
-          Effect.mapError(beforeRef),
+          Effect.mapError(objectError),
         );
 
         made.set(at, Option.some(posted.sha));
@@ -262,17 +244,17 @@ const depth = (path: string): number => (path === "" ? 0 : path.split("/").lengt
 /** Step 5's object: the commit, with the message byte for byte and the one parent. */
 const postCommit = (where: Where, message: string, tree: string, parent: CommitId) =>
   GitHub.call(PostCommit, { params: where, payload: { message, tree, parents: [parent] } }).pipe(
-    Effect.mapError(beforeRef),
+    Effect.mapError(objectError),
     Effect.map((posted) => posted.sha),
   );
 
 /** Where a branch is now, or none: the lease read. An answer about another ref is not about what was asked. */
 const branchAt = (where: Where, branch: Ref.BranchName) =>
   orNone(GitHub.call(GetRef, { params: { ...where, ref: `heads/${branch}` } })).pipe(
-    Effect.mapError(beforeRef),
+    Effect.mapError(readError),
     Effect.flatMap((found) =>
       Option.isSome(found) && found.value.ref !== Ref.toRef(branch)
-        ? Effect.fail(new HostUnavailable({}))
+        ? Effect.fail(new HostUnreadable({}))
         : Effect.succeed(Option.map(found, (each) => each.object.sha)),
     ),
   );
@@ -289,17 +271,19 @@ const isUnprocessable = (error: ClientFailure): boolean =>
 
 /**
  * A ref write's failures. A 422 is read again: a branch elsewhere or a ref in the way says why, and else GitHub refused it for a
- * reason of its own (a rule, a protection), `HostRefused`. Any other failure may have applied, as `writeError` says.
+ * reason of its own (a rule, a protection), `HostRefused` `denied`. Any other failure is as `writeError` says.
  */
 const refWrite = <A, E>(
   write: Effect.Effect<A, ClientFailure, GitHub.GitHub>,
-  again: Effect.Effect<Option.Option<E>, HostUnavailable | HostRefused, GitHub.GitHub>,
-): Effect.Effect<A, E | WriteError, GitHub.GitHub> =>
+  again: Effect.Effect<Option.Option<E>, HostUnavailable | HostRefused | HostUnreadable, GitHub.GitHub>,
+): Effect.Effect<A, E | HostUnreadable | WriteError, GitHub.GitHub> =>
   write.pipe(
-    Effect.catch((error): Effect.Effect<never, E | WriteError, GitHub.GitHub> =>
+    Effect.catch((error): Effect.Effect<never, E | HostUnreadable | WriteError, GitHub.GitHub> =>
       isUnprocessable(error)
         ? Effect.flatMap(again, (why) =>
-            Effect.fail(Option.getOrElse(why, () => new HostRefused({ cause: Redacted.make(error) }))),
+            Effect.fail(
+              Option.getOrElse(why, () => new HostRefused({ reason: "denied", cause: Redacted.make(error) })),
+            ),
           )
         : Effect.fail(writeError(error)),
     ),
@@ -325,53 +309,35 @@ const moveBranch = (where: Where, branch: Ref.BranchName, parent: CommitId, made
     return yield* refWrite(answer, elsewhere).pipe(Effect.flatMap(pointsAt(made)));
   });
 
-/** Code point order, which is UTF-8 byte order. */
-const byCodePoints = (a: string, b: string): number => {
-  const x = Array.from(a, (each) => each.codePointAt(0) ?? 0);
-  const y = Array.from(b, (each) => each.codePointAt(0) ?? 0);
-  const first = x.findIndex((value, index) => value !== y[index]);
-
-  return first === -1 ? x.length - y.length : first >= y.length ? 1 : (x[first] ?? 0) - (y[first] ?? 0);
-};
-
-/** Two branches git cannot hold at once: one is a folder of the other. */
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 const HEADS = "refs/heads/";
 
 /**
  * Why a new branch cannot be made, read off every ref that starts with its first part, over every page: it exists (`RefMoved`), or
- * the first branch in its way by code points (`RefInTheWay`). A name that only starts with the same text, `bx` beside `b`, is no
- * folder of it. A ref GitHub answers that is no branch of that first part is not about what was asked.
+ * the first ref in its way by UTF-8 bytes (`RefInTheWay`). A name that only starts with the same text, `bx` beside `b`, is no
+ * folder of it. An answer that holds a ref outside that first part, or a name git refuses, is `HostUnreadable`.
  */
 const inTheWay = (where: Where, branch: Ref.BranchName) => {
   const top = branch.split("/")[0] ?? branch;
   const ref = Ref.toRef(branch);
 
   return GitHub.pages(MatchingRefs, { params: { ...where, ref: `heads/${top}` } }).pipe(
-    Stream.mapError(beforeRef),
+    Stream.mapError(readError),
     Stream.flatMap(Stream.fromIterable),
     Stream.runCollect,
     Effect.flatMap((found) => {
       const names = found.map((each) => each.ref);
 
       if (!names.every((name) => name.startsWith(`${HEADS}${top}`))) {
-        return Effect.fail(new HostUnavailable({}));
+        return Effect.fail(new HostUnreadable({}));
       }
 
-      const branches = names.map((name) => name.slice(HEADS.length));
-      const other = branches.filter((name) => isBeside(name, branch)).toSorted(byCodePoints)[0];
-
-      if (branches.includes(branch)) {
+      if (names.includes(ref)) {
         return Effect.succeed(Option.some<RefMoved | RefInTheWay>(new RefMoved({ ref })));
       }
 
-      return other === undefined
-        ? Effect.succeed(Option.none<RefMoved | RefInTheWay>())
-        : Schema.decodeUnknownEffect(Ref.BranchName)(other).pipe(
-            Effect.mapError(() => new HostUnavailable({})),
-            Effect.map((name) => Option.some<RefMoved | RefInTheWay>(new RefInTheWay({ ref, other: Ref.toRef(name) }))),
-          );
+      return Effect.succeed(
+        Option.map(Ref.inTheWay(ref, names), (other): RefMoved | RefInTheWay => new RefInTheWay({ ref, other })),
+      );
     }),
   );
 };
@@ -397,7 +363,7 @@ const makeBranch = (where: Where, branch: Ref.BranchName, made: CommitId) =>
  */
 export const commit = (
   ask: HostCommit.HostCommit,
-): Effect.Effect<CommitId, HostCommit.Failure | WriteError, GitHub.GitHub> =>
+): Effect.Effect<CommitId, HostCommit.Failure | HostUnreadable | WriteError, GitHub.GitHub> =>
   Effect.gen(function* () {
     const where = split(ask.repository);
     const root = yield* parentTree(where, ask.on.parent);

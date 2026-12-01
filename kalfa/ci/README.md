@@ -3,11 +3,15 @@
 Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
 commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-The package holds two things that do not meet:
+The package holds three things:
 
 - **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
   `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
   `@kalfa/ci/memory`, and the laws every build host passes are `@kalfa/ci/test`.
+- **The GitHub host** (`@kalfa/ci/github`): a build host over `@kalfa/github`, described below. It imports the core,
+  the GitHub client, and two of the core's own dependencies (Configuration for its settings, Source control for the
+  commit type); the core imports nothing of it. `@kalfa/github` is an optional peer, so a user of the core alone
+  installs no GitHub client.
 - **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
 The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
@@ -37,8 +41,8 @@ same Ledger answers as the old one did.
 
 `request(ask, id)`, in order:
 
-1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
    `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
    for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
@@ -56,8 +60,18 @@ same Ledger answers as the old one did.
 The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
 `Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
 starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
-build that is not running is not written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
-warning and stops, so endings are not read again until a restart.
+build that is not running is not written. A failed keep or round is logged as a warning and the fiber reads on.
+
+Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
+running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
+then seats. With nothing running it asks the host nothing. The layer returns once the first catch-up is about to
+list, has ended, or has failed, so a host that never answers `list` never blocks it. When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass
+again after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the
+next pass, not for a restart.
+
+Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
+the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
+head, the second append is the Ledger's resend of the first, and the host's find-or-start runs the build once.
 
 ## Wait for a verdict, watch a read, read the endings
 
@@ -96,11 +110,12 @@ one build only inside that host, so two repositories never share a host.
 |---|---|
 | `holds(commit)` | whether the host holds the commit, so a build of it can run |
 | `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id |
-| `cancel(build)` | cancels a build; a running one is then `HostCanceled` |
+| `cancel(build)` | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
 | `list(since)` | each build whose last change is at or after `since`, once, as it is now |
 | `changes` | every change after the reader joined, in order |
 
-A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
 `Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
@@ -109,7 +124,68 @@ mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, 
 calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
-host that holds some commits, and how that host holds one more commit and ends a build.
+host that holds some commits, and how that host holds one more commit, notes progress on a running build and ends a
+build.
+
+## The GitHub host
+
+`@kalfa/ci/github` runs builds on GitHub Actions. `layer({ repository, settings })` is a `BuildHost` that needs any
+`GitHub` service from `@kalfa/github`, and names no login.
+
+- **Start.** `start` looks for a push run of the workflow on CI's branch for the build (`<prefix>/<build id>`, written
+  so git takes it). When there is none, it makes that branch at the commit, and the push starts the run. A repeat finds
+  the run, or the branch at the same commit, and starts nothing; CI's branch at another commit fails `HostError`. A run
+  found puts its id on the start's span as `kalfa.ci.github.run`, the one link from a build to its run until 2165.
+- **Holds.** `holds` reads the commit by its id, so a commit kept only on a candidate ref is held too.
+- **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
+  default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
+  whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
+  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
+  more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
+  GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
+  may also be told the second before its join's. The ticket's `watch` waits on
+  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
+  or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
+  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
+  the push runs created since `since` minus the look-back.
+- **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
+  creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
+- **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
+  `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
+  canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as
+  the note `has exceeded the maximum execution time of`. Otherwise it is a cancel, which CI keeps as canceled by a
+  person. CI's branch is deleted at the poll after its ending was reported.
+- **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
+- **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
+  `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
+
+What the app must give it:
+
+- **A login that may start a run.** A push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app logs in
+  as a person or as an installation, such as `GitHubLive.layer({ login: <an installation login>, settings })`. The
+  login is the app's wiring, never this host's.
+- **These permissions:** contents, to read a commit and make and delete a branch; actions, to read runs and jobs (and,
+  from 2165, to cancel one); checks, to read a job's notes; workflows, when a commit to build changes a workflow file.
+- **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
+  `cancelled`, and only its note tells it from a cancel.
+
+| Setting | Value | Default |
+|---|---|---|
+| `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
+| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
+| `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
+| `ci.github.lookback` | how far before `since` a list reads runs: a length above zero and at most 400 days (the longest GitHub keeps a run), as `6 hours` | `6 hours` |
+
+An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
+
+| Span | Attributes |
+|---|---|
+| `ci.github.holds` | `vcs.ref.head.revision` |
+| `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
+| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
+
+`@kalfa/github`'s `github.call` and `github.pages` spans are their children.
 
 ## The values
 
@@ -194,10 +270,19 @@ the reason first: a retry never helps after `BadRow`.
 |---|---|---|
 | `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
 | `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
-| `ci.jobs` | each job as `{ name, counts }`, at least one, each name once, at least one that counts | none: required |
+| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
-An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take.
+```toml
+# The jobs, in the app's settings file: each name once, as a table can only hold it.
+[ci.jobs]
+lint = { counts = true }
+e2e = { counts = false }
+```
+
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
+as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
+takes.
 
 ## Spans
 
@@ -214,6 +299,7 @@ also has `error.type`, the failure's tag.
 | `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
 | `ci.holds` | `vcs.ref.head.revision` |
 | `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
+| `ci.catchUp` | `kalfa.ci.facts` (endings and cancels it kept), `kalfa.ci.started` (builds it started), `kalfa.ci.listed` (builds the host listed); `kalfa.ci.since` when something ran. Each `ci.start` of a build it starts is its child |
 
 The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.
 
@@ -227,6 +313,7 @@ quick edit with no test first.
 
 No program outside this package imports it today: the changes job's classifier that once did was deleted.
 
-`DocsOnly.ts` imports nothing. The layer rules hold it apart from every other module of this repository; no lint rule
-yet stops it importing an npm package. Its laws are in
+`DocsOnly.ts` imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime
+runs it as it is. The layer rules hold it apart from every other module of this repository, and a block in the root
+`.oxlintrc.json` refuses every other import. Its laws are in
 `src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

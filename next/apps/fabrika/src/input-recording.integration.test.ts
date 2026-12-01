@@ -11,14 +11,14 @@ import { SecureRandom } from "effect/crypto";
 
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { scopedEnv } from "./env.test-support.ts";
 import { instanceDatabase } from "./instance-database.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   save: {},
@@ -148,7 +148,7 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   // localInstance sets ALCHEMY_HOME, so it goes back as it was too.
   yield* scopedEnv({ FABRIKA_HOME: home }, ["ALCHEMY_HOME"]);
 
-  const instance = yield* localInstance(
+  const { instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.startupFixture({
       home,

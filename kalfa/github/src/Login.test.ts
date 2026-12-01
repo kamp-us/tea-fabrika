@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Predicate, Queue, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { between, failure, reachable, SEED, spanText, tokenForms, untyped } from "./GitHub.test-support.ts";
+import { between, failure, SEED, tokenForms, untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import {
   app,
@@ -15,6 +15,7 @@ import {
   atStart,
   badKeys,
   bothTo,
+  causeOf,
   clockTo,
   type FakeOptions,
   drawn,
@@ -24,7 +25,7 @@ import {
   issuedToken,
   json,
   keyAt,
-  keyForms,
+  loginFailed,
   markerOf,
   MINUTE,
   moveTo,
@@ -36,6 +37,8 @@ import {
   refusedWith,
   REPO,
   type Run,
+  secretsOf,
+  shown,
   SKEW_TEXTS,
   replicationTimes,
   START,
@@ -259,26 +262,12 @@ describe("L4, the client keeps no token", () => {
   );
 });
 
-/** The failure a run ended with, when it ended with one. */
-
-/** A failure's LoginFailed, read through `GitHubError.reason`, with the operation it was named by. */
-const loginFailed = (error: unknown) =>
-  Schema.is(GitHub.GitHubError)(error) && Predicate.isTagged(error.reason, "LoginFailed")
-    ? { operation: error.operation, reason: error.reason }
-    : undefined;
-
-/** Reads the cause of a LoginFailed: its tag, and its status when it has one. */
-const causeOf = (failed: GitHub.LoginFailed): { readonly tag: string; readonly status: unknown } => ({
-  tag: Predicate.hasProperty(failed.cause, "_tag") ? String(failed.cause._tag) : "none",
-  status: Predicate.hasProperty(failed.cause, "status") ? failed.cause.status : undefined,
-});
-
 // L5. Plant: check on the first call instead of at build (every (r) class builds and goes red); map every refusal to
 // `ServerError` (the 4xx classes go red); keep the SchemaError as the cause of the token route's Undecodable (the two 201
 // classes go red).
 describe("L5, the login is checked when it is made", () => {
   it.effect.prop(
-    "an App login sends exactly one GET /app and an installation login exactly one token ask before any call; a refusal fails the login with GitHubError { operation: that route, reason: LoginFailed { login, cause: the reason the route gave } }, and nothing else is sent",
+    "an App login sends exactly one GET /app and an installation login exactly one token ask before any call; a refusal fails the login with GitHubError { operation: that route, reason: LoginFailed { login, cause: the reason the route gave } }, and nothing else is sent but the revoke of a token whose answer does not read",
     { draw: drawn },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -335,8 +324,8 @@ describe("L5, the login is checked when it is made", () => {
             ).toBe(false);
             expect(
               run.seen.map((request) => request.route),
-              `${label}: only the check`,
-            ).toEqual([one.route]);
+              `${label}: only the check, and the revoke of a token whose answer does not read`,
+            ).toEqual([one.route, ...each.followedBy]);
           }
         }
 
@@ -372,25 +361,6 @@ describe("L5, the login is checked when it is made", () => {
     { arbitrary: { seed: SEED, runs: 10 } },
   );
 });
-
-/** Every text a run shows: its failure's reachable texts, the cause rendered, each span's text and each log line. */
-const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
-  ...(Exit.isFailure(run.exit)
-    ? [
-        Cause.pretty(run.exit.cause),
-        ...Cause.prettyErrors(run.exit.cause).map((error) => `${String(error)}\n${error.stack ?? ""}`),
-        ...reachable(run.exit.cause),
-      ]
-    : []),
-  ...run.spans.map(spanText),
-  ...run.logs,
-];
-
-/** The forms of the secrets a run had: the key, each JWT and token it sent, and each token the fake gave. */
-const secretsOf = (key: string, sent: ReadonlyArray<string | undefined>, extra: ReadonlyArray<string>) =>
-  [...keyForms(key), ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each)))].filter(
-    (each) => each.length >= 8,
-  );
 
 // L5b. Plant: name the check route on a refresh (`installationToken(login, check)` in `send`), and the operation is the token
 // route; hand back the token route's own error on a refresh with no LoginFailed, and the reason is the bare cause.

@@ -260,11 +260,11 @@ const KEY_GROUP_IDS = [...Base.TEXT_GROUPS, ...Base.KEY_GROUPS].map((group) => g
 
 /**
  * Keys from every group of 1926, written as explicit keys: a key may hold anything, and over 1,024 characters it must be one. A run takes each
- * group's drawn key; a short first key is in every run, and `wide` adds the first key when it is long (up to 19,000 characters), which every run draws alike, so the pinned run holds it.
+ * group's drawn key; a short first key is in every run, and `wide` adds the first key when it is long (up to 1,025 characters), which every run draws alike, so the pinned run holds it.
  */
 const groupKeyMembers = (seeds: ReadonlyArray<Base.Seed>, wide: boolean): ReadonlyArray<Member> =>
   [...Base.TEXT_GROUPS, ...Base.KEY_GROUPS].flatMap((group) => {
-    const pool = group.pool(seeds);
+    const pool = group.pool(seeds, true);
 
     return [...new Set([...(wide || (pool[0]?.length ?? 0) <= 200 ? [pool[0]] : []), pool.at(-1)])]
       .filter((text): text is string => text !== undefined)
@@ -645,7 +645,7 @@ const scalarCase = (run: Base.Run, n: number, wide: boolean): SetCase => {
   // The pieces drawn for this run, and when `wide` also the first pieces of each group, which every run draws alike: a run that took them
   // again was a third of the law's time, so they are the pinned run's.
   const texts = Base.TEXT_GROUPS.flatMap((group) => {
-    const pool = group.pool(run.seeds);
+    const pool = group.pool(run.seeds, true);
 
     return [...(wide ? pool.slice(0, 8) : []), ...pool.slice(-6)].map((text) => [group.id, text] as const);
   });
@@ -688,7 +688,7 @@ const keyedMap = (seeds: ReadonlyArray<Base.Seed>): Record<string, Json> =>
   Object.fromEntries(
     [...Base.TEXT_GROUPS, ...Base.KEY_GROUPS].flatMap((group) =>
       group
-        .pool(seeds)
+        .pool(seeds, true)
         .slice(0, 3)
         .map((key, i) => [key, i]),
     ),

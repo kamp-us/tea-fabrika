@@ -13,7 +13,12 @@ import { BuildId, type JobName, Report } from "./Build.ts";
 import type { HostError } from "./Errors.ts";
 
 /**
- * The host says a build is running, from `at`.
+ * The host says a build is running, from `at`: when it started.
+ *
+ * **Details**
+ *
+ * `at` does not move while the build runs: no progress, no repeated `start` and no passing time moves it, and `list` and `changes` give the same `at`. It
+ * moves only when the host learns the build started again, as on a GitHub re-run; `changes` then reports the build again at the new time.
  *
  * @category models
  */
@@ -76,7 +81,11 @@ export class BuildHost extends Context.Service<
     ) => Effect.Effect<void, HostError>;
     /** Cancels a build. */
     readonly cancel: (build: HostBuild) => Effect.Effect<void, HostError>;
-    /** Each build whose last change is at or after `since`, once, as it is now. */
+    /**
+     * Each build whose last change is at or after `since`, once, as it is now. An ended or canceled build's `at` is its last change, so it is at or after
+     * `since`. A running build's `at` is its start, and progress the host notes is a change that does not move it, so a listed running build's `at` may be
+     * before `since`: the GitHub host does this, the memory host, which notes no progress, does not.
+     */
     readonly list: (since: DateTime.Utc) => Effect.Effect<ReadonlyArray<HostBuild>, HostError>;
     /** Every change after the reader joined, in order. */
     readonly changes: Stream.Stream<HostBuild, HostError>;

@@ -20,7 +20,7 @@ with a reason.
   package and ranks lowest; CI, Code hosting, Delivery and Reconciliation rank above it. Code hosting (`@kalfa/codehost`)
   imports Source control, Configuration and Diagnostics (for `Hidden.Cause`) and ranks above all three. Its `/github` entry point imports GitHub and ranks above it; the core
   does not. CI (`@kalfa/ci`) imports Source control, Configuration and the Ledger, and ranks above them; its `DocsOnly`
-  module imports nothing. GitHub (`@kalfa/github`) ranks above Secrets
+  module imports nothing. Its `/github` entry point imports GitHub and ranks above it; the core does not. GitHub (`@kalfa/github`) ranks above Secrets
   and Configuration and below Code hosting, CI, Conversation and Identity, which reach GitHub through it
   ([0050](../.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md)).
   Transport (`@kalfa/transport`) imports Diagnostics for `Hidden.Cause` and no other kalfa package, so it ranks just above Diagnostics, beside the Ledger.
@@ -28,6 +28,7 @@ with a reason.
   its `/memory` entry point imports no kalfa package.
   Program (`@kalfa/program`) imports no kalfa package in this slice and ranks lowest, beside Source control.
   Identity (`@kalfa/identity`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger, beside Permissions;
-  its `/memory` and `/test` entry points import no kalfa package directly, though `/test` reaches the Ledger's error classes through the core.
+  its `/memory` and `/test` entry points import no kalfa package directly, though `/test` reaches the Ledger's error classes through the core,
+  and its `/ledger` entry point imports the Ledger's root by name, which ranks it above the Ledger too.
 - **Keep the import graph small.** Each new edge needs a reason. Fewer edges keep each package
   usable alone.

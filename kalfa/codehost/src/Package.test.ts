@@ -8,7 +8,10 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
+import * as ChangeRequests from "./ChangeRequests.ts";
+import * as Check from "./Check.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTestEntry from "./CodeHostTest.ts";
 import * as Comment from "./Comment.ts";
@@ -21,6 +24,7 @@ import * as Issue from "./Issue.ts";
 import * as MemoryHostEntry from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
+import * as Review from "./Review.ts";
 import * as Settings from "./Settings.ts";
 import * as Write from "./Write.ts";
 
@@ -129,12 +133,15 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
 });
 
 // K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root; export a copy of
-// `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`.
+// `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`; leave `Author` out of the root, or export a copy of it.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Codehost.Check, "the checks").toBe(Check);
+  expect(Codehost.Review, "the reviews").toBe(Review);
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
   expect(Codehost.Read, "the reads").toBe(Read);
   expect(Codehost.ChangeRequest, "the change requests").toBe(ChangeRequest);
+  expect(Codehost.ChangeRequests, "the change request calls").toBe(ChangeRequests);
   expect(Codehost.HostAccount, "the host account").toBe(HostAccount);
   expect(Codehost.RepositoryPath, "the repository path").toBe(RepositoryPath);
   expect(Codehost.Errors, "the errors").toBe(Errors);
@@ -144,18 +151,22 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
   expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
+  expect(Codehost.Author, "the author").toBe(Author);
 });
 
 // K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
 // `internal/write.ts`; export `writerOf` from `/memory` or `/test`; export the memory host's `open` or its `Controls` class from `/memory`.
-it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the two writers and make and no writer of every kind, Write only the class, and the internal write file the two write classes, Write and writerOf, and no reader", () => {
+it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the writer tags, repository variables, and make, Write only the constructors, and the internal write file the write classes, Write and writerOf, and no reader", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> = {
     ".": [
       Codehost,
       [
         "AccessGrant",
+        "Author",
         "ChangeRequest",
+        "ChangeRequests",
+        "Check",
         "CodeHost",
         "Comment",
         "Errors",
@@ -164,6 +175,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "Issue",
         "Read",
         "RepositoryPath",
+        "Review",
         "Settings",
         "Write",
       ],
@@ -175,12 +187,14 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "MemoryHost",
         "Unclear",
         "add",
+        "addReview",
         "answer",
         "answerGrants",
         "change",
         "clear",
         "comment",
         "commit",
+        "dismissReview",
         "empty",
         "fail",
         "failGrants",
@@ -193,7 +207,10 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "hold",
         "install",
         "layer",
+        "markMerged",
         "point",
+        "revoke",
+        "setCheck",
         "trouble",
         "update",
       ],
@@ -201,14 +218,20 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
     "./test": [
       CodeHostTestEntry,
       [
+        "CHANGE_REQUEST_LAWS",
         "COMMENT_LAWS",
         "COMMIT_LAWS",
         "GRANT_LAWS",
         "LAWS",
+        "POST_CHECK_LAWS",
+        "REVIEW_CHECK_LAWS",
         "accessGrants",
+        "changeRequests",
         "comments",
         "hostCommits",
         "lawsRun",
+        "postChecks",
+        "reviewChecks",
         "suite",
       ],
     ],
@@ -229,9 +252,36 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   expect(
     Object.keys(Codehost.CodeHost).toSorted(),
     "the root's CodeHost: no writer a program could write past the app's with",
-  ).toEqual(["CodeHost", "CommentWriter", "CommitWriter", "make"].toSorted());
+  ).toEqual(
+    [
+      "CloseWriter",
+      "CodeHost",
+      "CommentWriter",
+      "CommitWriter",
+      "OpenWriter",
+      "PostCheckWriter",
+      "RepositoryVariables",
+      "make",
+    ].toSorted(),
+  );
   expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
   expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["CommentWrite", "CommitWrite", "Write", "writerOf"].toSorted(),
+    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "PostCheckWrite", "Write", "writerOf"].toSorted(),
   );
+});
+
+it("CR8 scenario: the change request calls expose only their ask and three operations", () => {
+  expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual(["OpenAsk", "close", "open", "openOrFind"]);
+  expect(Codehost.ChangeRequests.OpenAsk).toBe(ChangeRequest.OpenAsk);
+});
+
+it("PC8 scenario: the Check namespace exposes the post schema and helper but no write machinery", () => {
+  expect(Object.keys(Codehost.Check).toSorted()).toEqual([
+    "Check",
+    "CheckName",
+    "CheckPost",
+    "CheckSet",
+    "CheckState",
+    "postCheck",
+  ]);
 });

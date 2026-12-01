@@ -1,8 +1,9 @@
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 import type * as Tree from "@kalfa/git/Tree";
 // A fake of GitHub's Git Data API for the host commit laws of `@kalfa/codehost/github`: blobs, folders, commits and refs held per
 // repository in a cell, answered in GitHub's own JSON through `@kalfa/github/test`, so the client's real decoding runs. It is the
-// subject the shared H1 to H10 laws run on (`commitSubject`), it keeps every request the layer sends, and it can be made to fail a
+// subject the shared H1 to H11 laws run on (`commitSubject`), it keeps every request the layer sends, and it can be made to fail a
 // ref write, to let a person move a branch right before one, to refuse one route, or to change one route's answer. Beside it:
 // the README's recorder over the commit writer, and the helpers that read a run back. The world the laws draw is
 // GitDataWorld.test-support.ts.
@@ -120,7 +121,10 @@ export interface GitData {
   readonly ids: ReadonlyMap<string, string>;
   /** How many ids the fake minted. */
   readonly made: number;
-  /** On the two ref writes only, so an ask that fails its own rule fails with its own failure. */
+  /**
+   * On the two ref writes, and for `HostUnreadable` on the read right before each, so an ask that fails its own rule fails with its own
+   * failure.
+   */
   readonly trouble: Option.Option<Trouble>;
   /** A person's move, run once right before the next ref write. */
   readonly before: Option.Option<(data: GitData) => GitData>;
@@ -347,9 +351,6 @@ const paged = (route: GitHub.RouteName, request: GitHub.Request, items: Readonly
   );
 };
 
-/** Two refs git cannot hold at once: one is a folder of the other. */
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 export const Body = Schema.Record(Schema.String, Schema.Unknown);
 
 const bodyOf = (request: GitHub.Request): Readonly<Record<string, unknown>> =>
@@ -359,6 +360,14 @@ const isMode = (value: unknown): value is Mode => typeof value === "string" && O
 
 /** What the fake answers one request, and what it holds after. */
 type Response = readonly [GitHubTest.Answer, GitData];
+
+/** The lease read's answer under a `HostUnreadable` trouble: a 200 whose body is no JSON. Under any other, none. */
+const unreadable = (now: GitData, route: GitHub.RouteName): GitHubTest.Answer | undefined =>
+  Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable" ? raw(route, 200, "{ not json") : undefined;
+
+/** The names the fake holds, read as ref names; one git refuses is skipped, since git could not hold it. */
+const refNames = (repo: FakeRepo): ReadonlyArray<Ref.RefName> =>
+  [...repo.refs.keys()].flatMap((each) => Option.toArray(Schema.decodeUnknownOption(Ref.RefName)(each)));
 
 /** A ref write, done or refused, before trouble is read. */
 const refWrite = (now: GitData, repository: string, request: GitHub.Request, route: GitHub.RouteName): Response => {
@@ -385,14 +394,15 @@ const refWrite = (now: GitData, repository: string, request: GitHub.Request, rou
     return [json(route, 200, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];
   }
 
-  const name = typeof body["ref"] === "string" ? body["ref"] : "";
+  const text = typeof body["ref"] === "string" ? body["ref"] : "";
+  const name = Option.getOrUndefined(Schema.decodeUnknownOption(Ref.RefName)(text));
 
-  if (repo.refs.has(name)) {
+  if (name !== undefined && repo.refs.has(name)) {
     return [unprocessable(route, "Reference already exists"), now];
   }
 
-  if (!name.startsWith("refs/heads/") || [...repo.refs.keys()].some((each) => isBeside(each, name))) {
-    return [unprocessable(route, `Reference cannot be created: ${name}`), now];
+  if (name === undefined || !name.startsWith("refs/heads/") || Option.isSome(Ref.inTheWay(name, refNames(repo)))) {
+    return [unprocessable(route, `Reference cannot be created: ${text}`), now];
   }
 
   return [json(route, 201, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];
@@ -500,7 +510,8 @@ const own = (now: GitData, request: GitHub.Request): Response => {
       const at = repo.refs.get(name);
 
       return [
-        at === undefined ? notFound(request.route) : json(request.route, 200, refJson(repository, name, at)),
+        unreadable(now, request.route) ??
+          (at === undefined ? notFound(request.route) : json(request.route, 200, refJson(repository, name, at))),
         now,
       ];
     }
@@ -511,7 +522,7 @@ const own = (now: GitData, request: GitHub.Request): Response => {
         .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([name, sha]) => refJson(repository, name, sha));
 
-      return [paged(request.route, request, found), now];
+      return [unreadable(now, request.route) ?? paged(request.route, request, found), now];
     }
     case ROUTES.patch:
     case ROUTES.postRef: {
@@ -530,6 +541,8 @@ const own = (now: GitData, request: GitHub.Request): Response => {
               json(request.route, 403, { message: "Resource not accessible by integration" }),
               moved,
             ],
+            // The lease read answered what cannot be read, so the write is never sent; an arm only so every trouble has one.
+            HostUnreadable: (): Response => [answer, done],
             // GitHub answers 502 though the ref may have moved: it did, exactly when the trouble says it applies.
             Unclear: ({ applies }): Response => [json(request.route, 502, {}), applies ? done : moved],
           }),
@@ -640,9 +653,9 @@ export const held: Effect.Effect<GitData, never, GitDataCell> = GitDataCell.use(
 const change = (f: (data: GitData) => GitData): Effect.Effect<void, never, GitDataCell> =>
   GitDataCell.use((cell) => Cell.update(cell, f));
 
-/** The layer under test over a fake that holds `data`, with the cell beside it. */
-export const gitDataHost = (data: GitData) =>
-  CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(gitData(data)));
+/** A host of `/github` over a fake that holds `data`, with the cell beside it: the layer under test unless another host is given. */
+export const gitDataHost = (data: GitData, host = CodeHostGitHub.layer(withMost(1000))) =>
+  host.pipe(Layer.provideMerge(gitData(data)));
 
 /** The shared commit suite's subject: the layer under test over a fake Git Data API that holds the seed. */
 export const commitSubject: CodeHostTest.CommitSubject<GitDataCell> = {
