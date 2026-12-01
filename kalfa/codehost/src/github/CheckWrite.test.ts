@@ -167,6 +167,28 @@ it.effect.prop(
         }).pipe(Effect.provide(over(...replies, posted(changed))));
       }
 
+      for (const [field, wrongRun] of [
+        ["name", { ...changed, name: changed.name.toUpperCase() }],
+        ["commit", { ...changed, head_sha: String(scene.otherCommit) }],
+      ] as const) {
+        for (const update of [false, true]) {
+          const route = update ? Patch.route : Post.route;
+          yield* Effect.gen(function* () {
+            const result = yield* tryPost(scene, next);
+            expect(word(result), `${route} returned the wrong ${field}`).toBe("WriteMayHaveApplied");
+            expect((yield* sent).map((request) => request.route)).toEqual([List.route, route]);
+          }).pipe(
+            Effect.provide(
+              over(
+                listed(update ? [existing] : []),
+                posted(update ? changed : wrongRun),
+                patched(update ? wrongRun : changed),
+              ),
+            ),
+          );
+        }
+      }
+
       for (const applied of [true, false]) {
         let held: CheckJson | undefined;
         let posts = 0;
