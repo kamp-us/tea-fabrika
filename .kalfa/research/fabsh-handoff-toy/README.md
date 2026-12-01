@@ -1,6 +1,6 @@
 # Throwaway fabsh handoff toy
 
-If the first process exits after an external write, what can a fresh process inspect and safely do next? In this toy it can record completion from a matching recipient receipt. Without one, it leaves the step pending and refuses to send again. This is not fabsh.
+If the first process exits after an external write, what can a fresh process inspect and safely do next? In this toy it can record completion from a matching recipient receipt. Without one, it leaves the step pending and will not retry without more evidence. This is not fabsh.
 
 From the study checkout, run:
 
@@ -8,7 +8,9 @@ From the study checkout, run:
 /bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo
 ```
 
-No setup, services, or agents. The demo prints the path to a new private, disposable `/tmp/fabsh-handoff-toy.*` folder. It leaves the files there so you can look at them and delete that folder afterward. To inspect again, pass the printed folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` instead of running `demo`.
+No setup, services, or agents. The default shows what the next process can learn and do, then the observer's duplicate counts. Add `--details` (or `--verbose`) to `demo` for the full subprocess transcript and checked exit codes, or `--json` for versioned evidence facts from the same checks. Each demo invocation runs fresh cases.
+
+The demo prints the path to a new private, disposable `/tmp/fabsh-handoff-toy.*` folder. It leaves the files there so you can look at them and delete that folder afterward. To inspect again, pass the printed folder's `case-unknown`, `case-toy-first`, or `case-bash-first` directory to `toy.sh inspect` instead of running `demo`.
 
 ## What happened on this Mac
 
@@ -19,11 +21,11 @@ Excerpts from the run, in order:
 ```text
 == unknown ==
 A: appended "item=sample", exiting 75 before recording completion
-toy: intent="toy-001 send item=sample" step=pending receipt=unknown outbox-count=1
+toy: intent="toy-001 send item=sample" step=pending receipt=unlinked outbox-count=1
 toy: outcome unknown; no replay
 bash: outcome unknown; no replay
 toy: outcome unknown; no replay
-toy: intent="toy-001 send item=sample" step=pending receipt=unknown outbox-count=1
+toy: intent="toy-001 send item=sample" step=pending receipt=unlinked outbox-count=1
 
 == toy-first ==
 A: appended "toy-001 send item=sample", exiting 75 before recording completion
@@ -44,7 +46,7 @@ toy: intent="toy-001 send item=sample" step=reconciled receipt=matched outbox-co
 PASS: every outbox still holds exactly one original record.
 ```
 
-The demo checks the final step status and the exact original outbox bytes in each case. It also passed with macOS `sandbox-exec` denying network access and filesystem writes outside the toy scratch prefix:
+The demo checks the initial and final step statuses, counts, and exact original outbox bytes in each case. `--json` separates each case’s receipt and step statuses from its `observer` counts. The full transcript for each case is also left in the scratch root as a `.log` file. It also passed with macOS `sandbox-exec` denying network access and filesystem writes outside the toy scratch prefix:
 
 ```sh
 /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*) (deny file-write*) (allow file-write* (regex #"^/(private/)?tmp/fabsh-handoff-toy[.][A-Za-z0-9]+(/|$)"))' /bin/bash .kalfa/research/fabsh-handoff-toy/toy.sh demo
