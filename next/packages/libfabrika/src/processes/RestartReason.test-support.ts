@@ -3,6 +3,7 @@
 // its request, body or policy `satisfies` one of these types, so a wrong word fails tsc where it is written.
 // A law whose subject is the manager's or the table's own handling of text (copying, bounds, refusal) may write any
 // text: it plays no supervisor.
+import * as fc from "fast-check";
 import { ExitReason } from "./ExitReason.ts";
 import type { Start } from "./Process.ts";
 
@@ -50,3 +51,28 @@ export type DownPolicy = Omit<DownBody, "process">;
 export type RestartRequest = Omit<Parameters<typeof Start.cases.again.make>[0], "reason"> & {
   readonly reason: RestartReason;
 };
+
+// The compatibility laws keep their own word oracle and the ProcessTextCaps bound.
+const REASON_CAP = 256;
+
+export const legacyReasons = fc
+  .string({
+    minLength: 1,
+    maxLength: REASON_CAP,
+    size: "max",
+    unit: fc.integer({ min: 0, max: 0xffff }).map((unit) => String.fromCharCode(unit)),
+  })
+  .filter((reason) => !["restart", "step", "saved_letter", "interrupted"].includes(reason));
+
+export const legacyReasonExamples = ["x", "x".repeat(REASON_CAP), " Other / é "];
+
+export const overlongReasons = fc.string({ minLength: REASON_CAP + 1, maxLength: REASON_CAP * 4, size: "max" });
+
+/** Each invalid shape, including absence when JSON-encoded. */
+export const invalidReasons = (overlong: string): ReadonlyArray<string | number | undefined> => [
+  "",
+  "x".repeat(REASON_CAP + 1),
+  undefined,
+  42,
+  overlong,
+];

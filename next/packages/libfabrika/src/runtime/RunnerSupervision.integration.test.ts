@@ -37,10 +37,11 @@ import {
 } from "../processes/Process.test-support.ts";
 import { Activity, Down, ProcessEvent, Recipient } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import { legacyReasonExamples, legacyReasons } from "../processes/RestartReason.test-support.ts";
 import type { Sql } from "../Sql.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { Recording } from "./Entry.ts";
-import { Supervision } from "./internal/supervisor.ts";
+import { Journal, Supervision } from "./internal/supervisor.ts";
 import { Refusal } from "./Program.ts";
 import { RecoveryStore, recoveryStore } from "./RecoveryStore.ts";
 import { ProgramRunner } from "./Runner.ts";
@@ -170,43 +171,49 @@ describe("T337 down event identity, next/", () => {
         yield* w.boot;
         yield* ProcessManager.use((p) => p.exit(process, CRASHED, from())).pipe(Effect.provide(w.manager()));
 
-        const recovery = () =>
-          RecoveryStore.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
+        const recovery = () => recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
 
-        yield* RecoveryStore.use((s) =>
-          s.save({
-            v: 2,
-            name: NAME,
-            policy,
-            seq: 0,
-            build: BUILD,
-            // P34c slice 2: the saved journal holds the down write still to do. `origin` is the crash
-            // it recovers from, for a journal that keeps it past the down write.
-            journal: {
-              _tag: "writing_down",
-              recovery: { process, ...down },
-              origin: {
-                _tag: "crash",
-                failure: { _tag: "interrupted", process, letter: "cut", build: BUILD, seq: 1 },
-                reason: CRASHED,
-              },
-              from: from(),
+        const saved: Supervision = {
+          v: 2,
+          name: NAME,
+          policy,
+          seq: 0,
+          build: BUILD,
+          // P34c slice 2: the saved journal holds the down write still to do. `origin` is the crash
+          // it recovers from, for a journal that keeps it past the down write.
+          journal: {
+            _tag: "writing_down",
+            recovery: { process, ...down },
+            origin: {
+              _tag: "crash",
+              failure: { _tag: "interrupted", process, letter: "cut", build: BUILD, seq: 1 },
+              reason: CRASHED,
             },
-            restarts: [],
-            observations: [],
-            receipts: [],
-            crashes: down.crashes,
-            healthyAt: 0,
-            requests: [],
-          }),
-        ).pipe(Effect.provide(recovery()));
+            from: from(),
+          },
+          restarts: [],
+          observations: [],
+          receipts: [],
+          crashes: down.crashes,
+          healthyAt: 0,
+          requests: [],
+        };
+        yield* recovery().save(saved);
+        w.reopen();
+        expect(yield* recovery().load).toEqual(saved);
         // Lose the runner's answer after the real down append, then resume its saved action.
         w.controls.cut = "after_down";
         yield* ProgramRunner.use((r) => Effect.exit(r.open("first"))).pipe(Effect.provide(w.layer()));
         expect(w.controls.hits).toEqual(["after_down"]);
         const first = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
-        expect(first).toHaveLength(1);
+        expect(first.map(({ id, body }) => ({ id, body }))).toEqual([
+          {
+            id: JSON.stringify(["down", process, { process, ...down }]),
+            body: { process, ...down, asked: from().by },
+          },
+        ]);
         w.reopen();
+        expect(yield* recovery().load).toEqual(saved);
         yield* ProgramRunner.use((r) => Effect.exit(r.open("retry"))).pipe(Effect.provide(w.layer()));
         expect(Arr.filter(w.ledger.rows(), (row) => row._tag === "down")).toEqual(first);
         w.reopen();
@@ -215,6 +222,125 @@ describe("T337 down event identity, next/", () => {
         expect(retried).toEqual(first);
       }),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 4, full: 40 }) } },
+  );
+});
+
+describe("R5 saved restart reasons", () => {
+  it.effect("waiting_start and waiting_recovery finish old work without choosing another reason", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const law = (reason: string) =>
+        Effect.gen(function* () {
+          for (const stage of ["manual", "scheduled", "recovery"] as const) {
+            yield* TestClock.setTime(0);
+            const w = world();
+            const journalStore = () =>
+              recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
+            yield* w.boot;
+            const until = 100;
+            const recovery = { process: A, reason, crashes: 1, until };
+            yield* ProcessManager.use((p) =>
+              Effect.gen(function* () {
+                yield* p.exit(A, CRASHED, from());
+                if (stage === "recovery") {
+                  yield* p.down(A, recovery, from());
+                }
+              }),
+            ).pipe(Effect.provide(w.manager()));
+
+            const request = { ...again(A, stage === "manual" ? "old-request" : `recover:${A}:1`), reason };
+            const origin =
+              stage === "manual"
+                ? { _tag: "manual" as const, request: { id: request.id, build: BUILD } }
+                : {
+                    _tag: "crash" as const,
+                    failure: { _tag: "interrupted" as const, process: A, letter: "cut", build: BUILD, seq: 1 },
+                    reason: CRASHED,
+                  };
+            const timing = stage === "manual" ? { _tag: "immediate" as const } : { _tag: "scheduled" as const, until };
+            const journal =
+              stage === "recovery"
+                ? Journal.cases.waiting_recovery.make({ recovery, origin })
+                : Journal.cases.waiting_start.make({ request, origin, timing, from: from() });
+            const saved: Supervision = {
+              v: 2,
+              name: NAME,
+              policy,
+              seq: 1,
+              build: BUILD,
+              journal,
+              restarts: [],
+              observations: [],
+              receipts: [],
+              crashes: 1,
+              healthyAt: 0,
+              requests: [],
+            };
+            yield* journalStore().save(saved);
+            const before = w.ledger.rows();
+            w.reopen();
+            expect(yield* journalStore().load).toEqual(saved);
+
+            yield* ProgramRunner.use((r) =>
+              Effect.gen(function* () {
+                if (stage !== "manual") {
+                  yield* TestClock.setTime(until - 1);
+                  yield* r.due(until - 1);
+                  expect(w.ledger.rows()).toEqual(before);
+                  expect(yield* journalStore().load).toEqual(saved);
+                  expect(w.alarm()).toBe(until);
+                  yield* TestClock.setTime(until);
+                  w.consumeAlarm();
+                }
+                w.controls.cut = "after_start";
+                yield* failed(stage === "manual" ? r.open("cut") : r.due(until));
+              }),
+            ).pipe(Effect.provide(w.layer()));
+            expect(w.controls.hits).toEqual(["after_start"]);
+            const committed = w.ledger.rows();
+            const [placed, restarted] = committed.slice(before.length);
+            expect(committed.slice(before.length)).toMatchObject([
+              { _tag: "started", id: request.id, body: { process: B } },
+              {
+                _tag: "restarted",
+                id: JSON.stringify(["restarted", B]),
+                body: { process: B, after: A, name: NAME, reason, build: BUILD },
+              },
+            ]);
+
+            w.reopen();
+            const pending = (yield* journalStore().load)?.journal;
+            expect(pending).toMatchObject({ _tag: "waiting_start", request, origin, timing });
+            if (pending === undefined || !Journal.isAnyOf(["waiting_start"])(pending)) {
+              throw new Error("the lost answer left no pending start");
+            }
+            if (stage !== "recovery") {
+              expect(pending).toEqual(journal);
+            }
+            yield* ProgramRunner.use((r) => r.open("retry")).pipe(Effect.provide(w.layer()));
+            yield* ProcessManager.use((p) =>
+              Effect.gen(function* () {
+                expect(yield* p.start(request, pending.from)).toEqual({ process: B, rev: placed!.rev });
+                expect((yield* Effect.flip(p.start({ ...request, reason: "restart" }, pending.from))).reason).toBe(
+                  "id_reused",
+                );
+                expect((yield* p.status(NAME)).restarts).toEqual([restarted!.arrivedAt]);
+              }),
+            ).pipe(Effect.provide(w.manager()));
+            expect(w.ledger.rows()).toEqual(committed);
+          }
+        });
+      yield* Effect.promise(() =>
+        fc.assert(
+          fc.asyncProperty(legacyReasons, (reason) => Effect.runPromiseWith(context)(law(reason))),
+          {
+            seed: 119120,
+            numRuns: runsFor({ fast: 3, full: 12 }),
+            examples: legacyReasonExamples.map((reason) => [reason]),
+          },
+        ),
+      );
+    }),
   );
 });
 
@@ -1709,6 +1835,9 @@ describe("P34 amendment, 2026-11-08: down only at the brake; a program's own max
               } else {
                 expect(downs, `crash ${n} trips the brake`).toHaveLength(1);
                 expect(deadline).toBe(decodeUntil(downs[0]!.body).until);
+                const process = PIDS[n - 1]!;
+                const before = { process, reason: "step", crashes: n, until: deadline };
+                expect(downs[0]).toMatchObject({ id: JSON.stringify(["down", process, before]), body: before });
               }
 
               const before = yield* restartedRows.pipe(Effect.provide(w.manager()));
