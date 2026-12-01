@@ -447,8 +447,7 @@ kind it names: `GET /repos/{owner}/{repo}/pulls/{pull_number}` for a change requ
 an issue. An issue answer with `pull_request` is `HostRefused` `kind`, and an answer of another number (a transfer GitHub followed) is
 `HostRefused` `moved`; nothing is posted. The pulls route answers 404 for an issue's number as for nothing at all, so after that 404 the
 check reads the issues route: an issue of the same number there is `kind`, anything else `missing`, each holding the 404 as its cause. The
-check costs one more request (two on that refusal), and the access grant must open the read as well as the comment. The answer's `id` and `html_url`
-are the comment's id and link; the rest is dropped.
+check costs one more request (two on that refusal). The answer's `id` and `html_url` are the comment's id and link.
 
 | Step | Client answer | Code hosting |
 |---|---|---|
@@ -588,9 +587,13 @@ is always read; an interrupt during the installation step stops it at once, and 
 revokes the token.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
-repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
-`read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+repository and a host commit needs `push` (GitHub's `contents: write`). An issue comment needs `comment`, which covers the
+issue lookup for that write. A change request comment needs both `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it fails `HostRefused` `grant`, one that has expired `HostRefused` `expired` (whatever was asked), and nothing is sent. A list read checks once, before its first page.
+
+For a spent issue comment grant, `grants(settings, { exactComment: true })` takes only a single-action `comment` ask.
+GitHub must return a 201 for the selected repository with `issues: write` and optional `metadata: read` as the complete
+permission map. A token that fails this check is revoked before the caller receives a grant.
 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7 and N9, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above. P6 holds the fourth request: sent with the very token, once, on a refusal and on each

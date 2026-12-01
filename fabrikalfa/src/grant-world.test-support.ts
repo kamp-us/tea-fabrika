@@ -233,7 +233,7 @@ export const grantDirect = (
       Effect.succeed({
         status: 0,
         headers: [],
-        body: Exit.isSuccess(exit) && exit.value._tag !== "Variable" ? JSON.stringify(exit.value.records) : "",
+        body: Exit.isSuccess(exit) && "records" in exit.value ? JSON.stringify(exit.value.records) : "",
         failures: Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : [],
       }),
   );
