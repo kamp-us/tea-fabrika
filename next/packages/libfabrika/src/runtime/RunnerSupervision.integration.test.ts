@@ -631,7 +631,7 @@ describe("P34 runner supervision", () => {
     "after_checkpoint",
     "due",
     "Restart live",
-    "Restart down",
+    "Restart stopped within budget",
     "external adoption",
     "wake",
   ] as const) {
@@ -645,7 +645,7 @@ describe("P34 runner supervision", () => {
             (id, time, n) =>
               Effect.runPromise(
                 Effect.gen(function* () {
-                  const restarting = path === "Restart live" || path === "Restart down";
+                  const restarting = path === "Restart live" || path === "Restart stopped within budget";
                   // A selected Restart build gets a timer even if the old build had none.
                   // P34 amendment: after_down crashes until the brake trips, past 2300 ms, so its
                   // program wake sits beyond every recovery deadline.
@@ -737,7 +737,7 @@ describe("P34 runner supervision", () => {
                       expect(w.controls.hits).toEqual([path]);
                     }
 
-                    if (path === "Restart down") {
+                    if (path === "Restart stopped within budget") {
                       w.controls.build = `build-${id}`;
                       w.controls.wakeAt = time;
                       const trace = traced();
@@ -829,6 +829,85 @@ describe("P34 runner supervision", () => {
       });
     }
   }
+
+  it.effect("scenario: T3118, manual restart replaces the brake's alarm before it is due", () =>
+    Effect.gen(function* () {
+      const w = world(false, false, null, {
+        // Keep each first throw nonterminal while the wiring uses the smallest valid restart budget.
+        program: 2,
+        policy: { ...policy, intensity: 1, maxDeliveries: 1 },
+      });
+      yield* TestClock.setTime(0);
+      yield* w.boot;
+      yield* ProgramRunner.use((r) =>
+        Effect.gen(function* () {
+          yield* failed(r.msg(w.input("poison-a")));
+          const backoff = w.alarm();
+          if (backoff === null) {
+            throw new Error("the first crash must arm its backoff");
+          }
+          yield* TestClock.setTime(backoff);
+          w.consumeAlarm();
+          yield* r.due(backoff);
+          yield* failed(r.msg(w.input("poison-b")));
+        }),
+      ).pipe(Effect.provide(w.layer()));
+
+      w.reopen();
+      const [before, stopped] = yield* Effect.all([lives, ProcessManager.use((p) => p.status(NAME))]).pipe(
+        Effect.provide(w.manager()),
+      );
+      const history = Arr.filter(before, (row) =>
+        Match.value(row).pipe(
+          Match.tag("restarted", "down", () => true),
+          Match.orElse(() => false),
+        ),
+      );
+      const { until } = yield* Schema.decodeUnknownEffect(Schema.Struct({ until: Schema.Int }))(history.at(-1)?.body);
+      const recovery = { process: B, reason: "step", crashes: 2, until };
+      expect(history).toMatchObject([
+        { _tag: "restarted", body: { process: B, after: A } },
+        { _tag: "down", by: brain().by, body: recovery },
+      ]);
+      expect(stopped.state).toMatchObject({ _tag: "down", ...recovery });
+      const load = recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }).load;
+      const pending = (yield* load)?.journal;
+      if (pending === undefined || !Journal.isAnyOf(["waiting_recovery"])(pending)) {
+        throw new Error("the brake must save an acknowledged recovery wait");
+      }
+      expect(pending.recovery).toEqual(recovery);
+      expect(w.alarm()).toBe(until);
+      expect(stopped.at).toBeLessThan(until);
+
+      const request = { id: "restart-before-brake-alarm", build: "build-b" };
+      const wakeAt = until + 1;
+      w.controls.build = request.build;
+      w.controls.wakeAt = wakeAt;
+      yield* Effect.gen(function* () {
+        const r = yield* ProgramRunner;
+        const manager = yield* ProcessManager;
+        yield* r.restart(request);
+        expect(w.alarm(), "manual restart replaces the recovery slot").toBe(wakeAt);
+        const live = { _tag: "live", process: W, code: { hash: request.build } };
+        expect(yield* manager.status(NAME)).toMatchObject({ at: stopped.at, state: live });
+        const after = yield* lives;
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(after.slice(before.length)).toMatchObject([
+          { _tag: "started", id: request.id, body: { process: W, hash: request.build } },
+          { _tag: "restarted", body: { process: W, after: B, reason: "restart", build: request.build } },
+        ]);
+        expect((yield* load)?.journal).toEqual(Journal.cases.idle.make({ process: W }));
+
+        // Deliver the old callback without consuming the replacement alarm.
+        yield* TestClock.setTime(until);
+        yield* r.due(until);
+        expect(yield* lives).toEqual(after);
+        expect((yield* manager.status(NAME)).state).toMatchObject(live);
+        expect(w.controls.timers).toEqual([]);
+        expect(w.alarm(), "stale recovery callback preserves the program alarm").toBe(wakeAt);
+      }).pipe(Effect.provide(w.layer()));
+    }),
+  );
 
   it("T2996 L3: on resume after a cut at after_checkpoint, the replayed checkpointing step reads no checkpoint text for either process", async () => {
     await fc.assert(
