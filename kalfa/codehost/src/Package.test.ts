@@ -213,6 +213,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "setCheck",
         "trouble",
         "update",
+        "watch",
       ],
     ],
     "./test": [
@@ -225,6 +226,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "LAWS",
         "POST_CHECK_LAWS",
         "REVIEW_CHECK_LAWS",
+        "WATCH_LAWS",
         "accessGrants",
         "changeRequests",
         "comments",
@@ -233,6 +235,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "postChecks",
         "reviewChecks",
         "suite",
+        "watches",
       ],
     ],
   };
@@ -284,4 +287,10 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
     "CheckState",
     "postCheck",
   ]);
+});
+
+it("CW7 scenario: the mock watch is exposed only on the memory entry point", () => {
+  expect(MemoryHostEntry.watch).toBeTypeOf("function");
+  expect(Codehost).not.toHaveProperty("watch");
+  expect(Codehost.CodeHost).not.toHaveProperty("watch");
 });
