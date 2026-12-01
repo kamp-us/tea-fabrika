@@ -10,6 +10,7 @@ const revision = "1111111111111111111111111111111111111111";
 const version = "1.2.3-test+local";
 const expectedBuild = { "vcs.ref.head.revision": revision, "service.version": version };
 const stream = "telemetry/build";
+const callerSpan = "test.build-writer";
 const view = ({ id, type, body, metadata }: Entry) => ({ id, type, body, metadata });
 
 const moves = ["plain", "plain-with-slots", "step", "step-with-slots"].map((label, at) => {
@@ -55,6 +56,7 @@ const schedule = Effect.gen(function* () {
         return { answer: "kept", appended, pending };
       });
     }).pipe(
+      Effect.withSpan(callerSpan),
       Effect.provide(LedgerMiddleware.wrap(BuildStamp).pipe(Layer.provide([stamp, Layer.succeed(Ledger, provider)])), {
         local: true,
       }),
@@ -93,7 +95,10 @@ it.effect("L2 scenario: capture, layer construction and stamping add no span or 
     expect(
       spans.map(({ name }) => name),
       "complete finished span sequence",
-    ).toEqual(["ledger.append", "ledger.append", "ledger.transaction"]);
+    ).toEqual(["ledger.append", "ledger.append", "ledger.transaction", callerSpan]);
+    expect(spans.slice(0, -1).map(({ parent }) => parent?.spanId)).toEqual(
+      Array.from({ length: 3 }, () => spans.at(-1)?.spanId),
+    );
     const payload = JSON.stringify(spans, (_key, value: unknown) =>
       typeof value === "bigint" ? value.toString() : value,
     );
