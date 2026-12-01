@@ -11,6 +11,7 @@ import * as fc from "fast-check";
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { Ledger } from "../../ledger/Ledger.ts";
 import { lineFor, valueFor } from "../../ledger/Log.ts";
+import { ExitReason } from "../../processes/ExitReason.ts";
 import {
   A,
   B,
@@ -364,7 +365,11 @@ describe("P34 coordination recovery", () => {
             yield* Effect.gen(function* () {
               const p = yield* ProcessManager;
               yield* p.start(first(), from());
-              yield* p.exit(A, CRASHED, from());
+              yield* p.exit(
+                A,
+                pinned ? ExitReason.cases.crashed.make({ ...CRASHED, phase: "saved_letter" }) : CRASHED,
+                from(),
+              );
               yield* p.down(A, value, from());
               if (pinned) {
                 const rows = Arr.filter(yield* events("counter:1"), (r) => r._tag === "exited" || r._tag === "down");

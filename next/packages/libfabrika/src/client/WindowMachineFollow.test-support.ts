@@ -12,12 +12,7 @@ import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { ExitReason } from "../processes/ExitReason.ts";
 import { clientInbox, Down, inSignalSpace, NoProc, Recipient, signalId } from "../processes/Process.ts";
-import {
-  CRASH_WORDS,
-  type DownBody,
-  type RestartedBody,
-  restartReason,
-} from "../processes/RestartReason.test-support.ts";
+import { type DownBody, type RestartedBody, restartReason } from "../processes/RestartReason.test-support.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
   type Answer,
@@ -244,6 +239,37 @@ const place = (w: Follow, name: string, asked = false) => {
   w.live.set(name, pid);
 };
 
+const recordDown = (w: Follow, name: string) => {
+  const pid = lastLife(w, name);
+  const exit = pid === null ? undefined : w.exits.get(pid);
+  if (pid === null || exit === undefined) {
+    return;
+  }
+
+  const facts = lifeFacts(w, name);
+  const id = JSON.stringify(["down", pid]);
+  if (
+    !facts.some((f) => f.by === BRAIN_BY && f._tag === "restarted" && loose(f.body).process === pid) ||
+    facts.some((f) => f.by === BRAIN_BY && f.id === id)
+  ) {
+    return;
+  }
+
+  ExitReason.matchOrElse(
+    exit,
+    {
+      crashed: ({ phase }) =>
+        append(w, facts, {
+          _tag: "down",
+          by: BRAIN_BY,
+          id,
+          body: { process: pid, reason: phase, crashes: 1, until: w.rev + 1 } satisfies DownBody,
+        }),
+    },
+    () => {},
+  );
+};
+
 /** One thing the brain or a forger does before the window's next step, or nothing. */
 const brainStep = (w: Follow, c: FollowChoice) => {
   const name = NAMES[c.pick % NAMES.length]!;
@@ -266,6 +292,8 @@ const brainStep = (w: Follow, c: FollowChoice) => {
     if (c.aux % 8 === 0) {
       place(w, name);
     }
+  } else if (k === 5 && c.aux % 3 === 2) {
+    recordDown(w, name);
   } else if (k === 5) {
     const kind = c.aux % 3;
     const pid = live ?? lastLife(w, name) ?? processAt(0);
@@ -279,22 +307,11 @@ const brainStep = (w: Follow, c: FollowChoice) => {
           id: `forged:${w.rev}`,
           body: { process: pid, reason: EXITS[0]! },
         })),
-        Match.when(1, () => ({
+        Match.orElse(() => ({
           _tag: "started",
           by: PERSON_BY,
           id: `forged:${w.rev}`,
           body: { process: processAt(w.next++), name, program: "fabrika/checklist", hash: "h" },
-        })),
-        Match.orElse(() => ({
-          _tag: "down",
-          by: BRAIN_BY,
-          id: JSON.stringify(["down", pid, w.rev]),
-          body: {
-            process: pid,
-            reason: CRASH_WORDS[c.ms % CRASH_WORDS.length]!,
-            crashes: 1,
-            until: 0,
-          } satisfies DownBody,
         })),
       ),
     );

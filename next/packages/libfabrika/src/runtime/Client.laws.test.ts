@@ -779,6 +779,7 @@ const EXITS = [
   { _tag: "crashed", phase: "interrupted" },
 ] as const;
 
+// Independent facts, including unpaired downs, exercise the page fold, not a supervisor timeline.
 const fact = fc.record({
   tag: fc.constantFrom("started", "restarted", "exited", "exited", "down"),
   writer: fc.constantFrom("brain", "brain:p18", "brain", "SHA256:person"),
