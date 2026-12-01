@@ -114,6 +114,9 @@ it.effect.prop(
                 const fact = ending(test.target, report === "cancel" ? report : test[report].report);
                 const held = yield* Deferred.make<void>();
                 let firstInterrupted = false;
+                let reads = 0;
+                let readsAtFailure = 0;
+                let readsBeforeResend: number | undefined;
                 const attempts: Array<Parameters<Append>> = [];
                 const placed: Array<Placed> = [];
                 const append: Append = (...args) =>
@@ -132,13 +135,22 @@ it.effect.prop(
                               }),
                             ),
                           );
+                          readsAtFailure = reads;
                           return yield* fault;
+                        }
+                        if (attempts.length === 2) {
+                          readsBeforeResend = reads - readsAtFailure;
                         }
                         const reply = yield* test.ledger.append(...args);
                         placed.push(reply);
                         return reply;
                       });
-                const ci = yield* test.open({ append });
+                const read: RemoteLedger["Service"]["read"] = (...args) =>
+                  Stream.suspend(() => {
+                    reads += 1;
+                    return test.ledger.read(...args);
+                  });
+                const ci = yield* test.open({ append, read });
                 yield* Effect.gen(function* () {
                   yield* test.prepare;
                   const reader = yield* follow(endingsOf(0));
@@ -161,12 +173,15 @@ it.effect.prop(
                   expect(firstInterrupted, "the first send has no added deadline").toBe(false);
                   expect(attempts).toHaveLength(1);
                   expect(test.warnings()).toHaveLength(0);
+                  // Park the endings reader at the current head, even if the first append landed.
+                  expect(yield* caughtUp).toBe(true);
                   yield* Deferred.succeed(held, undefined);
                   yield* quiet(Effect.sync(() => attempts.length === 2));
                   expect(attempts, "same stream, id, value and unconditional options").toEqual([
                     [STREAM, fact.id, fact.entry, undefined],
                     [STREAM, fact.id, fact.entry, undefined],
                   ]);
+                  expect(readsBeforeResend, "no Ledger reads between the first failure and the resend").toBe(0);
                   yield* test.waitRunning(test.queued);
                   const verdict = report === "cancel" ? "Canceled" : test[report].verdict;
                   expect((yield* get(test.target))._tag).toBe(verdict);
