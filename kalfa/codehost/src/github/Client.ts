@@ -116,7 +116,8 @@ export const writeError = (error: ClientFailure): WriteError => {
       Match.valueTags(reason, {
         // A 4xx is GitHub's no: locked, gone, or a body it calls blank or too long. A rate limit is RateLimited, never a 4xx.
         ClientError: ({ status }) => new HostRefused({ reason: refusedFor(status, "write"), ...cause }),
-        ServerError: () => new WriteMayHaveApplied(cause),
+        ServerError: ({ mayHaveApplied }) =>
+          mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
         Unavailable: ({ mayHaveApplied }) =>
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
         Undecodable: ({ side }) =>

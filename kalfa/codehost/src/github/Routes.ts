@@ -45,6 +45,26 @@ export type Pull = typeof Pull.Type;
  */
 export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
 
+/** Opens a pull request and reads the created pull. */
+export const PostPull = GitHub.route("POST /repos/{owner}/{repo}/pulls", {
+  successStatus: 201,
+  payload: Schema.Struct({
+    head: Schema.String,
+    head_repo: Schema.optionalKey(Schema.String),
+    base: Schema.String,
+    title: Schema.String,
+    body: Schema.String,
+    draft: Schema.Boolean,
+  }),
+  success: Pull,
+});
+
+/** Closes a pull request and reads its new state. */
+export const ClosePull = GitHub.route("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+  payload: Schema.Struct({ state: Schema.Literal("closed") }),
+  success: Pull,
+});
+
 /**
  * Lists a repository's pull requests in one of GitHub's two states, or both, a page at a time.
  *

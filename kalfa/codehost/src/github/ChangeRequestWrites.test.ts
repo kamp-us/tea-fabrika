@@ -3,7 +3,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { changeId, failureWord, path, SEED, type World } from "../CodeHost.test-support.ts";
+import { changeId, failureWord, SEED, type World } from "../CodeHost.test-support.ts";
 import * as Writes from "./ChangeRequestWrites.ts";
 import {
   NEVER_WAIT,
@@ -35,7 +35,7 @@ const withGitHub = <A, E>(call: Effect.Effect<A, E, GitHub.GitHub>, github: Laye
 
     return {
       result,
-      requests: requests.map(({ route, params, payload }) => ({ route, params, payload })),
+      requests: requests.map(({ route, params, body }) => ({ route, params, payload: body })),
     };
   }).pipe(Effect.provide(recorded(github)));
 
@@ -287,7 +287,10 @@ it.effect.prop(
 
       for (const { call, route, before, after, read, partial } of cases) {
         for (const { reason, beforeWrite, write } of classes) {
-          const { result, requests } = yield* withGitHub(call, failingAt(route, reason, observed));
+          const { result, requests } = yield* withGitHub<ChangeRequest.ChangeRequest, { readonly _tag: string }>(
+            call,
+            failingAt(route, reason, observed),
+          );
           expect(word(result), `${route}, ${reason._tag}, ${reason.mayHaveApplied}`).toBe(
             partial ? "WriteMayHaveApplied" : read ? beforeWrite : write,
           );
