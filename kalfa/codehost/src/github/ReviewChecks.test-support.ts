@@ -1,6 +1,5 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Context, Effect, Layer, Match, Option, type Schema } from "effect";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
 import type { ReviewCheckSeed, ReviewCheckSubject } from "../CodeHostTest.ts";
@@ -12,7 +11,7 @@ export const REVIEWS = "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews";
 export const RUNS = "GET /repos/{owner}/{repo}/commits/{ref}/check-runs";
 export const STATUS = "GET /repos/{owner}/{repo}/commits/{ref}/status";
 
-export const runs = runsFor({ fast: 20, full: 100 });
+export const runs = 100;
 export const property = { arbitrary: { runs, seed: SEED } };
 export const host = (answers: ReadonlyArray<GitHubTest.Answer>, most: number) =>
   CodeHostGitHub.layer(withMost(most)).pipe(Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))));

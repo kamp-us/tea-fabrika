@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Layer, Redacted, Result, Schema } from "effect";
+import { DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { between, changeId, failureWord, forms, path, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import {
@@ -217,8 +217,11 @@ it.effect.prop(
       const legacyGood = statusPage(head, statusAt(marker, "success"));
       const faults = {
         runSha: [pages(STATUS, legacyGood), pages(RUNS, runPage(good), runPage(good, { ...good, head_sha: earlier }))],
-        statusSha: [pages(STATUS, legacyGood, statusPage(earlier, statusAt(marker, "success")))],
-        emptyStatusSha: [pages(STATUS, legacyGood, statusPage(earlier))],
+        statusSha: [
+          pages(STATUS, legacyGood, statusPage(earlier, statusAt(marker, "success"))),
+          pages(RUNS, runPage()),
+        ],
+        emptyStatusSha: [pages(STATUS, legacyGood, statusPage(earlier)), pages(RUNS, runPage())],
         badStatusTime: [pages(STATUS, legacyGood, statusPage(head, statusAt(marker, "success", marker)))],
         badStatusState: [pages(STATUS, legacyGood, statusPage(head, statusAt(marker, marker)))],
         ...Object.fromEntries(
@@ -231,7 +234,10 @@ it.effect.prop(
             queuedWithConclusion: { status: "queued" },
           }).map(([label, change]) => [
             label,
-            [pages(STATUS, legacyGood), pages(RUNS, runPage(good), runPage({ ...good, ...change }))],
+            [
+              pages(STATUS, legacyGood),
+              pages(RUNS, runPage(good), runPage({ ...good, name: `bad ${marker}`, ...change })),
+            ],
           ]),
         ),
       };
@@ -264,7 +270,7 @@ it.effect.prop(
       const tiePass = { ...earlierPass, completed_at: same };
       const cases = [
         ["run wins none", [[pass]], [[none], [earlierPass]], "None"],
-        ["run wins pending", [[pass]], [[pending]], "Pending"],
+        ["run wins pending", [[pass]], [[{ ...pending, completed_at: old }]], "Pending"],
         ["status wins", [[failure], [pass]], [[earlierPass]], "Failed"],
         ["own source run history", [], [[none], [earlierPass]], "None"],
         ["own source status history", [[failure], [pass]], [], "Failed"],
@@ -279,7 +285,12 @@ it.effect.prop(
         ["untimed agrees with latest", [[pass], [statusAt(marker, "pending", recent)]], [[untimed]], "Pending"],
         ["untimed disagrees", [[pass]], [[untimed]], null],
         ["equal instant disagrees", [[pass]], [[{ ...none, completed_at: same }]], null],
-        ["completed answer not timed by start", [[pass]], [[{ ...none, completed_at: null }]], null],
+        [
+          "completed answer not timed by start",
+          [[pass]],
+          [[{ ...none, completed_at: null, started_at: "2024-01-01T09:00:00Z" }]],
+          null,
+        ],
       ] as const;
       expect(cases).toHaveLength(12);
       for (const [label, legacy, runs, expected] of cases) {
@@ -355,6 +366,22 @@ it.effect.prop(
         Effect.provide(host([full, pages(RUNS, wrongLater)], most)),
       );
       expect(failureWord(badScope)).toBe("HostUnreadable");
+      const denied = response({ message: "not allowed" }, 403);
+      const reviewsAtMost = pages(REVIEWS, rows.slice(0, most), denied);
+      const checksAtMost = [full, pages(RUNS, runPage(), denied)];
+      const reviewError = yield* Effect.flip(reviewsOf(id)).pipe(Effect.provide(host([reviewsAtMost], most)));
+      const checkError = yield* Effect.flip(checksOf(repository, head)).pipe(Effect.provide(host(checksAtMost, most)));
+      expect(failureWord(reviewError)).toBe("HostRefused denied");
+      expect(failureWord(checkError)).toBe("HostRefused denied");
+      yield* Effect.gen(function* () {
+        const overflow = yield* Effect.flip(checksOf(repository, head));
+        expect(overflow).toMatchObject({ _tag: "TooMany", most });
+        expect((yield* sent).map(({ route }) => route)).toEqual([STATUS]);
+      }).pipe(
+        Effect.provide(
+          host([pages(STATUS, statusPage(head, ...statuses, statusAt(marker, "success")), tripwire)], most),
+        ),
+      );
     }),
   property,
 );
@@ -419,14 +446,21 @@ it.effect.prop(
           CodeHostGitHub.layer(withMost(8)).pipe(Layer.provideMerge(recorded(fake)));
         const verify = (fake: Layer.Layer<GitHub.GitHub>, at: string, label: string) =>
           Effect.gen(function* () {
-            const error = yield* Effect.flip(read);
+            const answer = yield* Effect.result(read);
             const calls = yield* sent;
             expect(calls.map((sent) => sent.route)).toEqual([
               ...other.map(({ route }) => route),
               ...(at === "2" ? [route, route] : [route]),
             ]);
-            expect(JSON.stringify(error).includes(message), label).toBe(false);
-            return error;
+            expect(Result.isFailure(answer), label).toBe(true);
+            return yield* Result.match(answer, {
+              onFailure: (error) =>
+                Effect.sync(() => {
+                  expect(JSON.stringify(error).includes(message), label).toBe(false);
+                  return error;
+                }),
+              onSuccess: () => Effect.die("Expected the read to fail"),
+            });
           }).pipe(Effect.provide(over(fake)));
         for (const at of ["1", "2"]) {
           for (const [label, reply, expected, causeTag, status] of errors) {
@@ -557,11 +591,11 @@ it.effect.prop(
       yield* verify(CodeHostGitHub.granted(read, local), repository, full, "success", routes, true);
       yield* verify(CodeHostGitHub.granted(read, withMost(1)), repository, full, "overflow", routes, true);
       yield* verify(CodeHostGitHub.layer(local), repository, refused, "HostRefused denied", [REVIEWS, STATUS], false);
-      yield* verify(CodeHostGitHub.granted(wrongRepo, local), repository, [], "HostRefused grant", [], true);
-      yield* verify(CodeHostGitHub.granted(wrongAction, local), repository, [], "HostRefused grant", [], true);
-      yield* verify(CodeHostGitHub.granted(read, local), alias, [], "HostRefused grant", [], true);
+      yield* verify(CodeHostGitHub.granted(wrongRepo, local), repository, full, "HostRefused grant", [], true);
+      yield* verify(CodeHostGitHub.granted(wrongAction, local), repository, full, "HostRefused grant", [], true);
+      yield* verify(CodeHostGitHub.granted(read, local), alias, full, "HostRefused grant", [], true);
       yield* TestClock.setTime(DateTime.toEpochMillis(expiry));
-      yield* verify(CodeHostGitHub.granted(read, local), repository, [], "HostRefused expired", [], true);
+      yield* verify(CodeHostGitHub.granted(read, local), repository, full, "HostRefused expired", [], true);
     }),
   property,
 );
