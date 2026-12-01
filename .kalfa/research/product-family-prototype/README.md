@@ -1,5 +1,7 @@
 # Three ways into the Fabrika family
 
+**Looking for the visual identities?** [Open the identity study](visual.html) · [Compare the dark impressions](shots/identity/wide-dark.png) · [Compare the light impressions](shots/identity/wide-light.png). The earlier reading-order study below is unchanged.
+
 [Download and open the specimen](index.html) · [Compare all three](shots/compare-wide.png) · [Try each direction](#press-it)
 
 Scope: a reading specimen for the family definition, not a screen for any of its members. No product or guideline changes. The [maker research](../product-family-language.md) comes first.
@@ -13,6 +15,32 @@ C  Start with a pair → compare what each owns → find where they meet.
 **Before drawing:** None of the three is a `fabsh` program or owns app navigation, so none has a pipeline. In an actual desk the jobs stay separate. Today's `tsh` example `tracker | ticket | trace` gives selection to tracker, the ticket to ticket, and history to trace ([app README](../../../apps/fabrika/README.md#the-windows-frame)). It is not a command for the family or for reading a fabrikalfa write. In `next/` the shell is `fabsh`; don't copy that pipeline across as an implementation. No new shared package, pane, mark or browser shell is needed for the comparison.
 
 The question is which relation to show a person **first**, not which name wins. Fabrika has two generations. Separate from them, fabrikalfa runs this repo's work using kalfa libraries that also work alone. Today's app supplies evidence, not a retrofit target. `next/` is where future Fabrika work belongs. The policy behind `CI_CONFIG` is one case in fabrikalfa; no reader in this study can change it.
+
+## Three visual identities, one specimen
+
+Open [visual.html](visual.html) at **http://localhost:60608/visual.html**. If the study server is not running, serve this directory from the checkout root with `python3 -m http.server 60608 --bind 127.0.0.1 --directory .kalfa/research/product-family-prototype`. The visual page also opens as a local file. Use the bottom arrows or the left and right keys; **Use light** changes the theme. The URL keeps both choices. The controls belong to the study, not to any product.
+
+The question is whether the names look related **after the large mark goes away**. Compare the family overview, then scroll down to the small fabrikalfa record and kalfa reference. All three impressions use the same document, words and order. The overview names three jobs, not four apps. The library works on its own, the repository app puts it to work, and the successor to today’s Fabrika can use what that work proves. Neither the desk nor its navigation changes.
+
+| Impression | What to look at | Where it costs something |
+|---|---|---|
+| [A · Ligature](visual.html?variant=A) | The broad strokes and hairline in the large *f/k* drawing turn into italic nameplates, not little logos. Double rules divide specimens like pages in a volume. Only the display type changes to a local serif; the record and code keep their ordinary type. | It leaves the most room for the work in a narrow specimen. Without a name it has no small identifying sign. The large ligature could be mistaken for another name. |
+| [B · Splice](visual.html?variant=B) | One diagonal cut beside kalfa, two beside fabrikalfa, a notched cut beside Fabrika. A reversed title band, firm rules and closely spaced, heavy names make a compact signature. The marks recur in the specimen headers, not beside every record. | The cuts survive reduction but can look alike at small sizes. The reversed band demands the most attention and belongs on the overview, not in a daily work view. |
+| [C · Harmonics](visual.html?variant=C) | A field of overlapping curves reduces to a single phrase, a doubled phrase, or a phrase crossing a straight line. Air between letters and quiet, dotted divisions give the names more room. | The relationship survives without color, but fine lines lose detail first on a small screen. A curve by itself could suggest activity; it stays with the name and never reports status. |
+
+The running example is a **possible** `CI_CONFIG` finish, not a production event. An unknown result is not a failed write. Its **next** write is blocked, in words and in the existing `--stuck` color. The [worker](../../../fabrikalfa/src/RepositoryVariable.ts#L44-L69) owns that rule. The [Ledger reference](../../../kalfa/ledger/README.md#the-calls) describes a read, not an API for changing a repository variable. The marks, sentence choices and specimens are made up for comparison. No new GUI, pipe, package or hosted reader is proposed.
+
+**Look at the actual size.** Each board joins three browser captures, left to right A, B, C. Open the image at full size to read the small names. These are reading spaces, not Electron layouts.
+
+- [Wide, dark](shots/identity/wide-dark.png) and [wide, light](shots/identity/wide-light.png), 1280 × 800 per impression: judge the two nameplates beneath the overview, especially when reversing the light.
+- [Half width](shots/identity/half-width-dark.png), [half height](shots/identity/half-height-dark.png), [quarter area](shots/identity/quarter-dark.png) and [small window](shots/identity/small-dark.png): at 640 × 400 the overview needs scrolling before the specimens. The controls keep their own space.
+- [320 px dark](shots/identity/phone-dark.png), [320 px light](shots/identity/phone-light.png) and [320 px scrolled to the specimens](shots/identity/phone-specimens-light.png): roles stack in the same order; the read signature wraps instead of widening the page. [Grayscale](shots/identity/grayscale-light.png) removes the one status hue without removing the warning.
+
+**What changed after looking:** [First wide pass](shots/identity/first-pass.png). The first dock floated over the reading surface on a phone. It now has its own row. B’s bold names crowded their cuts, so their letter spacing opened up. C’s many thin lines turned to pixels in the phone header; fewer lines and a minimum stroke weight preserve the silhouette. The quality bar from the [maker research](../product-family-language.md) is whether the job is easier to read, not whether this looks like Linear. In each proposed work surface the result or the call should matter more than the mark.
+
+**What was checked:** Local Chromium, all three directions in both themes, five desk-sized viewports and 320 px reflow. A separate scrolled phone pass checked both small specimens. Checked nonoverlap between the switcher and reader, no horizontal scroll, Tab into the reader and Page Down, button activation by Enter and Space, arrow wraparound, pointer controls, theme and variant after reload, heading and control names in the accessibility tree. The lowest calculated text contrast at rest across the six looks was 5.70:1. See [WCAG use of color](https://www.w3.org/TR/WCAG22/#use-of-color), [contrast](https://www.w3.org/TR/WCAG22/#contrast-minimum) and [reflow](https://www.w3.org/TR/WCAG22/#reflow). The controls use the same pinned Manti button CSS, markup and [Fabrika tokens](../../../packages/fabrika-design/src/tokens.css) as the reading specimen. No UI dependency goes into a kalfa library.
+
+**What it cannot tell us:** No recognition test, screen reader run, Electron session or production adoption. None of the three is approved. Compare the small nameplates without the big illustration before choosing a family treatment.
 
 ## Press it
 
