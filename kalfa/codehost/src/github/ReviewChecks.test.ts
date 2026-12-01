@@ -81,13 +81,11 @@ it.effect.prop(
             [across, 1],
             [beside, 1],
           ] as const
-        ).map(([target, page]) => {
-          return [
-            REVIEWS,
-            `/repos/${encodedPath(target.repository)}/pulls/${target.number}/reviews`,
-            queryOf(REVIEWS, page),
-          ];
-        }),
+        ).map(([target, page]) => [
+          REVIEWS,
+          `/repos/${encodedPath(target.repository)}/pulls/${target.number}/reviews`,
+          queryOf(REVIEWS, page),
+        ]),
       );
     }).pipe(Effect.provide(host([answer], ordered.length)));
   },
