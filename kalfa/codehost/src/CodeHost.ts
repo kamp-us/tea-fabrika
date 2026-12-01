@@ -41,9 +41,11 @@ export const make = (reads: Read.Reads, settings: Settings.Values): CodeHost["Se
   const getSettings = Effect.fnUntraced(function* <A>(read: Read.Read<A>) {
     const answer = yield* Deferred.make<A, ReadError>();
     const work = Effect.suspend(() => read.from(reads, settings.most));
-    yield* Effect.withSpan(Effect.asVoid(Deferred.into(work, answer)), "codehost.get", {
-      attributes: { "kalfa.codehost.read": read.name, ...read.attributes },
-    });
+    yield* Effect.uninterruptibleMask((restore) =>
+      Effect.withSpan(Effect.asVoid(Deferred.into(restore(work), answer)), "codehost.get", {
+        attributes: { "kalfa.codehost.read": read.name, ...read.attributes },
+      }),
+    );
     return yield* Deferred.await(answer);
   });
 

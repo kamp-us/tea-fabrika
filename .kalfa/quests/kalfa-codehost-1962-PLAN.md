@@ -1,5 +1,19 @@
 # #1962: Complete the host settings read
 
+## Amendment: reconcile with main
+
+[#3138](https://github.com/kamp-us/tea-fabrika/pull/3138) and [#3066](https://github.com/kamp-us/tea-fabrika/pull/3066)
+landed before this read. Keep main's `reads(ask, guard)` and its existing read and write guard behavior. Memory `get`
+reads the existing cell and the synthetic `/memory` watch reads the snapshot it observed. The generic watch can now
+reach settings, so HS5 checks only this read's watch: the caller still gets the values and original failure, and its one
+native `codehost.watch` span keeps neither. No root or GitHub watch is added or changed.
+
+The [review](https://github.com/kamp-us/tea-fabrika/pull/3142#issuecomment-7329732766) found that interrupting a
+blocked GET could end `codehost.get` with the actual interruption. Keep the public settings span inside the completion
+mask, with only the work restored to the caller's interruptibility. HS5 checks interruption during synthetic send and
+a forced scheduler yield in the direct memory read. The caller is still interrupted; the public and direct settings
+read spans end with void success and the vendor span has no failure cause. Normal reads and writes keep their tracing.
+
 ```ts
 // Sketch: the same read on both adapters, with the authority already supplied.
 const read = Read.hostSettings(repository); // Read<HostSettings>
@@ -18,8 +32,7 @@ writer, caller integration, ref rules, watch or snapshots.
 [#1974](https://github.com/kamp-us/tea-fabrika/issues/1974) owns the GitHub GET and PATCH; this plan uses its GET
 portion as the adapter proof on the existing draft, not as completion of #1974. Its PATCH, writer laws and
 [#1966](https://github.com/kamp-us/tea-fabrika/issues/1966) stay untouched. Do not change issue dependencies,
-close or queue anything in this plan pass. [#3138](https://github.com/kamp-us/tea-fabrika/pull/3138) and
-[#3140](https://github.com/kamp-us/tea-fabrika/pull/3140) are held, not dependencies.
+close or queue anything in this plan pass. [#3140](https://github.com/kamp-us/tea-fabrika/pull/3140) is held, not a dependency.
 
 ## How others do it
 
@@ -232,8 +245,8 @@ answers and type unreadable ones. This does not approve any live verification, c
 
 - The existing tracker sequence has #1974 blocked by #1966, and #1966 blocked by #1962. The GET proof is scoped
   here without marking #1974 done or changing that queue. The writer remains separate.
-- The held drafts touch shared memory and test/doc seams. Do not stack on them; reconcile overlaps only if the
-  base changes. The existing public read, GitHub adapter and route seams used here match `origin/main` at `7af03089e`.
+- Drafts touching shared memory and test/doc seams were not dependencies. The original public read, GitHub adapter
+  and route seams matched main at `7af03089e`; the amendment above records the reconciliation after the base moved.
 - Published material and synthetic tests cannot establish field visibility for an actual login or repository, or
   the cause of any omission in a 200. The six-field contract also cannot attest to GitHub's canonical path after
   alias or redirect resolution. No live repository settings were read.

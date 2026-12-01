@@ -720,9 +720,11 @@ const readSettings = (repository: RepositoryPath) => (host: Host) => {
 export const hostSettings = Effect.fnUntraced(function* (repo: RepositoryPath) {
   const answer = yield* Deferred.make<HostSettings, ReadError>();
   const read = Effect.flatMap(get, readSettings(repo));
-  yield* Effect.withSpan(Effect.asVoid(Deferred.into(read, answer)), "codehost.hostSettings", {
-    attributes: { "kalfa.codehost.repository": repo },
-  });
+  yield* Effect.uninterruptibleMask((restore) =>
+    Effect.withSpan(Effect.asVoid(Deferred.into(restore(read), answer)), "codehost.hostSettings", {
+      attributes: { "kalfa.codehost.repository": repo },
+    }),
+  );
   return yield* Deferred.await(answer);
 });
 
