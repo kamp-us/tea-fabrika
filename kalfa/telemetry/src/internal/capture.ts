@@ -11,18 +11,23 @@ const isScalar = Schema.is(Scalar);
 const isAttribute = Schema.is(Attribute);
 
 const keepAttribute = (value: unknown): typeof Attribute.Type | undefined => {
-  if (Redacted.isRedacted(value)) return "<redacted>";
-  if (isScalar(value)) return value;
-  if (!Array.isArray(value)) return undefined;
-  const items: Array<unknown> = [];
-  // Read data slots, not getters or an input array's methods.
-  const length = value.length;
-  for (let index = 0; index < length; index++) {
-    const slot = Object.getOwnPropertyDescriptor(value, index);
-    if (slot === undefined || !("value" in slot)) return undefined;
-    items.push(slot.value);
+  try {
+    if (Redacted.isRedacted(value)) return "<redacted>";
+    if (isScalar(value)) return value;
+    if (!Array.isArray(value)) return undefined;
+    // Read data slots, not getters or an input array's methods.
+    const length: unknown = Object.getOwnPropertyDescriptor(value, "length")?.value;
+    if (typeof length !== "number" || !Number.isInteger(length) || length < 0 || length > 0xffffffff) return undefined;
+    const items: Array<unknown> = [];
+    for (let index = 0; index < length; index++) {
+      const slot = Object.getOwnPropertyDescriptor(value, index);
+      if (slot === undefined || !("value" in slot)) return undefined;
+      items.push(slot.value);
+    }
+    return isAttribute(items) ? items : undefined;
+  } catch {
+    return undefined;
   }
-  return isAttribute(items) ? items : undefined;
 };
 
 const keepAttributes = (entries: Iterable<readonly [string, unknown]>) => {
@@ -34,25 +39,41 @@ const keepAttributes = (entries: Iterable<readonly [string, unknown]>) => {
   return Object.fromEntries(kept);
 };
 
-const keepRecord = (record: Readonly<Record<string, unknown>>) =>
-  keepAttributes(
-    Object.entries(Object.getOwnPropertyDescriptors(record)).flatMap(([key, slot]) =>
-      slot.enumerable && "value" in slot ? [[key, slot.value] as const] : [],
-    ),
-  );
+function* recordEntries(record: Readonly<Record<string, unknown>>): Generator<readonly [string, unknown]> {
+  let keys: Array<string>;
+  try {
+    keys = Object.getOwnPropertyNames(record);
+  } catch {
+    return;
+  }
+  for (const key of keys) {
+    try {
+      const slot = Object.getOwnPropertyDescriptor(record, key);
+      if (slot?.enumerable && "value" in slot) yield [key, slot.value];
+    } catch {
+      continue;
+    }
+  }
+}
+
+const keepRecord = (record: Readonly<Record<string, unknown>>) => keepAttributes(recordEntries(record));
 
 const spanRef = ({ traceId, spanId, sampled }: Tracer.AnySpan) => ({ traceId, spanId, sampled });
 
 const errorType = (error: unknown): string => {
-  if (!(error instanceof Error)) return typeof error;
-  // Error subclasses can supply a name, but capture must not execute a getter.
-  let owner: object | null = error;
-  while (owner !== null) {
-    const name = Object.getOwnPropertyDescriptor(owner, "name");
-    if (name !== undefined) return typeof name.value === "string" ? name.value : "Error";
-    owner = Object.getPrototypeOf(owner);
+  try {
+    if (!(error instanceof Error)) return typeof error;
+    // Error subclasses can supply a name, but capture must not execute a getter.
+    let owner: object | null = error;
+    while (owner !== null) {
+      const name = Object.getOwnPropertyDescriptor(owner, "name");
+      if (name !== undefined) return typeof name.value === "string" ? name.value : "Error";
+      owner = Object.getPrototypeOf(owner);
+    }
+    return "Error";
+  } catch {
+    return typeof error;
   }
-  return "Error";
 };
 
 const outcomeOf = (
@@ -100,7 +121,8 @@ export const tracer = (store: Store): Tracer.Tracer => {
   const active = Tracer.make({
     span: (options) =>
       new CaptureSpan(options, (finished) => {
-        Effect.runSync(
+        // The write's defect is not the exit of the span's program.
+        void Effect.runSyncExit(
           Effect.suspend(() => store.write(finished)).pipe(Effect.withTracerEnabled(false), Effect.withTracer(active)),
         );
       }),
