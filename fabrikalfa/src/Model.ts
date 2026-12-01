@@ -28,6 +28,7 @@ export const model = Model.make("fabrikalfa")
       commenter: askers,
       ruler: askers,
       setter: askers,
+      variable_writer: askers,
     },
     permissions: {
       read: (r) => r.union("reader"),
@@ -38,6 +39,7 @@ export const model = Model.make("fabrikalfa")
       comment: (r) => r.union("commenter"),
       putRefRule: (r) => r.union("ruler"),
       putHostSettings: (r) => r.union("setter"),
+      putRepositoryVariable: (r) => r.union("variable_writer"),
     },
   })
   .type("secret", {
@@ -100,3 +102,12 @@ export class MayPutHostSettings extends Permission<MayPutHostSettings>()("fabrik
   on: "repository",
   permission: "putHostSettings",
 }) {}
+
+export class MayPutRepositoryVariable extends Permission<MayPutRepositoryVariable>()(
+  "fabrikalfa/MayPutRepositoryVariable",
+  {
+    model,
+    on: "repository",
+    permission: "putRepositoryVariable",
+  },
+) {}

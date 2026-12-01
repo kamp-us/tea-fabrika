@@ -32,6 +32,8 @@ export const INSTALLATION_ROUTE = "GET /repos/{owner}/{repo}/installation";
 export const TOKEN_ROUTE = "POST /app/installations/{installation_id}/access_tokens";
 export const USER_ROUTE = "GET /users/{username}";
 export const REVOKE_ROUTE = "DELETE /installation/token";
+export const VARIABLE_ROUTE = "GET /repos/{owner}/{repo}/actions/variables/{name}";
+export const UPDATE_VARIABLE_ROUTE = "PATCH /repos/{owner}/{repo}/actions/variables/{name}";
 
 /** The routes a JWT goes on: the App's own. */
 export const APP_ROUTES: ReadonlyArray<string> = [APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE];

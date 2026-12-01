@@ -3,12 +3,12 @@
  * answer really opens. Not exported by the package: GitHub's words stay inside the `/github` entry point.
  */
 import type * as GitHub from "@kalfa/github";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import { Actions } from "../AccessGrant.ts";
 import { ACTIONS, type Action } from "../internal/action.ts";
 
 /** The permissions an action needs, by GitHub's names. */
-type Name = "contents" | "pull_requests" | "issues" | "checks" | "statuses" | "administration";
+type Name = "contents" | "pull_requests" | "issues" | "checks" | "statuses" | "administration" | "variables";
 
 /** A level an action needs. GitHub's `write` includes the `read` of the same name. */
 type Level = "read" | "write";
@@ -37,6 +37,7 @@ const NEEDS: Readonly<Record<Action, ReadonlyArray<readonly [Name, Level]>>> = {
   comment: [["issues", "write"]],
   putRefRule: [["administration", "write"]],
   putHostSettings: [["administration", "write"]],
+  putRepositoryVariable: [["variables", "write"]],
 };
 
 /** The names some action needs: every other permission in an answer opens something no action can say. */
@@ -102,3 +103,22 @@ export const opened = (permissions: unknown): Option.Option<ReadonlyArray<Action
 export const gives = (asked: Actions): Actions =>
   // `needs` names only permissions some action needs, so `opened` always reads it: the ask is only a fallback no answer reaches.
   Schema.decodeSync(Actions)(Option.getOrElse(opened(needs(asked)), () => asked));
+
+/** Reads the entire raw permission map so an extra key or level cannot be dropped. */
+export const exactVariables = (permissions: unknown): boolean => {
+  if (!Predicate.isObject(permissions) || Array.isArray(permissions)) {
+    return false;
+  }
+
+  const keys = Object.keys(permissions);
+  return (
+    keys.length === 2 &&
+    Object.hasOwn(permissions, "variables") &&
+    permissions["variables"] === "write" &&
+    Object.hasOwn(permissions, "metadata") &&
+    permissions["metadata"] === "read"
+  );
+};
+
+export const hasVariables = (permissions: unknown): boolean =>
+  Predicate.isObject(permissions) && Object.hasOwn(permissions, "variables");

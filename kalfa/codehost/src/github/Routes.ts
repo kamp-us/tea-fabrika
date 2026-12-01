@@ -220,3 +220,24 @@ export const CreateRef = GitHub.route("POST /repos/{owner}/{repo}/git/refs", {
   payload: Schema.Struct({ ref: Schema.String, sha: CommitId }),
   success: Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) }),
 });
+
+/** Reads the named repository variable. */
+export const GetRepositoryVariable = GitHub.route("GET /repos/{owner}/{repo}/actions/variables/{name}", {
+  successStatus: 200,
+  success: Schema.Struct({
+    name: Schema.String,
+    value: Schema.RedactedFromValue(Schema.String),
+  }),
+});
+
+/** Creates a repository variable after a read returned 404. */
+export const CreateRepositoryVariable = GitHub.route("POST /repos/{owner}/{repo}/actions/variables", {
+  successStatus: 201,
+  payload: Schema.Struct({ name: Schema.String, value: Schema.RedactedFromValue(Schema.String) }),
+});
+
+/** Replaces a repository variable that was present when read. */
+export const UpdateRepositoryVariable = GitHub.route("PATCH /repos/{owner}/{repo}/actions/variables/{name}", {
+  successStatus: 204,
+  payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
+});

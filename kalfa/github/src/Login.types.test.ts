@@ -60,9 +60,9 @@ const appRoutes = () => {
 // T21. Plant: leave `workflows` out of `Permissions`, and the first line fails; give it `"read"`, and it fails too.
 const permissionTypes = () => {
   expectTypeOf<typeof GitHub.Login.Permissions.Type>().toEqualTypeOf<
-    Readonly<components["schemas"]["app-permissions"]>
+    Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>
   >();
-  expectTypeOf<Readonly<components["schemas"]["app-permissions"]>>().toEqualTypeOf<
+  expectTypeOf<Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>>().toEqualTypeOf<
     typeof GitHub.Login.Permissions.Type
   >();
 };
@@ -72,7 +72,7 @@ it("T20 type: a route may say auth: app and no other text, an app route takes no
   expectTypeOf(appRoutes).toBeFunction();
 });
 
-it("T21 type: Permissions' type is exactly the description's app-permissions, both ways", () => {
+it("T21 type: Permissions matches the pinned description plus Repository Variables read and write", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(permissionTypes).toBeFunction();
 });

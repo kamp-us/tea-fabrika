@@ -12,13 +12,14 @@
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
 import { WorkerVersion } from "@kalfa/secrets/cloudflare";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as ConfigVariable from "./ConfigVariable.ts";
 import * as Grant from "./Grant.ts";
-import { Record } from "./Record.ts";
+import { AskId, Record } from "./Record.ts";
 import * as Settings from "./Settings.ts";
 
 /** A stored hash: the SHA-256 of a token, as 64 lowercase hex digits. Anything else lets nothing in. */
@@ -27,9 +28,14 @@ const STORED = /^[0-9a-f]{64}$/u;
 /** The token a request shows: `Bearer`, one space, and the token with no space in it. */
 const BEARER = /^Bearer (\S+)$/u;
 
-const decodeWanted = Schema.decodeUnknownOption(Schema.fromJsonString(Grant.Wanted));
+const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeWanted = Schema.decodeUnknownOption(Grant.Wanted);
+const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessProperty: "error" });
 
 const encodeAnswer = Schema.encodeSync(Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })));
+const encodeBlocked = Schema.encodeSync(
+  Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record), ask: AskId })),
+);
 
 const status = (code: number) => HttpServerResponse.empty({ status: code });
 
@@ -55,14 +61,18 @@ const signIn = Effect.fnUntraced(function* (shown: string) {
 });
 
 /** The answer of an outcome: its status, and its records as JSON. */
-const answer = (outcome: Grant.Outcome) =>
-  HttpServerResponse.jsonUnsafe(encodeAnswer({ records: outcome.records }), {
+const answer = (outcome: Grant.Outcome) => {
+  const reply = outcome._tag === "Variable" ? outcome.reply : outcome;
+  const encoded = "ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply);
+  return HttpServerResponse.jsonUnsafe(encoded, {
     status: Grant.Outcome.$match(outcome, {
       Granted: () => 200,
       Refused: () => 403,
       Failed: ({ why }) => (why.reason === "key_missing" ? 503 : 502),
+      Variable: ({ reply }) => reply.code,
     }),
   });
+};
 
 /**
  * The grant route's handler. It answers every request: a stop of the ask is 503.
@@ -84,8 +94,27 @@ export const serve = Effect.gen(function* () {
   }
 
   const body = yield* request.text.pipe(Effect.option);
-  const wanted = Option.flatMap(body, decodeWanted);
+  const parsed = Option.flatMap(body, parse);
+  if (Option.isNone(parsed)) {
+    return status(400);
+  }
 
+  const input = parsed.value;
+  if (Predicate.isTagged(input, "SetRepositoryVariable")) {
+    const wanted = decodeSet(input);
+    if (Option.isNone(wanted)) {
+      return status(400);
+    }
+    if (!ConfigVariable.valid(Redacted.value(wanted.value.value))) {
+      return HttpServerResponse.jsonUnsafe({ reason: "invalid_ci_config" }, { status: 422 });
+    }
+    return yield* Grant.setRepositoryVariable(asker.value, wanted.value).pipe(
+      Effect.map(answer),
+      Effect.catch(() => Effect.succeed(status(503))),
+    );
+  }
+
+  const wanted = decodeWanted(input);
   if (Option.isNone(wanted)) {
     return status(400);
   }

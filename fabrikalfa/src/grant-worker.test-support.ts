@@ -17,12 +17,23 @@ import {
   KEY_VARIABLE,
   REPOSITORY,
   seenBy,
+  UPDATE_VARIABLE_ROUTE,
+  VARIABLE_ROUTE,
 } from "./github-answers.test-support.ts";
 import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
 
-const github = GitHubTest.httpClient(
-  answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
-);
+const github = GitHubTest.httpClient([
+  ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
+  {
+    route: VARIABLE_ROUTE,
+    reply: () => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "CI_CONFIG", value: '{"stale":"古い"}' }),
+    }),
+  },
+  { route: UPDATE_VARIABLE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
+]);
 
 const json = (value: unknown) => HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
 

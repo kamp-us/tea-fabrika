@@ -40,11 +40,19 @@ export type QueryParams<R extends RouteName> =
 
 type HasRequired<T> = [T] extends [never] ? false : Partial<T> extends T ? false : true;
 
-export type Body<R extends RouteName> = "requestBody" extends keyof Operation<R>
+type DescribedBody<R extends RouteName> = "requestBody" extends keyof Operation<R>
   ? NonNullable<Operation<R>["requestBody"]> extends { readonly content: { readonly "application/json": infer B } }
     ? B
     : never
   : never;
+
+// The installation route omits Repository Variables in this pinned description.
+type TokenBody = DescribedBody<"POST /app/installations/{installation_id}/access_tokens">;
+export type Body<R extends RouteName> = R extends "POST /app/installations/{installation_id}/access_tokens"
+  ? Omit<TokenBody, "permissions"> & {
+      permissions?: NonNullable<TokenBody["permissions"]> & { variables?: "read" | "write" };
+    }
+  : DescribedBody<R>;
 
 export type BodyRequired<R extends RouteName> = "requestBody" extends keyof Operation<R>
   ? HasRequired<Pick<Operation<R>, "requestBody">>
@@ -275,7 +283,7 @@ type Declaration<
 > = QueryPart<R, Q> &
   PayloadPart<R, P> &
   SuccessPart<R, S, BodyKind<O>> &
-  BodilessPart<R> & { readonly accept?: string };
+  BodilessPart<R> & { readonly accept?: string; readonly successStatus?: SuccessStatus<R> };
 
 type Needs<R extends RouteName, O extends Settings> =
   IsTextOnly<R> extends true

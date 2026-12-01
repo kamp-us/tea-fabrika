@@ -355,7 +355,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf<keyof Write.Write<"comment">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof Write.Write<"commit">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
-    "CodeHost" | "CommitWriter" | "CommentWriter" | "make"
+    "CodeHost" | "CommitWriter" | "CommentWriter" | "RepositoryVariables" | "make"
   >();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();

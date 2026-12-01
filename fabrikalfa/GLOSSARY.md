@@ -24,8 +24,7 @@ token's SHA-256. Tying an asker to Identity's people waits for a later job.
 _Avoid_: user, caller, client, principal, requester
 
 **Record**:
-One fact fabrikalfa keeps on its ledger stream about something asked of it: a permission decision, a grant, and later
-each write. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
+One fact fabrikalfa keeps on its ledger stream about something asked of it: a permission decision, a grant, or a write. It says who asked, for what, and the result, and never a token, key or JWT. The Ledger calls it an entry.
 _Avoid_: audit event, log line, event, entry (the Ledger's word for any kept item)
 
 **Ask id**:
@@ -33,6 +32,10 @@ The id one ask's records share: each record is kept under a child of it.
 _Avoid_: request id, correlation id, trace id
 
 **Grant route**:
-`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, and the answer is the ask's records.
-The grant itself is never shown.
+`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant or a CI_CONFIG write. The answer is the ask's records.
 _Avoid_: token endpoint, login route
+
+
+**Variable write record**:
+A ledger fact about an ask that reached the repository variable write step.
+_Avoid_: token log, config dump

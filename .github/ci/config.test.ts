@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it, onTestFinished } from "vitest";
+import { resolve as resolveValue } from "./config-value.mjs";
 import { report, resolve } from "./config.mjs";
 
 // Today's CI, serving both versions. Covers config.mjs, check.yaml's `config` job: how it resolves CI_CONFIG and the
@@ -417,5 +418,32 @@ it.each([
     expect(ran.summary).toBe(want.summary);
     // A refusal's error line goes to stderr, as gate.mjs's does; the resolved lines go to stdout.
     expect(want.code === 0 ? ran.stdout : ran.stderr).toBe(log);
+  },
+);
+
+law(
+  "V2: strict validation reports safe unknown keys and the CLI still accepts the same known settings",
+  setting,
+  (drawn) => {
+    const known = JSON.stringify({ ...drawn.numbers, ...drawn.strings });
+    const strict = resolveValue(known);
+    expect(strict).toEqual(resolve(known));
+
+    const withUnknown = JSON.stringify({
+      ...drawn.numbers,
+      ...drawn.strings,
+      removed_toggle: 5,
+      ["__proto__"]: "opaque",
+      "private\nkey": "opaque",
+    });
+    expect(resolve(withUnknown)).toEqual(strict);
+    expect(resolveValue(withUnknown)).toMatchObject({ _tag: "refused" });
+    const rejected = resolveValue(withUnknown);
+    if (rejected._tag === "refused") {
+      expect(rejected.error).toContain("removed_toggle");
+      expect(rejected.error).not.toContain("__proto__");
+      expect(rejected.error).not.toContain("private");
+      expect(rejected.error).not.toContain("opaque");
+    }
   },
 );

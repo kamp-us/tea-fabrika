@@ -8,8 +8,14 @@
 import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import { Cause, DateTime, Duration, Effect, Exit, Option, Redacted, Result } from "effect";
-import { askOf, GRANT_REACHED, grantScene, grantWorld, reachedGrants } from "../AccessGrant.test-support.ts";
-import * as AccessGrant from "../AccessGrant.ts";
+import {
+  askOf,
+  GRANT_REACHED,
+  grantWorld,
+  legacyActions,
+  legacyGrantScene,
+  reachedGrants,
+} from "../AccessGrant.test-support.ts";
 import { SEED } from "../CodeHost.test-support.ts";
 import {
   causeOf,
@@ -53,10 +59,10 @@ const sentWith = (request: GitHub.Request | undefined) =>
 // field a failed call held ((ut) red: a revoke is sent).
 it.effect.prop(
   "P6 test: a refused grant, (w) wider false, sends a fourth request, DELETE /installation/token, with the very token GitHub gave and no params or body, and GitHub takes the token no more; each failure after the token step, (pt), revokes that token once and fails with the same error as before; a token answer whose other fields do not read, (ud), revokes its token; one whose token is not text, (ut), revokes nothing; a failure at the installation or token step revokes nothing; a revoke GitHub answers 401 counts as revoked, and each other failure of it, (rt), leaves the refusal and the error as they are and marks the span revoked false with the error the plan's table names",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
@@ -64,7 +70,7 @@ it.effect.prop(
 
       // (w): the ask of (a) and one action GitHub's least answer for it does not open, refused when wider is false.
       const one = askOf(world, world.asks.a);
-      const outside = AccessGrant.ACTIONS.filter((action) => !leastOpened(one.actions).includes(action));
+      const outside = legacyActions.filter((action) => !leastOpened(one.actions).includes(action));
       const extra = outside[drawn.add % outside.length];
 
       if (extra === undefined) {
@@ -328,15 +334,15 @@ const SLOW = Duration.seconds(2);
 // no `restore` on the steps after the token ((s3) red: ends at the bot reply, not at the interrupt).
 it.effect.prop(
   "P7 test: an interrupt during the installation step, (s1), stops it at once, sends no token request and revokes nothing; one during the token request, (s2), waits for GitHub's reply, sends no bot step, and revokes that very token once with DELETE /installation/token; one during the bot step, (s3), stops it at once and revokes the token once; under an exact answer and (w), wider false and true, every token GitHub handed out is revoked and the grant ends interrupted",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       const reached = new Set<string>();
       const ask = askOf(world, world.asks.b);
-      const outside = AccessGrant.ACTIONS.filter((action) => !leastOpened(ask.actions).includes(action));
+      const outside = legacyActions.filter((action) => !leastOpened(ask.actions).includes(action));
       const extra = outside[drawn.add % Math.max(outside.length, 1)];
       const seeds: ReadonlyArray<readonly [label: string, seed: Parameters<typeof grantInterrupted>[4]]> = [
         ["exact", {}],

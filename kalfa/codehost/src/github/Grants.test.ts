@@ -12,7 +12,8 @@ import { TestClock } from "effect/testing";
 import {
   askOf,
   GRANT_REACHED,
-  grantScene,
+  legacyActions,
+  legacyGrantScene,
   type GrantWorld,
   grantWorld,
   reachedGrants,
@@ -82,7 +83,7 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // N0 to N7 and N9, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
 // `open` is refused as wider); read `gives` off the ask in place of the permissions (N0 red).
-CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000 });
+CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000, legacyActionsOnly: true });
 
 // N7 runs as the suite says. Plant: annotate the account on the grant's span (N7 red).
 // N8. Plant: leave the `accessGrants` call out (no N law runs, red).
@@ -98,11 +99,11 @@ it("N8 scenario: every shared grant law ran to its end on GitHub", () => {
 // Plant: drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join; give
 // `grants` the identity for `gives` (the service line red).
 it.effect(
-  "P1 test: for every one of the 256 action sets, the permissions sent are the test's own table joined with the higher level winning, GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names, and what the grants service gives for the set is that closure",
+  "P1 test: for every one of the 512 action sets, the permissions sent are the test's own table joined with the higher level winning, GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names, and what the grants service gives for the set is that closure",
   () =>
     Effect.gen(function* () {
       // test: the set of asks is small enough to walk whole, so every one is listed, not drawn.
-      expect(SUBSETS.length, "every set").toBe(256);
+      expect(SUBSETS.length, "every set").toBe(512);
 
       const gives = yield* AccessGrant.AccessGrants.use((grants) => Effect.succeed(grants.gives)).pipe(
         Effect.provide(
@@ -179,10 +180,10 @@ const readAsk = (world: GrantWorld) => AccessGrant.ask(world.repository, ["read"
 // list ((k7b) red); pass only the first `full_name` ((k8b) red); pass the asked path for GitHub's ((k8) red); a far `expires` ((k11) red).
 it.effect.prop(
   "P2 test: each class of GitHub's token answer, (k1) to (k11), gives what the plan's table says: the actions its permissions open by the core's rule, HostUnreadable for permissions that cannot be read or say more, GrantRefused repositories for another repository or all, HostRefused letter_case for the asked path in another letter case, and the instant GitHub wrote",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       const asks = [...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)), readAsk(world)];
@@ -355,10 +356,10 @@ it.effect.prop(
 // login; hard-code the installation id.
 it.effect.prop(
   "P3 test: one grant sends exactly three requests, in order: the installation as the App with the asked owner and repository, the token as the App with GitHub's installation id, the repository name alone and exactly the permissions the actions need, then the App's own user with the token GitHub just gave, and no other request carries a token",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
       for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
@@ -403,10 +404,10 @@ it.effect.prop(
 // red); go on after a failed token ask ((f1) at the token red); map a 5xx to `HostRefused` ((f4) red).
 it.effect.prop(
   "P4 test: each client failure (f1) to (f9) at each of the three steps fails the grant with the error the plan's table names, holding the client's failure as its hidden cause, and no later step is sent",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
       const ask = askOf(world, world.asks.b);
       let classes = 0;
@@ -446,10 +447,10 @@ it.effect.prop(
 // the answer red).
 it.effect.prop(
   "P5 test: no secret is in the error of an unreadable token answer, of a token-route Undecodable whose cause holds the answer, or of any failure at the user step after a token was given: not in its text, its JSON, Node's inspect, nor the inspect of its hidden cause, in any of the core's needle forms",
-  { drawn: grantScene },
+  { drawn: legacyGrantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const world = grantWorld(drawn);
+      const world = grantWorld(drawn, legacyActions);
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
       const ask = askOf(world, world.asks.b);
 

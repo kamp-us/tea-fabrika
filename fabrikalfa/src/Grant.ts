@@ -23,6 +23,7 @@ import * as CodeHostGitHub from "@kalfa/codehost/github";
 import * as GitHub from "@kalfa/github";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that logs in as the App (X1)
 import * as GitHubLive from "@kalfa/github/live";
+import { LongestWait, Redirects } from "@kalfa/github/Settings";
 import type { Failure, Refusal, RemoteLedger } from "@kalfa/ledger";
 import { type Denied, Permission, type PermissionsUnavailable, type RelationshipStore } from "@kalfa/permissions";
 import type {
@@ -38,10 +39,12 @@ import type {
 import { Secret, Secrets } from "@kalfa/secrets";
 // oxlint-disable-next-line no-restricted-imports -- edge: Secrets here reads the App's key from the Worker's env through this store (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
-import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Result, Schema } from "effect";
+import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import type { HttpClient } from "effect/http";
+import * as ConfigVariable from "./ConfigVariable.ts";
 import {
   MayClose,
   MayComment,
@@ -50,10 +53,12 @@ import {
   MayPush,
   MayPutHostSettings,
   MayPutRefRule,
+  MayPutRepositoryVariable,
   MayRead,
   model,
 } from "./Model.ts";
 import { AskId, Decided, Granted, GrantFailed, keep, type Record, type Why } from "./Record.ts";
+import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
 
 /**
@@ -63,7 +68,9 @@ import * as Settings from "./Settings.ts";
  */
 export const Wanted = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
-  actions: Schema.NonEmptyArray(AccessGrant.Action),
+  actions: Schema.NonEmptyArray(
+    Schema.Literals(AccessGrant.ACTIONS.filter((action) => action !== "putRepositoryVariable")),
+  ),
 });
 
 export type Wanted = typeof Wanted.Type;
@@ -112,6 +119,7 @@ const may: { readonly [A in AccessGrant.Action]: ActionCheck } = {
   comment: MayComment,
   putRefRule: MayPutRefRule,
   putHostSettings: MayPutHostSettings,
+  putRepositoryVariable: MayPutRepositoryVariable,
 };
 
 /** One ask as its records name it: who asked, its id, and what was asked. */
@@ -228,6 +236,7 @@ export type Outcome = Data.TaggedEnum<{
   Granted: { readonly records: ReadonlyArray<Record> };
   Refused: { readonly records: ReadonlyArray<Record> };
   Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
+  Variable: { readonly reply: RepositoryVariable.Response };
 }>;
 
 /**
@@ -277,9 +286,9 @@ export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailab
  *
  * @category grants
  */
-export const grant = (
+const run = (
   asker: Settings.AskerName,
-  wanted: Wanted,
+  wanted: Wanted | typeof ConfigVariable.Set.Type,
 ): Effect.Effect<
   Outcome,
   GrantStopped,
@@ -288,11 +297,18 @@ export const grant = (
   | Secrets.Secrets
   | HttpClient.HttpClient
   | SecureRandom.SecureRandom
+  | Digest.Digest
   | Effect.Services<typeof Settings.group>
 > =>
   Effect.gen(function* () {
     const settings = yield* Settings.group;
-    const ask = AccessGrant.ask(wanted.repository, wanted.actions, { proof: Checked });
+    const variable = "_tag" in wanted ? wanted : undefined;
+    const ask =
+      "_tag" in wanted
+        ? AccessGrant.ask(RepositoryPath.RepositoryPath.make(wanted.repository), ["putRepositoryVariable"], {
+            proof: Checked,
+          })
+        : AccessGrant.ask(wanted.repository, wanted.actions, { proof: Checked });
     const asking: Asking = {
       asker,
       id: yield* drawId,
@@ -341,27 +357,56 @@ export const grant = (
       return yield* failed(checks, { reason: "key_missing" });
     }
 
-    // 3. The App login for this ask only, and the grant. The only place `Checked` is provided, with the guard's `Passed`.
-    const given = yield* AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
+    const login = GitHubLive.layer({
+      login: new GitHub.Login.App({ appId: settings.id, key: key.value }),
+      settings:
+        variable === undefined
+          ? settings
+          : {
+              ...settings,
+              longestWait: LongestWait.make("0 seconds"),
+              redirects: Redirects.make(0),
+            },
+    });
+    const provision = AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
       Effect.provideService(Checked, passed.value),
-      Effect.provide(
-        CodeHostGitHub.grants(settings).pipe(
-          Layer.provide(
-            GitHubLive.layer({ login: new GitHub.Login.App({ appId: settings.id, key: key.value }), settings }),
-          ),
-        ),
-      ),
-      Effect.result,
+      Effect.provide(CodeHostGitHub.grants(settings)),
     );
+    const use = Effect.gen(function* () {
+      const given = yield* (
+        variable === undefined ? provision : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke))
+      ).pipe(Effect.result);
+      if (Result.isFailure(given)) {
+        return yield* failed(checks, whyOf(given.failure));
+      }
 
-    // 4. Granted or GrantFailed, kept.
-    if (given._tag === "Failure") {
-      return yield* failed(checks, whyOf(given.failure));
+      const record = yield* kept(
+        new Granted({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, given: given.success.given }),
+      );
+      const records = [...checks, record];
+      if (variable === undefined) {
+        return Outcome.Granted({ records });
+      }
+
+      const result = yield* RepositoryVariable.set(
+        variable,
+        { asker, ask: asking.id, repository: ask.repository },
+        records,
+      ).pipe(Effect.provide(CodeHostGitHub.repositoryVariables(given.success)));
+      return Outcome.Variable({ reply: result });
+    });
+
+    const result = yield* use.pipe(Effect.scoped, Effect.provide(login), Effect.result);
+    if (Result.isSuccess(result)) {
+      return result.success;
     }
-
-    const record = yield* kept(
-      new Granted({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, given: given.success.given }),
-    );
-
-    return Outcome.Granted({ records: [...checks, record] });
+    if (result.failure._tag === "GitHubError" || result.failure._tag === "RateLimited") {
+      return yield* failed(checks, whyOf(result.failure));
+    }
+    return yield* Effect.fail(result.failure);
   }).pipe(Effect.withSpan("fabrikalfa.grant"));
+
+export const grant = (asker: Settings.AskerName, wanted: Wanted) => run(asker, wanted);
+
+export const setRepositoryVariable = (asker: Settings.AskerName, wanted: typeof ConfigVariable.Set.Type) =>
+  run(asker, wanted);

@@ -57,6 +57,7 @@ class Declared<
   readonly query?: Query;
   readonly payload?: Payload;
   readonly bodiless?: ReadonlyArray<number>;
+  readonly successStatus?: number;
   readonly body: Body;
   readonly auth: Auth;
   readonly accept?: string;
@@ -71,7 +72,8 @@ class Declared<
  *
  * It holds the route text, split into its method and its path template (each `{name}` still in it), and the Schemas the
  * caller gave: `success` for the answer, `query` as a Struct of the declared fields, `payload` for the body, and
- * `bodiless` for the 2xx statuses that carry no body. Each Schema was checked against the description when the route
+ * `bodiless` for the 2xx statuses that carry no body. `successStatus` requires one documented status, and an empty body
+ * when the route declares no success Schema. Each Schema was checked against the description when the route
  * was declared. `body` says how the answer is read (`"json"` unless declared, or `"text"`), `auth` who the request is sent
  * as (`"login"` unless declared `"none"`, or `"app"` for a route only the App may call), and `accept` is the media type asked for, there only when declared.
  *
@@ -138,6 +140,7 @@ export const route = <
   const payload: Payload | undefined = given?.payload;
   const bodiless: ReadonlyArray<number> | undefined = given?.bodiless;
   const accept: string | undefined = given?.accept;
+  const successStatus: number | undefined = given?.successStatus;
 
   return new Declared({
     route,
@@ -146,6 +149,7 @@ export const route = <
     ...(query === undefined ? {} : { query: Schema.Struct(query) }),
     ...(payload === undefined ? {} : { payload }),
     ...(bodiless === undefined ? {} : { bodiless }),
+    ...(successStatus === undefined ? {} : { successStatus }),
     // SAFETY: `BodyKind` and `AuthKind` are the union of every value the options may say and the default, "json" or "login",
     // when they may say none; `given.body` and `given.auth` are one of those, and so is the default.
     body: (given?.body ?? "json") as Check.BodyKind<Settings>,
@@ -555,7 +559,15 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
 
   if (reply.status >= 200 && reply.status < 300) {
+    if (op.successStatus !== undefined && reply.status !== op.successStatus) {
+      return yield* refuse(op, "answer", "unexpected GitHub success status");
+    }
+
     if (op.success === undefined) {
+      if (op.successStatus !== undefined && reply.body !== "") {
+        return yield* refuse(op, "answer", "unexpected GitHub success body");
+      }
+
       return { value: undefined, headers: reply.headers };
     }
 

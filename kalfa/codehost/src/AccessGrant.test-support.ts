@@ -73,26 +73,31 @@ interface GrantScene {
 }
 
 /** One drawn scene: everything a grant world is made of. */
-export const grantScene: Arbitrary.Arbitrary<GrantScene> = Arbitrary.all({
-  parts: Arbitrary.array(part, { minLength: 2, maxLength: 4 }),
-  other: part,
-  one: action,
-  picks: Arbitrary.array(action, { minLength: 1, maxLength: 9 }),
-  drop: between(0, 100),
-  add: between(0, 100),
-  start: between(1_600_000_000_000, 2_000_000_000_000),
-  lasts: pick(LASTS_TEXTS),
-  account: between(1_000_000, 9_999_999),
-  name: text(LOWER, 1, 6),
-  slow: between(1, 3_600_000),
-}).pipe(
-  // (b) is two to seven actions, `comment` among them.
-  Arbitrary.filter((drawn) => {
-    const distinct = new Set([...drawn.picks, "comment"]).size;
+const sceneWith = (action: Arbitrary.Arbitrary<AccessGrant.Action>): Arbitrary.Arbitrary<GrantScene> =>
+  Arbitrary.all({
+    parts: Arbitrary.array(part, { minLength: 2, maxLength: 4 }),
+    other: part,
+    one: action,
+    picks: Arbitrary.array(action, { minLength: 1, maxLength: 9 }),
+    drop: between(0, 100),
+    add: between(0, 100),
+    start: between(1_600_000_000_000, 2_000_000_000_000),
+    lasts: pick(LASTS_TEXTS),
+    account: between(1_000_000, 9_999_999),
+    name: text(LOWER, 1, 6),
+    slow: between(1, 3_600_000),
+  }).pipe(
+    // (b) is two to seven actions, `comment` among them.
+    Arbitrary.filter((drawn) => {
+      const distinct = new Set([...drawn.picks, "comment"]).size;
 
-    return distinct >= 2 && distinct <= 7;
-  }),
-);
+      return distinct >= 2 && distinct <= 7;
+    }),
+  );
+
+export const grantScene = sceneWith(action);
+export const legacyActions = AccessGrant.ACTIONS.filter((each) => each !== "putRepositoryVariable");
+export const legacyGrantScene = sceneWith(pick(legacyActions));
 
 // ---------------------------------------------------------------------------------------------------------
 // The world
@@ -108,7 +113,7 @@ const swapCase = (value: string): string =>
 export const notIn = (actions: ReadonlyArray<AccessGrant.Action>): ReadonlyArray<AccessGrant.Action> =>
   AccessGrant.ACTIONS.filter((each) => !actions.includes(each));
 
-/** An ask's class: (a) one action, (b) two to seven with `comment` among them, drawn in any order with repeats, (c) all eight. */
+/** An ask's class: (a) one action, (b) two to seven with `comment` among them, drawn in any order with repeats, (c) all nine. */
 export interface AskCase {
   readonly label: "(a)" | "(b)" | "(c)";
   /** The actions as drawn, before `ask` orders them. */
@@ -119,6 +124,7 @@ export interface AskCase {
 
 export interface GrantWorld {
   readonly scene: GrantScene;
+  readonly actions: ReadonlyArray<AccessGrant.Action>;
   readonly repository: RepositoryPath;
   /** (r1) another repository of the same owner. */
   readonly sibling: RepositoryPath;
@@ -138,7 +144,10 @@ const askCase = (
   drawn: readonly [AccessGrant.Action, ...Array<AccessGrant.Action>],
 ): AskCase => ({ label, drawn, actions: ordered(drawn) });
 
-export const grantWorld = (scene: GrantScene): GrantWorld => {
+export const grantWorld = (
+  scene: GrantScene,
+  actions: ReadonlyArray<AccessGrant.Action> = AccessGrant.ACTIONS,
+): GrantWorld => {
   const repository = path(scene.parts.join("/"));
   const owner = scene.parts.slice(0, -1).join("/");
   const last = scene.parts.at(-1) ?? "";
@@ -146,13 +155,14 @@ export const grantWorld = (scene: GrantScene): GrantWorld => {
 
   return {
     scene,
+    actions,
     repository,
     sibling: path(`${owner}/${other}`),
     folded: path(swapCase(repository)),
     asks: {
       a: askCase("(a)", [scene.one]),
       b: askCase("(b)", ["comment", ...scene.picks]),
-      c: askCase("(c)", ["putHostSettings", ...[...AccessGrant.ACTIONS].toReversed(), ...scene.picks]),
+      c: askCase("(c)", ["putHostSettings", ...actions.toReversed(), ...scene.picks]),
     },
     start: DateTime.makeUnsafe(scene.start),
     lasts: Schema.decodeSync(Schema.DurationFromString)(scene.lasts),
@@ -171,12 +181,12 @@ const identity: GivesOf = (asked) => asked;
 /**
  * The answers of each class, as the actions a host opens for an ask, with `g` what the host gives: (e) exactly `g(ask)`, (w) `g` of the ask and
  * one action outside `g(ask)`, (n) `g` of the ask less one asked action that `g` does not bring back, (n0) none, and (nw) one asked action
- * swapped for one not asked. The drawn indexes pick the action; (w) is undefined when `g(ask)` is all eight, (n) when no asked action can be
+ * swapped for one not asked. The drawn indexes pick the action; (w) is undefined when `g(ask)` is all nine, (n) when no asked action can be
  * left out. With the identity, these are the plain classes: one more, one less.
  */
 export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) => {
   const given = g(ask.actions);
-  const beyond = notIn(given);
+  const beyond = world.actions.filter((action) => !given.includes(action));
   const extra = beyond[world.scene.add % Math.max(beyond.length, 1)];
   const droppable = ask.actions
     .map((_, index) => ask.actions[(world.scene.drop + index) % ask.actions.length])
@@ -197,7 +207,7 @@ export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) =
   };
 };
 
-/** Every subset of `ACTIONS`, all 256, each in the order of `ACTIONS`: a set small enough to walk whole. */
+/** Every subset of `ACTIONS`, all 512, each in the order of `ACTIONS`: a set small enough to walk whole. */
 export const SUBSETS: ReadonlyArray<ReadonlyArray<AccessGrant.Action>> = Array.from(
   { length: 2 ** AccessGrant.ACTIONS.length },
   (_, mask) => AccessGrant.ACTIONS.filter((_, index) => (mask & (1 << index)) !== 0),
@@ -245,7 +255,7 @@ export const reachedGrants = (world: GrantWorld): string => {
   const reach: ReadonlyArray<readonly [string, boolean]> = [
     ["a", a.actions.length === 1],
     ["b", b.actions.length >= 2 && b.actions.length <= 7 && b.actions.includes("comment")],
-    ["c", c.actions.length === 8 && c.drawn.length > 8],
+    ["c", c.actions.length === world.actions.length && c.drawn.length > world.actions.length],
     ["w", opened(world, b).w !== undefined && opened(world, a).w !== undefined],
     ["n", (opened(world, b).n?.length ?? 0) === b.actions.length - 1],
     ["r", world.sibling !== world.repository && world.folded !== world.repository],
