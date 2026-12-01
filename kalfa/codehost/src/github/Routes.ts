@@ -329,7 +329,7 @@ const CheckKey = Schema.Struct({
 
 const CheckRun = Schema.Struct({
   ...CheckKey.fields,
-  status: Schema.Literals(["queued", "in_progress", "completed", "waiting", "requested", "pending"]),
+  status: Schema.Union([UnfinishedRunStatus, Schema.Literal("completed")]),
   // GitHub can set "stale", which the pinned OpenAPI response omits.
   conclusion: Schema.Unknown.pipe(
     Schema.decodeTo(

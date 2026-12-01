@@ -1,3 +1,4 @@
+import { NoSuchCommit } from "@kalfa/git/Repository";
 /**
  * The `@kalfa/codehost/github` entry point: Code hosting over `@kalfa/github`'s client, so a caller reads, opens and closes change requests on
  * GitHub, makes a host commit and comments on a change request or an issue with the same reads, writes and errors as on any host.
@@ -36,6 +37,7 @@ import type * as Read from "../Read.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
 import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
+import * as CheckWrite from "./CheckWrite.ts";
 import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
 import { exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
@@ -52,7 +54,8 @@ type Services =
   | CodeHost.CommitWriter
   | CodeHost.CommentWriter
   | CodeHost.OpenWriter
-  | CodeHost.CloseWriter;
+  | CodeHost.CloseWriter
+  | CodeHost.PostCheckWriter;
 
 type HostError = HostUnavailable | HostRefused | HostUnreadable;
 
@@ -263,15 +266,16 @@ const hosting = (
   grant: Option.Option<AccessGrant.AccessGrant>,
 ): Layer.Layer<Services, never, GitHub.GitHub> =>
   Layer.effectContext(
-    GitHub.GitHub.use((service) => {
-      const { github, guard } = Option.match(grant, {
-        onNone: () => ({ github: service, guard: open }),
-        onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
-      });
-      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
+    GitHub.GitHub.use(
+      Effect.fnUntraced(function* (service) {
+        const post = yield* CheckWrite.make;
+        const { github, guard } = Option.match(grant, {
+          onNone: () => ({ github: service, guard: open }),
+          onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
+        });
+        const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
-      return Effect.succeed(
-        Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
+        return Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
           Context.add(
             CodeHost.CommitWriter,
             writerOf("commit", (asked) => Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked)))),
@@ -307,13 +311,26 @@ const hosting = (
               ),
             ),
           ),
-        ),
-      );
-    }),
+          Context.add(
+            CodeHost.PostCheckWriter,
+            writerOf("postCheck", ({ repository, commit, post: requested }) =>
+              Effect.andThen(guard(repository, ["postCheck"]), ask(post(repository, commit, requested))).pipe(
+                Effect.mapError((error) => (error._tag === "MissingCommit" ? new NoSuchCommit({ id: commit }) : error)),
+                Effect.flatMap((run) =>
+                  ReviewChecks.checkFromRun(run).pipe(
+                    Effect.mapError((cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) })),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
+    ),
   );
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, commit and comment writers.
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, check, commit and comment writers.
  * It sends with whatever login the `GitHub` service has.
  *
  * **Details**
@@ -325,6 +342,7 @@ const hosting = (
  *
  * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
  * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * Posting a check finds its exact name on the requested commit, then creates or updates one run. An uncertain reply is not retried.
  *
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
  * `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. A target that is not there as its kind is `HostRefused`. A 5xx, no
