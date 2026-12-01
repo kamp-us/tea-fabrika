@@ -67,10 +67,10 @@ These are runtime tests, not type or lint rules. The memory leg is the stand-in 
   ```sh
   FABRIKA_TEST_DEPTH=full nice -n 15 pnpm --filter @kampus/libfabrika exec vitest run \
     src/node/repositories/Git.integration.test.ts \
-    -t '0535 memory git contract every generated session answers alike on memory git and real git' --reporter=verbose
+    -t '0535 memory git contract.*every generated session answers alike on memory git and real git' --reporter=verbose
   FABRIKA_TEST_DEPTH=full nice -n 15 pnpm --filter @kampus/libfabrika exec vitest run \
     src/node/repositories/Git.integration.test.ts \
-    -t '0535 memory git contract scenario: unborn (sha1|sha256) session' --reporter=verbose
+    -t '0535 memory git contract.*scenario: unborn (sha1|sha256) session' --reporter=verbose
   ```
 
   Name the fixed rows to match that selector. Verify the reporter actually ran the named cases, not zero or skipped. The pinned stock Node spawner attempts SIGTERM on a detached child's nonzero exit, including deliberate Git refusals (`@effect/platform-node-shared` 4.1.3, `NodeChildProcessSpawner.ts`, `releaseProcess` and exit handler). Use the offline Linux container for **all subsequent contract invocations**, including baseline repeats and plant checks. Do not run the contract directly on the laptop, even under the baseline's sandbox. No real signals on the laptop, launchctl or Electron, and no host signal delivery from the container.
