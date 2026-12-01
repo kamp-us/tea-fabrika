@@ -328,7 +328,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const cutoffMillis = 10 * 24 * 3600 * 1000;
-      const since = DateTime.makeUnsafe(cutoffMillis);
       const commit = commitAt("0123456789abcdef".repeat(3), 5);
       const [before, at, after] = [buildAt("clock", 0), buildAt("clock", 1), buildAt("clock", 2)];
       const positions = [
@@ -336,6 +335,10 @@ it.effect(
         [at, 0],
         [after, 1000],
       ] as const;
+      const cutoffs = [
+        { offset: 0, wanted: [at, after].toSorted() },
+        { offset: 500, wanted: [after] },
+      ];
       const created = cutoffMillis - 2000;
 
       // An aligned baseline, then every pair of the two adapter times and two response times.
@@ -388,16 +391,21 @@ it.effect(
             settings: hostSettings({ lookback: "1 hour" }),
           });
           expect(DateTime.toEpochMillis(yield* DateTime.now), row).toBe(localTime);
-          const listed = yield* BuildHost.use((service) => service.list(since)).pipe(
-            Effect.provide(host.pipe(Layer.provide(Layer.succeed(GitHub, observed)))),
-          );
+          yield* Effect.gen(function* () {
+            const service = yield* BuildHost;
+            for (const { offset, wanted } of cutoffs) {
+              const label = `${row}, cutoff T+${offset}ms`;
+              dates.clear();
+              const listed = yield* service.list(DateTime.makeUnsafe(cutoffMillis + offset));
 
-          expect([...dates], row).toEqual([new Date(responseTime).toUTCString()]);
-          expect(listed.map((each) => each.build).toSorted(), row).toEqual([at, after].toSorted());
-          expect(
-            listed.every((each) => Predicate.isTagged(each, "HostEnded")),
-            row,
-          ).toBe(true);
+              expect([...dates], label).toEqual([new Date(responseTime).toUTCString()]);
+              expect(listed.map((each) => each.build).toSorted(), label).toEqual(wanted);
+              expect(
+                listed.every((each) => Predicate.isTagged(each, "HostEnded")),
+                label,
+              ).toBe(true);
+            }
+          }).pipe(Effect.provide(host.pipe(Layer.provide(Layer.succeed(GitHub, observed)))));
         }).pipe(Effect.provide(standInLayer({ skew: responseTime - localTime })));
       }
     }),

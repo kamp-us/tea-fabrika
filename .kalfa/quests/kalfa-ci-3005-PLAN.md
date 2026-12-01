@@ -1,18 +1,17 @@
 # Plan: keep GitHub `list(since)` exact and prove the CI restart gap (#3005)
 
-Ticket: https://github.com/kamp-us/tea-fabrika/issues/3005. Base: `origin/main` at `53a4f4449b7c951cf603c49c27e95f3af7c09610`. Branch: `umut/3005-ci-list-clock`. Package: `kalfa/ci`.
+Ticket: https://github.com/kamp-us/tea-fabrika/issues/3005. Base: `origin/main` at `53a4f4449b7c951cf603c49c27e95f3af7c09610`. Package: `kalfa/ci`.
 
 ```ts
-// Sketch of the approved scope: exercise the real list with the same cutoff on different clocks.
-const since: DateTime.Utc = fixedCutoff;
-const listed: ReadonlyArray<HostBuild> = yield* host.list(since);
-// For otherwise eligible runs: cutoff - 1 s is out; cutoff and cutoff + 1 s are in.
+// Use the same eligible wire updates at T - 1 s, T and T + 1 s on different clocks.
+const atWholeSecond: ReadonlyArray<HostBuild> = yield* host.list(cutoff); // T and T + 1 s
+const atHalfSecond: ReadonlyArray<HostBuild> = yield* host.list(DateTime.add(cutoff, { milliseconds: 500 })); // T + 1 s
 // Separately, reproduce the restart miss through CI.layer in a scratch test, then remove it.
 ```
 
 ## Scope and calls
 
-- Keep `BuildHost.list(since)` an inclusive, exact UTC cutoff. Prove that changing either the adapter's local time or GitHub's response `Date` cannot move it. This adds a test, not a product rule (high confidence).
+- Keep `BuildHost.list(since)` an inclusive, exact UTC cutoff without rounding to whole seconds. Prove that changing either the adapter's local time or GitHub's response `Date` cannot move it. This adds a test, not a product rule (high confidence).
 - Reproduce the missed ending from independent Ledger and GitHub clocks through the real restart caller. Record the evidence for review; do not land a test that accepts the miss or leave a failing or skipped regression in the tree (high confidence in the source trace; execution is part of the proof slice).
 - No production or API change is authorized. Leave the Ledger and CI protocols, `changes`, existing run counts, settings (including #3040 settings text), workflows, and real variables alone. Use only the in-memory GitHub stand-in for behavior. This slice does not fix or close the restart bug.
 
@@ -42,17 +41,17 @@ In this example the adapter and GitHub agree. Only the Ledger wall clock is 3 s 
 
 ## Generators
 
-Use a fixed, exhaustive matrix for the new law. The three representable positions and two independent clock axes are small enough to visit each on every run; no random draws or changes to existing property run counts are needed.
+Use a fixed, exhaustive matrix for the new law. The three wire update positions, two cutoffs and two independent clock axes are small enough to visit each on every run; no random draws or changes to existing property run counts are needed.
 
-- **(cutoff)** Three completed CI push runs on distinct CI branches, all eligible for the same `created` window. Their wire `updated_at` values are exactly `since - 1 s`, `since`, `since + 1 s`. Supply timestamps to `StandIn.add` in GitHub's domain; this fixture does not drift with the stand-in's clock. Assert exact build IDs and terminal state, not only length.
-- **(clocks)** Rebuild the same fixture for an aligned baseline and a two-by-two matrix: adapter local time at `since + 60 s` or `since + 180 s`, response origination at `since + 120 s` or `since + 240 s`, chosen independently. The baseline uses `since + 120 s` for both. Every reply follows the runs' updates, and the matrix includes GitHub both ahead of and behind the adapter. Use `TestClock.setTime` for the adapter and `StandInOptions.skew = responseTime - adapterTime` for GitHub. Check the local time and actual reply `Date` in each world, with default network delay zero. The stand-in already stamps replies in `GitHubBuildHost.test-support.ts`; a test-local read-only observation of `GitHub.send` can record the header without changing the list.
+- **(cutoff)** Three completed CI push runs on distinct CI branches, all eligible for the same `created` window. Their wire `updated_at` values are exactly `T - 1 s`, `T`, `T + 1 s`, for a fixed whole-second `T`. List the same runs from `T` (keep `T` and `T + 1 s`) and from `T + 500 ms` (keep only `T + 1 s`). Supply timestamps to `StandIn.add` in GitHub's domain; this fixture does not drift with the stand-in's clock. Assert exact build IDs and terminal state, not only length.
+- **(clocks)** Rebuild the same fixture for an aligned baseline and a two-by-two matrix: adapter local time at `T + 60 s` or `T + 180 s`, response origination at `T + 120 s` or `T + 240 s`, chosen independently. The baseline uses `T + 120 s` for both. Every reply follows the runs' updates, and the matrix includes GitHub both ahead of and behind the adapter. Use `TestClock.setTime` for the adapter and `StandInOptions.skew = responseTime - adapterTime` for GitHub. Check the local time and actual reply `Date` in each world, with default network delay zero. The stand-in already stamps replies in `GitHubBuildHost.test-support.ts`; a test-local read-only observation of `GitHub.send` can record the header without changing the list.
 - **(restart, scratch only)** Two fixed restart scenes, Ledger offset 0 and +3 s, with adapter/GitHub time and run timestamps held fixed. Provide the offset only to the real memory Ledger's append effect by wrapping `RemoteLedger.append` with `Effect.provideService(Clock.Clock, ...)`, delegating monotonic time and sleeping to the installed test clock. Shift wall-time reads, not returned entries, so the provider really persists the shifted `arrivedAt`. Use `CI.layer` through the existing `copyOf` pattern in `CI.catchup.test-support.ts` or the CI-over-GitHub composition in `GitHubBuildHost.ci.test.ts`, with separately scoped CI copies. Do not reimplement `catchUp` in a test. If composition needs more than local wiring, first isolate the real Ledger append/read and real host list on the two timelines and report that this does not exercise the CI caller.
 
 ## Laws
 
 | Law | Kind | Inputs | Plant: the wrong rule that turns it red | File |
 |---|---|---|---|---|
-| `list` uses the exact inclusive cutoff, independent of local time and response origination | Test | (cutoff), (clocks) | Change `>=` to `>`: equality goes missing. Widen or remove the `updated_at` filter: the before-cutoff run leaks in. Replace `since` with adapter now or reply `Date`, or shift it by `Date - now`: at least one independent clock row changes membership. | `kalfa/ci/src/github/GitHubBuildHost.test.ts` |
+| `list` uses the exact inclusive cutoff, independent of local time and response origination | Test | (cutoff), (clocks) | Change `>=` to `>`: equality goes missing. Floor `since` to a whole second: the run at `T` leaks into the fractional cutoff. Widen or remove the `updated_at` filter: the before-cutoff run leaks in. Replace `since` with adapter now or reply `Date`, or shift it by `Date - now`: at least one independent clock row changes membership. | `kalfa/ci/src/github/GitHubBuildHost.test.ts` |
 
 No lint or type law can show runtime clock behavior. G5 still owns page count, the fetch query and event/branch exclusions. No host-only law, so no real GitHub, credentials, actual variables, or integration test.
 
