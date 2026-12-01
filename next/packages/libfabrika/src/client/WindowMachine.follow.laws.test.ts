@@ -16,6 +16,7 @@ import {
   loose,
   machine,
   mounted,
+  NAMES,
   opts,
   recordIn,
   type Row,
@@ -50,6 +51,63 @@ import {
   takenOn,
   tilePage,
 } from "./WindowMachineFollow.test-support.ts";
+
+const crashWords = ["step", "saved_letter", "interrupted"];
+
+// Fold each name's emitted rows, not the brain's live/exit bookkeeping.
+const pairedDownPhases = (names: ReturnType<typeof follow>["names"]) => {
+  const phases: Array<typeof ExitReason.cases.crashed.fields.phase.Type> = [];
+
+  for (const [name, facts] of names) {
+    let pid: unknown;
+    let restartedAt = 0;
+    let exit: { readonly rev: number; readonly reason: ExitReason } | undefined;
+    const downed = new Set<unknown>();
+
+    for (const f of facts) {
+      if (f.by !== BRAIN_BY) {
+        continue;
+      }
+
+      const body = loose(f.body);
+      if (f._tag === "started") {
+        pid = body.process;
+        restartedAt = 0;
+        exit = undefined;
+      } else if (f._tag === "restarted" && body.process === pid) {
+        restartedAt = f.rev;
+      } else if (f._tag === "exited" && body.process === pid) {
+        exit = { rev: f.rev, reason: Schema.decodeUnknownSync(ExitReason)(body.reason) };
+      } else if (f._tag === "down") {
+        const said = `${name}'s down of ${String(body.process)}`;
+        expect(crashWords, `${said} gives a crash word`).toContain(body.reason);
+        expect(body.process, `${said} names the newest trusted life`).toBe(pid);
+        expect(exit, `${said} needs a prior trusted exit`).toBeDefined();
+        const ended = exit!;
+        expect(ended.rev, `${said} follows its exit`).toBeLessThan(f.rev);
+        expect(restartedAt, `${said} needs a trusted restart`).toBeGreaterThan(0);
+        expect(restartedAt, `${said} follows a restart before the exit`).toBeLessThan(ended.rev);
+        expect(downed.has(pid), `${said} must be unique`).toBe(false);
+        const phase = ExitReason.matchOrElse(ended.reason, { crashed: ({ phase }) => phase }, () => null);
+        expect(phase, `${said} needs a crashed exit`).not.toBeNull();
+        expect(body.reason, `${said} copies its crash phase`).toBe(phase);
+        downed.add(pid);
+        phases.push(phase!);
+      }
+    }
+  }
+
+  return phases;
+};
+
+const choice = (brain: number, aux: number, pick = 0) => ({ brain, aux, pick, move: 0, ms: 0, word: "pinned", cut: 0 });
+const placeNext = choice(2, 1);
+const endNormally = choice(0, 0);
+const crashStep = choice(0, 3);
+const crashSaved = choice(0, 4);
+const tryDown = choice(5, 2);
+const restartedLife = [endNormally, placeNext];
+const endedRestartedLife = [...restartedLife, crashSaved];
 
 describe("P18 slice 2: a tile monitors its process and follows the restart", () => {
   it("S1 property: each pid a tile resolves is monitored, then opened, in the same step on that dial; every monitor's ref is new in the Model's life, across dials and saved cuts; opening and open hold that ref", () => {
@@ -336,7 +394,7 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
   });
 
   it("S5 property: a tile read answer of exactly 256 entries reads the next page after its last rev before the tile decides, and the decision equals the fold over every page", () => {
-    const seen = { paged: 0, decided: 0 };
+    const seen = { paged: 0, decided: 0, pairedDown: 0 };
     fc.assert(
       fc.property(follows, (list) => {
         const book = pageBook();
@@ -349,6 +407,12 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             return;
           }
 
+          // S11 validates the brain's pairs; count them only on an accepted name page here.
+          seen.pairedDown += Arr.filter(read.page, (raw) => {
+            const row = loose(raw);
+
+            return row.by === BRAIN_BY && row._tag === "down";
+          }).length;
           const pages = book.read(read.tile.id, read.page);
 
           if (read.page.length === PAGE) {
@@ -366,6 +430,7 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     );
     expect(seen.paged, "names were read past one page").toBeGreaterThan(0);
     expect(seen.decided, "tiles decided after more than one page").toBeGreaterThan(0);
+    expect(seen.pairedDown, "tiles read paired downs on a name page").toBeGreaterThan(0);
   });
 
   it("S6 property: one down row per DOWN taken and one monitor row per monitor answer, each with the tile's name and pid, the down row with its reason's tag and its letter's rev; an ignored letter writes no row, and a row holds nothing else", () => {
@@ -725,25 +790,12 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.interrupted, "restarts after an interrupted crash, with its phase").toBeGreaterThan(0);
   });
 
-  it("S11 property: the walk's brain writes each down fact's reason as the supervisor does: a crash's phase word, never any other word", () => {
-    // The supervisor's brake writes a down only after a crashed exit, with that crash's phase (its `crashReason`).
-    const crashWords = ["step", "saved_letter", "interrupted"];
-    const seen: Record<string, number> = { step: 0, saved_letter: 0, interrupted: 0 };
+  it("S11 property: each brain down uniquely follows the newest life's trusted restart and crashed exit, and copies its phase", () => {
+    const seen = { step: 0, saved_letter: 0, interrupted: 0 };
     fc.assert(
       fc.property(follows, (list) => {
-        const world = follow(list, () => {});
-
-        for (const [name, facts] of world.names) {
-          for (const f of facts) {
-            if (f.by !== BRAIN_BY || f._tag !== "down") {
-              continue;
-            }
-
-            const body = loose(f.body);
-            const reason = String(body.reason);
-            expect(crashWords, `${name}'s down of ${String(body.process)} gives a crash word`).toContain(reason);
-            seen[reason] = (seen[reason] ?? 0) + 1;
-          }
+        for (const phase of pairedDownPhases(follow(list, () => {}).names)) {
+          seen[phase]++;
         }
       }),
       opts,
@@ -752,5 +804,36 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.step, "brain downs with the step phase").toBeGreaterThan(0);
     expect(seen.saved_letter, "brain downs with the saved_letter phase").toBeGreaterThan(0);
     expect(seen.interrupted, "brain downs with the interrupted phase").toBeGreaterThan(0);
+  });
+
+  it.each([
+    { label: "a live life", tape: [tryDown] },
+    { label: "a never-started name", tape: [choice(5, 2, 2)] },
+    { label: "a first-life crash", tape: [crashStep, tryDown] },
+    { label: "a normal exit", tape: [...restartedLife, endNormally, tryDown] },
+    { label: "a live successor", tape: [...endedRestartedLife, placeNext, tryDown] },
+    { label: "a normally ended successor", tape: [...endedRestartedLife, placeNext, endNormally, tryDown] },
+  ])("scenario: S11 emits no down for $label", ({ tape }) => {
+    const { names } = follow(tape, () => {});
+    const downs = [...names.values()].flat().filter((f) => f.by === BRAIN_BY && f._tag === "down");
+    expect(downs, "ineligible life appended a down").toHaveLength(0);
+  });
+
+  it("scenario: S11 pairs a restarted crash once despite foreign rows, and keeps the selected successor restart", () => {
+    const { names } = follow(
+      [...endedRestartedLife, choice(5, 0), choice(5, 1), tryDown, tryDown, placeNext],
+      () => {},
+    );
+    const rows = names.get(NAMES[0])!;
+    const placed = rows.filter((f) => f.by === BRAIN_BY && f._tag === "restarted");
+    const downs = rows.filter((f) => f.by === BRAIN_BY && f._tag === "down");
+    expect(downs, "repeated moves append just one down").toHaveLength(1);
+    expect(pairedDownPhases(names)).toEqual(["saved_letter"]);
+    expect(placed).toHaveLength(2);
+    expect(placed[1]!.rev).toBeGreaterThan(downs[0]!.rev);
+    expect(placed[1]!.body, "placement keeps the selected crash-phase restart").toMatchObject({
+      after: loose(downs[0]!.body).process,
+      reason: "saved_letter",
+    });
   });
 });

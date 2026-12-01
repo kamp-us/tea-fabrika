@@ -345,7 +345,7 @@ describe("P34 coordination recovery", () => {
   it.effect.prop(
     "p80 plant, info loses ended state: status preserves down deadline and refuses another parent",
     {
-      // A down record's policy fields, as the recovery journal saves them (P34c slice 2).
+      // The generated lane supplies opaque manager policy, not a new supervisor decision.
       generated: Schema.Struct({
         reason: Schema.NonEmptyString,
         crashes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -354,8 +354,11 @@ describe("P34 coordination recovery", () => {
     },
     ({ generated }) =>
       Effect.forEach(
-        [{ reason: "saved_letter", crashes: 2, until: 5001 }, generated],
-        (value) =>
+        [
+          { value: { reason: "saved_letter", crashes: 2, until: 5001 }, pinned: true },
+          { value: generated, pinned: false },
+        ],
+        ({ value, pinned }) =>
           Effect.gen(function* () {
             const disk = storage();
             yield* Effect.gen(function* () {
@@ -363,6 +366,18 @@ describe("P34 coordination recovery", () => {
               yield* p.start(first(), from());
               yield* p.exit(A, CRASHED, from());
               yield* p.down(A, value, from());
+              if (pinned) {
+                const rows = Arr.filter(yield* events("counter:1"), (r) => r._tag === "exited" || r._tag === "down");
+                expect(rows, "pinned down follows the same life's saved_letter crash").toMatchObject([
+                  {
+                    _tag: "exited",
+                    by: BRAIN,
+                    body: { process: A, reason: { _tag: "crashed", phase: "saved_letter" } },
+                  },
+                  { _tag: "down", by: BRAIN, body: { process: A, reason: "saved_letter" } },
+                ]);
+              }
+
               expect(p.status, "P34 status must include ended and down processes").toBeTypeOf("function");
               expect(yield* p.status("counter:1")).toMatchObject({
                 state: { _tag: "down", process: A, until: value.until, crashes: value.crashes },
