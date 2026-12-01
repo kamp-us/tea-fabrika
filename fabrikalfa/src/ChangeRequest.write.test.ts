@@ -76,7 +76,12 @@ const repositoryAnswer = (full_name: string, index = 0) => ({
   name: full_name.split("/")[1],
   full_name,
 });
-const world = (draw: Example, pulls: ReadonlyArray<GitHubTest.Answer>, tokenFields: object = {}): World.World => {
+const world = (
+  draw: Example,
+  pulls: ReadonlyArray<GitHubTest.Answer>,
+  tokenFields: object = {},
+  tokenStatus = 201,
+): World.World => {
   const repository = draw.on.repository;
   let issued = 0;
   return {
@@ -104,7 +109,7 @@ const world = (draw: Example, pulls: ReadonlyArray<GitHubTest.Answer>, tokenFiel
               permissions: withMetadata,
               ...tokenFields,
             },
-            201,
+            tokenStatus,
           ),
       },
       ...pulls,
@@ -225,6 +230,7 @@ it.effect.prop(
         { repositories: [repositoryAnswer(repo.toUpperCase())] },
         { repositories: [repo, `${repo}-other`].map(repositoryAnswer) },
         { repository_selection: "all", repositories: [repositoryAnswer(repo)] },
+        { single_file: "README.md" },
         { expires_at: "1969-01-01T00:00:00Z" },
         { permissions: { metadata: "read" } },
         { permissions: { ...withMetadata, pull_requests: "admin" } },
@@ -234,9 +240,10 @@ it.effect.prop(
         { permissions: { ...withMetadata, not_a_github_permission: "read" } },
       ];
       for (const input of [draw.open, draw.close]) {
-        for (const tokenFields of rejects) {
-          const run = yield* World.send(world(draw, [], tokenFields), signed(draw, input));
-          expect(run.status, JSON.stringify(tokenFields)).toBe(502);
+        const refused = [{ status: 200, fields: {} }, ...rejects.map((fields) => ({ status: 201, fields }))];
+        for (const { status, fields } of refused) {
+          const run = yield* World.send(world(draw, [], fields, status), signed(draw, input));
+          expect(run.status, JSON.stringify({ status, fields })).toBe(502);
           expectScope(run, draw);
           expect(hostRoutes(run)).toEqual([REVOKE_ROUTE]);
           expect(run.seen.at(-1)?.token).toBe(draw.token(0));
