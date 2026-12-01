@@ -20,8 +20,9 @@ import type { Rev } from "../Rev.ts";
 import { short } from "../telemetry/Trace.ts";
 import type { Access, Reason } from "./Access.ts";
 import { eventId, MemberEvent, members, signedBy, subject } from "./Access.ts";
-import { allows, decodeMemberEntry, EMPTY } from "./AccessFold.ts";
+import { allows, EMPTY } from "./AccessFold.ts";
 import { ClientManager, Written, type Founder } from "./ClientManager.ts";
+import { decodeMemberEntry } from "./internal/decodeMemberEntry.ts";
 
 const MEMBERS = "gateway/access";
 
