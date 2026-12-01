@@ -13,12 +13,15 @@ import { type BranchName, inTheWay, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
 import {
+  Cause,
+  Channel,
   Context,
   Data,
   DateTime,
   Deferred,
   Duration,
   Effect,
+  Exit,
   HashMap,
   HashSet,
   Layer,
@@ -28,7 +31,9 @@ import {
   Redacted,
   Result,
   Schema,
+  Scope,
   Stream,
+  Tracer,
 } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -787,8 +792,8 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
 };
 
 /** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
-export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
-  Stream.unwrap(
+export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> => {
+  const source = Stream.unwrap(
     Effect.map(MemoryHost, (controls) => {
       const { cell, most } = open(controls);
       return SubscriptionRef.changes(cell).pipe(
@@ -799,8 +804,23 @@ export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, Memory
   ).pipe(
     // Close the failed source and make subsequent pulls return the same failure.
     Stream.catchCause(Stream.failCause),
-    Stream.withSpan("codehost.watch", { attributes: { ...read.attributes, "kalfa.codehost.read": read.name } }),
   );
+  const attributes = { ...read.attributes, "kalfa.codehost.read": read.name };
+  if (read.name !== "hostSettings") return Stream.withSpan(source, "codehost.watch", { attributes });
+
+  // Close the span in its own scope so it never retains the consumer's result or the settings error.
+  return Stream.fromChannel(
+    Channel.acquireUseRelease(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const span = yield* Scope.provide(Effect.makeSpanScoped("codehost.watch", { attributes }), scope);
+        return { scope, span };
+      }),
+      ({ span }) => Channel.provideService(source.channel, Tracer.ParentSpan, span),
+      ({ scope }, exit) => Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
+    ),
+  );
+};
 
 const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
 
