@@ -17,7 +17,9 @@ import {
   ciBranch,
   commitAt,
   hostSettings,
+  isPoll,
   jobsFrom,
+  reader,
   REPOSITORY,
   rerunTexture,
   RUNS,
@@ -30,8 +32,8 @@ import {
 } from "./GitHubBuildHost.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 
-// G7's poll: the shortest the clock moves by, so the suite's moves each get a poll of their own.
-const SUITE_POLL = "1 millis";
+// Each move advances one poll. Match GitHub's whole-second timestamps so idle readers do little work during a late join.
+const SUITE_POLL = "1 second";
 
 /**
  * The GitHub host as the shared laws reach it. The suite waits for a change without moving the clock, and a host that polls reports nothing until the clock
@@ -75,6 +77,18 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
       }),
     ),
   );
+
+it.effect("pinned: an idle reader polls at most twice in the two seconds a late join can advance", () =>
+  Effect.gen(function* () {
+    const standIn = yield* StandIn;
+    yield* reader;
+    const before = (yield* standIn.sent).length;
+    yield* TestClock.adjust("2 seconds");
+    const polls = (yield* standIn.sent).slice(before).filter(isPoll);
+    expect(polls.length).toBeGreaterThan(0);
+    expect(polls.length).toBeLessThanOrEqual(2);
+  }).pipe(Effect.provide(suiteHost([]))),
+);
 
 // G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red;
 // date a running run by its updated_at: H5 (al) red.
