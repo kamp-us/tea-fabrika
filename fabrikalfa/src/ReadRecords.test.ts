@@ -14,6 +14,20 @@ const REPO = "kamp-us/tea-fabrika";
 
 const runs = { arbitrary: { runs: runsFor({ fast: 12, full: 60 }), seed: 2671 } };
 const bearer = (token: string) => `Bearer ${token}`;
+const marksOf = (...values: ReadonlyArray<string>) =>
+  values
+    .filter((value) => value !== "")
+    .flatMap((value) => {
+      const bytes = Buffer.from(value);
+      return [value, bytes.toString("base64"), bytes.toString("base64url")];
+    });
+const bearerMarks = (...tokens: ReadonlyArray<string>) => [
+  ...marksOf(...tokens, ...tokens.map(bearer), ...tokens.map(Law.sha256)),
+  ...tokens.flatMap((token) => {
+    const digest = Buffer.from(Law.sha256(token), "hex");
+    return [digest.toString("base64"), digest.toString("base64url")];
+  }),
+];
 
 const world = (env: World.World["env"], entries: ReadonlyArray<Entry> = [], binding = ASKER_BINDING) => {
   const read: Array<readonly [string, number]> = [];
@@ -45,7 +59,9 @@ it.effect.prop(
   { token: Law.token },
   ({ token }) =>
     Effect.gen(function* () {
-      const ordinary = `asker-${token}`;
+      const ordinary = `id~-${token}`;
+      const unknown = `unknown-${token}`;
+      const credentials = bearerMarks(token, ordinary, unknown);
       const hash = Law.sha256(token);
       const uppercase = hash.toUpperCase();
       const askers = { [ASKER_BINDING]: Law.sha256(ordinary) };
@@ -55,7 +71,7 @@ it.effect.prop(
         { env, authorization: `Basic ${token}` },
         { env, authorization: `Bearer  ${token}` },
         { env, authorization: bearer(ordinary) },
-        { env, authorization: bearer(`unknown-${token}`) },
+        { env, authorization: bearer(unknown) },
         { env: askers, authorization: bearer(token) },
         { env: { ...askers, [BOARD_BINDING]: "" }, authorization: bearer(token) },
         { env: { ...askers, [BOARD_BINDING]: hash.slice(1) }, authorization: bearer(token) },
@@ -78,6 +94,12 @@ it.effect.prop(
         expect(Object.fromEntries(run.headers)["cache-control"]).toBe("no-store");
         expect(Object.fromEntries(run.headers)["www-authenticate"]).toBe("Bearer");
         expect([rejected.read, rejected.listed, run.seen, run.appends]).toEqual([[], [], [], 0]);
+        expect(
+          World.leaks(run, [
+            ...credentials,
+            ...marksOf(attempted.authorization ?? "", ...Object.values(attempted.env)),
+          ]),
+        ).toEqual([]);
       }
 
       const accepted = world(env);
@@ -90,7 +112,7 @@ it.effect.prop(
       expect(JSON.parse(run.body)).toEqual({ records: [] });
       expect(Object.fromEntries(run.headers)["cache-control"]).toBe("no-store");
       expect(Object.fromEntries(run.headers)["content-type"]).toContain("application/json");
-      expect(World.leaks(run, [token, hash, ordinary])).toEqual([]);
+      expect(World.leaks(run, credentials)).toEqual([]);
     }),
   runs,
 );
@@ -150,6 +172,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const ordinary = `asker-${token}`;
       const hash = Law.sha256(token);
+      const credentials = bearerMarks(token, ordinary);
       const body = JSON.stringify({ repository: REPO, actions: ["read"] });
       const ordinaryWorld = world({ [BOARD_BINDING]: hash, [ASKER_BINDING]: Law.sha256(ordinary) });
       const variants = [
@@ -160,12 +183,14 @@ it.effect.prop(
       for (const input of variants) {
         const run = yield* World.send(input.inputs, { method: "POST", authorization: bearer(token), body });
         expect([run.status, run.body, run.appends, run.seen]).toEqual([401, "", 0, []]);
+        expect(World.leaks(run, credentials)).toEqual([]);
       }
 
       const run = yield* World.send(ordinaryWorld.inputs, { method: "POST", authorization: bearer(ordinary), body });
       expect(run.status).toBe(403);
       expect(run.records).toHaveLength(1);
       expect(run.records[0]).toMatchObject({ _tag: "Decided", result: "refused" });
+      expect(World.leaks(run, credentials)).toEqual([]);
     }),
   runs,
 );
@@ -204,6 +229,7 @@ it.effect.prop(
         for: { subject: `asker:${asker}`, permission: "read", object: `repository:${REPO}` },
         result: "refused",
       };
+      const allowed = { ...decided, at: fields.at, result: "allowed" };
       const granted = {
         ...fields,
         _tag: "Granted",
@@ -228,6 +254,11 @@ it.effect.prop(
         for: { repository: REPO, number: 1 },
         result: { _tag: "Posted", link: `https://github.com/${REPO}/issues/1#issuecomment-1` },
       };
+      const failedComment = {
+        ...comment,
+        for: { repository: REPO, number: 2 },
+        result: { _tag: "Failed", why: { reason: "host_unavailable" } },
+      };
       const started = { ...variable, _tag: "VariableWriteStarted", old: { _tag: "Missing" }, next: Law.sha256(mark) };
       const finished = { ...variable, _tag: "VariableWriteFinished", result };
       const resolved = {
@@ -245,14 +276,27 @@ it.effect.prop(
         entry(5, VARIABLE_STREAM, finished._tag, finished, mark),
         entry(6, VARIABLE_STREAM, resolved._tag, resolved, mark),
         entry(7, SHARED_STREAM, comment._tag, comment, mark),
-        entry(8, OTHER_STREAM, decided._tag, { ...decided, asker: "unrelated" }, mark),
-        ...older.map((record, index) => entry(index + 9, SHARED_STREAM, record._tag, record, mark)),
+        entry(8, SHARED_STREAM, failedComment._tag, failedComment, mark),
+        entry(9, SHARED_STREAM, allowed._tag, allowed, mark),
+        entry(10, OTHER_STREAM, decided._tag, { ...decided, asker: "unrelated" }, mark),
+        ...older.map((record, index) => entry(index + 11, SHARED_STREAM, record._tag, record, mark)),
       ];
       const test = world({ [BOARD_BINDING]: Law.sha256(token) }, entries);
       const run = yield* World.send(test.inputs, { path: "/records", method: "GET", authorization: bearer(token) });
       expect(run.status).toBe(200);
       expect(JSON.parse(run.body)).toEqual({
-        records: [decided, comment, resolved, finished, failed, started, granted, ...older.toReversed()],
+        records: [
+          decided,
+          allowed,
+          failedComment,
+          comment,
+          resolved,
+          finished,
+          failed,
+          started,
+          granted,
+          ...older.toReversed(),
+        ],
       });
       expect(test.read.toSorted()).toEqual(
         [
