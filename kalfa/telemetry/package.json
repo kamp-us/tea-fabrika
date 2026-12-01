@@ -11,8 +11,12 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./ledger": "./src/Ledger.ts",
     "./memory": "./src/MemoryStore.ts",
     "./test": "./src/StoreTest.ts"
+  },
+  "dependencies": {
+    "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",

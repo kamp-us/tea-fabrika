@@ -33,6 +33,46 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/Ledger.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/**", "!@kalfa/ledger"],
+                "message": "Only the Ledger entry points this file needs are allowed."
+              },
+              {
+                "regex": "^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+                "message": "Use local files inside this package, not another workspace path. Only a direct parent file is allowed."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/Ledger.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/**", "!@kalfa/ledger", "!@kalfa/ledger/memory"],
+                "message": "Only the Ledger entry points this file needs are allowed."
+              },
+              {
+                "regex": "^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+                "message": "Use local files inside this package, not another workspace path. Only a direct parent file is allowed."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
