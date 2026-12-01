@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { changeId, failureWord, hostErrors, SEED, withMost } from "./CodeHost.test-support.ts";
+import { changeId, failureWord, hostErrors, path, SEED, withMost } from "./CodeHost.test-support.ts";
 import {
   lawsRun,
   REVIEW_CHECK_LAWS,
@@ -67,8 +67,16 @@ it.effect.prop(
       const first = MemoryHost.layer(initial, withMost(10));
       const second = MemoryHost.layer(initial, withMost(10));
       const checkRow = check(marker, "Passed");
-      const missingChange = [changeId(empty, id.number), changeId(other, beside.number), world.unheldId];
+      const caseAlias = path(repository.toLowerCase());
+      expect(caseAlias).not.toBe(repository);
+      const missingChange = [
+        changeId(caseAlias, id.number),
+        changeId(empty, id.number),
+        changeId(other, beside.number),
+        world.unheldId,
+      ];
       const missingCommits = [
+        [caseAlias, head],
         [empty, head],
         [other, earlier],
         [repository, fork],
@@ -93,8 +101,11 @@ it.effect.prop(
             expect(yield* MemoryHost.get).toBe(before);
           });
         for (const wrong of missingChange) {
-          expect(failureWord(yield* Effect.flip(reviewsOf(wrong)))).toBe("HostRefused missing");
-          yield* refuse((host) => MemoryHost.addReview(host, wrong, request));
+          const answer = yield* reviewsOf(wrong).pipe(
+            Effect.match({ onFailure: failureWord, onSuccess: () => "returned reviews" }),
+          );
+          expect(answer).toBe("HostRefused missing");
+          yield* refuse((host) => MemoryHost.addReview(host, wrong, approval));
           yield* refuse((host) => MemoryHost.dismissReview(host, wrong, 0));
         }
         for (const index of [-1, 0.5, 1, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -102,8 +113,11 @@ it.effect.prop(
         }
         yield* refuse((host) => MemoryHost.dismissReview(host, beside, 0));
         for (const [there, commit] of missingCommits) {
-          expect(failureWord(yield* Effect.flip(checksOf(there, commit)))).toBe("HostRefused missing");
-          yield* refuse((host) => MemoryHost.setCheck(host, there, commit, checkRow));
+          const answer = yield* checksOf(there, commit).pipe(
+            Effect.match({ onFailure: failureWord, onSuccess: () => "returned checks" }),
+          );
+          expect(answer).toBe("HostRefused missing");
+          yield* refuse((host) => MemoryHost.setCheck(host, there, commit, atBranch));
         }
         expect(plainReviews((yield* reviewsOf(id)).reviews)).toEqual(plainReviews([request]));
         expect(plainReviews((yield* reviewsOf(across)).reviews)).toEqual(plainReviews([approval]));
