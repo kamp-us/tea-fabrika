@@ -7,8 +7,10 @@
 // the open with the saved letter's crash word, not the fresh step's.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
+import { LedgerError } from "../ledger/Ledger.ts";
+import { Activity } from "../processes/Process.ts";
 import { ProgramDown } from "./Program.ts";
 import { delivery, letterId, OWNER, world } from "./RunnerWorld.test-support.ts";
 import type { Before } from "./StepFault.ts";
@@ -151,4 +153,41 @@ it.effect.prop(
       expect(down).toMatchObject({ reason: "saved_letter" });
     }),
   options,
+);
+
+it.effect("scenario: T3033 L1: a failed stepping activity write leaves the saved journal idle when msg fails", () =>
+  Effect.gen(function* () {
+    const decodeStepping = Schema.decodeUnknownResult(Schema.fromJsonString(Activity.cases.stepping));
+    let armed = false;
+    let hits = 0;
+    const w = yield* world({
+      append: "send",
+      wrap: (sql) => ({
+        ...sql,
+        exec: (query, ...params) => {
+          if (
+            armed &&
+            query.startsWith("INSERT INTO process_activity (") &&
+            Result.isSuccess(decodeStepping(params[1]))
+          ) {
+            armed = false;
+            hits++;
+            throw new Error("SQLITE_IOERR");
+          }
+
+          return sql.exec(query, ...params);
+        },
+      }),
+    });
+    const runner = yield* w.open([]);
+    armed = true;
+
+    const failed = yield* Effect.flip(runner.msg(delivery(letterId(1), 1, "first", OWNER)));
+    const journal = yield* w.savedJournal;
+
+    expect(hits, "the stepping activity write failed once").toBe(1);
+    expect(failed).toBeInstanceOf(LedgerError);
+    expect(failed).toMatchObject({ reason: "storage" });
+    expect(journal, "saved journal at the failed return").toBe("idle");
+  }),
 );

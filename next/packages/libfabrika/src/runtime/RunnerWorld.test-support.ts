@@ -22,7 +22,9 @@ import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { workerExecution } from "./Execution.ts";
+import { Supervision } from "./internal/supervisor.ts";
 import { Step, stepper } from "./Program.ts";
+import { recoveryStore } from "./RecoveryStore.ts";
 import { ProgramRunner } from "./Runner.ts";
 import { type Before, StepFault } from "./StepFault.ts";
 
@@ -119,6 +121,7 @@ type Options = {
  */
 export const world = Effect.fnUntraced(function* (options: Options = {}) {
   const sql = (options.wrap ?? Function.identity)(nodeSql(yield* memory));
+  const recovery = { sql, name: NAME, capacity: 1024 ** 3 };
   const managerSql = nodeSql(yield* memory);
   const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
   const pure = yield* Effect.fromResult(stepper(program));
@@ -259,7 +262,7 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     const built = yield* Layer.build(
       ProgramRunner.layer(
         { id: PID, name: NAME, program: "counter", build: BUILD, owner: OWNER },
-        { recovery: { sql, name: NAME, capacity: 1024 ** 3 }, chunk: mailChunk.default },
+        { recovery, chunk: mailChunk.default },
       ).pipe(Layer.provide(Layer.succeedContext(context))),
     );
     const runner = Context.get(built, ProgramRunner);
@@ -296,5 +299,9 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
   /** The ids of every letter in the inbox, in order. */
   const inbox = Stream.runCollect(mailbox.receive(NAME, 0)).pipe(Effect.map(Arr.map((letter) => letter.id)));
 
-  return { seed, open, reads, earlier, inbox, state };
+  const savedJournal = recoveryStore(sql, { ...recovery, schema: Supervision }).load.pipe(
+    Effect.map((saved) => saved?.journal._tag),
+  );
+
+  return { seed, open, reads, earlier, inbox, state, savedJournal };
 });
