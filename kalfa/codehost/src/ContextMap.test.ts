@@ -71,6 +71,8 @@ const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts
 const nothingHeld: Read.Reads = {
   changeRequest: () => Effect.succeed(Option.none()),
   changeRequests: () => Effect.succeed([]),
+  reviews: () => Effect.die("review read not set up"),
+  checks: () => Effect.die("check read not set up"),
 };
 
 // (k) Every key the memory host and its grants give, a fixed list: (r2) holds it is all of them, so every key is tried every run.

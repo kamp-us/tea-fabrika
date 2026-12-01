@@ -57,6 +57,26 @@ export const POLL = Duration.seconds(30);
 // fails at once.
 export const NEVER_WAIT = { longestWait: "0 seconds" } as const;
 
+/** Fails only the named route before falling back to the fake for other routes. */
+export const failingAt = (
+  route: GitHub.RouteName,
+  reason: GitHub.GitHubError["reason"],
+  replies: ReadonlyArray<GitHubTest.Answer>,
+) =>
+  Layer.effect(
+    GitHub.GitHub,
+    Effect.gen(function* () {
+      const fallback = yield* GitHub.GitHub;
+      return GitHub.GitHub.of({
+        poll: fallback.poll,
+        send: (request) =>
+          request.route === route
+            ? Effect.fail(new GitHub.GitHubError({ operation: route, reason }))
+            : fallback.send(request),
+      });
+    }),
+  ).pipe(Layer.provide(GitHubTest.layer(replies, NEVER_WAIT)));
+
 /** A `GitHub` service that fails every request with this error, as a live client or a rate limit does. */
 const failing = (error: GitHub.GitHubError | GitHub.RateLimited): Layer.Layer<GitHub.GitHub> =>
   Layer.succeed(GitHub.GitHub, { send: () => Effect.fail(error), poll: POLL });

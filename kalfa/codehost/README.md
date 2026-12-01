@@ -3,8 +3,7 @@
 Read a change request from a code host, make a commit on a branch through it, comment on a change request or an issue, and ask it for an
 access grant. The package also opens and closes change requests. It has a reading service, a writer for each kind of write, an access
 grant service, a host held in memory, a host over GitHub, and the laws every host adapter passes.
-More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
-https://github.com/kamp-us/tea-fabrika/issues/2659). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+It also reads reviews and checks. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`), `@kalfa/config` (for its
 settings) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
@@ -32,7 +31,7 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
 ```
 
 - **A read is a value** (`Read<A>`), and `get` gives back the type its read carries. Only the constructors of `Read` make one, so a caller cannot
-  hand `get` a made-up answer type. A sixth kind of read is one more constructor of the same shape.
+  hand `get` a made-up answer type. Another kind of read is one more constructor of the same shape.
 - **A change request** is a `Draft`, `Open`, `Merged` or `Closed`, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. Its
   `id` is a `ChangeRequestId` (a `RepositoryPath` and a number), its source branch says which repository it is in, or that the repository is
   gone, its target branch sits in the id's repository, and its author is an `Author`. A `description` the host has none of is the empty text.
@@ -61,13 +60,34 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
   | `moved` | the host answered about another number than the one asked (on GitHub, an issue transferred away) |
   | `letter_case` | the host holds the asked repository under another letter case |
   | `denied` | the host's own no, for a reason it gave in its answer (a permission, a lock, a rule); the hidden cause holds that answer |
-- **The core checks every answer.** An answer for another id, a list item of another repository, or one the filter does not pass, is
+- **The core checks change request answers.** An answer for another id, a list item of another repository, or one the filter does not pass, is
   `HostUnreadable`. A list is counted against `codehost.list.most` and ordered by number, so every adapter fails the same way and the same
   answer is equal.
 - **One span, `codehost.get`,** with `kalfa.codehost.read`, `kalfa.codehost.repository` and, by the read, `vcs.change.id`,
   `kalfa.codehost.found`, `vcs.change.state` (`wip`, `open`, `merged`, `closed`) and `kalfa.codehost.count`. No title, description or account is
-  ever an attribute.
-- **`codehost.list.most`** is the one setting: the most change requests one list read gives, 500 at first.
+  ever an attribute. Review reads use `vcs.change.id`; check reads use `vcs.ref.head.revision`. Both set
+  `kalfa.codehost.count` only on success, after folding checks, and neither includes reviewer or check details.
+- **`codehost.list.most`** sets the most candidates a list read accepts, 500 at first. The limit applies before folding check names
+  or asking for the newest review per reviewer.
+
+### Reviews and checks
+
+```ts
+import { Check, Read } from "@kalfa/codehost";
+
+const reviews = yield* host.get(Read.Read.reviews(id));
+const newest = reviews.newestPerReviewer();
+const checks = yield* host.get(Read.Read.checks(repository, commit));
+const tally = checks.tally([Check.CheckName.make("build"), Check.CheckName.make("lint")]);
+```
+
+`reviews.reviews` holds answered, still-present reviews oldest to newest, each at the commit actually reviewed. The projection picks the
+last surviving answer for each numeric reviewer id and returns them in id order. A new commit or someone else's approval does not
+clear a request for changes.
+
+`checks.checks` holds the newest check of each exact name on the asked repository commit, sorted by name without locale rules. `tally`
+partitions only the names asked for, keeping their order and repeats in each bucket: `passed`, `failed`, `pending`, `none` and `missing`.
+A check the host gave up on is `None`; a missing name has no check. Callers decide which names or reviews count for their policy.
 
 ## Open or close a change request
 
@@ -318,6 +338,8 @@ import { writerOf } from "../internal/write.ts";
 const reads: Read.Reads = {
   changeRequest: (id) => /* Effect<Option<ChangeRequest>, ReadError> */,
   changeRequests: (repository, filter, most) => /* Effect<ReadonlyArray<ChangeRequest>, ReadError> */,
+  reviews: (id, most) => /* Effect<ReadonlyArray<Review>, ReadError> */,
+  checks: (repository, commit, most) => /* Effect<ReadonlyArray<Check>, ReadError> */,
 };
 
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
@@ -362,6 +384,11 @@ as they take `"commit"`, with the same meaning.
 
 For change requests, `markMerged(id, commit)` simulates the host marking a Draft or Open request as Merged.
 `trouble` and `clear` also take `"open"` and `"close"`.
+
+For reviews, `addReview` appends an answer on a held change request and `dismissReview` removes one answer by its current zero-based
+position. A reviewed commit can be from a fork or earlier in the request. For checks, `setCheck` replaces only the exact name on the held
+repository commit. These steps use `update`, and a bad target or dismissal position leaves the host unchanged. Both reads give an empty
+list for a held target without entries, or fail with `HostRefused` (`missing`) for an unheld target.
 
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
@@ -425,6 +452,13 @@ span, log line, error and text, as plain text, JSON, base64, base64url, hex or p
 answer, and no grant, is revoked once with the very secret handed out (N9). Each ask carries a proof of the suite's own stand-in key, `{ object, actions: gives }`, so a
 runner needs no Permissions. It writes to the same tally.
 
+```ts
+CodeHostTest.reviewChecks("my host", { host, addReview, dismissReview, setCheck, fail }, { runs: 100, timeout: 5_000 });
+```
+
+A `ReviewCheckSubject` seeds held requests and repository commits, then adds or dismisses reviews, sets checks, and injects read faults.
+The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to RC6) in `lawsRun(name)`.
+
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
@@ -441,6 +475,8 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
   installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer`, `grants` and `granted`, and nothing else: no
   route, Schema or error of the client's leaves it.
+- **Reviews and checks** send no request yet ([#1970](https://github.com/kamp-us/tea-fabrika/issues/1970)). They fail with
+  `HostRefused` (`denied`) after the usual repository read guard, never a successful empty answer.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts

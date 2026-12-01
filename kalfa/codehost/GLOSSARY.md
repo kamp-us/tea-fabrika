@@ -44,7 +44,7 @@ The repository path and the number the host gave a change request. Other package
 _Avoid_: PR number, ref, key, change id
 
 **Read**:
-A question to the host, as a value, whose answer has its own type: one change request, or a repository's list of them.
+A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, or a check set.
 _Avoid_: query, request, fetch
 
 **Source branch**:
@@ -106,6 +106,14 @@ One person's or agent's answer on a change request at one commit: approve or ask
 Conversation's. An answer the host took back is no review.
 _Avoid_: comment review, LGTM, sign-off
 
+**Review list**:
+The change request's answered, not-dismissed reviews in host order.
+_Avoid_: review comments, votes, review events
+
+**Reviewer**:
+The host account that gave a review, the same account by numeric id.
+_Avoid_: by, login as identity
+
 **Approve**:
 A review that says yes. Delivery reads its approval from one; which later commits it still covers is Delivery's carry
 rule.
@@ -130,6 +138,22 @@ _Avoid_: stale, resolved, obsolete
 A named mark the host keeps on one commit, saying whether something passed there. CI's builds show on the host as
 checks, and our own programs may post one.
 _Avoid_: check run, status, status check, commit status, build, job
+
+**Check name**:
+The exact text a host gives a check for a caller to ask for it.
+_Avoid_: job id, status context
+
+**Check set**:
+The newest check of each exact name on one repository commit.
+_Avoid_: check history, required checks
+
+**Tally**:
+The partition of the caller's check names by their state or absence.
+_Avoid_: gate, requiredness, overall status
+
+**Missing** (check):
+No check with that name in the set, distinct from None.
+_Avoid_: skipped, neutral, none
 
 **Pending**:
 A check with no answer yet, one that waits on a person included.

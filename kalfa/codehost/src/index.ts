@@ -29,6 +29,9 @@ export * as ChangeRequest from "./ChangeRequest.ts";
 /** Opens, finds and closes change requests. */
 export * as ChangeRequests from "./ChangeRequests.ts";
 
+/** Check names, states, sets and tallies. */
+export * as Check from "./Check.ts";
+
 /**
  * The services that read from a host and write to it, and `make`, which wraps an adapter's reads.
  *
@@ -84,6 +87,9 @@ export * as Read from "./Read.ts";
  * @category models
  */
 export * as RepositoryPath from "./RepositoryPath.ts";
+
+/** Review answers and their ordered list. */
+export * as Review from "./Review.ts";
 
 /**
  * The settings of the package: the most one list read gives.
