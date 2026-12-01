@@ -610,15 +610,13 @@ it.effect.prop(
 // `read` ((g3) red); compare paths in any case ((g4) red); the guard fails `grant` for every refusal ((i) red); check the repository before
 // the time ((q3) red).
 it.effect.prop(
-  "Q2 test: granted refuses HostRefused grant and sends nothing for a comment without comment, for every call without read, on another repository or the asked path in another case, and HostRefused expired at and after expires, on another repository too; just before expires every call is sent",
+  "Q2 test: granted refuses HostRefused grant and sends nothing for a comment without comment, for general reads and change request comments without read, on another repository or the asked path in another case, and HostRefused expired at and after expires, on another repository too; just before expires every call is sent",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {
       const fake = readFake(world);
       const number = fake.one?.expected.id.number ?? 1;
       const expires = DateTime.makeUnsafe(3_600_000);
-      const others = AccessGrant.ACTIONS.filter((action) => action !== "comment");
-      const noRead = AccessGrant.ACTIONS.filter((action) => action !== "read");
       const slash = world.repository.indexOf("/");
       const sibling =
         `${world.repository.slice(0, slash)}/${world.repository.slice(slash + 1)}-other` as RepositoryPath;
@@ -637,7 +635,7 @@ it.effect.prop(
         {
           label: "(g2) no comment",
           on: world.repository,
-          actions: others,
+          actions: ["read"],
           at: 0,
           refused: ["onChange", "onIssue"],
           reason: "grant",
@@ -645,9 +643,9 @@ it.effect.prop(
         {
           label: "(g3) no read",
           on: world.repository,
-          actions: noRead,
+          actions: ["comment"],
           at: 0,
-          refused: ["one", "list", "onChange", "onIssue"],
+          refused: ["one", "list", "onChange"],
           reason: "grant",
         },
         {

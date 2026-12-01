@@ -33,6 +33,8 @@ export const TOKEN_ROUTE = "POST /app/installations/{installation_id}/access_tok
 export const USER_ROUTE = "GET /users/{username}";
 export const REVOKE_ROUTE = "DELETE /installation/token";
 export const VARIABLE_ROUTE = "GET /repos/{owner}/{repo}/actions/variables/{name}";
+export const ISSUE_ROUTE = "GET /repos/{owner}/{repo}/issues/{issue_number}";
+export const COMMENT_ROUTE = "POST /repos/{owner}/{repo}/issues/{issue_number}/comments";
 export const UPDATE_VARIABLE_ROUTE = "PATCH /repos/{owner}/{repo}/actions/variables/{name}";
 
 /** The routes a JWT goes on: the App's own. */
@@ -166,3 +168,8 @@ export const HASH_VARIABLE = "FABRIKALFA_LAW_HASH";
 
 /** The Worker secret the asker's hash is under. */
 export const ASKER_BINDING = "ASKER_LAW_SHA256";
+
+export const issueAnswers = (number: number, link: string): ReadonlyArray<GitHubTest.Answer> => [
+  { route: ISSUE_ROUTE, reply: () => json({ number }) },
+  { route: COMMENT_ROUTE, reply: () => json({ id: number, html_url: link }, 201) },
+];

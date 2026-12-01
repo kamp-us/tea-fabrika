@@ -169,7 +169,9 @@ export const within = <A>(
     return {
       ...answered,
       entries,
-      records: entries.filter((entry) => entry.stream === STREAM).map((entry) => decodeRecord(entry)),
+      records: entries
+        .filter((entry) => entry.stream === STREAM && entry.type !== "CommentWritten")
+        .map((entry) => decodeRecord(entry)),
       seen: seenBy(github),
       appends: count.n,
       reads: reads.n,

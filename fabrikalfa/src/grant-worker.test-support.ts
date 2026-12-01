@@ -14,6 +14,7 @@ import {
   answers,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
+  issueAnswers,
   KEY_VARIABLE,
   REPOSITORY,
   seenBy,
@@ -24,6 +25,7 @@ import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
 
 const github = GitHubTest.httpClient([
   ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
+  ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77"),
   {
     route: VARIABLE_ROUTE,
     reply: () => ({
