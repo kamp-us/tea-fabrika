@@ -12,24 +12,19 @@ Wire the two read slots in `@kalfa/codehost/github`. Run the unchanged review an
 `@kalfa/github/test`. Write one PR, `Closes #1970`. No writer, new grant, credentials, live integration, Delivery policy, or
 changes to the public protocol. This is `kalfa/codehost`, not `next/` or the frozen version.
 
-## One owner call: when the order could change the answer
+## Resolved call: when the order could change the answer
 
 GitHub can return a `success` commit status with a time and a same-name `queued` check run with both times null. The
 run could have been queued before or after the success. Even when both sources give times, two different states can
 have the same recorded instant. A source preference can turn an unknown result into `Passed`, which could change
-whether Delivery lets a request into its queue. Neither the [confirmed protocol](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7067348440)
-nor the built contract chooses which state wins without order evidence.
+whether Delivery lets a request into its queue.
 
-**Owner question:** When GitHub's REST answer cannot order conflicting possible newest states for one exact name,
-should the adapter fail the whole read with `HostUnreadable`, or should one source or state win by a product rule?
-**Lean (95%): fail the read.** It is honest and cannot report an older pass as current, but can hold a request even
-when a real pass was newest. Prefer it to silently picking arrival order, a provider ID, or a fixed source. Taking a
-non-pass by default would also invent a state. Adding a route, a new public result or a setting is not this ticket.
-
-The known safe slice is all review work, and the check route, decoding, validation, error, limit and grant work,
-including distinct names, a unique latest observable time, and collisions where all possible winners have the same
-state. Only the outcome-changing ambiguous case and its final law wait on the owner. Build the safe cases on the pin;
-land one complete reader after the call, not a partial implementation or an empty fallback.
+**Call (96%): apply the existing `HostUnreadable` contract.** When the available host evidence cannot order
+possible newest candidates with differing states for one exact name, fail the whole read. The reader cannot read
+a trustworthy newest check from that answer. Do not pick a source, invent a pending result, or preserve an older
+pass. When all possible winners have the same state, the public answer is known and succeeds even if the exact
+order is not. This applies the [confirmed protocol](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7067348440)
+and the built error contract; it is not an owner approval or a new Delivery policy. No owner question remains.
 
 ## Base and scope
 
@@ -157,7 +152,7 @@ are every untimed candidate and the candidate(s) at its greatest known time. If 
 one of those possible winners last among that exact name's candidates, with all candidates still returned. If
 measured times settle the winner, order its candidates oldest first. Use stable deterministic order for ties or
 unknown positions where it cannot affect a winner; do not claim that order is provider chronology. An opposing
-state at a lower known time does not create ambiguity. When possible winners disagree, apply the owner call above.
+state at a lower known time does not create ambiguity. When possible winners disagree, fail `HostUnreadable` without an invented cause.
 
 **Errors, auth and tracing (99%).** Use `Client.readError` everywhere a request or page fails: 404/410 is `missing`
 (with no extra existence probe and no `Option.none`), 401 is `login`, other client 4xx is `denied`, exhausted rate
@@ -170,7 +165,7 @@ applies the same login or grant token to both streams and all pages. Existing
 `read`; nothing widens. Keep one `codehost.get` span with the core's read/repository and `vcs.change.id` or
 [`vcs.ref.head.revision`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/), plus count only on
 success (after folding). Let the client own its `github.pages` and `github.call` children. No raw values, errors,
-reviewer, check, token, or payload data in attributes or events. Decisions [0063](../decisions/0063-every-kalfa-package-traces-every-step.md)
+reviewer, check, token, or payload data in attributes or events. Decisions [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
 and [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md) leave the exporter to the caller.
 
 **Settings and names (99%).** `codehost.list.most` is the only limit setting. The page size is a documented vendor
@@ -211,7 +206,7 @@ named class is reached. Keep requests, setup, and expected states independent of
   with IDs and page order opposed, different offset spellings where string sort is wrong, newer pending or none
   replacing a pass, and an older disagreement under a definite later winner. Include an untimed sole candidate, a
   null completion time on a completed run, time ties with the same state, and untimed candidates agreeing with the
-  greatest dated candidate. For the owner decision, a timed pass with an untimed queued run, and equal-instant
+  greatest dated candidate. For unreadable order, a timed pass with an untimed queued run, and equal-instant
   contrasting states written as different time strings, each with all earlier validation and bounds passing.
 - (e) Below, at and above the drawn `most` (including 1). Ignored review rows straddle pages; both check routes
   together overflow even though neither alone does, including repeated names that would fit after folding. Put a
@@ -236,7 +231,7 @@ named class is reached. Keep requests, setup, and expected states independent of
 | GH-RC1, actual routes and chronological reviewed answers | Test, (a) | Use the wrong owner/repo/number, omit a next page, sort by row ID or head, count dismissed rows, or drop a fork review (a). |
 | GH-RC2, no invented account or commit | Test, (a), (b) | Drop the bad answer, replace its hash with head, make `ghost` a reviewer, or reject a valid look-alike login; applying decision-only validation before the state guard rejects the ignored row (b). |
 | GH-RC3, exact check ask and translation | Test, (c) | Drop `/status` or its second page, use `filter=latest`, fail to check wrapper or run SHA, compare only the first page, case-fold the names, map `action_required` to none, `neutral` to passed, `stale` to an error, or accept an unknown verdict as none (c). |
-| GH-RC4, newest candidate, not first source | Test, (d); outcome-changing ambiguity law pending owner answer | Sort raw strings, prefer one route unconditionally, use arrival order/ID/epoch for missing time, put the older pass last, or reject all missing times and ties regardless of their ability to change the answer (d). Under the recommended rule, choosing either state instead of refusing the outcome-changing cases also goes red. |
+| GH-RC4, newest candidate, not first source | Test, (d), including outcome-changing ambiguity | Sort raw strings, prefer one route unconditionally, use arrival order/ID/epoch for missing time, put the older pass last, or reject all missing times and ties regardless of their ability to change the answer (d). Choose either state instead of refusing the outcome-changing cases (d). |
 | GH-RC5, exact bound before the fold | Test, (e) | Count an ignored review, count only distinct names or bound each source separately, allow partial success, quit at `>= most`, or request another page after proving overflow (e). |
 | GH-RC6, errors never give a partial or empty answer | Test, (b), (c), (e), (f); compare tag, reason and hidden cause where applicable | Turn 404 to none as for the one-PR read, swallow a second-source or later-page error, leak a hidden cause, treat the rate limit as denial, or continue past a broken link (f); return a partial answer on wrong SHA or broken row (b), (c), (e). |
 | GH-RC7, keep the exact grant boundary and safe spans | Test, (g), measured through the existing `recorded`/`traced` helpers and fake grant controls | Skip the guard, lowercase the repository before it, lose the token on page 2 or on the other check route, add a second codehost span, trace a private value or include count on failure (g). |
@@ -274,8 +269,8 @@ Keep all plan-step reads read-only; no code, law, commit, push or tracker mutati
 
 1. One landing slice: about 135–225 product lines in three source files, three law/support files (about 350–550
    test lines), and one README. Estimate 4–6 agent hours including red checks and reviewing the stacked base.
-   Build reviews and the unambiguous check paths in that slice while the owner call is pending. Land only when the
-   ambiguous-order law has its answer and #1955's resulting contract and merge gate are accounted for.
+   Build reviews, unambiguous check paths and the unreadable-order law in that slice. Reconcile #1955's resulting
+   contract and honor its merge gate before landing.
 
 ## Findings
 
