@@ -1,11 +1,7 @@
 import { Cause, Effect, Exit, Option, Redacted, Schema, Tracer } from "effect";
 import { Attribute, Scalar } from "../FinishedSpan.ts";
 import type { FinishedSpan } from "../FinishedSpan.ts";
-
-export interface Store {
-  /** The end hook runs this effect synchronously, with tracing disabled. */
-  readonly write: (span: FinishedSpan) => Effect.Effect<void>;
-}
+import type { Store } from "./store.ts";
 
 const isScalar = Schema.is(Scalar);
 const isAttribute = Schema.is(Attribute);
@@ -117,6 +113,7 @@ class CaptureSpan extends Tracer.NativeSpan {
   }
 }
 
+/** The end hook runs the store write synchronously, with tracing disabled. */
 export const tracer = (store: Store): Tracer.Tracer => {
   const active = Tracer.make({
     span: (options) =>
