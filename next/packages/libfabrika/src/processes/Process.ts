@@ -82,6 +82,15 @@ export {
   State,
 };
 
+/** @internal The word for a person's restart. */
+export const RESTART = "restart";
+
+/** @internal The words a supervisor chooses for a fresh restart. */
+export const RestartReason = Schema.Literals([RESTART, ...ExitReason.cases.crashed.fields.phase.literals]);
+
+/** @internal Fresh decisions only; saved and public requests still use Start. */
+export const StartAgain = Start.cases.again.mapFields((fields) => ({ ...fields, reason: RestartReason }));
+
 const PROCESSES = "processes";
 
 const CLIENTS = "client:";

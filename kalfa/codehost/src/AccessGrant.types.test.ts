@@ -1,4 +1,4 @@
-// T7 and T13, the types of an access grant: what a grant gives and needs, that a program with no guard does not run, what an answer must carry, and the
+// T14 and T13, the types of an access grant: what a grant gives and needs, that a program with no guard does not run, what an answer must carry, and the
 // mistakes the plan names. They are
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
@@ -18,7 +18,7 @@ class NoObject extends Context.Service<NoObject, { readonly subject: string }>()
 class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
 
 /**
- * The module's exports that are a function from an ask to its proof key: there must be none. The name list in T7 catches a new export of any shape;
+ * The module's exports that are a function from an ask to its proof key: there must be none. The name list in T14 catches a new export of any shape;
  * this catches an existing name retyped into a reader, such as `exactly` made `<I>(ask: Ask<I>) => readProof(ask)`.
  */
 type ProofReaders = {
@@ -433,7 +433,7 @@ interface FillLookAlikes {
   readonly sr: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Effect.Effect<void, E, R>;
 }
 
-// T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
+// T14. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
 // to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles); keep
 // `get proof()` on `Ask` or add any public member that returns the key; export `readProof` by `export let`, `export default` or `export * from` a new
 // file; drop or rename any export. Each of these turns the module's walk red with its path: hang the reader as a static on `AccessGrant`, `Given`,
@@ -625,7 +625,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key or fills it, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
+it("T14 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key or fills it, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });

@@ -31,6 +31,7 @@ import { exactIssues, exactVariables, gives, hasVariables, needs, opened } from 
 import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
+import * as ReviewChecks from "./ReviewChecks.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -180,6 +181,8 @@ const comment = (
   );
 
 const reads = (ask: Ask): Read.Reads => ({
+  reviews: (id, most) => ask(ReviewChecks.reviews(id, most)),
+  checks: (repository, commit, most) => ask(ReviewChecks.checks(repository, commit, most)),
   changeRequest: (id) =>
     ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
       Effect.asSome,
@@ -227,6 +230,9 @@ const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
   changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
   changeRequests: (repository, filter, most) =>
     Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
+  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), inner.reviews(id, most)),
+  checks: (repository, commit, most) =>
+    Effect.andThen(guard(repository, ["read"]), inner.checks(repository, commit, most)),
 });
 
 /** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */

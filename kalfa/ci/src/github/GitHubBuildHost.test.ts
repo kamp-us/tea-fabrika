@@ -3,7 +3,8 @@
 // and the client's waits run on the test's clock, and a law moves it by the stand-in's poll. Its changes (G3, G4, G6, G9, G12) are in
 // `GitHubBuildHost.changes.test.ts`, and the laws that run it under CI's shared suite or CI itself (G7, R3, G8, G10) in `GitHubBuildHost.ci.test.ts`. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, DateTime, Effect, Exit, Fiber, Option, Predicate, Schema, type Tracer } from "effect";
+import { GitHub } from "@kalfa/github";
+import { Array as Arr, DateTime, Effect, Exit, Fiber, Layer, Option, Predicate, Schema, type Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import type { BuildId } from "../Build.ts";
 import { asBuildId, buildText, toCommit } from "../BuildHost.test-support.ts";
@@ -16,18 +17,22 @@ import {
   commitAt,
   holdsTexture,
   holdsTroubles,
+  hostSettings,
   JOBS,
   reader,
   reportFrom,
+  REPOSITORY,
   RUNS,
   sentTo,
   sinceTexture,
   StandIn,
+  standInLayer,
   startTexture,
   WORKFLOW,
   tick,
   world,
 } from "./GitHubBuildHost.test-support.ts";
+import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Routes from "./Routes.ts";
 
 // ---- what the host laws share
@@ -316,6 +321,94 @@ it.effect.prop(
       }
     }),
   RUNS,
+);
+
+it.effect(
+  "scenario: G5 list uses the exact inclusive UTC cutoff, independent of adapter time and GitHub response Date",
+  () =>
+    Effect.gen(function* () {
+      const cutoffMillis = 10 * 24 * 3600 * 1000;
+      const commit = commitAt("0123456789abcdef".repeat(3), 5);
+      const [before, at, after] = [buildAt("clock", 0), buildAt("clock", 1), buildAt("clock", 2)];
+      const positions = [
+        [before, -1000],
+        [at, 0],
+        [after, 1000],
+      ] as const;
+      const cutoffs = [
+        { offset: 0, wanted: [at, after].toSorted() },
+        { offset: 500, wanted: [after] },
+      ];
+      const created = cutoffMillis - 2000;
+
+      // An aligned baseline, then every pair of the two adapter times and two response times.
+      const clocks = [
+        [120, 120],
+        [60, 120],
+        [60, 240],
+        [180, 120],
+        [180, 240],
+      ] as const;
+      for (const [localSeconds, responseSeconds] of clocks) {
+        const localTime = cutoffMillis + localSeconds * 1000;
+        const responseTime = cutoffMillis + responseSeconds * 1000;
+        const row = `adapter +${localSeconds}s, response +${responseSeconds}s`;
+        yield* TestClock.setTime(localTime);
+
+        yield* Effect.gen(function* () {
+          const standIn = yield* StandIn;
+          for (const [build, offset] of positions) {
+            yield* standIn.add({
+              event: "push",
+              workflow: WORKFLOW,
+              head_branch: ciBranch(build),
+              head_sha: commit,
+              status: "completed",
+              conclusion: "success",
+              created,
+              updated: cutoffMillis + offset,
+              started: created,
+              attempt: 1,
+              jobs: [{ name: "ci-required", conclusion: "success" }],
+            });
+          }
+
+          const github = yield* GitHub;
+          const dates = new Set<string | undefined>();
+          const observed = GitHub.of({
+            ...github,
+            send: (request) =>
+              Effect.tap(github.send(request), (reply) =>
+                Effect.sync(() => {
+                  if (request.route === Routes.ListRuns.route) {
+                    dates.add(reply.headers["date"]);
+                  }
+                }),
+              ),
+          });
+          const host = GitHubBuildHost.layer({
+            repository: REPOSITORY,
+            settings: hostSettings({ lookback: "1 hour" }),
+          });
+          expect(DateTime.toEpochMillis(yield* DateTime.now), row).toBe(localTime);
+          yield* Effect.gen(function* () {
+            const service = yield* BuildHost;
+            for (const { offset, wanted } of cutoffs) {
+              const label = `${row}, cutoff T+${offset}ms`;
+              dates.clear();
+              const listed = yield* service.list(DateTime.makeUnsafe(cutoffMillis + offset));
+
+              expect([...dates], label).toEqual([new Date(responseTime).toUTCString()]);
+              expect(listed.map((each) => each.build).toSorted(), label).toEqual(wanted);
+              expect(
+                listed.every((each) => Predicate.isTagged(each, "HostEnded")),
+                label,
+              ).toBe(true);
+            }
+          }).pipe(Effect.provide(host.pipe(Layer.provide(Layer.succeed(GitHub, observed)))));
+        }).pipe(Effect.provide(standInLayer({ skew: responseTime - localTime })));
+      }
+    }),
 );
 
 // G11. Plant: answer cancel with Effect.void: (r) red; send GetRun first: (r) red.

@@ -44,7 +44,7 @@ The repository path and the number the host gave a change request. Other package
 _Avoid_: PR number, ref, key, change id
 
 **Read**:
-A question to the host, as a value, whose answer has its own type: one change request, or a repository's list of them.
+A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, or a check set.
 _Avoid_: query, request, fetch
 
 **Source branch**:
@@ -92,8 +92,12 @@ them, ends closed.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request that the host did not mark merged.
+Ending a change request without merging it. A Closed request can still get a note.
 _Avoid_: cancel, abandon, decline
+
+**Open or find**:
+Get a live change request for an exact source repository and branch, or open one when none exists.
+_Avoid_: upsert, reopen, create or update
 
 ### Reviews
 
@@ -101,6 +105,14 @@ _Avoid_: cancel, abandon, decline
 One person's or agent's answer on a change request at one commit: approve or ask for changes. Talk with no answer is
 Conversation's. An answer the host took back is no review.
 _Avoid_: comment review, LGTM, sign-off
+
+**Review list**:
+The change request's answered, not-dismissed reviews in host order.
+_Avoid_: review comments, votes, review events
+
+**Reviewer**:
+The host account that gave a review, the same account by numeric id.
+_Avoid_: by, login as identity
 
 **Approve**:
 A review that says yes. Delivery reads its approval from one; which later commits it still covers is Delivery's carry
@@ -127,6 +139,22 @@ A named mark the host keeps on one commit, saying whether something passed there
 checks, and our own programs may post one.
 _Avoid_: check run, status, status check, commit status, build, job
 
+**Check name**:
+The exact text a host gives a check for a caller to ask for it.
+_Avoid_: job id, status context
+
+**Check set**:
+The newest check of each exact name on one repository commit.
+_Avoid_: check history, required checks
+
+**Tally**:
+The partition of the caller's check names by their state or absence.
+_Avoid_: gate, requiredness, overall status
+
+**Missing** (check):
+No check with that name in the set, distinct from None.
+_Avoid_: skipped, neutral, none
+
 **Pending**:
 A check with no answer yet, one that waits on a person included.
 _Avoid_: queued, in progress, running, yellow
@@ -148,6 +176,10 @@ _Avoid_: neutral, skipped, canceled, stale
 Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
+**Check post**:
+The name and state supplied to put a check on a commit.
+_Avoid_: status payload, check run request
+
 ### Writes
 
 **Host commit**:
@@ -156,7 +188,8 @@ saw it, or made when the caller says it is new. A Worker makes its commits this 
 _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
-An ask that changes something on the host, as a value: a host commit or a comment. It may fail as any write does, and
+An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
+request, close one, or post a check. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -168,6 +201,18 @@ _Avoid_: committer, writer (one for every kind), commits service
 **Comment writer**:
 The service that posts comments on one host, as the commit writer makes host commits.
 _Avoid_: commenter, poster, writer (one for every kind), comments service
+
+**Open writer**:
+The service that opens change requests on one host.
+_Avoid_: opener, generic writer
+
+**Close writer**:
+The service that closes change requests and can post a note on one host.
+_Avoid_: closer, generic writer
+
+**Post check writer**:
+The service that posts checks on one host.
+_Avoid_: generic writer, status publisher
 
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.

@@ -4,13 +4,18 @@ import { expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Ref, Result } from "effect";
 import { askOf, granted, grantScene, grantSettings, grantWorld } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
+import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
+import * as Check from "./Check.ts";
 import { scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import { commentScene, commentWorld } from "./Comment.test-support.ts";
 import { HostRefused } from "./Errors.ts";
 import { commitScene, commitWorld } from "./HostCommit.test-support.ts";
+import { ChangeRequests } from "./index.ts";
+import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
+import { postCheckScene, row } from "./PostCheck.test-support.ts";
 import * as Read from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import { commentHost, contextKeys, forge, seeded } from "./Write.test-support.ts";
@@ -34,7 +39,14 @@ interface ForgeParts {
 }
 
 /** Every service F8's actions use. */
-type Needs = CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | AccessGrant.AccessGrants;
+type Needs =
+  | CodeHost.CodeHost
+  | CodeHost.CommitWriter
+  | CodeHost.CommentWriter
+  | CodeHost.OpenWriter
+  | CodeHost.CloseWriter
+  | CodeHost.PostCheckWriter
+  | AccessGrant.AccessGrants;
 
 /** How the case's action runs once the key is swapped: given what the context gave before the write. */
 type Runner = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -62,13 +74,17 @@ const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts
 const nothingHeld: Read.Reads = {
   changeRequest: () => Effect.succeed(Option.none()),
   changeRequests: () => Effect.succeed([]),
+  reviews: () => Effect.die("review read not set up"),
+  checks: () => Effect.die("check read not set up"),
 };
 
-// (k) Every key the memory host and its grants give, a fixed list: (r2) holds it is all of them, so every key is tried every run.
-const KEYS: ReadonlyArray<Swapped> = [
+// (k) The fixed list of read, write and control keys, together with the post check writer tested below.
+const existingKeys: ReadonlyArray<Swapped> = [
   used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, withMost(1000))),
   used(CodeHost.CommitWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
+  used(CodeHost.CloseWriter, () => ({ write: () => Effect.die("forged") })),
   // The action never names `MemoryHost`, so it runs through the context as it is: a service that looks the host up at call time meets the
   // forged value. That value is a real `Controls` over the forger's own cell, made through the constructor the value reaches.
   {
@@ -118,17 +134,27 @@ interface HostCase {
 // and the lookups after it give what it wrote; a red (r) says Effect changed and the README needs a new look. The limits are this package's:
 // every service is bound to its host at build. Plant: (p1) let the commit writer step the cell it finds through `MemoryHost` at call time;
 // (p2) the same for the comment writer; (p3) let `answering` read through `get`; (p4) let `grants` yield `MemoryHost` inside `give`; (p5)
-// keep one cell per starting host across builds; (p6) let `layer` add a sixth service; (p7) run `swap` under a `provideService` of a
+// keep one cell per starting host across builds; (p6) let `layer` add an unlisted service; (p7) run `swap` under a `provideService` of a
 // key of the forger's own, so it writes a copy.
 it.effect.prop(
-  "F8 a write to the context's map, made in a forked child under each key the memory host and its grants give, lands for the rest of that provide, the parent included, yet every other key gives what it gave, the case's action lands on the real host and never on the forger's cell, a second build of the same layer starts on the host as drawn with no forged value, and the code outside the provide holds none of the keys, on an empty host, a host of change requests, of commits, of comments and one installed for grants",
-  { drawn: scene, commits: commitScene, comments: commentScene, grants: grantScene },
-  ({ drawn, commits, comments, grants }) =>
+  "F8 a write to the context's map, made in a forked child under each key the memory host and its grants give, lands for the rest of that provide, the parent included, yet every other key gives what it gave, the case's action lands on the real host and never on the forger's cell, a second build of the same layer starts on the host as drawn with no forged value, and the code outside the provide holds none of the keys, on an empty host, a host of change requests, of commits, of comments, one with a commit for checks and one installed for grants",
+  {
+    drawn: scene,
+    commits: commitScene,
+    comments: commentScene,
+    grants: grantScene,
+    requests: changeScene,
+    checks: postCheckScene,
+  },
+  ({ drawn, commits, comments, grants, requests, checks }) =>
     Effect.gen(function* () {
+      expect(CodeHost.PostCheckWriter).toBeTypeOf("function");
+      const keys = [...existingKeys, used(CodeHost.PostCheckWriter, () => ({ write: () => Effect.die("forged") }))];
       const changes = worldFrom(drawn);
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
       const grantWorlds = grantWorld(grants);
+      const requestWorld = changeWorld(requests);
       const settings = grantSettings(grantWorlds, false);
       const [first] = changes.held;
 
@@ -136,6 +162,14 @@ it.effect.prop(
         return yield* Effect.die("the world holds change requests");
       }
 
+      const posted = row(checks.name, "None");
+      const checkHost = Result.getOrThrow(
+        MemoryHost.hold(MemoryHost.empty, checks.repository, checks.head, {
+          files: new Map(),
+          message: "seed",
+          parents: [],
+        }),
+      );
       const cases: ReadonlyArray<HostCase> = [
         {
           label: "(h1) an empty host",
@@ -189,6 +223,43 @@ it.effect.prop(
           },
         },
         {
+          label: "(h6) a host with both branches for opening",
+          host: changeHost({
+            branches: requestWorld.branches,
+            changeRequests: [],
+            issues: [],
+            author: requestWorld.author.account,
+          }),
+          action: ChangeRequests.open(requestWorld.repository, requestWorld.asks[0]),
+          landed: (label, start, end, got) => {
+            expect(Exit.isSuccess(got) ? "opened" : got, `${label}: the draft is opened`).toBe("opened");
+            expect(HashMap.size(end.changeRequests), `${label}: on the real host`).toBe(
+              HashMap.size(start.changeRequests) + 1,
+            );
+          },
+        },
+        {
+          label: "(h7) a host with a draft to close",
+          host: holding([requestWorld.draft]),
+          action: ChangeRequests.close(requestWorld.draft.id, requestWorld.note),
+          landed: (label, start, end, got) => {
+            expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe("closed");
+            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({ value: { _tag: "Closed" } });
+            expect(end.comments.length, `${label}: the real host kept the note`).toBe(start.comments.length + 1);
+          },
+        },
+        {
+          label: "(h8) a host with a commit for posting a check",
+          host: checkHost,
+          action: Check.postCheck(checks.repository, checks.head, posted),
+          landed: (label, _start, end, got) => {
+            expect(valueOf(got), `${label}: the check is posted`).toEqual(new Check.Check(posted));
+            const store = Option.getOrThrow(HashMap.get(end.repositories, checks.repository));
+            const rows = Option.getOrThrow(HashMap.get(store.checks, checks.head));
+            expect([...rows.values()], `${label}: the real host kept the check`).toEqual([new Check.Check(posted)]);
+          },
+        },
+        {
           label: "(h5) a host installed for grants",
           host: MemoryHost.install(MemoryHost.empty, grantWorlds.repository),
           action: Effect.flatMap(granted(askOf(grantWorlds, grantWorlds.asks.b)), Effect.fromResult),
@@ -206,7 +277,7 @@ it.effect.prop(
       for (const { label, host, action, landed } of cases) {
         const layer = Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(host, withMost(1000)));
 
-        for (const [at, swappedKey] of KEYS.entries()) {
+        for (const [at, swappedKey] of keys.entries()) {
           const where = `${label}, ${swappedKey.key}`;
 
           const seen = yield* Effect.gen(function* () {
@@ -219,12 +290,12 @@ it.effect.prop(
             const mine = yield* Ref.make<MemoryHost.Host>({ ...MemoryHost.empty, made: host.made + 1 });
             const mineStart = yield* Ref.get(mine);
             const forged = swappedKey.forged({ own, mine, settings });
-            const was = yield* Effect.forEach(KEYS, (each) => each.found);
+            const was = yield* Effect.forEach(keys, (each) => each.found);
             const held = yield* swappedKey.taken;
 
             yield* Fiber.join(yield* Effect.forkChild(swap(swappedKey.key, forged)));
 
-            const now = yield* Effect.forEach(KEYS, (each) => each.found);
+            const now = yield* Effect.forEach(keys, (each) => each.found);
             const read = yield* MemoryHost.get;
             const got = yield* Effect.exit(held(action));
 
@@ -242,9 +313,9 @@ it.effect.prop(
             };
           }).pipe(Effect.provide(layer));
 
-          // (r2) The keys the layer gives are exactly KEYS, so no key a later layer adds is left out of F8.
+          // (r2) The layer gives exactly the keys this law swaps, so a future key cannot be left out of F8.
           expect(seen.added.toSorted(), `${where}: the layer gives exactly the keys F8 swaps`).toEqual(
-            KEYS.map((each) => each.key).toSorted(),
+            keys.map((each) => each.key).toSorted(),
           );
 
           // (r) first: the write truly lands, so what follows is not a pass for a write that reached nothing.
@@ -258,7 +329,7 @@ it.effect.prop(
           }
 
           // (o) Every other key gives the very value it gave before the write.
-          for (const [other, each] of KEYS.entries()) {
+          for (const [other, each] of keys.entries()) {
             if (other !== at) {
               expect(
                 Option.getOrUndefined(seen.now[other] ?? Option.none()),
@@ -274,7 +345,7 @@ it.effect.prop(
 
           // (s) Another build of the same layer value starts on the host as drawn, and no key gives the forged value.
           const again = yield* Effect.gen(function* () {
-            return { host: yield* MemoryHost.get, found: yield* Effect.forEach(KEYS, (each) => each.found) };
+            return { host: yield* MemoryHost.get, found: yield* Effect.forEach(keys, (each) => each.found) };
           }).pipe(Effect.provide(layer));
 
           expect(again.host, `${where}: another build starts on the host as drawn`).toBe(host);
@@ -285,7 +356,7 @@ it.effect.prop(
 
           // (x) The code outside the provide holds none of the keys.
           expect(
-            [...(yield* contextKeys)].filter((key) => KEYS.some((each) => each.key === key)),
+            [...(yield* contextKeys)].filter((key) => keys.some((each) => each.key === key)),
             `${where}: the context outside the provide holds none of the keys`,
           ).toEqual([]);
         }

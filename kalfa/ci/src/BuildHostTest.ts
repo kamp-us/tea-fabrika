@@ -18,7 +18,6 @@ import {
   type HostScene,
   runningHostScene,
   runningHostTexture,
-  SEED,
 } from "./BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "./BuildHost.ts";
 
@@ -114,7 +113,7 @@ const drained = (scene: Probing, seen: Ref.Ref<ReadonlyArray<HostBuild>>, probe:
   });
 
 export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = { arbitrary: { runs: options.runs }, timeout: options.timeout };
 
   const done = (id: string) =>
     Effect.sync(() => {

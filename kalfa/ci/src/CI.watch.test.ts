@@ -4,7 +4,6 @@
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Option, Result } from "effect";
 import { type Build } from "./Build.ts";
-import { SEED } from "./BuildHost.test-support.ts";
 import { askedBuilds, follow, settled, foldEntries, plays } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
 import { world, stored, play, watchOf, part, waitHeads, caughtUp, allEqual, heldOf } from "./CI.world.test-support.ts";
@@ -90,7 +89,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 20 }, timeout: 120_000 },
 );
 
 // W3. Plant: answer Read.slots from the layer's first fold: (ab) red.
@@ -142,5 +141,5 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 40, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 40 }, timeout: 120_000 },
 );
