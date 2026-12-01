@@ -27,7 +27,16 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
-import { exactIssues, exactPulls, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
+import {
+  exactContents,
+  exactIssues,
+  exactPulls,
+  exactVariables,
+  gives,
+  hasVariables,
+  needs,
+  opened,
+} from "./Permissions.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
@@ -372,6 +381,7 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
 interface GrantOptions {
   readonly exactComment?: boolean;
   readonly exactPullRequests?: boolean;
+  readonly exactPush?: boolean;
 }
 
 /**
@@ -381,7 +391,7 @@ interface GrantOptions {
  * fails as it would; so does a token answer whose other fields do not read. Only the token request holds interrupts.
  */
 const give =
-  (github: GitHub.GitHub["Service"], { exactComment, exactPullRequests }: GrantOptions): AccessGrant.Give =>
+  (github: GitHub.GitHub["Service"], { exactComment, exactPullRequests, exactPush }: GrantOptions): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
       const { actions } = asked;
@@ -389,7 +399,8 @@ const give =
       if (
         (variables && actions.length !== 1) ||
         (exactComment && (actions.length !== 1 || actions[0] !== "comment")) ||
-        (exactPullRequests && (actions.length !== 2 || !actions.includes("open") || !actions.includes("close")))
+        (exactPullRequests && (actions.length !== 2 || !actions.includes("open") || !actions.includes("close"))) ||
+        (exactPush && (actions.length !== 1 || actions[0] !== "push"))
       ) {
         return yield* refuse("grant");
       }
@@ -399,7 +410,9 @@ const give =
           ? exactIssues
           : exactPullRequests
             ? exactPulls
-            : undefined;
+            : exactPush
+              ? exactContents
+              : undefined;
 
       const { owner, repo } = split(asked.repository);
       // No token yet: an interrupt may stop the lookup and its rate-limit waits.
@@ -483,7 +496,8 @@ const give =
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
  * With `exactComment`, the only ask is `comment` and the token must have `issues: write`.
  * With `exactPullRequests`, the ask must be exactly `open` and `close` and the token must have `pull_requests: write`.
- * Both modes require a 201 token answer, selected repositories and no `single_file`. Only `metadata: read` may appear
+ * With `exactPush`, the only ask is `push` and the token must have `contents: write`.
+ * These modes require a 201 token answer, selected repositories and no `single_file`. Only `metadata: read` may appear
  * alongside the required permission. The core still checks the exact repository and expiry.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
