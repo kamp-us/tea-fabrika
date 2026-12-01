@@ -195,7 +195,10 @@ export const pull = (input: PullFixture) => ({
   head: {
     ref: input.source,
     sha: "a".repeat(40),
-    repo: { id: 1, full_name: input.sourceRepository ?? input.repository },
+    repo: {
+      id: input.sourceRepository === undefined || input.sourceRepository === input.repository ? 1 : 2,
+      full_name: input.sourceRepository ?? input.repository,
+    },
   },
   base: { ref: input.target, repo: { id: 1, full_name: input.repository } },
 });
