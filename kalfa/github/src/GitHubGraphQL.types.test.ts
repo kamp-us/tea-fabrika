@@ -1,5 +1,6 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
+import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Redacted, Schema, SchemaGetter } from "effect";
 import { GraphQL, GraphQLMiddleware } from "effect/graphql";
 import { ListCheckRuns } from "./GitHub.test-support.ts";
@@ -61,4 +62,11 @@ it("GQ8 type: the public entry exports the native Effect namespace", () => {
   });
   expectTypeOf(GitHub.GraphQL).toEqualTypeOf<typeof GraphQL>();
   expectTypeOf(operation).toExtend<GraphQL.Any>();
+});
+
+it("GQ5 type: a fake sees the wire JSON sent by a matched call, not the fixture declaration's encoded type", () => {
+  GitHubTest.answer(ReadNode, (variables) => {
+    expectTypeOf(variables).toEqualTypeOf<Schema.JsonObject>();
+    return { data: { node: null } };
+  });
 });

@@ -1,5 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Duration, Effect, Exit, Layer, Redacted, Schema, SchemaGetter, SchemaIssue } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Redacted,
+  Schema,
+  SchemaGetter,
+  SchemaIssue,
+} from "effect";
 import { GraphQL, GraphQLMiddleware } from "effect/graphql";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -10,6 +22,7 @@ import {
   reasonHeld,
   SEED,
   spanText,
+  tokenForms,
   untyped,
   word,
   Zen,
@@ -18,7 +31,7 @@ import * as GitHub from "./GitHub.ts";
 import { AddStar, ReadNode } from "./GitHubGraphQL.test-support.ts";
 import { liveSettings } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
-import { keyAt, SKEW_TEXTS, START } from "./Login.test-support.ts";
+import { atStart, keyAt, SKEW_TEXTS, START, tokenOk } from "./Login.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
 const data = { node: { id: "42" } };
@@ -28,6 +41,8 @@ const live = <A, E>(
   program: Effect.Effect<A, E, GitHub.GitHub>,
   options: {
     readonly apiUrl?: string;
+    readonly longestWait?: string;
+    readonly token?: string;
     readonly body?: string;
     readonly status?: number;
     readonly headers?: HeadersInit;
@@ -36,26 +51,30 @@ const live = <A, E>(
 ) =>
   Effect.gen(function* () {
     const sent: Array<Request> = [];
+    const times: Array<number> = [];
+    const clock = yield* Clock.Clock;
     const fetch: typeof globalThis.fetch = async (input, init) => {
       sent.push(new Request(input, init));
+      times.push(clock.currentTimeMillisUnsafe());
       // If a bad implementation follows a redirect, stop the script at that hop.
       if (sent.length > 1) return new Response(good);
       if (options.lost !== undefined) throw new Error(options.lost);
       return new Response(options.body ?? good, { status: options.status ?? 200, headers: options.headers ?? {} });
     };
     const service = GitHubLive.layer({
-      login: new GitHub.Login.Token({ token: Redacted.make("synthetic-login") }),
+      login: new GitHub.Login.Token({ token: Redacted.make(options.token ?? "synthetic-login") }),
       settings: liveSettings(options),
     }).pipe(Layer.provide(FetchHttpClient.layer));
     const run = yield* recordedRun(
       program.pipe(Effect.provide(service), Effect.provideService(FetchHttpClient.Fetch, fetch)),
     );
-    return { ...run, sent };
+    return { ...run, sent, times };
   });
 
 const endpoints = [
   ["https://api.github.com", "https://api.github.com/graphql"],
   ["https://enterprise.example/api/v3", "https://enterprise.example/api/graphql"],
+  ["https://enterprise.example/prefix/api/v3/.", "https://enterprise.example/prefix/api/graphql"],
   ["https://enterprise.example/prefix/api/v3/", "https://enterprise.example/prefix/api/graphql"],
   ["https://mock.example/prefix/", "https://mock.example/prefix/graphql"],
 ] as const;
@@ -158,7 +177,15 @@ it.effect.prop(
   ({ id }) =>
     Effect.gen(function* () {
       const arbitraryVariables = unchecked(Schema.Unknown);
+      const nested = unchecked(Schema.Struct({ parts: Schema.Array(Schema.Struct({})) }));
       const inputs = [
+        ["nested empty struct", GitHub.call(nested, { parts: [{ extra: id }] }), nested.name],
+        ["empty struct symbol", GitHub.call(Empty, { [Symbol(id)]: id }), Empty.name],
+        [
+          "open schema symbol",
+          GitHub.call(arbitraryVariables, { parts: [{ [Symbol(id)]: id }] }),
+          arbitraryVariables.name,
+        ],
         ["extra key with no variables", GitHub.call(Empty, { extra: id }), Empty.name],
         ["non-plain root", GitHub.call(arbitraryVariables, new Map([["id", id]])), arbitraryVariables.name],
         ["non-plain child", GitHub.call(arbitraryVariables, { parts: [new Date(0), id] }), arbitraryVariables.name],
@@ -279,6 +306,67 @@ it.effect("GQ4 scenario: an App mutation is not replayed after a 5xx with JWT cl
   }),
 );
 
+// Move the test clock when the sender sleeps, including the pre-fix login replay.
+const advanceOnSleep = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const clock = yield* Clock.Clock;
+    return yield* program.pipe(Effect.provideService(Clock.Clock, { ...clock, sleep: TestClock.adjust }));
+  });
+
+it.effect("GQ4 scenario: HTTP limits still retry a GraphQL POST within a positive budget", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(START);
+    const run = yield* advanceOnSleep(
+      live(GitHub.call(ReadNode, { id: "fixture" }), {
+        status: 429,
+        headers: { "retry-after": "1" },
+        longestWait: "5 seconds",
+      }),
+    );
+    expect(run.times).toEqual([START, START + 2000]);
+    expect(run.sent.map(({ method }) => method)).toEqual(["POST", "POST"]);
+    expect(run.exit).toEqual(Exit.succeed({ node: { id: 42 } }));
+  }),
+);
+
+for (const status of [401, 422] as const) {
+  it.effect(`GQ4 scenario: GraphQL errors on ${status} take precedence over login resends`, () =>
+    atStart(
+      Effect.gen(function* () {
+        const paths: Array<string> = [];
+        const errors = [{ message: "mock GraphQL error", path: ["addStar"] }];
+        const fetch: typeof globalThis.fetch = async (input, init) => {
+          const path = new URL(new Request(input, init).url).pathname;
+          paths.push(path);
+          if (path.endsWith("/access_tokens")) return new Response(tokenOk(1, 0).body, { status: 201 });
+          if (path === "/app" || paths.length > 2) return new Response('{"data":{"addStar":null}}');
+          return new Response(JSON.stringify({ data: { addStar: null }, message: SKEW_TEXTS.iat, errors }), {
+            status,
+            headers: { date: new Date(START + 60_000).toUTCString() },
+          });
+        };
+        const credentials = { appId: 1, key: Redacted.make(keyAt(0).privatePem) };
+        const login =
+          status === 422
+            ? GitHub.Login.App.make(credentials)
+            : GitHub.Login.Installation.make({ ...credentials, installationId: 1 });
+        const service = GitHubLive.layer({ login, settings: liveSettings({}) }).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        );
+        const exit = yield* advanceOnSleep(
+          GitHub.call(AddStar, { id: "fixture" }).pipe(
+            Effect.provide(service),
+            Effect.provideService(FetchHttpClient.Fetch, fetch),
+            Effect.exit,
+          ),
+        );
+        expect(paths).toEqual([status === 422 ? "/app" : "/app/installations/1/access_tokens", "/graphql"]);
+        expect(reasonHeld(exit)).toMatchObject({ operation: AddStar.name, reason: { _tag: "GraphQLErrors", errors } });
+      }),
+    ),
+  );
+}
+
 it.effect.prop(
   "GQ5: the fake matches name, kind and document in order and shares result decoding",
   { id: word },
@@ -289,6 +377,11 @@ it.effect.prop(
         variables: ReadNode.variables,
         result: ReadNode.result,
       });
+      const differentName = GraphQL.query("OtherName", {
+        document: ReadNode.document,
+        variables: ReadNode.variables,
+        result: ReadNode.result,
+      });
       const differentKind = GraphQL.mutation(ReadNode.name, {
         document: ReadNode.document,
         variables: ReadNode.variables,
@@ -296,6 +389,7 @@ it.effect.prop(
       });
       const errors = [{ message: id, path: ["node", 1] }];
       const answers = GitHubTest.layer([
+        GitHubTest.answer(differentName, () => ({ errors })),
         GitHubTest.answer(differentDocument, () => ({ errors })),
         GitHubTest.answer(differentKind, () => ({ errors })),
         GitHubTest.answer(AddStar, () => ({ data: { addStar: null } })),
@@ -343,9 +437,10 @@ it.effect.prop(
       const malformed = `name secret ${word}`;
       const lost = `transport-secret-${word}`;
       const host = "host-secret.example";
+      const bearer = `bearer-secret-${btoa(String.fromCharCode(...new TextEncoder().encode(word)))}`;
       const operation = GraphQL.mutation("SafeName", {
         document: `${AddStar.document}\n# ${document}`,
-        variables: AddStar.variables,
+        variables: { id: Id },
         result: Schema.Unknown,
       });
       const invalid = GraphQL.query(malformed, { document: Empty.document, result: Schema.Unknown });
@@ -360,7 +455,7 @@ it.effect.prop(
         [GitHub.call(operation, untyped({ id: [variables] })), {}, "Undecodable"],
         [GitHub.call(invalid, {}), {}, "Undecodable", true],
       ] as const) {
-        const run = yield* live(program, { apiUrl: `https://${host}/prefix`, ...reply });
+        const run = yield* live(program, { apiUrl: `https://${host}/prefix`, token: bearer, ...reply });
         expect(run.spans.map(({ name }) => name)).toEqual(["github.call"]);
         const [span] = run.spans;
         expect(reasonHeld(run.exit)?.reason._tag).toBe(reason);
@@ -379,6 +474,7 @@ it.effect.prop(
         if (reason !== "Undecodable") {
           expect(span.attributes.get("http.request.method")).toBe("POST");
           expect(run.sent).toHaveLength(1);
+          expect(run.sent[0]?.headers.get("authorization")).toBe(`Bearer ${bearer}`);
         }
         if (reason === undefined || reason === "GraphQLErrors")
           expect(span.attributes.get("http.response.status_code")).toBe(200);
@@ -389,7 +485,17 @@ it.effect.prop(
             rendered.push(error.message, error.stack ?? "");
           }
         }
-        for (const marker of [document, variables, result, message, malformed, lost, host]) {
+        for (const marker of [
+          document,
+          variables,
+          `encoded-${variables}`,
+          result,
+          message,
+          malformed,
+          lost,
+          host,
+          bearer,
+        ].flatMap(tokenForms)) {
           expect(rendered.join("\n")).not.toContain(marker);
         }
       }
