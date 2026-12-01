@@ -223,7 +223,10 @@ it.effect.prop(
         ],
         emptyStatusSha: [pages(STATUS, legacyGood, statusPage(earlier)), pages(RUNS, runPage())],
         badStatusTime: [pages(STATUS, legacyGood, statusPage(head, statusAt(marker, "success", marker)))],
-        badStatusState: [pages(STATUS, legacyGood, statusPage(head, statusAt(marker, marker)))],
+        badStatusState: [
+          pages(STATUS, legacyGood, statusPage(head, statusAt(`bad ${marker}`, marker))),
+          pages(RUNS, runPage()),
+        ],
         ...Object.fromEntries(
           Object.entries({
             badStart: { started_at: marker },
@@ -492,19 +495,16 @@ it.effect.prop(
             failure,
           );
         }
-        for (const link of ["malformed link", '</ignored?per_page=100>; rel="next"']) {
-          // The loop needs the initial query verbatim, including the run filter.
-          const next =
-            link === "malformed link"
-              ? link
-              : `</ignored?per_page=100${route === RUNS ? "&filter=all" : ""}>; rel="next"`;
-          const fake = GitHubTest.layer(
-            [...other, pages(route, response(good[route], 200, { link: next }))],
-            NEVER_WAIT,
-          );
-          const error = yield* verify(fake, "1", route);
-          expect(failureWord(error)).toBe("HostUnreadable");
-          expect(error._tag === "HostUnreadable" && Redacted.isRedacted(error.cause)).toBe(true);
+        const initialQuery = route === RUNS ? "per_page=100&filter=all" : "per_page=100";
+        const links = {
+          "malformed Link": "malformed link",
+          "looping Link": `<https://api.github.com/ignored?${initialQuery}>; rel="next"`,
+        };
+        for (const [label, link] of Object.entries(links)) {
+          const fake = GitHubTest.layer([...other, pages(route, response(good[route], 200, { link }))], NEVER_WAIT);
+          const error = yield* verify(fake, "1", `${route}: ${label}`);
+          expect(failureWord(error), label).toBe("HostUnreadable");
+          expect(error._tag === "HostUnreadable" && Redacted.isRedacted(error.cause), label).toBe(true);
         }
       }
     }),
