@@ -65,17 +65,20 @@ exact workspace .turbo/test-report.json paths + tracked test paths at HEAD
    This costs a diagnostic step for parameterized tests but keeps the source file and case position without trying
    to detect secrets by pattern. No raw strings, raw logs, environment files or credentials are published.
 3. **Keep scheduling and verdicts, change only result collection (98%).** Stage after the archive step under
-   `!cancelled()` so an ordinary failed test step can still yield evidence. Write one file atomically in a fresh
-   visible directory under runner temp. Publish its exact path via a step output only after success with admissible
-   results. The staging step is best effort (`continue-on-error`); no output means skip the upload, as an empty old
-   upload produced no artifact. Never log raw input, exception details or host paths from the staging code. Keep the
+   `!cancelled()` so an ordinary failed test step can still yield evidence. Give the existing install step an ID
+   and also require its outcome to be `success` for staging. That prevents the new entrypoint and its Effect import
+   from running after a failed checkout or install, without changing the install itself or gating evidence on Turbo's
+   outcome. Write one file atomically in a fresh visible directory under runner temp. Set its exact path via a step
+   output only after success with admissible results. The staging step is best effort (`continue-on-error`); no output
+   means skip the upload, as an empty old upload produced no artifact. Never log raw input, exception details or host
+   paths from the staging code. Keep the
    upload pin, `results-${{ matrix.shard }}`, seven-day retention and `if-no-files-found: ignore`; no
    `include-hidden-files`. Keep the download step and install-free report job. Leave `check.yaml`, tests and checks
    selection, `gate`, triggers, deadlines, matrix and concurrency, fail-fast, archive receipt and upload unchanged.
    Nothing here recovers an unfinished reporter or diagnoses the separate 45-minute timeout.
 
 The artifact layout, allowed fields and case ordinal are a protocol, not settings. No new environment tuning or
-   `fabrika.toml` key. No new glossary word. No unresolved design call for offline work.
+`fabrika.toml` key. No new glossary word. No unresolved design call for offline work.
 
 ## Shape and one example
 
@@ -108,15 +111,17 @@ the file's case span is `6` ms. Stage the relative path, file `failed` and `6`, 
 `passed`, `skipped`, `failed` and `1.5`, `null`, `3`. Discard the third assertion's entire interpolated title and
 error. The upload named `results-test` contains only `vitest-results.json`.
 
-Make the existing `scheduled.mjs` `readReports` seam callable by tests; it stays on the direct CLI path. Read only
-`RESULTS/vitest-results.json` or `RESULTS/results-{test,integration,visual}/vitest-results.json` in the pinned
-layouts. Do not recurse, follow links, or read unrelated JSON, even if it looks like a raw Vitest report. Validate
-results at this no-install boundary with the module's existing Node/JSDoc guard style: require the projection shape,
-canonical relative paths and recognized outcomes, plain positive integer ordinals and nullable nonnegative finite
-durations; never trust extra text. Convert only the fields used by the existing `failures` function to its current
-internal shape, with `name` from the guarded path and `fullName` synthesized as `case 3`. The existing failure lines,
-file-only fallback for import/hook failures, deduplication, cap, missing-evidence behavior and verdict/issue logic
-stay in place. With the example above and a fake main run, the issue lists `kalfa/config/src/Example.test.ts > case 3`.
+Make the existing `scheduled.mjs` `readReports` seam callable by tests; it stays on the direct CLI path and
+returns the validated projection, including durations. Read only `RESULTS/vitest-results.json` or
+`RESULTS/results-{test,integration,visual}/vitest-results.json` in the pinned layouts. An unset or empty `RESULTS`
+means no evidence, not the current directory. Do not recurse, follow links, or read unrelated JSON, even if it
+looks like a raw Vitest report. Validate at this no-install boundary with the module's existing Node/JSDoc guard
+style: require the projection shape, canonical relative paths and recognized outcomes, positive safe integer
+ordinals and nullable nonnegative finite durations; never trust extra text. At the CLI boundary, adapt only the
+fields used by the existing `failures` function to its current internal shape before calling `main`, with `name`
+from the guarded path and `fullName` synthesized as `case 3`. The existing failure lines, file-only fallback for
+import/hook failures, deduplication, cap, missing-evidence behavior and verdict/issue logic stay in place. With
+the example above and a fake main run, the issue lists `kalfa/config/src/Example.test.ts > case 3`.
 
 ## Generators
 
@@ -139,19 +144,22 @@ stay in place. With the example above and a fake main run, the issue lists `kalf
 
 | Law | Kind and evidence | Plant that turns it red |
 | --- | --- | --- |
-| SR1: Only allowlisted producer files are opened. | Test, generated (a). Temp tree and tracked-tree stand-in; assert candidate reads as well as final bytes. | Recurse for `.json`, ignore the tracked root check, read from a nested fixture, omit a hidden intended family, or follow a link (a). |
+| SR1: Only allowlisted producer files are opened. | Test, generated (a). In-memory filesystem and tracked-tree stand-in behind the production stage seam; assert candidate reads as well as final bytes. | Recurse for `.json`, ignore the tracked root check, read from a nested fixture, omit a hidden intended family, or follow a link (a). |
 | SR2: Only a tracked in-package test path becomes public. | Test, generated (b). For each bad name, pair it with another valid file and assert only the latter survives. | Retain a raw name, use a prefix or suffix match, skip the tracked or package check, or normalize traversal before rejecting it (b). |
 | SR3: Project only the four facts; preserve failure positions and represent absent time honestly. | Test, generated (c), with exact JSON equality, unchanged raw fixture bytes, and negative byte checks. Mixed valid input still stages; all unavailable input emits no path. | Spread raw fields, keep `fullName`, reindex after filtering, treat missing time as zero, accept a bad status, or abandon valid neighbors after a parse error (c). |
-| SR4: The actual report reader consumes staged evidence, not decoys. | Test using (c, d). Run the real staging path on disk, place just its staged bytes as the pin would, then call the exported production reader and existing `main` with a synthetic `send`. Assert exact red failure names, file-only fallback, and verdict/exit behavior on a green or red job with no evidence. Nothing contacts GitHub. | Assume every download is nested; glob any JSON; follow a download link; bypass the validated reader; lose a case failure or a file-only failure (c, d). |
-| SR5: Only scheduled results wiring changes. | Static workflow check with `yaml` in the existing CI test package. One real YAML input, not generated. Check placement, `!cancelled()`, exact upload source, pin, name, retention and download pattern. Review the pinned diff for unchanged gates, checks, time caps, permissions, concurrency, fail-fast and receipt/archive steps. | Restore a hidden/broad glob, opt into hidden files, use a `success()` guard, route raw receipt JSON to results, or alter an invariant in the pinned diff. |
+| SR4: The actual report reader consumes staged evidence, not decoys. | Test using (c, d). Place the bytes from the production stage seam as the pin would in the stand-in; call the production reader and CLI adapter, with a synthetic `send` for `main`. Assert exact projection including durations, red failure names, file-only fallback, and verdict/exit behavior for green or red jobs with no evidence. Rehearse separately on disk. | Assume every download is nested; glob any JSON; follow a download link; drop a duration; bypass the validated reader; lose a case failure or a file-only failure (c, d). |
+| SR5: Only scheduled results wiring changes. | Static workflow check with `yaml` in the existing CI test package. One real YAML input, not generated. Check placement, `!cancelled()`, install-outcome guard, exact upload source, pin, name, retention and download pattern. Review the pinned diff for unchanged gates, checks, time caps, permissions, concurrency, fail-fast and receipt/archive steps. | Restore a hidden/broad glob, opt into hidden files, require Turbo success, run staging after failed install, route raw receipt JSON to results, or alter an invariant in the pinned diff. |
 
-Use ordinary `.test.ts` laws for the tempfile and fake API boundaries; `.github/ci/package.json` excludes
-`*.integration.test.*` from its plain script. These tests do not need a real Actions runner, signal, or Electron.
-In the build step, run the ordinary tests by path with Node `26.13.0`, then replay the two download layouts offline
-in a disposable tree through the same stage and reader seam. If reusing the pinned uploader search, run only its
-file matcher on the staged literal and decoys with a clean environment, never the uploader entrypoint. The ticket's
-pinned search and download source are enough to model path placement; neither proves a remote upload. Use local
-format/lint/typecheck as applicable. Do not run a new full test workflow for validation.
+Use ordinary `.test.ts` laws with a filesystem stand-in on the real stage and reader entry seams, not a second
+implementation. The fake API is the existing `send` seam. Run the ordinary tests by path with Node `26.13.0`.
+Put the separate disk-writing rehearsal in `stage-vitest-results.integration.test.ts`, per the laws skill, and
+run it offline by path against a disposable tree and both download layouts. Use real files and links, the actual
+stage and reader I/O, and no real API. The package's plain script excludes integration tests; do not change the
+script or scheduled selection to add the rehearsal. No host integration beyond ordinary temp-file I/O is needed.
+If reusing the pinned uploader search, run only its file matcher on the staged literal and decoys with a clean
+environment, never the uploader entrypoint. The ticket's search and pinned download source are enough to model
+path placement; neither proves a remote upload. Use local format/lint/typecheck as applicable. Do not run a new
+full test workflow for validation.
 
 ## Files and size
 
@@ -160,7 +168,8 @@ format/lint/typecheck as applicable. Do not run a new full test workflow for val
 | `.github/ci/stage-vitest-results.ts` | Checkout allowlist, projection and visible staging | 100–145 |
 | `.github/ci/scheduled.mjs` | Exact download reader and adapter to existing failure logic | 35–55 |
 | `.github/workflows/scheduled.yaml` | Add the stage and narrow `results` upload | 8–12 |
-| `.github/ci/stage-vitest-results.test.ts`, `.github/ci/scheduled.test.ts` | Laws, synthetic on-disk fixtures and fake API | 0 (about 110–160 test lines) |
+| `.github/ci/stage-vitest-results.test.ts`, `.github/ci/scheduled.test.ts` | Stand-in laws and fake API | 0 (about 110–160 test lines) |
+| `.github/ci/stage-vitest-results.integration.test.ts` | Separate offline on-disk rehearsal, run by path | 0 (about 40–70 test lines) |
 
 1. Plan, at most 20 minutes (0.33 agent hour). Read local base and public evidence, write and check this note only.
 2. One offline build slice, about 45 minutes (0.75 agent hour, 90%): stage, reader and workflow wiring with red/green
