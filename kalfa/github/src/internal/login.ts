@@ -10,14 +10,17 @@ import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
 import { errorBody } from "./wire.ts";
 
+type Request = GitHub.Request | GitHub.GraphQLRequest;
+
 /** What a login-aware service hands the wire: a request sent with a token, or with nobody. */
-export type Sent = Omit<GitHub.Request, "auth"> & {
+export type Sent<R extends Request = GitHub.Request> = Omit<R, "auth"> & {
   readonly auth: Extract<GitHub.Auth, { readonly _tag: "Token" | "None" }>;
 };
 
 /** The service under the login: it sends what it is handed, and knows no login. */
 export interface Wire {
-  readonly send: (request: Sent) => Effect.Effect<GitHub.Reply, GitHub.GitHubError | GitHub.RateLimited>;
+  readonly send: (request: Sent) => Reply;
+  readonly sendGraphQL?: (request: Sent<GitHub.GraphQLRequest>) => Reply;
   readonly poll: Duration.Duration;
 }
 
@@ -133,17 +136,37 @@ const replicating = Schedule.forever.pipe(
   Schedule.modifyDelay(({ attempt }) => Effect.succeed(Duration.seconds(attempt))),
 );
 
-/** A plain token: each `login` route goes with it, and an `auth: "app"` route is a mistake in the code. */
-const withToken = (login: Login.Token, wire: Wire): GitHub.GitHub["Service"] => ({
+type Reply = Effect.Effect<GitHub.Reply, GitHub.GitHubError | GitHub.RateLimited>;
+type Send = (auth: Sent["auth"]) => Reply;
+type LoginSend = (operation: string, send: Send) => Reply;
+
+const sending =
+  <R extends Request>(send: (request: Sent<R>) => Reply, asLogin: LoginSend, asApp: LoginSend) =>
+  (request: R): Reply => {
+    const operation = "route" in request ? request.route : request.name;
+    const authorized: Send = (auth) => send({ ...request, auth });
+
+    return GitHub.Auth.$match(request.auth, {
+      Login: () => asLogin(operation, authorized),
+      App: () => asApp(operation, authorized),
+      Token: authorized,
+      None: authorized,
+    });
+  };
+
+const serviceFor = (wire: Wire, asLogin: LoginSend, asApp: LoginSend): GitHub.GitHub["Service"] => ({
   poll: wire.poll,
-  send: (request) =>
-    GitHub.Auth.$match(request.auth, {
-      Login: () => wire.send({ ...request, auth: GitHub.Auth.Token({ token: login.token }) }),
-      App: () => Effect.die(`${request.route} is declared auth: "app", and a plain token cannot sign as the App`),
-      Token: (auth) => wire.send({ ...request, auth }),
-      None: (auth) => wire.send({ ...request, auth }),
-    }),
+  send: sending(wire.send, asLogin, asApp),
+  ...(wire.sendGraphQL === undefined ? {} : { sendGraphQL: sending(wire.sendGraphQL, asLogin, asApp) }),
 });
+
+/** A plain token: each `login` request goes with it, and an `auth: "app"` route is a mistake in the code. */
+const withToken = (login: Login.Token, wire: Wire): GitHub.GitHub["Service"] =>
+  serviceFor(
+    wire,
+    (_, send) => send(GitHub.Auth.Token({ token: login.token })),
+    (operation) => Effect.die(`${operation} is declared auth: "app", and a plain token cannot sign as the App`),
+  );
 
 /** The App, or one installation of it: auth-app is made once here, and the login is checked before the service is given. */
 const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installation, wire: Wire) {
@@ -219,9 +242,9 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
     ).pipe(Effect.map((given) => ({ auth: bearer(given.token), createdAt: given.createdAt })));
 
   /** A request sent with the App's JWT, and once more signed on GitHub's clock when GitHub refuses it for its time. */
-  const asApp = (request: GitHub.Request) =>
+  const asApp: LoginSend = (operation, send) =>
     Effect.gen(function* () {
-      const reply = yield* jwt(request.route).pipe(Effect.flatMap((auth) => wire.send({ ...request, auth })));
+      const reply = yield* jwt(operation).pipe(Effect.flatMap(send));
       const skew = skewOf(reply, yield* DateTime.now);
 
       // Whatever comes back to the resend is the answer, and the difference is not kept, as in auth-app's hook.
@@ -231,15 +254,13 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
 
       yield* Effect.annotateCurrentSpan({ "kalfa.github.skew": skew.value });
 
-      return yield* skewedJwt(skew.value, request.route).pipe(
-        Effect.flatMap((auth) => wire.send({ ...request, auth })),
-      );
+      return yield* skewedJwt(skew.value, operation).pipe(Effect.flatMap(send));
     });
 
   /** A request sent with the installation token, and sent again on a 401 to a try that starts within 5 seconds of its making. */
-  const asInstallation = (installation: Login.Installation, request: GitHub.Request) =>
+  const asInstallation = (installation: Login.Installation, operation: string, send: Send) =>
     Effect.gen(function* () {
-      const given = yield* installationToken(installation, request.route);
+      const given = yield* installationToken(installation, operation);
       const madeAt = DateTime.make(given.createdAt);
       // How many times the request was sent: this one fiber owns it.
       let tries = 0;
@@ -248,7 +269,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
       const once = Effect.suspend(() => {
         tries += 1;
 
-        return Effect.zip(DateTime.now, wire.send({ ...request, auth: given.auth }));
+        return Effect.zip(DateTime.now, send(given.auth));
       });
 
       const [, reply] = yield* Effect.repeat(once, {
@@ -267,16 +288,11 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
       return reply;
     });
 
-  const service: GitHub.GitHub["Service"] = {
-    poll: wire.poll,
-    send: (request) =>
-      GitHub.Auth.$match(request.auth, {
-        Login: () => (login._tag === "App" ? asApp(request) : asInstallation(login, request)),
-        App: () => asApp(request),
-        Token: (auth) => wire.send({ ...request, auth }),
-        None: (auth) => wire.send({ ...request, auth }),
-      }),
-  };
+  const service = serviceFor(
+    wire,
+    (operation, send) => (login._tag === "App" ? asApp(operation, send) : asInstallation(login, operation, send)),
+    asApp,
+  );
 
   // The check, before the service is given: GET /app for the App, the token route for an installation.
   if (login._tag === "App") {
