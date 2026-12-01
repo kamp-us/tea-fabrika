@@ -412,6 +412,29 @@ it.effect.prop(
 );
 
 it.effect.prop(
+  "P6: a missing or merged change request is recorded as a safe refusal without a close or note",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const { reply, reason } of [
+        { reply: json({ message: MESSAGE }, 404), reason: "no_such_change_request" },
+        { reply: json(pull({ ...draw.pull, state: "Merged" })), reason: "change_request_ended" },
+      ]) {
+        const run = yield* World.send(
+          world(draw, [{ route: GET_PULL_ROUTE, reply: () => reply }]),
+          signed(draw, draw.close),
+        );
+        expect(run.status).toBe(502);
+        expectWrite(run, draw, { _tag: "Failed", why: { reason } }, CLOSE);
+        expect(hostRoutes(run)).toEqual([GET_PULL_ROUTE, REVOKE_ROUTE]);
+        noPrivateText(run, draw);
+      }
+    }),
+  runs,
+);
+
+it.effect.prop(
   "P6: keeping a write retries only the same ledger entry and cannot acknowledge an unkept result",
   drawn,
   (data) =>
