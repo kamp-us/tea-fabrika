@@ -20,6 +20,7 @@ import * as CodeHost from "../CodeHost.ts";
 import * as Comment from "../Comment.ts";
 import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import { HostAccount } from "../HostAccount.ts";
+import { HostSettings } from "../HostSettings.ts";
 import type { Action } from "../internal/action.ts";
 import { writerOf } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
@@ -28,7 +29,17 @@ import type * as Settings from "../Settings.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
 import { exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
-import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
+import {
+  GetHostSettings,
+  GetIssue,
+  GetPull,
+  ListPulls,
+  PostComment,
+  type Pull,
+  PullNumber,
+  RepoInstallation,
+  User,
+} from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
 import * as ReviewChecks from "./ReviewChecks.ts";
@@ -181,6 +192,21 @@ const comment = (
   );
 
 const reads = (ask: Ask): Read.Reads => ({
+  hostSettings: (repository) =>
+    ask(GitHub.call(GetHostSettings, { params: split(repository) })).pipe(
+      Effect.map(
+        (current) =>
+          new HostSettings({
+            mergeCommit: current.allow_merge_commit,
+            squash: current.allow_squash_merge,
+            rebase: current.allow_rebase_merge,
+            defaultBranch: current.default_branch,
+            deleteSourceBranch: current.delete_branch_on_merge,
+            autoMerge: current.allow_auto_merge,
+          }),
+      ),
+      Effect.mapError(readError),
+    ),
   reviews: (id, most) => ask(ReviewChecks.reviews(id, most)),
   checks: (repository, commit, most) => ask(ReviewChecks.checks(repository, commit, most)),
   changeRequest: (id) =>
@@ -227,6 +253,7 @@ const guarded =
 
 /** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
 const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
+  hostSettings: (repository) => Effect.andThen(guard(repository, ["read"]), inner.hostSettings(repository)),
   changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
   changeRequests: (repository, filter, most) =>
     Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),

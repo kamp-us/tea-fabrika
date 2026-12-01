@@ -11,6 +11,19 @@ const Account = Schema.Struct({ id: Schema.Int, login: Schema.String });
 
 const Repository = Schema.Struct({ id: Schema.Int, full_name: Schema.String });
 
+/** The six repository settings Code hosting can read. */
+export const GetHostSettings = GitHub.route("GET /repos/{owner}/{repo}", {
+  successStatus: 200,
+  success: Schema.Struct({
+    allow_merge_commit: Schema.Boolean,
+    allow_squash_merge: Schema.Boolean,
+    allow_rebase_merge: Schema.Boolean,
+    default_branch: Ref.BranchName,
+    delete_branch_on_merge: Schema.Boolean,
+    allow_auto_merge: Schema.Boolean,
+  }),
+});
+
 /**
  * A pull request, only the fields Code hosting reads: the same for the one read and the list.
  *

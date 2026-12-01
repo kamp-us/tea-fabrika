@@ -145,8 +145,6 @@ export interface HeldComment {
   readonly text: Comment.Text;
 }
 
-type MemoryReadName = Read.Name | "hostSettings";
-
 /**
  * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
@@ -158,7 +156,7 @@ export interface Host {
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
   readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
-  readonly failing: ReadonlyMap<MemoryReadName, ReadError>;
+  readonly failing: ReadonlyMap<Read.Name, ReadError>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
@@ -275,7 +273,7 @@ export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost
  *
  * @category constructors
  */
-export const fail = (host: Host, name: MemoryReadName, error: ReadError): Host => ({
+export const fail = (host: Host, name: Read.Name, error: ReadError): Host => ({
   ...host,
   failing: new Map(host.failing).set(name, error),
 });
@@ -285,7 +283,7 @@ export const fail = (host: Host, name: MemoryReadName, error: ReadError): Host =
  *
  * @category constructors
  */
-export const answer = (host: Host, name: MemoryReadName): Host => {
+export const answer = (host: Host, name: Read.Name): Host => {
   const failing = new Map(host.failing);
   failing.delete(name);
 
@@ -698,14 +696,17 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
  */
 export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
 
+const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
+const readSettings = (repository: RepositoryPath) => (host: Host) => {
+  const failure = host.failing.get("hostSettings");
+  if (failure !== undefined) return Effect.fail(failure);
+  return requireHeld(HashMap.get(host.hostSettings, repository));
+};
+
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
 export const hostSettings = Effect.fnUntraced(function* (repo: RepositoryPath) {
   const answer = yield* Deferred.make<HostSettings, ReadError>();
-  const read = Effect.flatMap(get, (host) => {
-    const failure = host.failing.get("hostSettings");
-    if (failure !== undefined) return Effect.fail(failure);
-    return Effect.fromOption(HashMap.get(host.hostSettings, repo), () => new HostRefused({ reason: "missing" }));
-  });
+  const read = Effect.flatMap(get, readSettings(repo));
   yield* Effect.withSpan(Effect.asVoid(Deferred.into(read, answer)), "codehost.hostSettings", {
     attributes: { "kalfa.codehost.repository": repo },
   });
@@ -775,9 +776,8 @@ export const layer = (
           }),
         );
 
-      const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
-
       const reads: Read.Reads = {
+        hostSettings: (repository) => Effect.flatMap(Ref.get(cell), readSettings(repository)),
         changeRequest: (id) => answering("changeRequest", (now) => HashMap.get(now.changeRequests, id)),
         changeRequests: (repository, filter) =>
           answering("changeRequests", (now) =>

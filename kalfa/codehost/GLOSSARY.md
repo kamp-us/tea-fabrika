@@ -254,7 +254,7 @@ _Avoid_: unknown rule, extra, other
 **Host setting**:
 A value the host keeps for one repository, separate from Configuration and ref rules. `HostSettings` is the closed view of
 six settings: three merge offers (merge commit, squash and rebase), the default branch, source branch deletion after merge,
-and host auto-merge.
+and host auto-merge. The read gives all six valid values or fails. It never guesses a missing value.
 _Avoid_: repo settings, config, option
 
 **Host settings patch**:
