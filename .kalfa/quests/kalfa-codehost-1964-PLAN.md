@@ -3,21 +3,36 @@ Plancheck-Version: 3
 # Plan for ticket 1964. Post a check
 
 ```ts
-// Sketch. The reading half comes from #1955.
+// Sketch. Check.postCheck is new; the reading half is pinned to #1955.
+const pending = {
+  name: Check.CheckName.make("ci/build"),
+  state: "Pending" as const,
+};
 const posted = yield* Check.postCheck(repository, commit, pending);
 const held = yield* CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(repository, commit)));
-// posted is a Check. held contains that check, once, with state Pending.
+// posted is Check.Check. held.checks contains that check once.
 ```
 
 One pull request in `kalfa/codehost`: the protected write contract, the memory writer, and the shared laws.
-**Plan ready; build waits for [#1955](https://github.com/kamp-us/tea-fabrika/issues/1955) to land.** It is an open
-native blocker and owns the check values, read, and memory control/storage. None is on `origin/main` at
-`cd24ad76e`. Do not build them here, even as a temporary reader. Before writing laws or product code, verify
-#1955's implementation has landed on `origin/main` and #1964 has no open native blockers. Read the landed check
-values, reader and memory seam, then reconcile the sketch below. Then land #1964 before the writer portion of
-[#1972](https://github.com/kamp-us/tea-fabrika/issues/1972). Its round trip also needs the GitHub reader from
-[#1970](https://github.com/kamp-us/tea-fabrika/issues/1970). [PR #3066](https://github.com/kamp-us/tea-fabrika/pull/3066)
-is a consumer, not a file or a branch to change. No app, CI, grant, review, watch, snapshot, git or live-host work.
+**Build stacked; land in dependency order.** After the lead reads this plan, laws and build may start on
+`umut/1964-post-check` for [PR #3070](https://github.com/kamp-us/tea-fabrika/pull/3070), using the
+[#1955 contract at `25aae30f`](https://github.com/kamp-us/tea-fabrika/commit/25aae30f252d208f26b1e66f76660019a2a49344)
+from [PR #3073](https://github.com/kamp-us/tea-fabrika/pull/3073). The pin is already in the branch via local-only
+merge `a890d7bfd`, not on `origin/main` or the published #3070 head. #1955's current fix round is test-only.
+#1955 still owns the check values, reader, memory control and storage. Do not copy any of them into #1964.
+
+**Merge gates are unchanged.** Keep #1955 as a native blocker. Before #3070 can land, verify that #3073 has
+merged, that #1955's final implementation and test fixes are on `origin/main` (check the landed content, not
+only ancestry of the pin, since a squash can change the SHA), and that #1964 has no open native blockers.
+Update the stack against that main, verify the diff contains only #1964 work, preserve the upstream tests in
+any overlapping files, and rerun checks. Land through the normal independent review, green required CI on
+the updated candidate, and merge queue. Neither the local merge nor green stacked CI clears the merge gates.
+
+#1964 must land before the writer portion of [#1972](https://github.com/kamp-us/tea-fabrika/issues/1972) can land.
+That is not a gate on starting downstream writer work. Its round trip also needs the GitHub reader from
+[#1970](https://github.com/kamp-us/tea-fabrika/issues/1970).
+[PR #3066](https://github.com/kamp-us/tea-fabrika/pull/3066) is a consumer, not a file or a branch to change.
+No app, CI, grant, review, watch, snapshot, git or live-host work.
 [Ticket #1964](https://github.com/kamp-us/tea-fabrika/issues/1964) ·
 [Native blockers](https://api.github.com/repos/kamp-us/tea-fabrika/issues/1964/dependencies/blocked_by) ·
 [Adapter handoff request](https://github.com/kamp-us/tea-fabrika/issues/1964#issuecomment-7302729335)
@@ -54,17 +69,25 @@ is a consumer, not a file or a branch to change. No app, CI, grant, review, watc
 
 ## Contract and handoff
 
+- [Check.ts](../../kalfa/codehost/src/Check.ts) is already exported as the root `Check` namespace. `CheckName`
+  brands exact `Schema.String` text, `CheckState` is `Schema.Literals(["Pending", "Passed", "Failed", "None"])`,
+  and `new Check.Check({ name, state })` makes the result. Neither the repository nor the commit is a result field.
+- [Read.ts](../../kalfa/codehost/src/Read.ts) gives `Read.Read.checks(repository, commit): Read<Check.CheckSet>`.
+  It counts candidates against `Settings.Values.most` before `CheckSet.from` keeps the last row per exact name
+  and sorts by exact name. The result's `.checks` holds those rows; `.tally(names)` keeps input order and repeats
+  within each of `passed`, `failed`, `pending`, `none` and `missing`. On memory, a held commit with no entries has
+  an empty set; an unheld commit read fails `HostRefused({ reason: "missing" })`, not `NoSuchCommit`.
+
 ```ts
-// Sketch, not a second definition of #1955. CheckName, CheckState, Check and CheckSet are its values.
-// The protocol sketch uses a branded exact name and Schema.Literals(["Pending", "Passed", "Failed", "None"]).
-// Read.Read.checks(repository, commit) returns Read<CheckSet>; its limit and tally belong to #1955.
-const CheckPost = Schema.Struct({
+// Sketch of the additions in the existing Check.ts; the value schemas above are #1955's.
+export const CheckPost = Schema.Struct({
   name: CheckName,
   state: CheckState,
 });
-type CheckPost = typeof CheckPost.Type;
+export type CheckPost = typeof CheckPost.Type;
 
-type PostCheckError = Errors.WriteError | Repository.NoSuchCommit;
+// In Errors.ts.
+export type PostCheckError = Errors.WriteError | Repository.NoSuchCommit;
 
 // New kind in internal/write.ts. writerOf("postCheck", adapter) takes this ask in one argument.
 interface PostCheckKind {
@@ -84,21 +107,21 @@ declare const postCheck: (
 ) => Effect.Effect<Check, PostCheckError, CodeHost.PostCheckWriter>;
 ```
 
-- Extend the landed check module for the public `Check.postCheck` call and `CheckPost` schema/type. If #1955
-  separates check values and operations differently, follow its module boundary; confirm the exact import path
-  before giving the interface to #1972. Use the landed name and state schemas, not separate parsers or a second
-  state union. A state is a plain field, not a tagged object. Preserve the exact name and do not add provider
-  limits, normalization, clocks, an author, descriptions or deletion semantics. `None` is a check held on the
-  commit, not a removal and not an absent name.
+- Extend `src/Check.ts` for `Check.postCheck` and `Check.CheckPost`; no root entry-point change. Use the existing
+  name and state schemas, not separate parsers or a second state union. A state is a plain field, not a tagged
+  object. Preserve the exact name and do not add provider limits, normalization, clocks, an author, descriptions
+  or deletion semantics. `None` is a check held on the commit, not a removal and not an absent name.
 - Add `Write.Write.postCheck(repository, commit, post)` and `CodeHost.PostCheckWriter` over
   `Write.Writer<"postCheck">`. Follow `OpenWriter` and `CloseWriter`: copy and validate repository, commit and
   post at construction; freeze the write and metadata; keep the owned ask private and dispatch by the existing
-  class brand. A malformed ask throws before the writer can call the adapter. The public helper yields only
-  that writer and does not read first, retry, or make a second span. Do not add the operation to the reading
-  service or a catch-all writer. Export `Errors.PostCheckError` as the existing write union plus the exact
-  `@kalfa/git/Repository.NoSuchCommit`, constructed as `new NoSuchCommit({ id: commit })`. No new error class
-  or widened read union. A definitive missing commit is not an ambiguous write or a generic refusal. The adapter
-  owns any provider-specific evidence needed to tell a missing commit from a hidden repository or a refusal.
+  class brand. Read `CheckPost` from the write constructor, not during `internal/write.ts` module initialization:
+  `Check.ts` will itself import `Write` for the helper. A malformed ask throws before the writer can call the
+  adapter. The public helper yields only that writer and does not read first, retry, or make a second span.
+  Do not add the operation to the reading service or a catch-all writer. Export `Errors.PostCheckError` as the
+  existing write union plus `NoSuchCommit` from `@kalfa/git/Repository`, constructed as
+  `new NoSuchCommit({ id: commit })`. No new error class or widened read union. A definitive missing commit is
+  not an ambiguous write or a generic refusal. The adapter owns the evidence needed to tell a missing commit
+  from a hidden repository or a refusal.
 - Write one named `codehost.postCheck` span per run using `writerOf`. Record `vcs.ref.head.revision` for the
   requested commit, as in decision [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md),
   and `kalfa.codehost.repository` as on existing writers. On success record the returned state as
@@ -107,24 +130,25 @@ declare const postCheck: (
   or events. Readback uses the existing `codehost.get` path from #1955, not a new tracing policy.
   [VCS names](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) ·
   [Decision 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md)
-- At the build gate, check the actual result module and fields, name/state schemas and constructors, `Read.checks`
-  signature, test seed and check collection representation, and whether the pure memory setter already verifies
-  commit membership. Reuse that setter or its internal pure state operation. Check #1955's new tests, tally IDs and
-  exact export lists before extending any of them. If the landed interface disagrees with a settled semantic rule
-  (rather than a spelling in this sketch), send it to the lead; do not fill the gap in the adapter or fork the read.
-  After implementation, give #1972 the exact `CheckPost`, `Check`, missing-commit constructor, writer tag and
-  `CodeHostTest.postChecks` subject below. No branch or protocol edits to #3066 here.
+- After implementation, give #1972 these names from `@kalfa/codehost`: `Check.CheckPost` (schema and input
+  type), `Check.Check` (the held result), `Check.postCheck`, `CodeHost.PostCheckWriter`, and `Errors.PostCheckError`.
+  The definite error is `new NoSuchCommit({ id: commit })` from `@kalfa/git/Repository`. From
+  `@kalfa/codehost/test` give it `postChecks`, `PostCheckSubject<R>`, and `POST_CHECK_LAWS` as specified below.
+  The GitHub fake supplies the same subject, including raw rows, and needs #1970 for `Read.Read.checks` readback.
+  This is the planned handoff, not a claim these exports already exist. No branch or protocol edits to #3066 here.
 
 ## Memory rule
 
-Inside the current memory cell's `Ref.modify`, use the normal `step("postCheck", ...)`. With no injected trouble,
-find the `CommitId` in the exact `RepositoryPath`'s commit store, not a branch or another repository. A seeded
-commit with no branch pointing at it is sufficient. A missing commit returns `NoSuchCommit` and leaves the cell
-unchanged. Otherwise set the check for that repository, commit and exact name using #1955's one check collection.
-Return the `Check` actually held there. An equal post is a logical no-op; a changed state replaces the previous
-one. Do not append history, change other names or commits, or maintain a second index just for reads. Overlapping
-calls on one host take effect in its write order; callers do not supply a timestamp or revision. This does not
-promise a distributed lock across GitHub writers.
+Inside the existing `MemoryHost.layer` cell's `Ref.modify`, use `step("postCheck", rule, denied)` and expose the
+writer tag from that same layer. In the rule, construct `new Check.Check(post)` and call the pure
+`MemoryHost.setCheck(now, repository, commit, check)`. It already checks the exact repository's commit store,
+not the branches or another repository, then replaces one exact name in
+`Store.checks: HashMap<CommitId, ReadonlyMap<CheckName, Check>>`. Its only failure is `BadHost({ reason: "not held" })`;
+translate that to `NoSuchCommit({ id: commit })` at the writer boundary. Leave the setter and its test-control
+error unchanged. On success return `[next, check]` to `step`, where `check` is the row just stored, not a later
+reread. An equal post is a logical no-op (no second row, not a promise of object identity). Do not append history,
+change other keys, or maintain a second index. Overlapping calls on one host take effect in its write order;
+callers supply no timestamp or revision. This does not promise a distributed lock across GitHub writers.
 
 Reuse the memory test controls for `HostUnavailable`, `HostRefused`, and `Unclear({ applies })`, as for open and
 close. A definite trouble leaves the old state. The legacy injected `HostUnreadable` maps to `HostRefused` with
@@ -151,13 +175,16 @@ repository, commit and exact name, not a call to the product setter or tally as 
 
 - (a) A held commit with no branch, initially no checks. Post all four valid states and run all sixteen ordered
   transitions in fresh keys or worlds, including repeats and Passed/Failed/None back to Pending. Read after each
-  write. Include an unwritten name next to a None check.
+  write with `most` large enough and ask `.tally` for a None check and an unwritten name. In a separate case with
+  `most = 1`, post a second distinct name successfully and verify the public read fails `TooMany` while both raw
+  rows are held. This tests that the writer does not enforce the read limit, not #1955's candidate-fold law again.
 - (b) Distinct valid commits in one repository, the same commit held in a second repository, and multiple names
   on the first commit: a case variant and a prefix neighbor of the drawn name. Seed these via the public writer.
-  Update only the exact triple. Keep order of unrelated rows out of the assertion unless #1955 promises it.
+  Update only the exact triple. Compare raw rows as an unordered collection; the public reader's exact-name
+  ordering is #1955's contract, not a promise about the backing store.
 - (c) A valid id held only in the second repository and one held nowhere, both asked in a repository with valid
   commits and a populated check collection. Make the first observable in the second repository before the
-  refused write. Run without trouble and under `Unclear`.
+  refused write. Run without trouble and under both `Unclear` outcomes.
 - (d) A known key with a different old state. Independently inject unavailable, refused, unclear applied and
   unclear not applied. Keep another key beside it. On memory also inject the legacy unreadable trouble with a
   redacted marker. Read before, after, and after clearing trouble and succeeding. Include initial creation under
@@ -172,12 +199,15 @@ repository, commit and exact name, not a call to the product setter or tally as 
 
 ## Laws
 
-The `/test` subject is a fresh `Layer` with `CodeHost.CodeHost | CodeHost.PostCheckWriter | R`, built from a seed of
-valid repository/commit pairs and `Settings.Values`. Reuse the compatible portion of the commit fixture if it
-already carries these pairs; no git command. The subject can inject/reset post trouble and inspect raw rows for an
-asked repository/commit, without the public reader's newest-by-name fold. That last test seam matters: the folded
-read alone cannot catch physical duplicate rows. The future GitHub fake supplies the same subject, not a second
-law suite or a live host. Sketch:
+The `/test` subject is a fresh layer with `CodeHost.CodeHost | CodeHost.PostCheckWriter | R`. Its seed is the
+commit-pair shape of `ReviewCheckSeed["commits"]`, without change requests or reviews. On memory use `hold` with
+empty parents and files, as in [MemoryReviewCheck.test.ts](../../kalfa/codehost/src/MemoryReviewCheck.test.ts), and
+use the `MemoryHost` service for `R`. No Git command or branch seed. Inspect raw rows via `MemoryHost.get`, then
+`Host.repositories` → `Store.checks` for the asked repository and commit; return the map values as rows without
+folding. The public reader alone cannot catch physical duplicate rows. Inject or clear only `"postCheck"` trouble
+through `MemoryHost.update` with `trouble` or `clear`, using `MemoryHost.Unclear` for the ambiguous cases. Do not
+call the `setCheck` control to arrange rows under test: post through the writer. No new memory test control.
+Sketch:
 
 ```ts
 interface PostCheckSubject<R> {
@@ -193,17 +223,19 @@ interface PostCheckSubject<R> {
 }
 
 declare const postChecks: <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions) => void;
-// CheckCommitSeed: { readonly repository: RepositoryPath; readonly commit: CommitId }.
+// CheckCommitSeed = ReviewCheckSeed["commits"][number].
 // PostCheckTrouble: HostUnavailable | HostRefused | { readonly _tag: "Unclear"; readonly applies: boolean }.
 ```
 
 The legacy `HostUnreadable` trouble is memory-only. Assert `lawsRun("memory post checks")` equals
 `POST_CHECK_LAWS` (PC1–PC5 and PC7, the shared laws) after the suite. Keep PC6, PC8 and the legacy memory case
-outside that tally, and use a separate suite name so the existing memory tally stays intact.
+outside that tally. Leave `reviewChecks`, `REVIEW_CHECK_LAWS` (RC1–RC6) and the `"memory review and check reads"`
+run intact. Add only the import, exports and thin tally wrapper in `CodeHostTest.ts` (988 lines at the pin,
+1,000-line limit); keep the new shared law bodies and fixtures in their own files.
 
 | Law | Kind and input | Wrong rule to plant |
 | --- | --- | --- |
-| PC1. Post returns the held check; `Read.checks` sees it immediately. All transitions replace; repeats leave one raw row; None still reads as a check distinct from missing. | Shared test, (a). | Append a new row on repeat, keep the first state, refuse Pending after a terminal state, or delete on None. |
+| PC1. Post returns the held check; `Read.checks` sees it immediately within the read limit. All transitions replace; repeats leave one raw row; None still reads as a check distinct from missing. The read limit does not cap writes. | Shared test, (a). | Append a new row on repeat, keep the first state, refuse Pending after a terminal state, delete on None, or refuse a post that crosses the read limit. |
 | PC2. Only the exact repository, commit and name change. | Shared test, (b). | Key by commit and name across repositories, or ignore commit, lowercase the name, match a prefix, or replace all of the commit's checks. |
 | PC3. Both missing cases fail `NoSuchCommit` with the asked id and leave the held rows unchanged. | Shared test, (c). | Search every repository, accept any syntactically valid id, upsert before checking, or mask the domain failure as unclear. |
 | PC4. Definite errors keep old state; unclear errors report `WriteMayHaveApplied` and read back old or new as injected. Clear restores successful posting. | Shared test, (d); separate memory case for legacy unreadable. | Save state before a definite refusal, always commit or always discard on unclear, misclassify unclear, or let legacy unreadable escape the writer union. |
@@ -215,35 +247,37 @@ outside that tally, and use a separate suite name so the existing memory tally s
 Keep the current import/layer lint boundaries. They are shape checks, not a new property suite. No new lint
 rule or integration test: state and spans are observable on a stand-in, with no process, signal, network, token
 or host runner. Per [0096](../decisions/0096-one-agent-writes-the-laws-and-the-build.md), the laws-and-build agent
-records each plant red once, removes it, and runs the new tests and package regression tests green. After the gate,
+records each plant red once, removes it, and runs the new tests and package regression tests green. On the stack,
 use narrow Vitest files, `nice -n 15 pnpm exec turbo run test typecheck --filter=@kalfa/codehost`, format/lint and
-applicable affected/repo checks from `AGENTS.md`. Nothing was built or tested in the plan step.
+applicable affected/repo checks from `AGENTS.md`. Check the final test diff against main before land; no weakened
+#1955 law. Nothing was built or tested in the plan step.
 
 ## Files
 
-Paths below are relative to `kalfa/codehost`, except this quest. Adjust the check module path after #1955, not its ownership.
+Paths below are relative to `kalfa/codehost`, except this quest. The reader, check storage representation,
+existing review/check law bodies and GitHub adapter stay unchanged.
 
 | File | Change | Product lines expected |
 | --- | --- | ---: |
-| `src/Check.ts` (landed #1955 module), `src/index.ts` only if a new public namespace is necessary | Post schema and forwarding helper; reuse landed values. | 15–35 |
+| `src/Check.ts` | Post schema and forwarding helper, under the existing root namespace. | 15–35 |
 | `src/CodeHost.ts`, `src/Errors.ts`, `src/internal/write.ts`, `src/Write.ts` | Tag, narrow error alias, protected kind/constructor and metadata. | 45–80 |
-| `src/MemoryHost.ts` and its landed check-state module if split by #1955 | Add the pure rule and bind the writer to the same cell as reads. | 25–50 |
+| `src/MemoryHost.ts` | Wrap the existing pure `setCheck` rule and bind the writer to the same cell as reads. | 15–30 |
 | `src/PostCheckTest.ts`, `src/PostCheck.test-support.ts`, `src/CodeHostTest.ts`, `src/MemoryPostCheck.test.ts` | Shared suite, world, runner/tally export, and memory harness. Keep new law bodies out of the nearly full existing suite. | 0 |
-| `src/PostCheck.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts` | Core protection laws and exact type/entry-point checks. | 0 |
+| `src/PostCheck.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts`, `src/MemoryHost.test.ts`, `src/ContextMap.test.ts` | Core protection laws and exact type, entry-point, memory layer and context checks; add only writer-related assertions to existing files. | 0 |
 | `README.md`, `GLOSSARY.md` | Call, readback, retry meaning and caller terms. | 10–20 prose |
 
 ## Size
 
-1. One whole pull request after #1955: the protected write contract and memory behavior with reusable laws.
-   About 85–165 product lines, 10–20 prose lines, and 300–440 test lines across about a dozen files. Allow
+1. One whole pull request built over the pinned #1955 contract and landed after #1955: the protected write
+   contract and memory behavior with reusable laws. About 75–145 product lines, 10–20 prose lines, and 300–440
+   test lines across about 15 files. Allow
    three to five agent hours for laws, build and local validation. Keep the reader and adapter in their own
    pull requests; use the existing package size and file limits.
 
 ## Words and settings
 
 In [Code hosting's glossary](../../kalfa/codehost/GLOSSARY.md), extend **Write** to include posting a check. Keep
-**Check**, **Post a check**, and the four state meanings. Add only if the landed dependency has not already
-coined them:
+**Check**, **Post a check**, and #1955's names and state meanings. Add two caller terms not in the pinned glossary:
 
 - **Check post**: the name and state supplied to put a check on a commit. _Avoid_: status payload, check run request.
 - **Post check writer**: the service that posts checks on one host. _Avoid_: generic writer, status publisher.
@@ -253,20 +287,24 @@ reading, not to whether the write is allowed. The layer still chooses the host a
 
 ## Calls taken
 
-- **Keep the #1955 gate, 100%.** It is declared by the tracker. The lead confirmed no recut; one shared read and
-  representation avoids two implementations and keeps the later adapters on one contract.
+- **Chief of staff implementation call, 98%: build on the local #1955 pin before it lands.** This replaces the
+  earlier wait-to-build call, not the dependency or merge gates. The [recorded stacked authorization](https://github.com/kamp-us/tea-fabrika/issues/1964#issuecomment-7307361899)
+  and the test-only #1955 fix round let the writer use one verified product contract now. This is sequencing, not
+  an owner design answer or a recut. If #1955's product contract changes, stop and bring the difference to the
+  lead before continuing; do not fill the gap in #1964.
 - **Extend the protected writer pattern and reuse `NoSuchCommit`, 97%.** This matches the landed change request
   writers and host commit. It adds one tag and no new failure class.
 - **One cell step, exact key and no local retry, 97%.** #1964 names the write identity; the per-repository commit
   store supplies its scope. `writerOf` already handles the call and its recording. The only latest state is the
   one last applied by the host, not a caller's notion of time.
-- **Expose `Check.postCheck` and `CodeHostTest.postChecks`, 90% pending #1955 spelling.** Follow the landed writer
-  and suite conventions. Confirm module spelling at the gate; do not create a parallel module just to match a sketch.
+- **Expose `Check.postCheck` and `postChecks` from `/test`, 97%.** The pinned `Check.ts` is already at the root,
+  and `CodeHostTest.ts` already records separate adapter suites. No parallel check module or second tally.
 
 ## Open questions
 
-None for the owner in this slice. The open dependency is a build gate, not a product question. The exact landed
-module and memory test seam need reconciliation, not a second design choice. Provider behavior is for #1970/#1972.
+None for the owner. The open dependency is a merge gate, not a product question. The lead can hand this plan and
+pin to laws-and-build now. The final upstream test diff and required CI still need verification when #1955 lands.
+Provider behavior stays with #1970/#1972.
 
 ## Findings
 
