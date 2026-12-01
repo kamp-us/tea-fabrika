@@ -1455,54 +1455,55 @@ const gitRebased = (
 /** A message without the lines `git rebase` removes from its start: each one empty or holding only spaces and tabs. */
 const withoutLeadingBlankLines = (message: string): string => message.replace(/^([ \t]*\n)+/, "");
 
-// Plants (I14), each an edit to Repository.ts, in `rebase`, and the case it turns red:
-//   1. After `const tree = yield* raw.mergeTrees(...)`, add `if (tree === (yield* raw.readCommit(tip)).tree) { continue; }`, so a commit
-//      that has no change is dropped: red at "a commit that starts empty" (the call keeps every commit, as git does with `--empty=keep`).
-//   2. In the `raw.writeCommit({ ... committer })` call, replace `committer` with `committer: commit.committer`: red at the first case,
-//      since git's committer is the one from its environment.
-//   3. In the same call, replace `author: commit.author` with `author: committer`: red at the first case.
-//   Ticket 1936, slice 2, the comparison runs twice, with git as it is and with a `git` on `PATH` that prints version 2.40.1 and runs the real one for
-//   every other command, which sends `/process` to the merge path:
-//   4. (p) In the `/process` rebase, take the replay's answer when `rev-list` lists one id fewer than the own commits (delete the count check): on git
-//      2.54 and newer, a commit that becomes empty is dropped by replay and the call answers one commit fewer, red at "a commit that becomes empty".
-//   5. (p) Read the version for replay's gate from `GIT_VERSION` or from anything but `git version`, so the stand-in cannot hold replay back: red in the
-//      second run, where a case is made by replay with git saying 2.40.1.
-// The cases are the ones the plan lists: git's rebase is run in a temporary clone with a working copy, with
-// `--force-rebase --empty=keep --reapply-cherry-picks`, which keeps every commit as the call does, and with `--force-rebase` alone,
-// which drops the commit that becomes empty and the patch the upstream holds. A message with leading blank lines, or leading lines of
-// only spaces and tabs, is the one place the commits themselves differ, since git strips them and the call keeps a message byte for
-// byte. A conflict's paths are read with `-z` and sorted by UTF-8 bytes, as the call names them.
-const againstGit = (texture: Texture) =>
+const rebaseSeconds = 1_700_000_000;
+
+// Both candidates compare with the same answers, not with the same repository.
+const gitRebaseReference = Effect.fnUntraced(function* (texture: Texture) {
+  const { history, cases } = againstGitCarrier(texture);
+  const copy = yield* workingCopy(history);
+  const clone = yield* openRepository(`${copy.root}/.git`, settings);
+  const committer = {
+    GIT_COMMITTER_NAME: COMMITTER.name,
+    GIT_COMMITTER_EMAIL: COMMITTER.email,
+    GIT_COMMITTER_DATE: `${rebaseSeconds} +0000`,
+  };
+  const answers = yield* Effect.forEach(cases, (each) =>
+    Effect.gen(function* () {
+      const wanted = {
+        upstream: copy.ids[each.upstream] ?? "",
+        commit: copy.ids[each.commit] ?? "",
+        onto: copy.ids[each.onto] ?? "",
+      };
+      const keeping = yield* gitRebased(copy, clone, wanted, ["--empty=keep", "--reapply-cherry-picks"], committer);
+      const dropping = yield* gitRebased(copy, clone, wanted, [], committer);
+      return { each, wanted, keeping, dropping };
+    }),
+  );
+  return { history, ids: copy.ids, answers };
+}, Effect.scoped);
+
+type RebaseReference = Effect.Success<ReturnType<typeof gitRebaseReference>>;
+
+// Plants (I14):
+// 1. Repository.ts: drop commits whose merged tree equals the tip's tree. Red at a commit that starts empty.
+// 2. Repository.ts: use the original committer in raw.writeCommit. Red at the first case.
+// 3. Repository.ts: use the new committer as author in raw.writeCommit. Red at the first case.
+// 4. ProcessRepository.ts: bypass git version for the replay gate. Red when the fake-old candidate replays.
+// I14 checks that a commit that becomes empty is kept. Without the count check, an empty replay answer still falls back.
+// P25 in ProcessRepository.rebase.test.ts catches deleting that check at "(e) the count: one id fewer: the commands, in order".
+const againstGit = (reference: RebaseReference) =>
   Effect.gen(function* () {
-    const made = againstGitCarrier(texture);
     expect(
-      made.cases.map((each) => each.label),
+      reference.answers.map(({ each }) => each.label),
       "the generator reaches every case",
     ).toEqual(AGAINST_GIT_CLASSES);
 
-    const seeded = yield* processSubject.seed(made.history, settings);
-    const copy = yield* workingCopy(made.history);
-    const clone = yield* openRepository(`${copy.root}/.git`, settings);
-    expect(copy.ids, "both repositories hold the same commit ids").toEqual(seeded.ids);
-    const seconds = 1_700_000_000;
-    yield* TestClock.setTime(seconds * 1000);
-
-    // Which cases git's replay made the commits of, by label.
+    const seeded = yield* processSubject.seed(reference.history, settings);
+    expect(reference.ids, "both repositories hold the same commit ids").toEqual(seeded.ids);
+    yield* TestClock.setTime(rebaseSeconds * 1000);
     const replayed = new Map<string, boolean | undefined>();
 
-    const committer = {
-      GIT_COMMITTER_NAME: COMMITTER.name,
-      GIT_COMMITTER_EMAIL: COMMITTER.email,
-      GIT_COMMITTER_DATE: `${seconds} +0000`,
-    };
-
-    for (const each of made.cases) {
-      const wanted = {
-        upstream: seeded.ids[each.upstream] ?? "",
-        commit: seeded.ids[each.commit] ?? "",
-        onto: seeded.ids[each.onto] ?? "",
-      };
-
+    for (const { each, wanted, keeping, dropping } of reference.answers) {
       const ran = yield* traced(
         Effect.result(
           seeded.repository.rebase({
@@ -1515,9 +1516,6 @@ const againstGit = (texture: Texture) =>
 
       const ours = ran.answer;
       replayed.set(each.label, replayedIn(ran.spans));
-
-      const keeping = yield* gitRebased(copy, clone, wanted, ["--empty=keep", "--reapply-cherry-picks"], committer);
-      const dropping = yield* gitRebased(copy, clone, wanted, [], committer);
 
       if (keeping.kind === "conflict") {
         expect(answered(ours), `${each.label}: both conflict, on the same paths`).toEqual({
@@ -1577,7 +1575,7 @@ const againstGit = (texture: Texture) =>
       }
     }
 
-    return { replayed, minor: yield* gitMinor(`${copy.root}/.git`) };
+    return { replayed, minor: yield* gitMinor(seeded.hidden[0] ?? "") };
   });
 
 it.effect.prop(
@@ -1585,11 +1583,10 @@ it.effect.prop(
   { texture: textureArb },
   ({ texture }) =>
     Effect.gen(function* () {
-      const asIs = yield* againstGit(texture);
-
-      // The version stand-in: git prints 2.40.1 for `git version` and is the real binary for every other command, so `/process` takes the merge path.
+      const reference = yield* gitRebaseReference(texture);
+      const asIs = yield* againstGit(reference);
       const older = yield* pathSaying("2.40.1");
-      const standIn = yield* underPath(older)(againstGit(texture));
+      const standIn = yield* underPath(older)(againstGit(reference));
 
       expect(
         [...standIn.replayed.values()].filter((each) => each !== false),

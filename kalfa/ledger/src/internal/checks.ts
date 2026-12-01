@@ -118,9 +118,7 @@ export const readTypes = (options: ReadOptions | undefined): Result.Result<ReadO
  * @category checks
  */
 export const badAfter = (after: Revision): Option.Option<string> =>
-  isRevision(after)
-    ? Option.none()
-    : Option.some(`after must be a revision, a whole number from 0: got ${shown(after)}`);
+  isRevision(after) ? Option.none() : Option.some("after must be a revision, a whole number from 0");
 
 /**
  * The `types` a plain read was told, read once and checked: options that cannot be read, or types that are no list of names, fail with the text a read dies
@@ -130,9 +128,7 @@ export const badAfter = (after: Revision): Option.Option<string> =>
  */
 export const readTypesChecked = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
   Result.flatMap(readTypes(options), (types) =>
-    types === undefined || isNames(types)
-      ? Result.succeed(types)
-      : Result.fail(`types must be a list of names: got ${shown(types)}`),
+    types === undefined || isNames(types) ? Result.succeed(types) : Result.fail("types must be a list of names"),
   );
 
 /**

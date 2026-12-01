@@ -3,26 +3,24 @@
 // its request, body or policy `satisfies` one of these types, so a wrong word fails tsc where it is written.
 // A law whose subject is the manager's or the table's own handling of text (copying, bounds, refusal) may write any
 // text: it plays no supervisor.
+import * as fc from "fast-check";
 import { ExitReason } from "./ExitReason.ts";
-import type { Start } from "./Process.ts";
+import { RESTART, type RestartReason as RestartReasonSchema, type StartAgain } from "./Process.ts";
 
 /** A crash's phase, as the supervisor's `crashReason` writes it: step, saved_letter or interrupted. */
-export type CrashWord = Extract<ExitReason, { readonly _tag: "crashed" }>["phase"];
-
-/** Each crash word, read from the schema so it cannot drift from it. */
-export const CRASH_WORDS: ReadonlyArray<CrashWord> = ExitReason.cases.crashed.fields.phase.literals;
+export type CrashWord = typeof ExitReason.cases.crashed.fields.phase.Type;
 
 /** The supervisor's word for a restart: a person's `restart`, or the crash's own phase. */
-export type RestartReason = "restart" | CrashWord;
+export type RestartReason = typeof RestartReasonSchema.Type;
 
 /** The word a restart after `exit` gives: `restart` when a person asked or the life did not crash, else its phase. */
 export const restartReason = (exit: ExitReason, asked: boolean): RestartReason =>
   asked
-    ? "restart"
+    ? RESTART
     : ExitReason.match(exit, {
-        normal: (): RestartReason => "restart",
-        shutdown: (): RestartReason => "restart",
-        kill: (): RestartReason => "restart",
+        normal: (): RestartReason => RESTART,
+        shutdown: (): RestartReason => RESTART,
+        kill: (): RestartReason => RESTART,
         crashed: ({ phase }) => phase,
       });
 
@@ -47,6 +45,29 @@ export type DownBody = {
 export type DownPolicy = Omit<DownBody, "process">;
 
 /** An `again` request as a stand-in makes it. */
-export type RestartRequest = Omit<Parameters<typeof Start.cases.again.make>[0], "reason"> & {
-  readonly reason: RestartReason;
-};
+export type RestartRequest = Parameters<typeof StartAgain.make>[0];
+
+// The compatibility laws keep their own word oracle and the ProcessTextCaps bound.
+const REASON_CAP = 256;
+
+export const legacyReasons = fc
+  .string({
+    minLength: 1,
+    maxLength: REASON_CAP,
+    size: "max",
+    unit: fc.integer({ min: 0, max: 0xffff }).map((unit) => String.fromCharCode(unit)),
+  })
+  .filter((reason) => !["restart", "step", "saved_letter", "interrupted"].includes(reason));
+
+export const legacyReasonExamples = ["x", "x".repeat(REASON_CAP), " Other / é "];
+
+export const overlongReasons = fc.string({ minLength: REASON_CAP + 1, maxLength: REASON_CAP * 4, size: "max" });
+
+/** Each invalid shape, including absence when JSON-encoded. */
+export const invalidReasons = (overlong: string): ReadonlyArray<string | number | undefined> => [
+  "",
+  "x".repeat(REASON_CAP + 1),
+  undefined,
+  42,
+  overlong,
+];

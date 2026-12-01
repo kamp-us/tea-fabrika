@@ -16,9 +16,13 @@ import { BranchPrefix } from "./Branch.ts";
  *
  * @category models
  */
-export const Workflow = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.-]+\.ya?ml$/u)).pipe(
-  Schema.brand("@kalfa/ci/github/Workflow"),
-);
+export const Workflow = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.-]+\.ya?ml$/u))
+  .annotate({
+    title: "a YAML workflow file name",
+    description:
+      "Before the lowercase .yml or .yaml extension, use one or more ASCII letters, digits, underscores (_), dots (.) or hyphens (-). Give the file name, not a path, as in check.yaml.",
+  })
+  .pipe(Schema.brand("@kalfa/ci/github/Workflow"));
 
 /**
  * Schema for how many runs one page of a list holds: a whole number from 1 to 100, GitHub's most for these lists.

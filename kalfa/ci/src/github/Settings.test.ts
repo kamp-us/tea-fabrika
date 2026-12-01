@@ -6,7 +6,6 @@ import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
-import { SEED } from "../BuildHost.test-support.ts";
 import {
   badPrefixes,
   boundedRule,
@@ -117,7 +116,7 @@ it.effect.prop(
         expect(fault?.fault, `${each.label} names ${each.key}`).toContain(each.key);
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
@@ -154,7 +153,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );
 
 const NO_RULE = "Its schema names no rule.";
@@ -205,5 +204,5 @@ it.effect.prop(
         expect(fault?.fault, `${JSON.stringify(each.file)} does not say no rule`).not.toContain(NO_RULE);
       }
     }),
-  { arbitrary: { runs: 100, seed: SEED } },
+  { arbitrary: { runs: 100 } },
 );

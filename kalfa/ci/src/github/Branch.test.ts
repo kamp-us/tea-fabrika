@@ -3,7 +3,6 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import type { BuildId } from "../Build.ts";
 import { BuildId as BuildIdSchema } from "../Build.ts";
-import { SEED } from "../BuildHost.test-support.ts";
 import { branchTexture, buildIds, isRefName, strangeNames } from "./Branch.test-support.ts";
 import * as Branch from "./Branch.ts";
 import { goodPrefixes } from "./Settings.test-support.ts";
@@ -62,5 +61,5 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );

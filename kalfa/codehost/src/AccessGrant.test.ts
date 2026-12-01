@@ -702,7 +702,7 @@ it.prop(
 );
 
 // V10. Plant: in the constructor, `Object.defineProperty(this, "proof", { value: proof })`; or add `get [Symbol.for("kalfa.proof")]()` that
-// returns `#proof`. Both are invisible to T7's types.
+// returns `#proof`. Both are invisible to T14's types.
 it.prop(
   "V10 an ask's proof key stays inside it: over asks of one action, of comment and drawn picks with repeats, and of every action reversed, the ask's own keys are its four public fields, its prototype's are only constructor, and no own value is the key",
   { drawn: grantScene },

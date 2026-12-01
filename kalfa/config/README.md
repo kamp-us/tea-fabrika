@@ -396,7 +396,8 @@ For example, `@kalfa/config/Reference` reads rows from a loaded snapshot, and
 `@kalfa/config/Print` prints those rows. `internal/` and test files are private.
 
 Workspace imports read `src/`. The archive exports ESM JavaScript and declarations from `dist/`.
-Its runtime dependencies are the TOML parser and serializer, and `@kalfa/diagnostics`, for the hidden cause its errors hold. Effect is a peer supplied by the caller.
+Its runtime dependencies are the TOML parser and serializer, Ajv for JSON Schema rules, and `@kalfa/diagnostics` for the
+hidden cause its errors hold. Effect is a peer supplied by the caller.
 
 ## Build an archive from source
 
