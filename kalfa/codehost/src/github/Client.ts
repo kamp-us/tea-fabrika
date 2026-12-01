@@ -91,6 +91,18 @@ const asRead =
  */
 export const readError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable = asRead("read");
 
+/** A read inside a write could not change the host, even when its answer cannot be read. */
+export const preflightError = (error: ClientFailure): HostRefused | HostUnavailable => {
+  const failure = readError(error);
+  return failure._tag === "HostUnreadable"
+    ? new HostRefused({ reason: "denied", cause: Redacted.make(error) })
+    : failure;
+};
+
+/** GitHub uses 404 when the resource is absent to this login. */
+export const isNotFound = (error: ClientFailure): boolean =>
+  error._tag === "GitHubError" && error.reason._tag === "ClientError" && error.reason.status === 404;
+
 /**
  * Every failure of the client on a post nothing can reach yet (a blob, a folder or a commit no ref points at): the errors a read gets,
  * since nothing anyone can reach changed, but a 4xx is the host's own no, as on any write, never `missing`. Each holds the very failure

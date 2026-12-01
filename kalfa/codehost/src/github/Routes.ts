@@ -261,3 +261,65 @@ export const UpdateRepositoryVariable = GitHub.route("PATCH /repos/{owner}/{repo
   successStatus: 204,
   payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
 });
+
+const CheckKey = Schema.Struct({
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  name: Schema.String,
+  head_sha: CommitId,
+});
+
+const CheckRun = Schema.Struct({
+  ...CheckKey.fields,
+  status: Schema.Literals(["queued", "in_progress", "completed", "waiting", "requested", "pending"]),
+  // GitHub can set "stale", which the pinned OpenAPI response omits.
+  conclusion: Schema.Unknown.pipe(
+    Schema.decodeTo(
+      Schema.NullOr(
+        Schema.Literals([
+          "success",
+          "failure",
+          "neutral",
+          "cancelled",
+          "skipped",
+          "timed_out",
+          "action_required",
+          "stale",
+        ]),
+      ),
+    ),
+  ),
+  details_url: Schema.NullOr(Schema.String),
+});
+
+const CheckState = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("queued") }),
+  Schema.Struct({
+    status: Schema.Literal("completed"),
+    conclusion: Schema.Literals(["success", "failure", "neutral"]),
+  }),
+]);
+
+/** The check IDs and keys on one page of an exact name lookup. */
+export const ListNamedCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+  query: { check_name: Schema.String, filter: Schema.Literal("all"), per_page: Schema.Int },
+  success: Schema.Struct({
+    total_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    check_runs: Schema.Array(CheckKey),
+  }),
+});
+
+/** Makes a run for the named check on the exact commit. */
+export const CreateCheckRun = GitHub.route("POST /repos/{owner}/{repo}/check-runs", {
+  successStatus: 201,
+  payload: Schema.Union([
+    CheckState.members[0].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
+    CheckState.members[1].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
+  ]),
+  success: CheckRun,
+});
+
+/** Changes an existing check run's state without creating another run. */
+export const UpdateCheckRun = GitHub.route("PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}", {
+  payload: CheckState,
+  success: CheckRun,
+});

@@ -4,7 +4,7 @@ import { Array, Effect, Option, Redacted, Result, Schema } from "effect";
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import { HostRefused, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { type ClientFailure, readError, split, writeError } from "./Client.ts";
+import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
 import { changeRequest } from "./Pull.ts";
 import { ClosePull, GetPull, PostComment, PostPull, type Pull } from "./Routes.ts";
 
@@ -110,15 +110,8 @@ const pullParams = (id: ChangeRequest.ChangeRequestId) => ({ ...split(id.reposit
 const isSamePull = (id: ChangeRequest.ChangeRequestId, pull: Pull): boolean =>
   pull.number === id.number && matchesName(id.repository, pull.base.repo.full_name);
 
-const refusedRead = (error: ClientFailure): Exclude<WriteError, WriteMayHaveApplied> | CloseRefusal => {
-  const cause = Redacted.make(error);
-  if (error._tag === "GitHubError" && error.reason._tag === "ClientError" && error.reason.status === 404) {
-    return { _tag: "MissingPull", cause };
-  }
-
-  const failure = readError(error);
-  return failure._tag === "HostUnreadable" ? new HostRefused({ reason: "denied", cause }) : failure;
-};
+const refusedRead = (error: ClientFailure): Exclude<WriteError, WriteMayHaveApplied> | CloseRefusal =>
+  isNotFound(error) ? { _tag: "MissingPull", cause: Redacted.make(error) } : preflightError(error);
 
 const readPull = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
   const pull = yield* GitHub.call(GetPull, { params: pullParams(id) }).pipe(Effect.mapError(refusedRead));

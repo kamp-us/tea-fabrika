@@ -13,8 +13,15 @@ const Check = Schema.Struct({ id: Schema.Int });
 const List = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
   success: Schema.Struct({ total_count: Schema.Int, check_runs: Schema.Array(Check) }),
 });
-const Post = GitHub.route("POST /repos/{owner}/{repo}/check-runs", { successStatus: 201, success: Check });
-const Patch = GitHub.route("PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}", { success: Check });
+const Post = GitHub.route("POST /repos/{owner}/{repo}/check-runs", {
+  successStatus: 201,
+  payload: Schema.Struct({ name: Schema.String, head_sha: Schema.String }),
+  success: Check,
+});
+const Patch = GitHub.route("PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}", {
+  payload: Schema.Struct({ status: Schema.Literal("queued") }),
+  success: Check,
+});
 
 const cases = [
   { state: "Pending", body: { status: "queued" } },
@@ -37,7 +44,7 @@ type Case = (typeof cases)[number];
 const check = (scene: Scene, state: Case, id = scene.id) => ({
   id,
   name: scene.name,
-  head_sha: scene.commit,
+  head_sha: String(scene.commit),
   status: state.body.status,
   conclusion: "conclusion" in state.body ? state.body.conclusion : null,
   details_url: `https://example.test/check/${id}`,
@@ -91,7 +98,7 @@ it.effect.prop(
         for (const previous of cases) {
           const match = check(scene, previous);
           const otherName = { ...match, id: scene.id + 1, name: scene.name.toUpperCase() };
-          const otherCommit = { ...match, id: scene.id + 2, head_sha: scene.otherCommit };
+          const otherCommit = { ...match, id: scene.id + 2, head_sha: String(scene.otherCommit) };
           const pages = GitHubTest.pages(List, [page([otherName, otherCommit], 3), page([match, match], 3)]);
           const changed = yield* Effect.gen(function* () {
             const result = yield* tryPost(scene, next);
