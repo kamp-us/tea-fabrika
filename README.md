@@ -198,6 +198,7 @@ These still run, but they are not the way forward:
 | You want to | Go to |
 |---|---|
 | Know what is next, and who has the move | The tracker |
+| Understand how Fabrika, kalfa and fabrikalfa fit together | [The Fabrika family and how to resume its design](./.kalfa/research/fabrika-family-direction.md) |
 | Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](./.kalfa/runbooks/run-a-pipeline-ticket.md) |
 | Write code with `@kampus/fabrika-old` | [`packages/fabrika/README.md`](./packages/fabrika/README.md) |
 | Change the work pipeline | [`packages/pipeline/README.md`](./packages/pipeline/README.md) |
