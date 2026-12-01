@@ -583,16 +583,18 @@ it.effect.prop(
             let pause = false;
             const clients = yield* manager(n, {
               ...ledger,
-              read: (stream, after) => {
-                const body = ledger.read(stream, after);
-                if (!pause) return body;
-                pause = false;
-                return body.pipe(
+              read: (stream, after) =>
+                ledger.read(stream, after).pipe(
                   Stream.concat(
-                    Stream.fromEffectDrain(Deferred.succeed(paused, undefined).pipe(Effect.andThen(Effect.never))),
+                    Stream.fromEffectDrain(
+                      Effect.suspend(() => {
+                        if (!pause) return Effect.void;
+                        pause = false;
+                        return Deferred.succeed(paused, undefined).pipe(Effect.andThen(Effect.never));
+                      }),
+                    ),
                   ),
-                );
-              },
+                ),
             });
             yield* seedDepth(ledger, n, size);
             expect(yield* clients.members).toEqual(foldAccess([found(n)]));
@@ -606,10 +608,11 @@ it.effect.prop(
             pause = true;
             const reader = yield* Effect.forkChild(clients.members, { startImmediately: true });
             yield* Deferred.await(paused);
-            expect(starts(reads, "page")).toEqual(froms);
-            expect(bodies(reads.splice(0), "page")).toBe(count);
+            const attempted = reads.splice(0);
             yield* Fiber.interrupt(reader);
             expect(Exit.hasInterrupts(yield* Fiber.await(reader))).toBe(true);
+            expect(starts(attempted, "page")).toEqual(froms);
+            expect(bodies(attempted, "page")).toBe(count);
             const expected = foldAccess([found(n), ...changes]);
             const retried = yield* clients.members;
             expect(starts(reads, "page"), "interrupted catch-up must retry at the confirmed rev").toEqual(froms);
