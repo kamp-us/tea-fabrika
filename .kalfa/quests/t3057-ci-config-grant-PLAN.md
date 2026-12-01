@@ -155,7 +155,7 @@ Use one writer during rollout.
   [Push 2670](https://github.com/kamp-us/tea-fabrika/issues/2670) ·
   [Owner decision on the POST](https://github.com/kamp-us/tea-fabrika/issues/2668#issuecomment-7267599073)
 
-Production keeps its existing read-only policy until the owner names an asker. Tests use a synthetic asker with the write relation. The later policy change names its asker in
+The same permission check applies to every caller. Tests grant the write relation to a synthetic asker. Production keeps its existing policy in
 `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. Reuse the grant duration. The name, scope and validation
 rules define this operation and live in code. Confidence in the scoped Worker path is 90%. It adds
 one Code hosting operation and keeps the full repository Variables credential inside the Worker.
@@ -225,9 +225,9 @@ and `pnpm lint`.
 
 ## Open questions
 
-- Which named agent should get the live write permission? Today's settings list only the owner,
-  with read access. Use one owner-designated asker so the ledger can identify it. The cost is one
-  reviewed relation and a bearer hash if that asker is new. Confidence 95%.
+No open design question. Each authorized caller uses its own identity. No skill owns access.
+This ticket adds no production identity. An authorized local operator can clean up existing keys
+independently of the Worker rollout.
 
 The owner already owns the App permission change. The live mint check is a technical rollout gate.
 
