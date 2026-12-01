@@ -293,6 +293,7 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
   ]);
 });
 
-it("HS8 scenario: the host settings module exposes only the value and patch schemas", () => {
+it("HS8 scenario: the root exposes the host settings value and patch, without settings controls or a vendor route", () => {
   expect(Object.keys(Codehost.HostSettings).toSorted()).toEqual(["HostSettings", "Patch"]);
+  expect(Object.keys(Codehost.Read)).toEqual(["Read"]);
 });

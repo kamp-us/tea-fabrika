@@ -1,18 +1,19 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, HashMap, Layer, Option, Result } from "effect";
+import { Cause, Effect, Exit, HashMap, Layer, Option, Result } from "effect";
 import { Filter } from "./ChangeRequest.ts";
-import { failureWord, plain, SEED, scene, withMost, worldFrom } from "./CodeHost.test-support.ts";
+import { failureWord, plain, SEED, scene, traced, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
 import { HOST_SETTINGS_LAWS, hostSettings, type HostSettingsSubject, lawsRun } from "./CodeHostTest.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
 import { HostSettings } from "./HostSettings.ts";
+import { checkSettingsSpan } from "./HostSettingsTest.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { Read } from "./Read.ts";
+import type { RepositoryPath } from "./RepositoryPath.ts";
 
 const layer = (host: MemoryHost.Host) => MemoryHost.layer(host, withMost(10));
 const subject: HostSettingsSubject<MemoryHost.MemoryHost> = {
   host: () => layer(MemoryHost.empty),
-  read: MemoryHost.hostSettings,
   set: (repository, value) =>
     Effect.orDie(MemoryHost.update((host) => Result.succeed(MemoryHost.setHostSettings(host, repository, value)))),
   fail: (error) =>
@@ -27,6 +28,8 @@ const subject: HostSettingsSubject<MemoryHost.MemoryHost> = {
       ),
     ),
 };
+
+const read = (repository: RepositoryPath) => CodeHost.use((host) => host.get(Read.hostSettings(repository)));
 
 const runs = 100;
 const run = { arbitrary: { runs, seed: SEED } };
@@ -52,7 +55,8 @@ it.effect.prop(
       for (const error of failures) {
         yield* subject.fail(Option.some(error));
         for (const path of [repository, missing]) {
-          expect(yield* Effect.flip(subject.read(path))).toBe(error);
+          expect(yield* Effect.flip(read(path))).toBe(error);
+          expect(yield* Effect.flip(MemoryHost.hostSettings(path))).toBe(error);
         }
         yield* subject.fail(Option.none());
         const legacy = CodeHost.use((host) => host.get(Read.changeRequests(repository, new Filter({}))));
@@ -67,7 +71,7 @@ it.effect.prop(
   { drawn: hostSettingsDraw, changeDrawn: scene },
   ({ drawn, changeDrawn }) =>
     Effect.gen(function* () {
-      const { repository, missing, current, changed, failures } = hostSettingsWorld(drawn);
+      const { repository, twin, missing, current, changed, failures } = hostSettingsWorld(drawn);
       const changes = worldFrom(changeDrawn);
       const request = Option.getOrThrow(
         Option.fromNullishOr(changes.held.find((each) => each.id.repository === changes.repository)),
@@ -85,7 +89,11 @@ it.effect.prop(
         MemoryHost.point(withCommit, missing, current.defaultBranch, Option.some(request.newest)),
       );
       const submitted = new HostSettings(current);
-      const seed = MemoryHost.setHostSettings(initial, repository, submitted);
+      const seed = MemoryHost.setHostSettings(
+        MemoryHost.setHostSettings(initial, repository, submitted),
+        twin,
+        new HostSettings(changed),
+      );
       expect(HashMap.isEmpty(initial.hostSettings)).toBe(true);
       const stored = Option.getOrThrow(HashMap.get(seed.hostSettings, repository));
       expect(stored).not.toBe(submitted);
@@ -98,19 +106,57 @@ it.effect.prop(
       const second = yield* Layer.build(fromSeed);
       yield* Effect.gen(function* () {
         for (const absent of [missing, changes.repository]) {
-          expect(failureWord(yield* Effect.flip(subject.read(absent)))).toBe("HostRefused missing");
+          expect(failureWord(yield* Effect.flip(read(absent)))).toBe("HostRefused missing");
         }
+        const earlier = yield* read(repository);
+        expect({ ...(yield* read(twin)) }).toStrictEqual(changed);
         yield* subject.set(repository, new HostSettings(changed));
-        expect({ ...(yield* subject.read(repository)) }).toStrictEqual(changed);
+        expect({ ...(yield* read(repository)) }).toStrictEqual(changed);
+        expect({ ...earlier }).toStrictEqual(current);
+        yield* subject.set(twin, new HostSettings(current));
+        expect({ ...(yield* read(repository)) }).toStrictEqual(changed);
+        expect({ ...(yield* MemoryHost.hostSettings(twin)) }).toStrictEqual(current);
         expect(HashMap.get(seed.hostSettings, repository)).toEqual(Option.some(stored));
         expect({ ...stored }).toStrictEqual(current);
         for (const error of failures) {
           yield* subject.fail(Option.some(error));
           const list = yield* CodeHost.use((host) => host.get(Read.changeRequests(changes.repository, new Filter({}))));
           expect(list.map(plain)).toEqual([plain(request)]);
-          expect({ ...(yield* subject.read(repository).pipe(Effect.provideContext(second))) }).toStrictEqual(current);
+          expect({ ...(yield* read(repository).pipe(Effect.provideContext(second))) }).toStrictEqual(current);
         }
       }).pipe(Effect.provideContext(first));
     }),
+  run,
+);
+
+it.effect.prop(
+  "HS5 the direct memory settings read still traces only the exact path and completes without a payload",
+  { drawn: hostSettingsDraw },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { repository, missing, current, failures, branchMarker, causeMarker } = hostSettingsWorld(drawn);
+      yield* subject.set(repository, new HostSettings(current));
+      const observe = (path: RepositoryPath) =>
+        Effect.gen(function* () {
+          const direct = yield* traced(Effect.exit(MemoryHost.hostSettings(path)));
+          expect(direct.spans.map((span) => span.name)).toEqual(["codehost.hostSettings"]);
+          for (const span of direct.spans) {
+            checkSettingsSpan(span, { "kalfa.codehost.repository": path }, [branchMarker, causeMarker], "Success");
+          }
+          return direct.answer;
+        });
+      expect(yield* observe(repository)).toEqual(Exit.succeed(new HostSettings(current)));
+      const absent = yield* observe(missing);
+      expect(Exit.isFailure(absent) && failureWord(Result.getOrThrow(Cause.findError(absent.cause)))).toBe(
+        "HostRefused missing",
+      );
+      for (const error of failures) {
+        yield* subject.fail(Option.some(error));
+        for (const path of [repository, missing]) {
+          const rejected = yield* observe(path);
+          expect(Exit.isFailure(rejected) && Result.getOrThrow(Cause.findError(rejected.cause))).toBe(error);
+        }
+      }
+    }).pipe(Effect.provide(layer(MemoryHost.empty))),
   run,
 );

@@ -4,6 +4,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Exit, Inspectable, Option, Predicate, Redacted, Schema } from "effect";
 import {
   answerBody,
+  checkCallCompletion,
   GetRepo,
   LooseQuery,
   METHOD_CALLS,
@@ -27,6 +28,7 @@ import {
   failure,
   FilteredIssue,
   holdsUndefined,
+  interruptedCall,
   IssuePayload,
   json,
   ListCheckRuns,
@@ -1062,7 +1064,7 @@ describe("C9, the span", () => {
             const attributes = Object.fromEntries(span?.attributes ?? []);
             const operation = place.operation ?? ListCheckRuns;
 
-            expect(span?.status._tag, label).toBe("Ended");
+            checkCallCompletion(span, exit, place.name, marker, label);
             expect(attributes["http.request.method"], label).toBe(operation.method);
             expect(attributes["kalfa.github.operation"], label).toBe(operation.route);
             expect(requests.length, label).toBe(place.sends === false ? 0 : 1);
@@ -1080,8 +1082,6 @@ describe("C9, the span", () => {
               `${label}: an attribute holds the marker`,
             ).not.toContain(tag);
 
-            // `Undecodable.message` says where the value was and what was expected, never the value; the `SchemaError` that holds
-            // the value is its `cause`.
             const held = reasonHeld(exit);
 
             if (Predicate.isTagged(held?.reason, "Undecodable")) {
@@ -1098,17 +1098,17 @@ describe("C9, the span", () => {
           }
         }
 
-        // A call refused before it sends has no status code, and still ends its one span.
         const refused = yield* observed(runs(".."), () => json({ check_runs: [] }));
         const [only] = refused.spans;
 
         expect(refused.spans.map((span) => span.name)).toEqual(["github.call"]);
-        expect(only?.status._tag).toBe("Ended");
+        checkCallCompletion(only, refused.exit, "a refused path", "", "a refused path");
         expect(only?.attributes.has("http.response.status_code")).toBe(false);
         expect(only?.attributes.get("kalfa.github.operation")).toBe(ListCheckRuns.route);
       }),
     { arbitrary: { seed: SEED, runs: 200 } },
   );
+  it.effect("scenario: interrupting a blocked call ends its span without the caller's cause", interruptedCall);
 });
 
 // ---- C11, a Schema that may be async stays an Effect

@@ -27,7 +27,8 @@ export const hostSettingsWorld = ({
 }: Drawn<typeof hostSettingsDraw>) => {
   const repository = path(`Group${word}/Project`);
   const twin = path(`Group${word}/project`);
-  const missing = path(`Other${word}/Project`);
+  const neighbor = path(`Other${word}/Project`);
+  const missing = path(`Missing${word}/Project`);
   const branchMarker = `settings-branch-${word}é`;
   const causeMarker = `synthetic read cause ${word}`;
   const current = {
@@ -60,5 +61,5 @@ export const hostSettingsWorld = ({
     new Errors.HostUnreadable({ cause: Redacted.make(causeMarker) }),
   ];
 
-  return { repository, twin, missing, current, changed, uniform, failures, branchMarker, causeMarker };
+  return { repository, twin, neighbor, missing, current, changed, uniform, failures, branchMarker, causeMarker };
 };

@@ -74,6 +74,7 @@ const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts
 const nothingHeld: Read.Reads = {
   changeRequest: () => Effect.succeed(Option.none()),
   changeRequests: () => Effect.succeed([]),
+  hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
 };

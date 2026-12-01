@@ -14,7 +14,7 @@ type Value = {
   readonly autoMerge: boolean;
 };
 type Patch = { readonly [Field in keyof Value]?: Value[Field] };
-type ReadName = "changeRequest" | "changeRequests" | "reviews" | "checks";
+type ReadName = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings";
 
 const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, host: CodeHost.CodeHost["Service"]) => {
   expectTypeOf(HostSettings.HostSettings.fields).toHaveProperty("defaultBranch");
@@ -36,6 +36,12 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
   expectTypeOf(onlyCodeHost).toEqualTypeOf<
     Effect.Effect<HostSettings.HostSettings, ReadError, MemoryHost.MemoryHost>
   >();
+  const read = Read.Read.hostSettings(repository);
+  expectTypeOf(read).toEqualTypeOf<Read.Read<HostSettings.HostSettings>>();
+  expectTypeOf(host.get(read)).toEqualTypeOf<Effect.Effect<HostSettings.HostSettings, ReadError>>();
+  expectTypeOf(CodeHost.CodeHost.use((service) => service.get(read))).toEqualTypeOf<
+    Effect.Effect<HostSettings.HostSettings, ReadError, CodeHost.CodeHost>
+  >();
   expectTypeOf<Read.Name>().toEqualTypeOf<ReadName>();
   expectTypeOf<keyof Read.Reads>().toEqualTypeOf<ReadName>();
   expectTypeOf<Exclude<keyof typeof Read.Read, "prototype">>().toEqualTypeOf<ReadName>();
@@ -50,11 +56,11 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
     new HostSettings.HostSettings({ ...value, defaultBranch: "main" }),
     // @ts-expect-error absence is not a supplied undefined
     new HostSettings.HostSettings(value).differences({ autoMerge: undefined }),
-    // @ts-expect-error the sealed read has no host settings constructor
-    Read.Read.hostSettings(repository),
+    // @ts-expect-error the public read also requires the branded path
+    Read.Read.hostSettings("owner/project"),
   ];
 };
 
-it("HS7 type: settings have exact keys and brands, and their read and controls stay outside the base protocol", () => {
+it("HS7 type: settings have exact keys and brands, and their public read needs only CodeHost", () => {
   expectTypeOf(settingsTypes).toBeFunction();
 });
