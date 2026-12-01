@@ -213,7 +213,7 @@ deliveryCase(
   list,
   [pullPath],
   matchesPull(false),
-  [pullEvent, reviewEvent],
+  [{ ...pullEvent, number: otherNumber }, reviewEvent],
   version([pull], pullPages([[toPull(pull)]])),
   version([], pullPages([[{ ...toPull(pull), draft: true }]])),
 );
