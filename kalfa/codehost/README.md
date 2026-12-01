@@ -495,8 +495,19 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
   installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer`, `grants` and `granted`, and nothing else: no
   route, Schema or error of the client's leaves it.
-- **Reviews and checks** send no request yet ([#1970](https://github.com/kamp-us/tea-fabrika/issues/1970)). They fail with
-  `HostRefused` (`denied`) after the usual repository read guard, never a successful empty answer.
+- **Reviews** page through `GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews`. Only `APPROVED` and `CHANGES_REQUESTED`
+  count, in the order GitHub sends them and at the commit actually reviewed. An answer without a usable reviewer or commit
+  is `HostUnreadable`, not a dropped review.
+- **Checks** page through `GET /repos/{owner}/{repo}/commits/{ref}/status` and then
+  `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` with `filter=all`. Every status page and run must match the asked
+  commit. Pending runs, `action_required`, and pending statuses are `Pending`; success is `Passed`; failure, timeout, and
+  legacy status errors are `Failed`. Neutral, skipped, canceled, and stale runs are `None`. Unknown verdicts fail the read.
+- **Bounds and newest checks.** All three routes follow GitHub's links and ask for 100 rows a page.
+  `codehost.list.most` counts surviving answers or check candidates across both check routes before folding by exact name.
+  Paging stops at one over the bound and the read fails `TooMany`. Check order uses a status's update time, a completed run's
+  completion time, or an unfinished run's start time. If the newest could have different states, because times are missing or tied,
+  the read fails `HostUnreadable`. Equal states among all possible newest candidates still give a known answer. GitHub can cap the
+  suites it exposes even with `filter=all`; separate pages and routes are not an atomic view.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts

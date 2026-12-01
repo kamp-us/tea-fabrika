@@ -31,6 +31,7 @@ import { exactVariables, gives, hasVariables, needs, opened } from "./Permission
 import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
+import * as ReviewChecks from "./ReviewChecks.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -180,9 +181,8 @@ const comment = (
   );
 
 const reads = (ask: Ask): Read.Reads => ({
-  // The review and check routes are not wired yet (#1970). This is not an empty answer from GitHub.
-  reviews: () => refuse("denied"),
-  checks: () => refuse("denied"),
+  reviews: (id, most) => ask(ReviewChecks.reviews(id, most)),
+  checks: (repository, commit, most) => ask(ReviewChecks.checks(repository, commit, most)),
   changeRequest: (id) =>
     ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
       Effect.asSome,
