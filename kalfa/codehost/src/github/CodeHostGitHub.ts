@@ -216,6 +216,9 @@ const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: nu
 };
 
 const reads = (ask: Ask, guard: Guard): Read.Reads => ({
+  // The review and check routes are not wired yet (#1970). This is not an empty answer from GitHub.
+  reviews: (id) => Effect.andThen(guard(id.repository, ["read"]), refuse("denied")),
+  checks: (repository) => Effect.andThen(guard(repository, ["read"]), refuse("denied")),
   changeRequest: (id) =>
     Effect.andThen(
       guard(id.repository, ["read"]),
