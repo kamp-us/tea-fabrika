@@ -1,4 +1,4 @@
-import { Cause, Channel, Deferred, Effect, Exit, type HashMap, Scope, Stream, Tracer } from "effect";
+import { Cause, Channel, Deferred, Effect, Exit, HashMap, Scope, Stream, Tracer } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HostRefused, type ReadError } from "../Errors.ts";
 import type { HostSettings } from "../HostSettings.ts";
