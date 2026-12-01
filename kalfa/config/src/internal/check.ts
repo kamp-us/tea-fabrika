@@ -191,8 +191,9 @@ const expected = (ast: SchemaAST.AST): string => {
   return Predicate.isString(ast.annotations?.message) ? text : `${text}.`;
 };
 
-/** How many items an array schema needs at least: its elements that are not optional. */
-const needed = (ast: SchemaAST.Arrays) => ast.elements.filter((element) => !SchemaAST.isOptional(element)).length;
+/** Required items before and after the rest. Its first slot can repeat zero times, so it is not required. */
+const needed = (ast: SchemaAST.Arrays) =>
+  ast.elements.filter((element) => !SchemaAST.isOptional(element)).length + Math.max(0, ast.rest.length - 1);
 
 /**
  * What a refused value had to be, as a sentence, from the declared parts of its issue only: never the input, never a message a check wrote at run time, never a path inside the value. A filter's declared `message` is fixed when its schema is built, so it is said as written.
@@ -225,7 +226,9 @@ const rule = (issue: SchemaIssue.Issue): Option.Option<string> => {
     case "MissingKey":
       return Option.some("Expected a table with every key it needs.");
     case "UnexpectedKey":
-      return Option.some("Expected a table with no other keys.");
+      return SchemaAST.isArrays(issue.ast)
+        ? Option.some(`Expected a value with a length of at most ${issue.ast.elements.length}.`)
+        : Option.some("Expected a table with no other keys.");
     case "InvalidValue":
     case "Forbidden":
       return Option.none();
