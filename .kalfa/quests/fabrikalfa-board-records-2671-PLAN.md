@@ -35,7 +35,9 @@ The token hash is a deployment binding, like an asker's hash. The board has one 
 
 ## Board Feed
 
-On open, read both sources and merge by time, preserving the Worker order for records tied on time. Keep the GitHub Feed visible if the Worker is unavailable and show that its records could not load. Each record makes one line, using its real time, asker and result. Include refused decisions and failed writes. Link a result when it supplies a link. For a grant or refusal, show the target in text. Reuse the board's existing Feed rows, day headings and styling, with action and status in text. Board and Numbers keep their current GitHub reads. The data addition borrows the existing row pattern, as Linear does for its issue activity. The owner can confirm the real view once the artifact is editable.
+On open, read both sources and merge by time, preserving the Worker order for records tied on time. Keep the GitHub Feed visible if the Worker is unavailable and show that its records could not load. Each record makes one line, using its real time, asker and result. Include refused decisions and failed writes. Use a posted comment's link directly. For a pull request or commit, use the repository and the saved pull request number or commit ID to build its GitHub link. For a grant or refusal, show the target in text.
+
+Reuse the board's existing Feed rows, day headings and styling, with action and status in text. Board and Numbers keep their current GitHub reads. Linear's activity view also lists different actions by date. The owner can confirm the real view once the artifact is editable. [Linear activity](https://linear.app/docs/my-issues#activity)
 
 A signed `GET /records` reads a kept permission refusal and a later comment write. The Worker puts the comment first. The Feed places both by time among the GitHub items. The comment title links to the posted comment. The refusal says who asked, what was refused and when.
 
