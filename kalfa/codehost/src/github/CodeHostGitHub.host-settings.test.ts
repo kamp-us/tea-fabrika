@@ -1,7 +1,19 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Context, DateTime, Effect, Exit, Layer, Option, Predicate, Redacted, type Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  type Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import type { AccessGrant } from "../AccessGrant.ts";
 import { failureWord, path, SEED, traced, withMost } from "../CodeHost.test-support.ts";
@@ -175,6 +187,38 @@ const checkCall = (
     }
   }
 };
+
+it.effect("HS5 scenario: interrupting a blocked settings GET keeps the interruption out of both native spans", () =>
+  Effect.gen(function* () {
+    const asked = target("Interrupt");
+    const started = yield* Deferred.make<void>();
+    const stopped = yield* Deferred.make<void>();
+    const github = Layer.succeed(GitHub.GitHub, {
+      poll: POLL,
+      send: () =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Effect.sleep("1 second")),
+          Effect.andThen(Effect.die("the blocked send must be interrupted")),
+          Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const observation = yield* traced(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(read(asked.repository));
+          yield* Deferred.await(started);
+          const interrupt = yield* Effect.forkChild(Fiber.interrupt(fiber), { startImmediately: true });
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(interrupt);
+          return yield* Fiber.await(fiber);
+        }),
+      );
+      expect(yield* Deferred.isDone(stopped)).toBe(true);
+      expect(Exit.hasInterrupts(observation.answer)).toBe(true);
+      checkCall({ ...observation, requests: yield* sent }, asked, { mode: "Login" }, []);
+    }).pipe(Effect.provide(CodeHostGitHub.layer(MOST).pipe(Layer.provideMerge(recorded(github)))));
+  }),
+);
 
 it.effect.prop(
   "HS10 a complete 200 reads exactly six fields by one encoded GET, and every incomplete or invalid 200 is unreadable",
