@@ -1,298 +1,196 @@
-# Plan: ticket 2530, config.mjs refuses a CI_CONFIG key it does not know
+# Plan: #2530, make the CI_CONFIG check refuse unknown keys
 
-Ticket: https://github.com/kamp-us/tea-fabrika/issues/2530, scope from its 2026-11-30 triage comment. Today's tooling
-(today's CI, `.github/`), serving both versions. Built on ticket 2532's unmerged PR
-https://github.com/kamp-us/tea-fabrika/pull/2791 (branch `fabrikalfa/ci-config-summary`), whose `config.test.ts` this
-plan extends.
-
-**Names follow 2791 as it lands.** 2791's fix round renames one of config.mjs's two `optional` names (the key-to-format
-map, or the `optional` field of a resolved config) and reshapes generators (b), (f) and (r) in `config.test.ts`. This
-plan says "the number map" for `defaults` and "the optional-key map" for the key-to-format map; `optional` in code
-below means that map, under whatever name lands. The builder merges the updated 2791 branch first and uses its names
-and its generators' shapes.
+[Ticket and triage](https://github.com/kamp-us/tea-fabrika/issues/2530#issuecomment-7274035759) ·
+[Draft PR 2797](https://github.com/kamp-us/tea-fabrika/pull/2797). This is today's operational CI tooling, serving both
+versions. Branch `fabrikalfa/ci-config-unknown-key`, published head `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00`;
+main pinned at `4f8af64109180fb6c7c7a7e50e2c5bd449c320c8`.
 
 ```js
-// The whole idea, as a sketch: one more check in resolve, right after "is it a JSON object".
-resolve('{"most_tooling":6,"turbo_test_concurrency":1}')
-// today => { _tag: "resolved", ... }            most_tooling ignored without a word
-// after => { _tag: "refused",
-//            error: 'CI_CONFIG repository variable holds 1 key config.mjs does not know ("most_tooling"); remove it, or add it to defaults or optional in .github/ci/config.mjs' }
+// Sketch: keep config.mjs's report and entry point; both callers use config-value.mjs's resolve(text).
+resolve('{"turbo_test_concurrency":1,"retired_switch":54321}')
+// => { _tag: "refused", error: /* names "retired_switch", never 54321 */ }
 ```
 
-## Doubts first
+**Code work is ready to reconcile. Landing is not cleared.** #3061 landed the Worker implementation and the shared
+strict resolver, but the Node CLI still opts out of unknown-key checks. There is no current evidence that the App has
+repository **Variables: Read and write**, the installation accepted that permission, or a production caller is
+authorized for this repository. Likewise, the currently configured value and cleanup status are unknown. This pass
+uses synthetic values only. Do not read the actual variable, download CI logs, push, write to GitHub, or change admin
+settings, grants, Variables, or rulesets.
 
-No call below is under 80%. The one hard fact: **this change fails every CI run until the owner clears CI_CONFIG.**
-The live variable holds nine keys of the deleted `select` job and no current key (2532 plan, Findings 1, read from the
-`config` job log of main run 46391550106). From this change on each of them is refused. The merge waits for the owner
-step in `## The pull request body` below, and this pull request's own `config` job is red until then, so its laws are
-shown green by a local run (`## Size`, slice 4).
+## Known way
 
-## The answer
+Elm's [`Json.Decode.field`](https://package.elm-lang.org/packages/elm/json/latest/Json-Decode#field) reads just the field
+it names. OTP's [`application` environment](https://www.erlang.org/doc/apps/kernel/application.html) also exposes
+keys by name without a global unknown-key rule. That is useful for extensible inputs. Here a person enters a closed set
+of CI tunables, so an extra field is likely a typo or a stale key. Follow [JSON Schema's closed-object rule](https://json-schema.org/understanding-json-schema/reference/object#additionalproperties),
+using the existing `Object.hasOwn` checks. Effect Schema 4.1.3 also supports `onExcessProperty: "error"`, but the CI
+job sparse-checks out `.github/ci` and runs plain Node without an install. No dependency, new schema, or new command.
+The pinned lockfile has fast-check 4.10.2 and Vitest 5.1.2; keep the existing `fc.assert`, `runsFor`, and seed 2532.
 
-1. `resolve` in `.github/ci/config.mjs` gets one check after the JSON-object check: every key of the object must be an
-   own key of the number map (`defaults`) or the optional-key map. If not, it refuses, and the error gives the count of unknown keys and quotes
-   each unknown key that is a plain name, sorted. It never quotes a value, and never quotes a key that is no plain
-   name.
-2. `report` needs no change: a refusal already writes no output, its error to the summary and one `::error` line.
-3. The pr skill's "In this repo" list gets a `## Config to set` bullet with the check command,
-   `CI_CONFIG='<json>' node .github/ci/config.mjs`. The lead skill's "Cloud sessions" sentence on owner steps points
-   at it.
-4. `config.test.ts` moves class (x) from "resolves" to "refused" (laws C1 and C3 stop drawing it), adds the classes
-   that reach the new check to the refusal laws C5 and C6, adds law C8 for the error's list, and gives C7 two more
-   scenarios.
+[ADR 0099](../decisions/0099-turborepo-on-pnpm-workspaces-with-a-self-hosted-cache.md) and the
+[#3057 owner decision](https://github.com/kamp-us/tea-fabrika/issues/3057) keep `CI_CONFIG` a GitHub **repository
+variable**, with its schema in the repo. A bad checked-in value could block the very PR that repairs it. The workflow
+still passes `vars.CI_CONFIG` to the existing command. Validation is a code rule, not another setting.
 
-## How others do it
+## What changed since the first review
 
-- **JSON Schema** says it with `additionalProperties: false`: any property not in `properties` fails validation
-  (https://json-schema.org/understanding-json-schema/reference/object#additionalproperties).
-- **Effect Schema 4.1.3** (the lockfile's version) has the same switch as a parse option: `onExcessProperty`,
-  `"ignore"` by default, `"error"` to refuse (`effect/dist/SchemaAST.d.ts`, lines 399 and 447 of the installed
-  package). config.mjs cannot import it: it runs on the runner's own Node with no install (its header says why), so
-  this is the hand-written form of `onExcessProperty: "error"`.
-- **Zod's `.strict()`** refuses unknown keys and lists all of them in one issue ("Unrecognized key(s) in object:
-  'a', 'b'", https://zod.dev/api#zstrictobject). One error with every unknown key is the model for this one: the
-  owner clears the nine stale keys after one failed run, not nine.
-- **Kubernetes** `kubectl apply --validate=strict` fails on an unknown field
-  (https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation), and Terraform fails on an
-  "Unsupported argument". Both are tools where config is typed by hand, as CI_CONFIG is.
-- **Elm goes the other way**: `Json.Decode.field` reads the fields it names and ignores the rest
-  (https://package.elm-lang.org/packages/elm/json/latest/Json-Decode#field). That fits a decoder of data another
-  program wrote. CI_CONFIG is typed by a person into a web form with no type check, so an unknown key is almost
-  always a typo or a stale key, as the sev of 2026-11-28 showed. Erlang/OTP's `application` env also keeps unknown
-  keys without a word; same reason to differ.
-- **In this repo**: the refusal reuses config.mjs's existing refusal path and its rule "never print a value". No new
-  helper: `Object.hasOwn` (Node 16.9+) and `Array.prototype.toSorted` (Node 20+), both built in on the runner's Node;
-  `config.test.ts` already uses `toSorted`.
+| Seam | Published PR 2797 | Pinned main and what to keep |
+| --- | --- | --- |
+| Parser | `config.mjs` owns defaults, formats, relations, strict own-key check and diagnostics. | #2791 landed the existing report. [#3061](https://github.com/kamp-us/tea-fabrika/pull/3061) moved the parser to `config-value.mjs`. That module is pure and strict by default; `config.mjs` wraps it with `{ allowUnknownKeys: true }`. Keep the split, remove the wrapper's bypass and the now unused option. |
+| Diagnostic | Counts all unknown and hidden keys, quotes printable names sorted, gives a repair hint. Allows upper case, initial digits, `_` and `-`, including `__proto__`. | The shared parser already sorts names and limits printing to `/^[a-z][a-z0-9_]{0,63}$/u`, using `<unprintable key>` for the rest. Keep that narrower print rule, including hiding `__proto__`. Carry the reviewed total and hidden count and the repair hint into the shared parser, pointing it at `config-value.mjs`. |
+| Tests | C1/C3 stop drawing unknowns; C5/C6/C8 exercise strictness, safe output and precedence; C7 tests the CLI including no GitHub files. | Main's V2 proves shared strict resolution and temporary CLI compatibility, including hiding `__proto__` and a newline key. Keep V2's known-case parity and print guards. Replace only its temporary acceptance expectation with strict parity on rejected inputs. |
+| Worker | No write path on this branch. | `fabrikalfa/src/ConfigVariable.ts` uses the pure resolver and enforces GitHub's 48 KiB limit. #3061 validates, checks caller policy, scopes and revokes the token, and records hashes. Keep the Worker, ledger, policy, and GitHub adapter unchanged. Its invalid-value reply does not echo resolver diagnostics. |
 
-## The shape
+[First review at `808d03434`](https://github.com/kamp-us/tea-fabrika/pull/2797#issuecomment-7275644454) found a real C5
+hole: appending unknown numeric values passed all laws. [The recheck through `7833961e4`](https://github.com/kamp-us/tea-fabrika/pull/2797#issuecomment-7275744247)
+reported the fix green and both value-leak plants red. Bring `unknownValue` and `refusedText`'s `Object.values(more).flatMap(shownOf)`
+together. The recheck did not review #3061 or the reconciled tree. It also left notes about C8's loose hidden-count
+assertion, hard-coding a repo path in a skill, and printing a key that itself resembles a credential. Pin the count in
+its own phrase, use generic skill prose, and keep main's narrower display rule. A valid-looking key may still be
+sensitive; this is a print guard, not a guarantee of secrecy. `CI_CONFIG` is not a place for credentials.
 
-config.mjs stays plain `.mjs` with JSDoc types, so no Effect Schema here. Sketch, placed right after the object check
-and before the number check:
+## Reconcile main without rewriting the branch
+
+1. This pass writes only this unstaged plan. In the approved build lane, check that the remote PR head still equals
+   the published head. Fetch main, confirm its SHA against the reviewed pin, and start from the published branch tip in
+   a clean worktree. If either ref moved, inspect the delta before using a new pin.
+2. Merge the pinned main commit into the PR branch. Do not rebase, force-push (even with lease), reset the published
+   head, or create a replacement PR. `git merge-tree --write-tree f019c7b85dcf8e34f64acd4fd4a89715cc1eff00
+   4f8af64109180fb6c7c7a7e50e2c5bd449c320c8` found conflicts in `.github/ci/config.mjs` and
+   `.github/ci/config.test.ts`; `.agents/skills/lead/SKILL.md` auto-merged. Start both conflict resolutions from main's
+   layout. Port the branch laws and CLI behavior rather than resurrecting the inline parser. Read the automatic skill
+   merge too and retain main's newer landing guidance.
+3. Before review, prove both the published head and pinned main are ancestors with `git merge-base --is-ancestor`,
+   inspect `git diff <main-pin>...HEAD` and its test-only diff, and check for conflict markers. #2791 and #3061 are
+   already ancestors of the pin, so neither gets stacked or cherry-picked. Request fresh independent review of the
+   reconciled head. Any later publication must be an ordinary fast-forward push to the existing PR branch. Stop if
+   rejected rather than overwriting the remote. No publication in this pass.
+
+Confidence: 99% on the merge direction and parser split (the conflict preview and both ancestry checks are
+reproducible against the pins). 95% on removing the option: the wrapper is the only product caller passing it.
+
+## Shape and one value traced through
 
 ```js
-// A key printed in an error: letters, digits, _ and -, at most 64. Anything else (a space, a quote, a newline, a
-// colon) could break the one ::error line or the summary's Markdown, so such a key is counted, never shown.
-const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
-
-const unknown = Object.keys(given).filter((key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key)); // `optional`: the optional-key map, as named after 2791
-
-if (unknown.length > 0) {
-  const shown = unknown.filter((key) => PLAIN.test(key)).toSorted();
-  // ... build the error from unknown.length and shown (wording below) ...
-  return { _tag: "refused", error };
-}
+// Sketch: config.mjs imports resolve for the CLI and re-exports the same binding for its existing callers.
+import { optional, resolve } from "./config-value.mjs";
+export { defaults, optional, relations, resolve } from "./config-value.mjs";
 ```
 
-The error, as the laws pin it (exact wording is the builder's within these):
+Keep `resolve(text: string | undefined): Resolved` in the pure `.mjs` with its existing JSDoc `_tag` union. Keep the
+object-shape check first; check own-key membership of `defaults` or `optional` next, then numbers, optional strings and
+relations as today. Start `CI_CONFIG repository variable holds <n> unknown key` (plural as needed). Follow with sorted quoted names
+using main's existing predicate, and a separate `<n> names not shown` phrase when needed (`1 name not shown` for one).
+Quote nothing else. Tell the reader to
+remove unknown keys, or declare a new supported key in `defaults` or `optional` in `.github/ci/config-value.mjs`. No
+values, raw hidden keys, or original JSON in a refusal.
 
-- It starts `CI_CONFIG repository variable holds <n> key` (`key` or `keys`), where `<n>` is the count of unknown keys.
-- It holds each key of `shown`, in double quotes, in sorted order, and no other double-quoted text.
-- When some keys are not shown, it says how many and that they are no plain name.
-- It ends with what to do: remove them, or add each to the number map or the optional-key map in
-  `.github/ci/config.mjs`, by the names those maps have in the code.
+For the synthetic example above, `JSON.parse` yields an object with one known number key and one unknown key. The
+shared resolver refuses before checking the number. `report` gives exit 1, empty output, the refused summary, and one
+`::error` line to stderr naming `retired_switch`. The CLI leaves the output file untouched and writes the summary only
+if a summary file is set. In CI the `config` job would fail and its dependent `turbo` job would not start. The same
+unknown input fails Worker validation before a host request. `{}` exits 0, producing seven default number rows and two
+unset optional rows. A JSON string such as `"two"` at `turbo_test_concurrency` still refuses and names that key.
 
-Example with the live value: `CI_CONFIG repository variable holds 9 keys config.mjs does not know ("limit_integration",
-"limit_tooling", "max_parallel", "most_integration", "most_tooling", "related_integration_timeout_minutes",
-"related_tooling_timeout_minutes", "select_set_timeout_minutes", "select_timeout_minutes"); remove them, or add each
-to defaults or optional in .github/ci/config.mjs` (the two map names as they stand after 2791).
-
-Calls, each one line with how sure:
-
-- **`Object.hasOwn`, not `in`.** `"constructor" in defaults` and `"__proto__" in defaults` are both `true` (checked
-  with Node in this session), so `in` lets `{"constructor":1}` through. Class (p) holds this. Sure: 95%.
-- **Every unknown key in one error, sorted**, as Zod does, so one failed run tells the owner the whole list. Sorted
-  makes the text the same whatever order the JSON had. Sure: 85%.
-- **Unknown keys are checked first**, before numbers, strings and relations. A config with a stale key and a bad
-  number names the stale key. Either order is defensible; first keeps the checks in "shape, then values" order, as
-  2532's plan left room for. Class (xb) pins it. Sure: 80%.
-- **A key that is no plain name is counted, never shown.** This is for the log line and the Markdown table, not for
-  secrecy: GitHub already prints the raw CI_CONFIG in the job log's env block (2532 plan, Findings 2), so printing a
-  key name adds nothing a reader cannot already see. Every key the two maps hold is plain. Sure: 80%.
-- **The error suggests the fix in the repo too** ("or add each to" the two maps), because a new tunable is
-  added there first; the key is then known on the next run. Sure: 85%.
-
-## One value traced through
-
-CI_CONFIG on GitHub: the live value, `{"most_integration":5,"most_tooling":6,...,"select_set_timeout_minutes":5}` (nine
-keys, all numbers).
-
-1. The `config` job runs `node .github/ci/config.mjs` with `CI_CONFIG` in its env.
-2. `resolve` parses an object. The new check finds nine keys that are own keys of neither map.
-   All nine are plain, so `shown` is all nine, sorted.
-3. It returns `{ _tag: "refused", error: "CI_CONFIG repository variable holds 9 keys config.mjs does not know (...)" }`.
-   No value (`5`, `6`, ...) is in it.
-4. `report` returns `code: 1`, `output: ""`, the summary `### CI_CONFIG, refused` with the error, and one line
-   `::error title=CI_CONFIG::<error>`.
-5. The run block writes the summary, prints the line to stderr, and exits 1. The `config` job fails, so the `turbo`
-   job (it `needs: [config]`) never starts and the run is red.
-6. The owner deletes CI_CONFIG. The next run: `resolve(undefined)` is every default, the job is green, and its log
-   holds nine `config: <key>=<default> (default)` lines.
-
-## The skills' text
-
-**`.agents/skills/pr/SKILL.md`**, the "In this repo" list, a new bullet after `## New names` (about 6 lines):
-
-````md
-- **`## Config to set`**, when the change needs a repository variable a person sets by hand, such as `CI_CONFIG`: the
-  owner step, the exact JSON, and the command that checks it with the code CI runs, on any machine with Node:
-
-  ```sh
-  CI_CONFIG='<json>' node .github/ci/config.mjs
-  ```
-
-  It prints one `config:` line per key and exits 0, or prints the error and exits 1. If the merge would turn CI red
-  before the owner step, the section says so and the merge waits for it.
-````
-
-**`.agents/skills/lead/SKILL.md`**, "Cloud sessions": the sentence "A ticket that needs one of those names it as an
-owner step up front." gains "and in its pull request body's `## Config to set`, as the pr skill says." (1 line).
-
-Why the pr skill holds the command: it is the skill whose job is the PR body, and its "In this repo" list is where
-this repo's extra body sections live (`## New names`). The lead skill has no PR body section, so it gets a pointer,
-not a copy. The ticket's comment says "the lead skill's PR body guidance"; this is the closest true reading. Sure:
-80%. Naming a repo path in a skill goes against `AGENTS.md`'s "a skill names no project content", but the lead skill
-already names `CI_CONFIG`, `check.yaml` and the `config` job (2532 plan, Findings 5); this follows that practice.
-
-## The pull request body
-
-The builder writes it with the pr skill. It must hold this section, above `## Merge Danger`:
-
-````md
-## Config to set
-
-**Owner step, before merge:** delete the `CI_CONFIG` repository variable (Settings, Secrets and variables, Actions,
-Variables; or `gh variable delete CI_CONFIG`), or set it to `{}`. Today it holds nine keys of the deleted `select`
-job and no current key, so every value CI uses is already a default: clearing it changes nothing on main today. After
-this merges, any of those keys fails every check run.
-
-Check:
-
-```sh
-CI_CONFIG='{}' node .github/ci/config.mjs   # exits 0, nine `config:` lines, all (default)
-```
-
-This pull request's own `config` job stays red until the variable is cleared; that is the change working. Do not
-merge before it is cleared and a new run of this pull request is green.
-````
-
-Evidence in the body: the local law run (slice 4), and the command run on the live value (exit 1, the error line)
-and on `{}` (exit 0, nine lines).
+Confidence: 90% on retaining main's conservative name filter while preserving the count and repair guidance from the
+reviewed branch. This keeps V2's hiding guarantees without weakening the unknown-key rule. 95% on keeping report,
+workflow, and the Worker unchanged.
 
 ## Generators
 
-The existing classes in `config.test.ts` stay: (u) unset, (n) valid numbers, (s) valid strings, (j) no JSON object,
-(b) bad number, (f) bad string, (r) broken relation. Changed and new:
+Use synthetics only. Keep (u) unset/blank, (n) valid numbers, (s) valid optional strings, (j) non-object or bad JSON,
+(b) bad number, (f) bad optional value, and (r) each broken relation with otherwise valid input.
 
-- **(x)** plain unknown keys (changed: now refused, not resolved): 1 to 4 keys from the existing `unknownKey`
-  arbitrary (the live names plus `[a-z][a-z_]{0,14}` minus known keys), each value any JSON value or a string holding
-  `MARKER`, beside (n) and (s). Passes the object check and reaches the new check.
-- **(p)** prototype names: 1 or 2 of `constructor`, `toString`, `__proto__`, `hasOwnProperty`, `valueOf`,
-  `isPrototypeOf`, beside (n) and (s), values as (x). Plain, so they are shown. Passes the object check and reaches the
-  new check; an `in` check lets them through. `JSON.stringify(Object.fromEntries(...))` keeps an own `__proto__` key
-  (checked with Node in this session), so `asText` builds them as it builds the rest.
-- **(q)** keys that are no plain name, each holding `MARKER`: `https://user:${MARKER}@example.com`, `${MARKER} key`,
-  `${MARKER}\n::warning::x`, `"${MARKER}"`, `${MARKER}|x`, and `${MARKER}` followed by 59 `a`s (plain letters, 65 long),
-  plus the empty key `""`. Mixed 0 to 2 of these with 0 to 2 of (x), at least one key in all. Reaches the new check;
-  only a check that hides them keeps the marker, a newline and a `|` out of the error.
-- **(xb)** (x) beside one bad entry from (b) or (f) instead of valid numbers and strings, in whatever shape 2791's
-  fix round gives those generators (if they now keep the bad value on the case, (xb) carries it too, unused). Passes the object check,
-  and reaches both the new check and a later one; the new check must win.
-
-Each refused class carries `unknown: readonly string[]` (every unknown key it holds) next to `names` (the known keys
-the error must name). For (x), (p), (q) and (xb), `names` is empty.
+- **(x)** One to four distinct printable unknown names beside valid known values. Use invented names, include digits
+  after the first letter and lengths 1 and 64, and shuffle entries. Generate unmistakable values: four-digit-or-larger
+  numbers, synthetic marker strings, arrays and objects of them. Keep value samples distinct from names and counts.
+- **(p)** Own prototype names, including `constructor`, `toString`, `__proto__`, and `hasOwnProperty`, made with
+  `Object.fromEntries` so `__proto__` survives. Printable and hidden cases both refuse. Use the same values as (x).
+- **(q)** Hidden names: empty, uppercase, initial digit or `_`, hyphen, quote, pipe, newline with annotation syntax,
+  URL-like synthetic names, and a lowercase name that is 65 characters long. Include hidden-only and mixed cases with
+  multiple hidden names. Use the same values as (x). Each input is an otherwise valid object.
+- **(xb)** (x) with one bad known number or optional string. Keep both the unknown-entry values and the bad known
+  value in the no-value-leak assertion. This passes the shape check and makes precedence observable.
 
 ## Laws
 
-All in `.github/ci/config.test.ts`, run with `fc.assert` and `OPTIONS` (seed 2532, `runsFor`) as the file does today.
-All are tests: each is about values, and the types are JSDoc, so no lint or type law fits.
+All are tests in `.github/ci/config.test.ts`, because they exercise input and output, not source shape. Keep C2 and C4
+and the known behavior in C1/C3/C5/C6 unchanged. Remove (x) from the successful C1/C3 generator because it moves to
+C5/C6/C8. This is a change of behavior, not loss of coverage.
 
-| Law | What holds | Inputs | Plant (the wrong product code that turns it red) |
-| --- | --- | --- | --- |
-| C1 (changed) | A config with only known keys resolves, as today | (u) (n) (s); (x) removed, and the comment beside it | the new check tests against `defaults` alone, so every (s) config is refused |
-| C3 (changed) | The summary table, as today | (u) (n) (s); (x) removed | as above |
-| C5 (more classes) | A refusal writes no output, one `::error` line, and no value from the input | adds (x) (p) (q) (xb) | the error quotes every unknown key raw: a (q) key puts the marker in, and its newline makes two lines |
-| C6 (more classes) | A refusal names its cause's known keys, and for an unknown-key refusal none | adds (x) (p) (q) (xb) | the unknown check runs after the number check, so (xb) names the bad number key |
-| C8 (new) | An unknown-key refusal starts `CI_CONFIG repository variable holds <n> key`, with `<n>` the count of unknown keys; its double-quoted strings are exactly the plain unknown keys, sorted; it names no key that is no plain name | (x) (p) (q) (xb) | today's code (no check: resolves); `key in defaults` (lets (p) through); only the first unknown key quoted; keys in input order, not sorted; a (q) key counted as shown |
-| C7 (two scenarios more) | Run as a program, the files, the log and the exit code are `report(resolve(...))`'s | adds: the live nine-key value (exit 1, one stderr line); `{}` with no `GITHUB_OUTPUT` or `GITHUB_STEP_SUMMARY` set, as the skill's command runs on a laptop (exit 0, the lines on stdout, no file written); and drops `most_tooling` from the "numbers and strings set" scenario | the run block appends to `process.env["GITHUB_OUTPUT"]` without checking it is set, so the laptop run throws |
+| Law | Inputs and result | Plant that turns it red |
+| --- | --- | --- |
+| C1, C3 | (u), (n), (s): known keys, defaults and summary unchanged. | Check only the number map so (s) refuses. |
+| C5 | (j), (b), (f), (r), (x), (p), (q), (xb): exit 1, no output, exactly one stderr annotation without embedded newlines, refused summary, no input values. | Append unknown numbers or stringify unknown entries. Restore pre-review `refusedText` to confirm the first plant escapes again. Render hidden keys raw so (q) adds a marker or newline. |
+| C6 | Same refusal inputs: shape errors name no key, value/relation errors name their known keys, unknown refusals name no known key. For unknown refusals compare complete quoted names, not substrings of longer unknown names. | Move unknown checking after number or optional checking: (xb) names a known key. |
+| C8 | (x), (p), (q), (xb): C8 requires the exact total and explicit hidden count, extracts exactly the sorted quoted printable names, and verifies the remediation points at the shared maps. Assert the hidden count in its own phrase, not as any number in the error. | Delete the strict check, use `in` for own-key membership, quote only the first name, keep input order, widen the print filter or remove the 64 cap, count only shown names, omit the hidden count or point at the old parser. |
+| V2 | (n), (s) retain known parity; (x), (p), (q), (xb) require the CLI resolver and the shared one to agree and refuse. Retain the fixed mixed example proving that `removed_toggle` shows, and `__proto__`, the newline key and the synthetic values do not. | Restore CLI compatibility or weaken filtering in the shared parser. |
+| C7 | Fixed child-process fixtures are enough for file and exit routing, which C1–C6/C8 cover in depth through generated inputs. Keep unset, known settings and bad URL, and add a synthetic unknown fixture and `{}` without GitHub file vars. Supply explicit env, assert exit status independently of `report`, and assert the opposite stream is empty. | Bypass strictness in the CLI entry, route a refusal to stdout, append outputs on refusal or write unconditionally when GitHub paths are absent. |
 
-C8 reads quoted strings with `/"([^"]*)"/g`. That works because a plain key holds no `"`, and the law also checks no
-other quoted text is in the error. C7's laptop scenario is green on the base (the run block already checks the env);
-it guards the command the skill now tells people to run. Red on the base: C5, C6 and C8 on the new classes, and C7's
-live-value scenario.
+The old "live nine stale keys" fixture is historical, not synthetic. Replace it with invented keys and values; never
+reuse the checked-in snapshot as proof. Explicitly check the numeric-value plant from the first review against the
+reconciled C5, as well as at least the CLI bypass and unsafe-name plants. Use local temporary test fixtures, not a
+production host. There is no new host-only law for #2530.
 
-**For the lead's test-diff read:** C1 and C3 stop drawing (x). That is not a loosened law: 2532 marked (x) in C1 as
-the class this ticket flips, and (x) moves into C5, C6 and C8, where it is refused. The PR body says so.
+## PR guidance and landing gate
+
+The future PR body needs `## Config to set` above `## Merge Danger`. The pr skill says to show the exact shared
+validator invocation with the proposed JSON, expected exit and diagnostic, and any owner action that gates landing.
+The lead skill points to that section. `AGENTS.md` bars project content in skills. Keep these changes generic without
+expanding existing exceptions; put the literal repo command in the PR body. Leave the deploy runbook's owner steps
+as written; they do not assert a current value. Confidence: 90%, because the ticket asks for the command in
+every applicable PR body and this also addresses the prior review's path finding. Use only a clearly labeled example
+in #2797, not a claim that `{}` is the production replacement:
+
+```sh
+CI_CONFIG='{}' node .github/ci/config.mjs
+CI_CONFIG='{"turbo_test_concurrency":"two"}' node .github/ci/config.mjs
+CI_CONFIG='{"retired_switch":54321}' node .github/ci/config.mjs
+```
+
+Replace the draft's old claim about the current value and instruction to clear it unconditionally. Note: if an
+authorized operator separately finds stale keys, retain every supported key and its value, remove only unsupported
+keys, and validate the replacement. If the value is already compatible, no write is needed. Record only the outcome,
+not the raw variable or a log excerpt. Local synthetic green is not live acceptance.
+
+| Gate | Evidence, and owner of the remaining action |
+| --- | --- |
+| Implementation | #3061 (`d6c823bce91f54a4842fc2a0fa6faa327b7b5abc`) is an ancestor of pinned main. Its review and tests used a GitHub stand-in. Merged code is not proof of a deployed or enabled operation. |
+| App permission and installation | An owner must separately verify the App has **repository Variables: Read and write** and the installation approved that change. Permission configured on the App and permission accepted on the target installation are distinct. The [deploy runbook](../runbooks/deploy-fabrikalfa.md#enable-ci_config-writes) calls for confirming a token scoped to `kamp-us/tea-fabrika`, `variables: write` and implicit `metadata: read`, then revoking it. Stop if explicit narrowing fails or returns wider scope. [GitHub documents installation approval](https://docs.github.com/en/apps/using-github-apps/approving-updated-permissions-for-a-github-app) and [repository Variables access](https://docs.github.com/en/rest/actions/variables#update-a-repository-variable). None of these steps is authorized in this pass. |
+| Production caller | The checked-in `fabrikalfa/.fabrikalfa/fabrikalfa.toml` contains no `variable_writer` relation. Verify the deployed code and the named caller's relation on the target repository before relying on the Worker. A token mint alone does not authorize a caller or prove a real write. If the Worker is used for separately authorized cleanup, require the recorded outcome and replacement hash without disclosing values. [The #3057 merge update](https://github.com/kamp-us/tea-fabrika/issues/3057#issuecomment-7301311512) confirms live verification remains open. |
+| Compatibility and queue | Require an authorized operator's compatibility confirmation (and separately authorized cleanup if needed), then fresh green `config` and required checks on the reconciled head and through the normal merge queue. Inspect check status only, never download logs. If the Worker is not enabled, a separately authorized repository operator can handle compatibility without waiting for #3057 rollout. With neither path verified, keep the PR draft; do not bypass checks or change rulesets. |
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.github/ci/config.mjs` | `PLAIN`, the unknown-key check in `resolve`; header and `resolve` doc comments say unknown keys are refused | about 20 |
-| `.github/ci/config.test.ts` | classes (x) moved, (p) (q) (xb) new, C8 new, C1 C3 C5 C6 C7 as the table says | 0 (about 90 test lines) |
-| `.agents/skills/pr/SKILL.md` | the `## Config to set` bullet | about 8 prose lines |
-| `.agents/skills/lead/SKILL.md` | the pointer in "Cloud sessions" | 1 prose line |
-| `.github/workflows/check.yaml` | none | 0 |
-| `.github/ci/fast-times.ts` | untouched | 0 |
+| Path | Reconciled change | Product lines expected |
+| --- | --- | ---: |
+| `.github/ci/config-value.mjs` | Remove the temporary option, keep strict own-key validation and narrow print rule, add totals and repair hint. | 10–15 |
+| `.github/ci/config.mjs` | Use and re-export the same resolver, keep reporting and CLI wiring. | 4–10 |
+| `.github/ci/config.test.ts` | Port reviewed laws, convert V2 to strict parity and replace the historical fixture. | 0 (about 140–200 test lines) |
+| `.agents/skills/{pr,lead}/SKILL.md` | PR section guidance and lead pointer; no log guidance change here. | 4–8 prose lines |
+| `.kalfa/quests/t2530-config-unknown-key-PLAN.md` | This plan only in the planning pass. | 0 |
 
-No new script.
+No workflow, Worker, permission, lockfile or new script. No new domain words or durable data. Keep **repository
+variable** as named in `kalfa/codehost/GLOSSARY.md` (_Avoid_: secret, environment variable, host setting).
 
 ## Size
 
-1. **Laws.** `config.test.ts` as the table says; C5, C6 and C8 red on the new classes, C7's live-value scenario red.
-   One commit, plants in the body.
-2. **Build.** `config.mjs`. One commit; every law green.
-3. **Skills.** The pr skill bullet and the lead skill pointer. One commit; `pnpm lint`.
-4. **Local proof, since CI's `config` job is red until the owner step.** Run and paste into the PR body's Evidence:
-   `nice -n 15 pnpm exec vitest run .github/ci/config.test.ts`, then
-   `nice -n 15 pnpm exec turbo run test typecheck --filter=@tea-fabrika/ci`, then the skill's command on `{}` and on the
-   live nine-key value (in the 2532 plan's Findings 1). Every other CI job is skipped, not passed, while `config` is
-   red, so this local run is the only green the laws have until the variable is cleared.
-
-One pull request, about 1 agent hour. Order of landing: PR 2791 merges first, then this branch is rebased on main.
-The owner clears CI_CONFIG (before or after 2791; clearing is safe on today's main). The rebase push starts a fresh
-run (a cloud session cannot start one by hand); its `config` job must be green, then the lead lands it. If the owner
-step comes after the rebase, the lead pushes again or uses "Update branch" to get a new run.
-
-## Is this a setting?
-
-No. Refusing unknown keys is the schema's rule (ADR 0099: "checked against a schema kept in the repo"), not a value
-anyone tunes. `PLAIN`'s cap of 64 is a print guard, not a tunable.
-
-## What fact is lost if not recorded now
-
-None. The refusal writes no new data; it stops stale keys from hiding.
-
-## Glossary
-
-No new domain words. "Unknown key" and "plain name" stay code-local to config.mjs, as "resolved" did in 2532.
-
-## Out of scope
-
-- Hiding CI_CONFIG's raw text from the job log's env block (2532 plan, Findings 2).
-- The sev-commander skill.
-- Wiring `turbo_api` and `turbo_team` into the turbo job (M9).
+1. Reconcile both parents and port the laws and product change together, about 3 files and 45–60 agent minutes. Before
+   applying the strict build, show the new parity and refusal cases red against main's CLI wrapper.
+2. Review skill and PR body guidance, about 2 files and 10–15 agent minutes. Run `pnpm format`, then
+   `nice -n 15 pnpm exec vitest run .github/ci/config.test.ts` at normal depth and with `FABRIKA_TEST_DEPTH=full`,
+   `nice -n 15 pnpm exec turbo run test typecheck --filter=@tea-fabrika/ci`, and `pnpm lint`. Run the existing Worker
+   variable tests with their GitHub stand-in, and the affected checks for the shared import. Record plants and exit
+   codes with synthetic examples. Reserve the remaining shared time for independent review; the live gate is not
+   work this pass can complete.
 
 ## Findings
 
-1. **The 2532 plan says its laws use `it.prop` from `@effect/vitest`; the test it shipped uses `fc.assert` with
-   fast-check 4.10.2** (`.github/ci/config.test.ts`, the `law` helper; `.kalfa/quests/t2532-config-summary-PLAN.md`,
-   `## Generators`). The code is right for a plain `.mjs` with no Effect; the plan's sentence is behind it. This plan
-   follows the code.
-2. **No skill said where a PR body puts an owner step for a repository variable** before this change, though the
-   ticket says "every `## Config to set` section": `rg -i "config to set" .agents` found nothing on this branch. This
-   pull request adds it, so it is fixed here, not filed.
-3. **2532's Findings 2 still holds and matters more now**: the refused run's log shows the error with key names only,
-   but the env block above it shows the whole CI_CONFIG, values included. Anyone tempted to paste a URL with a
-   password into CI_CONFIG should know the log is public either way.
-
-## Open questions
-
-None for the owner. The owner step (clear CI_CONFIG) is already being asked for, and the merge waits on it. The calls
-above are made with how sure I am.
-
-## What this plan cannot tell us
-
-- Whether other repository variables or workflows read CI_CONFIG's stale keys. A search of `.github/` on this branch
-  finds `vars.CI_CONFIG` only in check.yaml's `config` job, but a workflow on another branch could read it.
-- Whether GitHub keeps showing a step's `env:` block in logs; the "not for secrecy" call leans on it.
-- How the error reads on the run page for nine keys: it is one long line, plain Markdown, and should wrap.
+- The old draft's cleanup claim is historical. This refresh cannot tell whether today's value needs cleanup, whether
+  the production App and installation have the permission, or whether a caller is authorized. These are rollout facts,
+  not new design questions. Do not infer them from merged code, the old review, or a green synthetic test.
+- [`#2816`](https://github.com/kamp-us/tea-fabrika/issues/2816) is the separate dependent stack after #2797. Pinned
+  `.github/workflows/check.yaml` still puts `vars.CI_CONFIG` in the step environment; the issue reports that GitHub's
+  env block can expose the raw value. Leave workflow transport and log handling unchanged here. No logs were fetched
+  for this plan.
