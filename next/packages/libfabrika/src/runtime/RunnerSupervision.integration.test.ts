@@ -11,6 +11,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
 import { Archive, Mailbox, ProcessStore, RecordManager } from "../coordination/index.ts";
 import { processIds } from "../Id.test-support.ts";
@@ -173,6 +174,12 @@ describe("T337 down event identity, next/", () => {
 
         const recovery = () => recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
 
+        const original = { process, ...down };
+        const origin = {
+          _tag: "crash" as const,
+          failure: { _tag: "interrupted" as const, process, letter: "cut", build: BUILD, seq: 1 },
+          reason: CRASHED,
+        };
         const saved: Supervision = {
           v: 2,
           name: NAME,
@@ -183,12 +190,8 @@ describe("T337 down event identity, next/", () => {
           // it recovers from, for a journal that keeps it past the down write.
           journal: {
             _tag: "writing_down",
-            recovery: { process, ...down },
-            origin: {
-              _tag: "crash",
-              failure: { _tag: "interrupted", process, letter: "cut", build: BUILD, seq: 1 },
-              reason: CRASHED,
-            },
+            recovery: original,
+            origin,
             from: from(),
           },
           restarts: [],
@@ -217,6 +220,11 @@ describe("T337 down event identity, next/", () => {
         yield* ProgramRunner.use((r) => Effect.exit(r.open("retry"))).pipe(Effect.provide(w.layer()));
         expect(Arr.filter(w.ledger.rows(), (row) => row._tag === "down")).toEqual(first);
         w.reopen();
+        expect((yield* recovery().load)?.journal).toEqual({
+          _tag: "waiting_recovery",
+          recovery: original,
+          origin,
+        });
         yield* ProgramRunner.use((r) => Effect.exit(r.open("reopen"))).pipe(Effect.provide(w.layer()));
         const retried = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
         expect(retried).toEqual(first);
@@ -258,10 +266,26 @@ describe("R5 saved restart reasons", () => {
                     reason: CRASHED,
                   };
             const timing = stage === "manual" ? { _tag: "immediate" as const } : { _tag: "scheduled" as const, until };
+            const savedFrom = from();
+            // The alarm starts on the runner owner's behalf, with no parent input.
+            const alarmSpan = Tracer.externalSpan({
+              traceId: "b2f92f3577b34da6a3ce929d0e0e4736",
+              spanId: "00f067aa0ba902b7",
+            });
+            const expectedFrom =
+              stage === "recovery"
+                ? from({
+                    by: "SHA256:person",
+                    parent: null,
+                    sentAt: new Date(until).toISOString(),
+                    traceId: alarmSpan.traceId,
+                    build: BUILD,
+                  })
+                : savedFrom;
             const journal =
               stage === "recovery"
                 ? Journal.cases.waiting_recovery.make({ recovery, origin })
-                : Journal.cases.waiting_start.make({ request, origin, timing, from: from() });
+                : Journal.cases.waiting_start.make({ request, origin, timing, from: savedFrom });
             const saved: Supervision = {
               v: 2,
               name: NAME,
@@ -293,7 +317,7 @@ describe("R5 saved restart reasons", () => {
                   w.consumeAlarm();
                 }
                 w.controls.cut = "after_start";
-                yield* failed(stage === "manual" ? r.open("cut") : r.due(until));
+                yield* failed(stage === "manual" ? r.open("cut") : r.due(until).pipe(Effect.withParentSpan(alarmSpan)));
               }),
             ).pipe(Effect.provide(w.layer()));
             expect(w.controls.hits).toEqual(["after_start"]);
@@ -314,14 +338,22 @@ describe("R5 saved restart reasons", () => {
             if (pending === undefined || !Journal.isAnyOf(["waiting_start"])(pending)) {
               throw new Error("the lost answer left no pending start");
             }
+            expect(pending.from).toEqual(expectedFrom);
+            for (const row of [placed, restarted]) {
+              expect(row).toMatchObject({
+                for: expectedFrom.for,
+                parent: expectedFrom.parent,
+                body: { asked: expectedFrom.by },
+              });
+            }
             if (stage !== "recovery") {
               expect(pending).toEqual(journal);
             }
             yield* ProgramRunner.use((r) => r.open("retry")).pipe(Effect.provide(w.layer()));
             yield* ProcessManager.use((p) =>
               Effect.gen(function* () {
-                expect(yield* p.start(request, pending.from)).toEqual({ process: B, rev: placed!.rev });
-                expect((yield* Effect.flip(p.start({ ...request, reason: "restart" }, pending.from))).reason).toBe(
+                expect(yield* p.start(request, expectedFrom)).toEqual({ process: B, rev: placed!.rev });
+                expect((yield* Effect.flip(p.start({ ...request, reason: "restart" }, expectedFrom))).reason).toBe(
                   "id_reused",
                 );
                 expect((yield* p.status(NAME)).restarts).toEqual([restarted!.arrivedAt]);
