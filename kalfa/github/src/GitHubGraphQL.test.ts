@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Cause, Duration, Effect, Exit, Layer, Redacted, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { GraphQL, GraphQLMiddleware } from "effect/graphql";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   failure,
   recordedRun,
@@ -17,6 +18,7 @@ import * as GitHub from "./GitHub.ts";
 import { AddStar, ReadNode } from "./GitHubGraphQL.test-support.ts";
 import { liveSettings } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
+import { keyAt, SKEW_TEXTS, START } from "./Login.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
 const data = { node: { id: "42" } };
@@ -142,6 +144,37 @@ it.effect.prop(
   { arbitrary: { seed: SEED, runs: 20 } },
 );
 
+it.effect("GQ2 scenario: a host named api does not turn a /v3 prefix into the Enterprise endpoint", () =>
+  Effect.gen(function* () {
+    const run = yield* live(GitHub.call(Empty, {}), { apiUrl: "https://api/v3" });
+    expect(run.exit).toEqual(Exit.succeed(data));
+    expect(run.sent.map(({ url }) => url)).toEqual(["https://api/v3/graphql"]);
+  }),
+);
+
+it.effect.prop(
+  "GQ2: closed empty variables and non-JSON encoded trees never reach POST",
+  { id: word },
+  ({ id }) =>
+    Effect.gen(function* () {
+      const arbitraryVariables = unchecked(Schema.Unknown);
+      const inputs = [
+        ["extra key with no variables", GitHub.call(Empty, { extra: id }), Empty.name],
+        ["non-plain root", GitHub.call(arbitraryVariables, new Map([["id", id]])), arbitraryVariables.name],
+        ["non-plain child", GitHub.call(arbitraryVariables, { parts: [new Date(0), id] }), arbitraryVariables.name],
+      ] as const;
+      const sent = yield* Effect.forEach(inputs, ([label, program, name]) =>
+        Effect.map(live(program, {}), (run) => ({
+          label,
+          sends: run.sent.length,
+          refused: refusedInput(run.exit, name),
+        })),
+      );
+      expect(sent).toEqual(inputs.map(([label]) => ({ label, sends: 0, refused: true })));
+    }),
+  { arbitrary: { seed: SEED, runs: 20 } },
+);
+
 it.effect.prop(
   "GQ3: strict envelopes give errors precedence and decode only object data",
   { message: word, alias: word },
@@ -215,6 +248,34 @@ it.effect("GQ4 scenario: status, rate limits and uncertainty survive without uns
         mayHaveApplied: operation.kind === "mutation",
       });
     }
+  }),
+);
+
+it.effect("GQ4 scenario: an App mutation is not replayed after a 5xx with JWT clock-skew text", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(START);
+    const methods: Array<string> = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      methods.push(request.method);
+      return request.method === "GET" || methods.length > 2
+        ? new Response('{"data":{"addStar":null}}')
+        : new Response(JSON.stringify({ message: SKEW_TEXTS.iat }), {
+            status: 503,
+            headers: { date: new Date(START + 60_000).toUTCString() },
+          });
+    };
+    const service = GitHubLive.layer({
+      login: GitHub.Login.App.make({ appId: 1, key: Redacted.make(keyAt(0).privatePem) }),
+      settings: liveSettings({}),
+    }).pipe(Layer.provide(FetchHttpClient.layer));
+    const exit = yield* GitHub.call(AddStar, { id: "fixture" }).pipe(
+      Effect.provide(service),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+      Effect.exit,
+    );
+    expect(methods).toEqual(["GET", "POST"]);
+    expect(reasonHeld(exit)?.reason).toMatchObject({ _tag: "ServerError", status: 503, mayHaveApplied: true });
   }),
 );
 
