@@ -1,5 +1,4 @@
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect } from "effect";
 import { grantScene, grantWorld, StandInProof } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
@@ -7,7 +6,7 @@ import { SEED } from "../CodeHost.test-support.ts";
 import { grantWith, seen, STEPS, TOKEN_ROUTE, type TokenJson, without } from "./Grants.test-support.ts";
 
 const options = { exactComment: false, exactPush: true };
-const runs = { arbitrary: { seed: SEED, runs: runsFor({ fast: 8, full: 40 }) } };
+const RUNS = { arbitrary: { runs: 100, seed: SEED } };
 
 it.effect.prop(
   "exact push: only the two raw one-repository token answers permit a grant",
@@ -63,7 +62,7 @@ it.effect.prop(
         expect(now.revoked).toEqual(now.handed);
       }
     }),
-  runs,
+  RUNS,
 );
 
 it.effect.prop(
@@ -81,5 +80,5 @@ it.effect.prop(
         expect(now.sent).toEqual([]);
       }
     }),
-  runs,
+  RUNS,
 );
