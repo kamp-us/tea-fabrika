@@ -38,7 +38,7 @@ import type * as Settings from "../Settings.ts";
 import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
-import { exactIssues, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
+import { exactIssues, exactPulls, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
@@ -429,6 +429,11 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
     Effect.provideService(GitHub.GitHub, github),
   );
 
+interface GrantOptions {
+  readonly exactComment?: boolean;
+  readonly exactPullRequests?: boolean;
+}
+
 /**
  * One ask on GitHub, three requests in order: the App's installation on the repository, a token narrowed to that repository and the
  * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask, and
@@ -436,16 +441,25 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
  * fails as it would; so does a token answer whose other fields do not read. Only the token request holds interrupts.
  */
 const give =
-  (github: GitHub.GitHub["Service"], exactComment: boolean): AccessGrant.Give =>
+  (github: GitHub.GitHub["Service"], { exactComment, exactPullRequests }: GrantOptions): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
-      const variables = asked.actions.includes("putRepositoryVariable");
+      const { actions } = asked;
+      const variables = actions.includes("putRepositoryVariable");
       if (
-        (variables && asked.actions.length !== 1) ||
-        (exactComment && (asked.actions.length !== 1 || asked.actions[0] !== "comment"))
+        (variables && actions.length !== 1) ||
+        (exactComment && (actions.length !== 1 || actions[0] !== "comment")) ||
+        (exactPullRequests && (actions.length !== 2 || !actions.includes("open") || !actions.includes("close")))
       ) {
         return yield* refuse("grant");
       }
+      const exactPermissions = variables
+        ? exactVariables
+        : exactComment
+          ? exactIssues
+          : exactPullRequests
+            ? exactPulls
+            : undefined;
 
       const { owner, repo } = split(asked.repository);
       // No token yet: an interrupt may stop the lookup and its rate-limit waits.
@@ -456,20 +470,20 @@ const give =
 
       // Remember the wire status while still reading the token so a wrong success can be revoked.
       let tokenStatus: number | undefined;
-      const strictScope = variables || exactComment;
-      const minting = strictScope
-        ? {
-            ...github,
-            send: (request: GitHub.Request) =>
-              github.send(request).pipe(
-                Effect.tap((reply) =>
-                  Effect.sync(() => {
-                    tokenStatus = reply.status;
-                  }),
+      const minting =
+        exactPermissions !== undefined
+          ? {
+              ...github,
+              send: (request: GitHub.Request) =>
+                github.send(request).pipe(
+                  Effect.tap((reply) =>
+                    Effect.sync(() => {
+                      tokenStatus = reply.status;
+                    }),
+                  ),
                 ),
-              ),
-          }
-        : github;
+            }
+          : github;
       const issued = yield* GitHub.call(AccessToken, {
         params: { installation_id: installation.id },
         payload: { repositories: [repo], permissions: needs(asked.actions) },
@@ -485,11 +499,11 @@ const give =
           // The rest of GitHub's answer, read here so that a detail that does not read still ends the token.
           const answer = yield* read(issued).pipe(Effect.mapError(readError));
           if (
-            strictScope
+            exactPermissions !== undefined
               ? tokenStatus !== 201 ||
                 answer.repository_selection !== "selected" ||
                 answer.single_file !== undefined ||
-                !(variables ? exactVariables(answer.permissions) : exactIssues(answer.permissions))
+                !exactPermissions(answer.permissions)
               : hasVariables(answer.permissions)
           ) {
             return yield* new HostUnreadable({});
@@ -527,8 +541,10 @@ const give =
  * interrupt waits on the token request only. What it gives for an ask is what the ask's permissions cover (`open` brings `close`,
  * `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
- * With `exactComment`, the only ask is `comment`. Its token must name a selected repository, with `issues: write`
- * and optional `metadata: read` as its entire permission map.
+ * With `exactComment`, the only ask is `comment` and the token must have `issues: write`.
+ * With `exactPullRequests`, the ask must be exactly `open` and `close` and the token must have `pull_requests: write`.
+ * Both modes require a 201 token answer, selected repositories and no `single_file`. Only `metadata: read` may appear
+ * alongside the required permission. The core still checks the exact repository and expiry.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
  *
@@ -536,13 +552,11 @@ const give =
  */
 export const grants = (
   settings: Settings.GrantValues,
-  options?: { readonly exactComment?: boolean },
+  options: GrantOptions = {},
 ): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
   Layer.effect(
     AccessGrant.AccessGrants,
-    GitHub.GitHub.use((github) =>
-      Effect.succeed(AccessGrant.make({ give: give(github, options?.exactComment === true), gives }, settings)),
-    ),
+    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github, options), gives }, settings))),
   );
 
 /**
