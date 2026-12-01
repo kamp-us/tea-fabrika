@@ -47,21 +47,20 @@ Use fixed representatives: literals hit each branch and give a known no-echo mar
 - (p) Invalid `after` with malformed `types`.
 - (e) Valid `after = 0`, `types: []`.
 
-Keep the null-prototype `after` and nested null-prototype `types` already in `Ledger.test-support.ts`. Add a Symbol to `BAD_AFTERS`, and a direct null-prototype record, a Symbol, and a Symbol item to `BAD_TYPES`. The wait law already tests a Symbol; the duplicate is harmless, so leave the wait law alone. The supplemental test uses its own passive cases and does not iterate `BAD_TYPES`.
+Keep `Ledger.test-support.ts` and shared A4 unchanged, including the existing null-prototype `after` and nested null-prototype `types` cases. `MemoryLedger.read.test.ts` covers all passive cases above directly, without extending or iterating the shared tables ([0098](../decisions/0098-each-package-owns-its-own-parts.md)).
 
 ## Files
 
 | Path under `kalfa/ledger/src/` | Product lines expected | Work |
 | --- | ---: | --- |
 | `internal/checks.ts` | 2–4 | Fixed `after` and malformed `types` messages. |
-| `MemoryLedger.read.test.ts` | 0 | Passive A4 supplement, about 30–45 test lines. |
-| `Ledger.test-support.ts` | 0 | Add the missing passive cases to the existing tables, about 3–5 lines. |
+| `MemoryLedger.read.test.ts` | 0 | Passive A4 supplement and companion scenario, about 50 test lines. |
 
 No new Ledger glossary words. No changed public type or error class.
 
 ## Size
 
-1. One slice, three files, about 35–55 changed lines and half an agent hour. Select the passive law before and after the two message edits. The lead owns execution of checks and acceptance. Planning budget estimate: about 10k input / 3k output tokens, target under $1; no rate or runtime cost surfaced.
+1. One slice, two files, about 55 changed lines and half an agent hour. Select the passive law before and after the two message edits. The lead owns execution of checks and acceptance. Planning budget estimate: about 10k input / 3k output tokens, target under $1; no rate or runtime cost surfaced.
 
 ## Findings
 
