@@ -244,12 +244,14 @@ export const shown = (found: Answer) =>
 /** Where a set's removal of its folder goes: through the view's own edge, or through the package's default, which is Node's `rmdir`. */
 type Edge = "view" | "default";
 
-/** One `set` of `value` on a disk, with its answer and every log line it wrote. */
-const set = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: number, edge: Edge = "view") => {
-  const logs: Array<string> = [];
+type CleanupLog = Pick<ReturnType<(typeof Logger.formatStructured)["log"]>, "message" | "level">;
 
-  const logger = Logger.map(Logger.formatStructured, (entry) => {
-    logs.push(JSON.stringify(entry));
+/** One `set` of `value` on a disk, with its answer and the message and level of every log event. */
+const set = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: number, edge: Edge = "view") => {
+  const logs: Array<CleanupLog> = [];
+
+  const logger = Logger.map(Logger.formatStructured, ({ message, level }) => {
+    logs.push({ message, level });
   });
 
   return SettingGroup.set(scene.group, scene.setting, value, scene.file, { repo: scene.repo }).pipe(
@@ -268,10 +270,10 @@ const set = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: n
 // CU1: one writer fails, and a file arrives in its folder just before its clean-up.
 // ---------------------------------------------------------------------------------------------
 
-/** What one failed set left: its answer, its log lines, every call in the order it started, and the disk before and after. */
+/** What one failed set left: its answer, its log events, every call in the order it started, and the disk before and after. */
 interface Cleaned {
   readonly answer: Answer;
-  readonly logs: ReadonlyArray<string>;
+  readonly logs: ReadonlyArray<CleanupLog>;
   readonly order: ReadonlyArray<MemoryFiles.Step>;
   readonly before: State;
   readonly after: State;
@@ -358,11 +360,10 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
     `${label}: the folder is never listed or removed by another call`,
   ).toEqual([]);
 
-  // A folder left in place is no problem and logs nothing. A removal the disk refuses is logged once, and the set still fails as it fails alone.
-  expect(
-    found.logs.filter((line) => line.includes(`${scene.name}'s folder was not removed.`)),
-    `${label}: ${arrival === "refused" ? "a refused removal is logged once" : "a folder left in place logs nothing"}`,
-  ).toHaveLength(arrival === "refused" ? 1 : 0);
+  const message = `${scene.name}'s folder was not removed.`;
+  const levels = found.logs.filter((entry) => entry.message === message).map((entry) => entry.level);
+
+  expect(levels, `${label}: the folder clean-up log levels`).toEqual(arrival === "refused" ? ["WARN"] : []);
 };
 
 /**
