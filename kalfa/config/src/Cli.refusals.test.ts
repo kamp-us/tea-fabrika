@@ -348,6 +348,149 @@ it.effect.prop(
 );
 
 // ---------------------------------------------------------------------------------------------
+// RF12 and RF13, tuple length refusals name the bound declared by the tuple
+// ---------------------------------------------------------------------------------------------
+
+interface TupleCase<Id extends string> {
+  readonly id: Id;
+  readonly setting: Setting.Any;
+  readonly raw: string;
+  readonly tail: string;
+  readonly accepted?: ReadonlyArray<string>;
+}
+
+const checkTupleCases = Effect.fnUntraced(function* <Id extends string>(
+  draw: RuleDraw,
+  ids: ReadonlyArray<Id>,
+  cases: ReadonlyArray<TupleCase<Id>>,
+) {
+  const reach = new Reach<Id>(ids);
+
+  for (const one of cases) {
+    const group = makeGroup(draw, [one.setting]);
+    const start = (raw: string) =>
+      startOn(group, {
+        files: { [repoPath(draw)]: fileText(draw, raw) },
+        env: { HOME: draw.home },
+        repo: draw.repo,
+      });
+    const found = refusal(yield* start(one.raw));
+
+    expect(found.reason, `(${one.id}) the reason`).toBe("invalid");
+    expect(found.place, `(${one.id}) the place is the repo file at the key's line`).toEqual(
+      filePlace("repo", repoName(draw), keyLine(draw)),
+    );
+    expect(found.message, `(${one.id}) the message`).toBe(
+      `${repoName(draw)}, line ${keyLine(draw)}: ${settingName(draw)} is not ${one.tail}\n  ${draw.app} did not start.`,
+    );
+
+    for (const raw of one.accepted ?? []) {
+      const { exit } = yield* start(raw);
+
+      expect(exit._tag, `(${one.id}) a complete tuple starts: ${raw}`).toBe("Success");
+    }
+    reach.mark(one.id);
+  }
+
+  reach.done();
+});
+
+const atMost = (count: number) => `a valid value. Expected a value with a length of at most ${count}.`;
+
+// Ticket 3044 (.kalfa/quests/tuple-refusals-PLAN.md). Count every fixed position, including optional ones, but keep
+// the first issue's own sentence if it is about an item rather than the tuple length.
+it.effect.prop(
+  "RF12 a tuple with extra items gives its upper bound",
+  {
+    draw: RuleDraw,
+    max: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 })),
+    extra: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3 })),
+  },
+  ({ draw, max, extra }) => {
+    const optional = [Schema.Finite, Schema.optionalKey(Schema.Finite)];
+
+    return checkTupleCases(
+      draw,
+      ["x0", "x1", "x2", "x3", "x4"],
+      [
+        { id: "x0", setting: short(draw, Schema.Tuple([])), raw: "[1]", tail: atMost(0) },
+        {
+          id: "x1",
+          setting: short(draw, Schema.Tuple(Array.from({ length: max }, () => Schema.Finite))),
+          raw: JSON.stringify([
+            ...Array.from({ length: max }, (_, n) => n + 1),
+            ...Array.from({ length: extra }, () => "sample"),
+          ]),
+          tail: atMost(max),
+        },
+        {
+          id: "x2",
+          setting: short(draw, Schema.Tuple(optional)),
+          raw: "[1, 2, 3]",
+          tail: atMost(2),
+          accepted: ["[1, 2]"],
+        },
+        {
+          id: "x3",
+          setting: short(draw, Schema.Array(Schema.Struct({ alpha: Schema.Finite }))),
+          raw: "[{ alpha = 1, beta = 2 }]",
+          tail: "a valid value. Expected a table with no other keys.",
+        },
+        {
+          id: "x4",
+          setting: short(draw, Schema.Tuple([Schema.Finite])),
+          raw: '["sample", 2]',
+          tail: "a valid value. Expected number.",
+        },
+      ],
+    );
+  },
+  check,
+);
+
+it.effect.prop(
+  "RF13 a tuple too short counts the required items after its rest",
+  {
+    draw: RuleDraw,
+    head: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+    tail: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 })),
+  },
+  ({ draw, head, tail }) => {
+    const full = Array.from({ length: head + tail }, (_, n) => n + 1);
+
+    return checkTupleCases(
+      draw,
+      ["t1", "t2"],
+      [
+        {
+          id: "t1",
+          setting: short(draw, Schema.TupleWithRest(Schema.Tuple([]), [Schema.String, Schema.Finite])),
+          raw: "[]",
+          tail: atLeast(1),
+        },
+        {
+          id: "t2",
+          setting: short(
+            draw,
+            Schema.TupleWithRest(Schema.Tuple(Array.from({ length: head }, () => Schema.Finite)), [
+              Schema.String,
+              ...Array.from({ length: tail }, () => Schema.Finite),
+            ]),
+          ),
+          raw: numbers(head + tail - 2),
+          tail: atLeast(head + tail),
+          accepted: [
+            JSON.stringify(full),
+            JSON.stringify([...full.slice(0, head), "sample", "paper", ...full.slice(head)]),
+          ],
+        },
+      ],
+    );
+  },
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
 // RF2, every source passes its issue
 // ---------------------------------------------------------------------------------------------
 
