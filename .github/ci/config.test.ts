@@ -276,13 +276,25 @@ const badOptionalParts: fc.Arbitrary<RefusedParts> = fc.tuple(badString, numbers
   return { given: { ...n, ...other, [bad.key]: bad.value }, names: [bad.key], shown: shownOf(bad.value) };
 });
 
+/** Known values distinctive enough not to occur in an unknown-key diagnostic by chance. */
+const knownValueProbes = (given: Record<string, unknown>) => [
+  ...(typeof given["turbo_api"] === "string" && given["turbo_api"].startsWith("https://") ? [given["turbo_api"]] : []),
+  ...Object.values(given)
+    .filter((value) => typeof value === "number" && Math.abs(value) >= 1000)
+    .flatMap(shownOf),
+];
+
 /** A refused config's parts as text, in a drawn key order, beside the extra entries `more` and their unknown keys. */
 const refusedText = (parts: RefusedParts, more: Record<string, unknown> = {}): fc.Arbitrary<Refused> =>
   asText(parts.given, more).map((text) => ({
     text,
     names: parts.names,
     unknown: Object.keys(more),
-    shown: [...parts.shown, ...Object.values(more).flatMap(shownOf)],
+    shown: [
+      ...parts.shown,
+      ...Object.values(more).flatMap(shownOf),
+      ...(Object.keys(more).length === 0 ? [] : knownValueProbes(parts.given)),
+    ],
   }));
 
 const badNumber = badNumberParts(
@@ -324,9 +336,17 @@ const broken: fc.Arbitrary<Refused> = fc
 
 /** Unknown entries beside valid numbers and strings: the refusal names no known key. */
 const besideValid = (extra: fc.Arbitrary<Record<string, unknown>>): fc.Arbitrary<Refused> =>
-  fc
-    .tuple(numbers, strings, extra)
-    .chain(([n, s, x]) => refusedText({ given: { ...n, ...s }, names: [], shown: [] }, x));
+  fc.tuple(numbers, strings, extra).chain(([n, s, x]) => {
+    const given = { ...n, ...s };
+    if (n.fast_times_retention_days !== undefined) {
+      given.fast_times_retention_days = n.fast_times_retention_days + 10_000;
+    }
+    if (s.turbo_team !== undefined) {
+      given.turbo_team = `${s.turbo_team}-${MARKER}`;
+    }
+
+    return refusedText({ given, names: [], shown: [] }, x);
+  });
 
 // (x) (p) (q) beside valid numbers and strings.
 const unknownPlain = besideValid(unknowns);
@@ -459,7 +479,7 @@ law("C6: each refusal names its cause, and unknown keys take precedence over bad
 });
 
 law(
-  "C8: unknown refusals count all names, quote only sorted printable names, and point to the shared maps",
+  "C8 format: unknown refusals count all names, show only sorted printable names, and give both repair actions",
   unknownRefusing,
   ({ text, unknown }) => {
     const resolved = resolve(text);
@@ -468,15 +488,13 @@ law(
     const error = resolved._tag === "refused" ? resolved.error : "";
     const printable = unknown.filter((key) => PRINTABLE.test(key)).toSorted();
     const hidden = unknown.length - printable.length;
-    const total = error.match(/\bholds (\d+) unknown keys?\b/u)?.[1];
-    const hiddenCount = error.match(/\b(\d+) names? not shown\b/u)?.[1];
+    const title = `CI_CONFIG repository variable holds ${unknown.length} ${unknown.length === 1 ? "unknown key" : "unknown keys"}`;
+    const names = printable.length === 0 ? "" : `: ${printable.map((key) => JSON.stringify(key)).join(", ")}`;
+    const omission = hidden === 0 ? "" : `; ${hidden} ${hidden === 1 ? "name" : "names"} not shown`;
 
-    expect(total).toBe(String(unknown.length));
-    expect(hiddenCount).toBe(hidden === 0 ? undefined : String(hidden));
-    expect(quotedNames(error)).toEqual(printable);
-    expect(error).toContain("defaults");
-    expect(error).toContain("optional");
-    expect(error).toContain(".github/ci/config-value.mjs");
+    expect(error).toBe(
+      `${title}${names}${omission}. Remove unknown keys, or declare a supported key in defaults or optional in .github/ci/config-value.mjs.`,
+    );
   },
 );
 
