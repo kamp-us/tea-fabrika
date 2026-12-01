@@ -194,3 +194,9 @@ variable** as named in `kalfa/codehost/GLOSSARY.md` (_Avoid_: secret, environmen
   `.github/workflows/check.yaml` still puts `vars.CI_CONFIG` in the step environment; the issue reports that GitHub's
   env block can expose the raw value. Leave workflow transport and log handling unchanged here. No logs were fetched
   for this plan.
+
+## Amendment: 2026-12-01, hold publication
+
+Keep the reconciled candidate local for review and stacking. Do not publish a ref for PR 2797 or trigger its workflows,
+even after local review, until #2816 makes ordinary workflow triggering safe. A synchronize event can expose the
+existing raw environment binding. #2530 does not change that transport. The owner and landing gates above still apply.
