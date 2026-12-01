@@ -13,15 +13,11 @@ import { type BranchName, inTheWay, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
 import {
-  Cause,
-  Channel,
   Context,
   Data,
   DateTime,
-  Deferred,
   Duration,
   Effect,
-  Exit,
   HashMap,
   HashSet,
   Layer,
@@ -31,9 +27,7 @@ import {
   Redacted,
   Result,
   Schema,
-  Scope,
-  Stream,
-  Tracer,
+  type Stream,
 } from "effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -57,6 +51,7 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
+import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
@@ -672,19 +667,14 @@ const step =
     });
   };
 
-interface HeldHost {
-  readonly cell: SubscriptionRef.SubscriptionRef<Host>;
-  readonly most: Settings.Most;
-}
-
 // Only this file can recover the cell and the read limit from the controls.
-let open: (controls: Controls) => HeldHost;
+let open: (controls: Controls) => HeldHost<Host>;
 
 /** The memory host's state, in a `#` field: no reflection reaches it, and no object made by hand is one. */
 class Controls {
-  readonly #held: HeldHost;
+  readonly #held: HeldHost<Host>;
 
-  constructor(held: HeldHost) {
+  constructor(held: HeldHost<Host>) {
     this.#held = held;
   }
 
@@ -710,23 +700,10 @@ export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((contr
 );
 
 const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
-const readSettings = (repository: RepositoryPath) => (host: Host) => {
-  const failure = host.failing.get("hostSettings");
-  if (failure !== undefined) return Effect.fail(failure);
-  return requireHeld(HashMap.get(host.hostSettings, repository));
-};
 
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
-export const hostSettings = Effect.fnUntraced(function* (repo: RepositoryPath) {
-  const answer = yield* Deferred.make<HostSettings, ReadError>();
-  const read = Effect.flatMap(get, readSettings(repo));
-  yield* Effect.uninterruptibleMask((restore) =>
-    Effect.withSpan(Effect.asVoid(Deferred.into(restore(read), answer)), "codehost.hostSettings", {
-      attributes: { "kalfa.codehost.repository": repo },
-    }),
-  );
-  return yield* Deferred.await(answer);
-});
+export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
+  traceSettings(Effect.flatMap(get, readSettings(repository)), repository);
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
@@ -794,35 +771,8 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
 };
 
 /** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
-export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> => {
-  const source = Stream.unwrap(
-    Effect.map(MemoryHost, (controls) => {
-      const { cell, most } = open(controls);
-      return SubscriptionRef.changes(cell).pipe(
-        Stream.mapEffect((observed) => read.from(readsFrom(Effect.succeed(observed)), most)),
-        Stream.changes,
-      );
-    }),
-  ).pipe(
-    // Close the failed source and make subsequent pulls return the same failure.
-    Stream.catchCause(Stream.failCause),
-  );
-  const attributes = { ...read.attributes, "kalfa.codehost.read": read.name };
-  if (read.name !== "hostSettings") return Stream.withSpan(source, "codehost.watch", { attributes });
-
-  // Close the span in its own scope so it never retains the consumer's result or the settings error.
-  return Stream.fromChannel(
-    Channel.acquireUseRelease(
-      Effect.gen(function* () {
-        const scope = yield* Scope.make();
-        const span = yield* Scope.provide(Effect.makeSpanScoped("codehost.watch", { attributes }), scope);
-        return { scope, span };
-      }),
-      ({ span }) => Channel.provideService(source.channel, Tracer.ParentSpan, span),
-      ({ scope }, exit) => Scope.close(scope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
-    ),
-  );
-};
+export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
+  watchRead(read, Effect.map(MemoryHost, open), readsFrom);
 
 const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
 
