@@ -98,14 +98,16 @@ const CheckState = Schema.Union([
   each before treating its shape as exact. GitHub also uses the generic `invalid` code for `base` and for
   an ambiguous same-owner fork `head`. Those replies alone cannot prove a branch is missing. The raw
   open call in the wire PR uses pull request permissions. It returns a definite `HostRefused` for these
-  replies because it cannot read Contents. The public writer can ask the narrow exact-branch lookup from
-  1963 once that contract lands and the login permits the lookup. Without an authorized lookup that
-  confirms absence, keep the original refusal. If a known duplicate and a missing entry coexist,
-  prefer the proven matching duplicate. Preserve the ordinary write error for `No commits between`,
+  replies. The core writer's narrow lookup in 1963 lists pull requests to find an existing open request.
+  Confirming branch absence would take a separate exact Git ref read with Contents permission on the
+  named repository. Any exact ref probe stays inside the GitHub adapter. Keep the original refusal
+  whenever that read is unavailable or cannot confirm absence. If a known duplicate and a missing
+  entry coexist, prefer the proven matching duplicate. Preserve the ordinary write error for `No commits between`,
   generic 422, 404, a rate limit, or a protected-branch message.
   [Invalid base report](https://github.com/SWE-agent/SWE-agent/issues/1158),
   [Invalid head report](https://github.com/cli/cli/issues/6462),
-  [Wire PR](https://github.com/kamp-us/tea-fabrika/pull/3065),
+  [Wire PR](https://github.com/kamp-us/tea-fabrika/pull/3066),
+  [Fabrikalfa PR](https://github.com/kamp-us/tea-fabrika/pull/3065),
   [GitHub validation errors](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#validation-failed).
 
 ### Close
