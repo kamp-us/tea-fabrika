@@ -4,6 +4,10 @@ import { HostUnreadable } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type { Pull } from "./Routes.ts";
 
+/** GitHub resolves the base repository without regard to case. Translation keeps the asked spelling. */
+export const hasBase = (asked: RepositoryPath, pull: Pull): boolean =>
+  asked.toLowerCase() === pull.base.repo.full_name.toLowerCase();
+
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
 /**

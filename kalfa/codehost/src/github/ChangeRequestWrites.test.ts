@@ -60,13 +60,14 @@ const authoredPull = (world: World, tag: "Open" | "Draft", sourceRepository: Wor
   return tag === "Draft" ? new ChangeRequest.Draft(fields) : new ChangeRequest.Open(fields);
 };
 
-const openAsk = (world: World, sourceRepository = world.repository, draft = false) => ({
-  source: { repository: sourceRepository, name: world.shared },
-  target: world.held[0]!.target,
-  draft,
-  title: `Open ${world.marker}`,
-  description: `Ask body\n\n${world.marker}`,
-});
+const openAsk = (world: World, sourceRepository = world.repository, draft = false) =>
+  new ChangeRequest.OpenAsk({
+    source: { repository: sourceRepository, name: world.shared },
+    target: world.held[0]!.target,
+    draft,
+    title: `Open ${world.marker}`,
+    description: `Ask body\n\n${world.marker}`,
+  });
 
 const replyWithPull = (route: typeof CREATE | typeof CLOSE, pull: PullJson) =>
   raw(route, route === CREATE ? 201 : 200, JSON.stringify(pull));

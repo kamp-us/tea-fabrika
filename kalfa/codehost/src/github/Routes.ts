@@ -71,7 +71,11 @@ export const ClosePull = GitHub.route("PATCH /repos/{owner}/{repo}/pulls/{pull_n
  * @category routes
  */
 export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
-  query: { state: Schema.Literals(["open", "closed", "all"]), per_page: Schema.Int },
+  query: {
+    state: Schema.Literals(["open", "closed", "all"]),
+    per_page: Schema.Int,
+    head: Schema.optionalKey(Schema.String),
+  },
   success: Schema.Array(Pull),
 });
 

@@ -5,20 +5,12 @@ import type * as ChangeRequest from "../ChangeRequest.ts";
 import { HostRefused, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
-import { changeRequest } from "./Pull.ts";
+import { changeRequest, hasBase } from "./Pull.ts";
 import { ClosePull, GetPull, PostComment, PostPull, type Pull } from "./Routes.ts";
 
-interface OpenPullAsk {
-  readonly source: { readonly repository: RepositoryPath; readonly name: Ref.BranchName };
-  readonly target: Ref.BranchName;
-  readonly title: string;
-  readonly description: string;
-  readonly draft: boolean;
-}
-
-type Refusal<Tag extends string> = { readonly _tag: Tag; readonly cause?: Redacted.Redacted<ClientFailure> };
-type OpenRefusal = Refusal<"DuplicatePull" | "MissingHead" | "MissingBase">;
-type CloseRefusal = Refusal<"MissingPull" | "MergedPull">;
+type Refusal<Tag extends string> = { readonly _tag: Tag; readonly cause?: Redacted.Redacted<unknown> };
+type OpenRefusal = Refusal<"DuplicatePull"> | Refusal<"MissingHead"> | Refusal<"MissingBase">;
+type CloseRefusal = Refusal<"MissingPull"> | Refusal<"MergedPull">;
 
 const Validation = Schema.Struct({
   resource: Schema.Literal("PullRequest"),
@@ -73,7 +65,7 @@ const refusedOpen = (owner: string, branch: Ref.BranchName, error: ClientFailure
 const unclear = (cause: unknown): WriteMayHaveApplied => new WriteMayHaveApplied({ cause: Redacted.make(cause) });
 
 /** Opens a pull and verifies that the host's answer is about the branches and repositories asked. */
-export const open = Effect.fnUntraced(function* (repository: RepositoryPath, ask: OpenPullAsk) {
+export const open = Effect.fnUntraced(function* (repository: RepositoryPath, ask: ChangeRequest.OpenAsk) {
   const params = split(repository);
   const source = split(ask.source.repository);
   const sameRepository = matchesName(ask.source.repository, repository);
@@ -93,7 +85,8 @@ export const open = Effect.fnUntraced(function* (repository: RepositoryPath, ask
 
   if (
     (opened._tag !== "Open" && opened._tag !== "Draft") ||
-    !matchesName(repository, pull.base.repo.full_name) ||
+    !hasBase(repository, pull) ||
+    (opened._tag === "Draft") !== ask.draft ||
     Option.isNone(opened.source.repository) ||
     !matchesName(ask.source.repository, opened.source.repository.value) ||
     opened.source.name !== ask.source.name ||
@@ -108,7 +101,7 @@ export const open = Effect.fnUntraced(function* (repository: RepositoryPath, ask
 const pullParams = (id: ChangeRequest.ChangeRequestId) => ({ ...split(id.repository), pull_number: id.number });
 
 const isSamePull = (id: ChangeRequest.ChangeRequestId, pull: Pull): boolean =>
-  pull.number === id.number && matchesName(id.repository, pull.base.repo.full_name);
+  pull.number === id.number && hasBase(id.repository, pull);
 
 const refusedRead = (error: ClientFailure): Exclude<WriteError, WriteMayHaveApplied> | CloseRefusal =>
   isNotFound(error) ? { _tag: "MissingPull", cause: Redacted.make(error) } : preflightError(error);
@@ -129,7 +122,10 @@ const afterRefusal = Effect.fnUntraced(function* (id: ChangeRequest.ChangeReques
 
   const checked = yield* Effect.result(readPull(id));
   if (Result.isSuccess(checked) && checked.success._tag === "Merged") {
-    return yield* Effect.fail({ _tag: "MergedPull" } satisfies CloseRefusal);
+    return yield* Effect.fail({
+      _tag: "MergedPull",
+      ...(refused.cause === undefined ? {} : { cause: refused.cause }),
+    } satisfies CloseRefusal);
   }
   if (Result.isFailure(checked) && checked.failure._tag === "MissingPull") return yield* Effect.fail(checked.failure);
 
@@ -151,7 +147,7 @@ const closePull = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId
 /** Closes a pull if needed, then adds the note. A note failure after a close always means the call changed the host. */
 export const close = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId, note?: string) {
   const pull = yield* readPull(id);
-  if (pull._tag === "Merged") return yield* Effect.fail({ _tag: "MergedPull" } satisfies CloseRefusal);
+  if (pull._tag === "Merged") return yield* Effect.fail<CloseRefusal>({ _tag: "MergedPull" });
 
   const wasClosed = pull._tag === "Closed";
   const closed = wasClosed ? pull : yield* closePull(id);
