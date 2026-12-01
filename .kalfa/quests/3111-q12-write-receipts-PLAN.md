@@ -58,7 +58,7 @@ Public evidence: [full tape](https://github.com/kamp-us/tea-fabrika/issues/3111#
 removed; temporary logs are not build inputs. This establishes a cause for the reproduced signature, not a trace
 from the original broad-suite failure. It is not Job1 evidence.
 
-[`view`](../../next/apps/fabrika/src/runtime-quotas.laws.test.ts#L558-L562) calls `p.open("audit")` on the bystander.
+[`view`](../../next/apps/fabrika/src/runtime-quotas.laws.test.ts#L509-L513) calls `p.open("audit")` on the bystander.
 The [Process service](../../next/packages/libfabrika/src/cloudflare/runtime.ts#L2651-L2667) calls the runner;
 [`ensure`](../../next/packages/libfabrika/src/runtime/Runner.ts#L1168-L1288) sends `healthy` to an idle supervisor
 using the status time. The [`healthy` cell](../../next/packages/libfabrika/src/runtime/internal/supervisor.ts#L678-L681)
