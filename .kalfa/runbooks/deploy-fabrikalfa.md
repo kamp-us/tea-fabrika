@@ -107,3 +107,24 @@ The owner signs a `POST /grants` with tag `ResolveRepositoryVariable`, repositor
 
 A 200 means the ledger kept the resolution. A 409 means the requested ask is no longer the current
 block. The request uses the ledger only.
+
+## Verify issue comments
+
+Deploy the clean, reviewed commit and confirm it at `GET /health`. The App needs Issues read and write on
+`kamp-us/tea-fabrika`. The settings give `owner` the `commenter` relation on that repository.
+
+The owner sends one signed `POST /grants` with the existing bearer. Keep command tracing off and read the bearer from
+the owner's secret store. For the first live proof, use this body:
+
+```json
+{
+  "_tag": "CommentOnIssue",
+  "on": { "repository": "kamp-us/tea-fabrika", "number": 2411 },
+  "text": "fabrikalfa can now post issue comments through a scoped GitHub App grant."
+}
+```
+
+On 200, open the link in the `CommentWritten` record and confirm the comment is from `fabrikalfa[bot]`. Keep the link
+and the comment permission decision, grant, and write record with their shared ask ID in the pull request.
+If the reply goes missing or the result is uncertain, check the issue before sending another ask. Each new ask can post
+a second comment.

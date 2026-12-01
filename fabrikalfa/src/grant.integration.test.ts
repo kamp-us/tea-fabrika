@@ -11,6 +11,8 @@ import * as Digest from "effect/crypto/Digest";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import {
   ASKER_BINDING,
+  COMMENT_ROUTE,
+  ISSUE_ROUTE,
   APP_ID,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
@@ -37,6 +39,7 @@ const settingsOf = (token: string) =>
     askers: [{ name: "law", binding: ASKER_BINDING, token }],
     rows: [
       Law.holds("law", "read", REPOSITORY),
+      Law.holds("law", "comment", REPOSITORY),
       { subject: "asker:law", relation: "variable_writer", object: `repository:${REPOSITORY}` },
       Law.FETCHER,
     ],
@@ -151,12 +154,22 @@ const call = (method: "GET" | "POST", path: string, body?: unknown) =>
     return { status: response.status, body: yield* response.text };
   }).pipe(Effect.orDie);
 
-const Seen = Schema.Array(Schema.Struct({ route: Schema.String, token: Schema.optional(Schema.String) }));
+const Seen = Schema.Array(
+  Schema.Struct({
+    route: Schema.String,
+    body: Schema.String,
+    path: Schema.String,
+    token: Schema.optional(Schema.String),
+  }),
+);
 
 const Entries = Schema.Array(Schema.Struct({ stream: Schema.String, type: Schema.String, body: Schema.Unknown }));
 
-const seenNow = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
+const seenDetails = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
   Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Seen))(body)),
+);
+const seenNow = Effect.map(seenDetails, (entries) =>
+  entries.map(({ route, token }) => (token === undefined ? { route } : { route, token })),
 );
 
 const ledgerNow = Effect.flatMap(call("GET", "/ledger"), ({ body }) =>
@@ -276,6 +289,45 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         });
         expect(JSON.stringify(entries)).not.toContain("fast_times_retention_days");
         expect(written.body).not.toContain(INSTALLATION_TOKEN);
+      }),
+    );
+    it.effect("W scenario: a signed issue comment uses a scoped token and keeps the write in its Durable Object", () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const kept = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").length;
+        const text = "  **こんにちは** ";
+        const input = { _tag: "CommentOnIssue", on: { repository: REPOSITORY, number: 2411 }, text };
+        const posted = yield* call("POST", "/grants", input);
+        expect(posted.status, posted.body).toBe(200);
+        const entries = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").slice(kept);
+        expect(entries.map((entry) => entry.type)).toEqual(["Decided", "Decided", "Granted", "CommentWritten"]);
+        expect(JSON.parse(posted.body)).toEqual({ records: entries.map((entry) => entry.body) });
+        const seen = (yield* seenDetails).slice(before);
+        const { pair } = yield* Deployed;
+        expect(seen.map(({ route }) => route)).toEqual([
+          ...Law.APP_ROUTES,
+          Law.USER_ROUTE,
+          ISSUE_ROUTE,
+          COMMENT_ROUTE,
+          Law.REVOKE_ROUTE,
+        ]);
+        for (const { route, token } of seen.filter(({ route }) => Law.APP_ROUTES.includes(route))) {
+          expect(Law.jwtProof(token, pair.publicPem), route).toEqual({ verified: true, issuer: String(APP_ID) });
+        }
+        expect(seen.slice(Law.APP_ROUTES.length).map(({ route, token }) => [route, token])).toEqual([
+          [Law.USER_ROUTE, INSTALLATION_TOKEN],
+          [ISSUE_ROUTE, INSTALLATION_TOKEN],
+          [COMMENT_ROUTE, INSTALLATION_TOKEN],
+          [Law.REVOKE_ROUTE, INSTALLATION_TOKEN],
+        ]);
+        expect(seen.at(-3)?.path).toBe(`/repos/${REPOSITORY}/issues/2411`);
+        expect(seen.at(-2)?.path).toBe(`/repos/${REPOSITORY}/issues/2411/comments`);
+        expect(seen.at(-2)?.body).toBe(JSON.stringify({ body: text }));
+
+        const refused = yield* call("POST", "/grants", { ...input, on: { ...input.on, repository: "kamp-us/other" } });
+        expect(refused.status, refused.body).toBe(403);
+        expect((yield* seenDetails).slice(before)).toEqual(seen);
+        expect(kinds(yield* ledgerNow).slice(kept + 4)).toEqual([["Decided", "refused"]]);
       }),
     );
   },

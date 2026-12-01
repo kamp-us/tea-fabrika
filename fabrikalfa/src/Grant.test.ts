@@ -258,20 +258,6 @@ it.effect.prop(
   runs(30, 150),
 );
 
-/** Each secret text a run must never show, and the texts it shows. */
-const leaks = (run: World.Run, secrets: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const shown = [
-    ...run.spans.map(World.spanText),
-    ...run.logs,
-    ...run.entries.map((entry) => JSON.stringify(entry)),
-    run.body,
-    JSON.stringify(run.headers),
-    ...run.failures,
-  ];
-
-  return secrets.filter((secret) => shown.some((text) => text.includes(secret)));
-};
-
 // Plants: put `Redacted.value(grant.secret)` in `Granted`; log the request's `authorization`; annotate the span with the key.
 it.effect.prop(
   "G5: no span, log line, ledger entry, answer or failure shows a window of the key, the installation token, a JWT GitHub saw, or the bearer token",
@@ -301,7 +287,7 @@ it.effect.prop(
           ...jwts,
         ];
 
-        expect(leaks(run, secrets)).toEqual([]);
+        expect(World.leaks(run, secrets)).toEqual([]);
       }
     }),
   runs(10, 50),
@@ -396,7 +382,7 @@ it.effect.prop(
       expect(login.status, login.body).toBe(502);
       expect(login.records.map((record) => record._tag)).toEqual(tags);
       expect(login.records.at(-1)).toMatchObject({ why: { reason: "login" } });
-      expect(leaks(login, Law.windows(Law.pemBody(bad)))).toEqual([]);
+      expect(World.leaks(login, Law.windows(Law.pemBody(bad)))).toEqual([]);
     }),
   runs(10, 50),
 );

@@ -102,13 +102,13 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                     yield* git(f.root, ["clone", f.origin, other]);
 
                     if (body === null) {
-                      yield* git(other, ["rm", "-q", settings]);
+                      yield* f.fs.remove(f.path.join(other, settings), { force: true });
                     } else {
                       yield* f.fs.makeDirectory(f.path.join(other, ".fabrika"), { recursive: true });
                       yield* f.fs.writeFileString(f.path.join(other, settings), body);
-                      yield* git(other, ["add", "-A"]);
                     }
 
+                    yield* git(other, ["add", "-A"]);
                     yield* git(other, ["commit", "-q", "--allow-empty", "-m", `elsewhere ${n}`]);
                     yield* git(other, ["push", "origin", f.branch]);
                   });

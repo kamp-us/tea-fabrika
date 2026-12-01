@@ -2,8 +2,9 @@
 // starts each seat the host never got, and reads the host again after its changes or its list failed. Each draws its whole class, the plan's (au) to (ay),
 // (bb), (bc) and (bd), through the scenes of `CI.catchup.test-support.ts`. They run in memory on every pull request, on the test's own clock.
 import { expect, it } from "@effect/vitest";
-import { RemoteLedger } from "@kalfa/ledger";
-import { Array as Arr, Context, Effect, Option, Ref, Stream } from "effect";
+import { RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { Array as Arr, Context, DateTime, Effect, Option, Redacted, Ref, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { asBuildId, buildText, commitsFrom, toCommit } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import {
@@ -20,12 +21,14 @@ import {
   healRun,
   healScenes,
   jobsOf,
+  quiet,
   reportOf,
   sharedWorld,
 } from "./CI.catchup.test-support.ts";
 import { answered, hold, startupScene, storageFailure, STUCK, stuckRun } from "./CI.startup.test-support.ts";
 import { entriesIn, foldEntries, recording, Watched } from "./CI.test-support.ts";
 import { ask, get, request, RUNS, STREAM } from "./CI.world.test-support.ts";
+import { HostError } from "./Errors.ts";
 import { Ended, Seated, toEntry } from "./Fact.ts";
 import { MemoryBuildHost } from "./MemoryBuildHost.ts";
 import { startedValues, type RawSettings } from "./Settings.test-support.ts";
@@ -524,4 +527,70 @@ it.effect("C16 scenario: empty startup waits for the idle round before opening b
       expect(yield* answered(asking, "request after the idle round")).toBe(buildText("first"));
     }),
   ),
+);
+
+it.effect.prop(
+  "C15 a failed list-origin ending append waits for the next pass instead of resending live",
+  { drawn: catchUpTexture },
+  ({ drawn }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+        const raw = { ...catchUpSettings(drawn), slots: 1 };
+        const values = yield* startedValues(raw);
+        const shared = yield* sharedWorld(values, [commit]);
+        const controls = Context.get(shared, MemoryBuildHost);
+        const watched = Context.get(shared, Watched);
+        const logs = recording();
+        const id = `${drawn.pool.slice(0, 12)}.missed`;
+        const now = drawn.second * 1000 + drawn.millis;
+        const since = DateTime.formatIso(DateTime.makeUnsafe(drawn.second * 1000));
+        yield* TestClock.setTime(now);
+        const ci = yield* copyOf(values, shared).pipe(Effect.provide(logs.layer));
+        const build = yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id).pipe(Effect.provide(ci));
+        const read = get(build).pipe(Effect.provide(ci));
+        const calls = Effect.map(controls.calls, (all) => all.filter(({ call }) => call !== "holds"));
+        const attempts = Effect.map(watched.log, (all) =>
+          all.filter((each) => each.kind === "append" && each.id === `ended:${build}`).map((each) => each.outcome),
+        );
+        const warnings = () => logs.lines.filter(({ level }) => level === "Warn").length;
+
+        yield* controls.fail("changes", Option.some(new HostError({})));
+        yield* quiet(Effect.sync(() => warnings() === 1));
+        yield* controls.end(build, reportOf(raw, build));
+        yield* controls.fail("changes", Option.none());
+        yield* watched.trouble({
+          append: { type: "Ended", error: new StorageFailed({ cause: Redacted.make("test fault") }) },
+        });
+        yield* TestClock.adjust("1201 millis");
+        yield* quiet(Effect.sync(() => warnings() >= 2));
+        expect(warnings()).toBe(2);
+        expect(yield* attempts).toEqual(["StorageFailed"]);
+        expect((yield* read)._tag).toBe("Running");
+        yield* watched.trouble({});
+        yield* TestClock.adjust("250 millis");
+        expect(yield* attempts).toEqual(["StorageFailed"]);
+        expect(yield* calls).toEqual([
+          { call: "changes", about: "" },
+          { call: "start", about: build, jobs: jobsOf(raw) },
+          { call: "changes", about: "" },
+          { call: "list", about: since },
+        ]);
+
+        yield* TestClock.adjust("3 seconds");
+        yield* quiet(Effect.map(read, (now) => now._tag !== "Running"));
+        expect(yield* attempts).toEqual(["StorageFailed", "kept"]);
+        expect(yield* entriesIn(watched.inner, STREAM).pipe(Effect.map(endingsIn))).toEqual([
+          { build, said: JSON.stringify(reportOf(raw, build)) },
+        ]);
+        expect((yield* read)._tag).toMatch(/^(Passed|Failed)$/u);
+        expect((yield* calls).slice(-2)).toEqual([
+          { call: "changes", about: "" },
+          { call: "list", about: since },
+        ]);
+        expect(yield* calls).toHaveLength(6);
+        expect(warnings()).toBe(2);
+      }),
+    ),
+  RUNS,
 );
