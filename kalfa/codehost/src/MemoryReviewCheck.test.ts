@@ -1,36 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
 import { changeId, failureWord, hostErrors, path, SEED, withMost } from "./CodeHost.test-support.ts";
-import {
-  lawsRun,
-  REVIEW_CHECK_LAWS,
-  reviewChecks,
-  type ReviewCheckSeed,
-  type ReviewCheckSubject,
-} from "./CodeHostTest.ts";
+import { lawsRun, REVIEW_CHECK_LAWS, reviewChecks, type ReviewCheckSubject } from "./CodeHostTest.ts";
 import * as MemoryHost from "./MemoryHost.ts";
+import { holdReviewCheckSeed } from "./MemoryReviewCheck.test-support.ts";
 import { check, checksOf, plainChecks, plainReviews, reviewCheckScene, reviewsOf } from "./ReviewCheck.test-support.ts";
 
-const holding = (seed: ReviewCheckSeed): MemoryHost.Host => {
-  const changes = seed.changeRequests.reduce(
-    (host, row) => Result.getOrThrow(MemoryHost.add(host, row)),
-    MemoryHost.empty,
-  );
-  return seed.commits.reduce(
-    (host, { repository, commit }) =>
-      Result.getOrThrow(
-        MemoryHost.hold(host, repository, commit, {
-          files: new Map(),
-          message: "seed",
-          parents: [],
-        }),
-      ),
-    changes,
-  );
-};
-
 const subject: ReviewCheckSubject<MemoryHost.MemoryHost> = {
-  host: (seed, settings) => MemoryHost.layer(holding(seed), settings),
+  host: (seed, settings) => MemoryHost.layer(holdReviewCheckSeed(seed), settings),
   addReview: (id, row) => Effect.orDie(MemoryHost.update((host) => MemoryHost.addReview(host, id, row))),
   dismissReview: (id, index) => Effect.orDie(MemoryHost.update((host) => MemoryHost.dismissReview(host, id, index))),
   setCheck: (repository, commit, row) =>
@@ -63,7 +40,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const { id, beside, across, head, earlier, fork, repository, other, empty, seed, marker, request, approval } =
         world;
-      const initial = holding(seed);
+      const initial = holdReviewCheckSeed(seed);
       const first = MemoryHost.layer(initial, withMost(10));
       const second = MemoryHost.layer(initial, withMost(10));
       const checkRow = check(marker, "Passed");

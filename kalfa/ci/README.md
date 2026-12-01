@@ -60,7 +60,12 @@ same Ledger answers as the old one did.
 The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
 `Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
 starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
-build that is not running is not written. A failed keep or round is logged as a warning and the fiber reads on.
+build that is not running is not written. If the live reader's first ending append gets `Unreachable` or
+`StorageFailed`, it logs the original warning and resends the same append once. Only the resend has a one-second
+deadline, per failed change. The reader runs seating rounds only when the Ledger acknowledges the write. If the
+resend fails or times out, the reader moves on without another warning. A later delivery or catch-up may keep a
+missed ending. If the ending landed without an acknowledgment, seating waits for another round. Other keep and
+round failures still warn and read on. Catch-up still tries each ending append only once per pass.
 
 Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
 running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,

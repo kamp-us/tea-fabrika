@@ -509,7 +509,7 @@ it.effect.prop(
 // C10. Plant: write Ended for any host build (h) red; die on a changes failure red; stop the fiber on a failed round red; drop the Running check, so
 // Ended is written for any build on record (y) red.
 it.effect.prop(
-  "C10 the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a round that fails logs a warning and the fiber reads on; a changes failure logs one warning and leaves request and get working; an ending of a build CI holds as waiting, or a second ending with another report of an ended build, writes nothing, logs no warning, and leaves get answering as before",
+  "C10 the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; an ending that could not be kept logs a warning and the fiber reads on; a changes failure logs one warning and leaves request and get working; an ending of a build CI holds as waiting, or a second ending with another report of an ended build, writes nothing, logs no warning, and leaves get answering as before",
   { drawn: endingTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -543,20 +543,21 @@ it.effect.prop(
             return tagSaid(yield* Effect.exit(get(build)));
           });
 
-        // A round that fails: the ending cannot be kept, so the fiber logs one warning and reads on.
+        // Both ending appends fail, so the fiber logs one warning and reads on.
+        const watched = yield* Watched;
+        const lostAttempts = Effect.map(watched.log, (log) =>
+          log.filter((each) => each.kind === "append" && each.id === `ended:${buildText(id("lost"))}`),
+        );
         yield* request(ask(commit, klass), id("lost"));
         yield* trouble({ append: { type: "Ended", error: Arr.getUnsafe(failures(), 1) } });
         yield* controls.end(asBuildId(buildText(id("lost"))), {});
 
-        for (
-          let tries = 0;
-          tries < 100 && logs.lines.filter((line) => line.level === "Warn").length === 0;
-          tries += 1
-        ) {
+        for (let tries = 0; tries < 100 && (yield* lostAttempts).length < 2; tries += 1) {
           yield* Effect.yieldNow;
         }
 
         const warnedLost = logs.lines.filter((line) => line.level === "Warn").length;
+        const rejectedLost = (yield* lostAttempts).map((each) => each.outcome);
         yield* trouble({});
 
         // A build the host runs that CI never asked for, ended: no running build of CI's, so no ending is written.
@@ -619,7 +620,7 @@ it.effect.prop(
         const after = yield* Effect.exit(request(ask(commit, klass), id("after")));
         const read = yield* Effect.exit(get(buildText(id("after"))));
 
-        return { verdicts, warnedLost, warnedBefore, late, after, read, kept: yield* stored };
+        return { verdicts, rejectedLost, warnedLost, warnedBefore, late, after, read, kept: yield* stored };
       }).pipe(Effect.provide(world(values, [commit]).pipe(Layer.provide(logs.layer))));
 
       expect(seen.verdicts, "each ending is read, and decides the verdict").toEqual(all.map((each) => each.verdict));
@@ -656,7 +657,11 @@ it.effect.prop(
         all.map((_, index) => ended.filter((build) => build === buildText(id(`e${index}`))).length),
         "the same ending reported twice is kept once",
       ).toEqual(all.map(() => 1));
-      expect(seen.warnedLost, "a round that fails logs one warning").toBe(1);
+      expect(seen.rejectedLost, "both live sends were rejected before restoring writes").toEqual([
+        "StorageFailed",
+        "StorageFailed",
+      ]);
+      expect(seen.warnedLost, "an ending that could not be kept logs one warning").toBe(1);
       expect(seen.warnedBefore, "and the fiber reads on: no other warning before the changes fail").toBe(1);
       expect(logs.lines.filter((line) => line.level === "Warn").length, "a changes failure logs one warning").toBe(2);
       expect(
