@@ -15,6 +15,7 @@ import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
+import type { Check, Review } from "./index.ts";
 import * as Codehost from "./index.ts";
 import { writerOf } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
@@ -166,9 +167,11 @@ interface Fields {
 // T3. Plant: type `most` in `Values` as `number`, and the 500 line compiles; make `mergedAs` optional, and the `Merged` line compiles; make `source` `Schema.optional`,
 // and the `undefined` source line compiles.
 const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeRequest.Merged["mergedAs"]) => {
-  // An object of the two typed functions is `Reads`, with no cast.
+  // An object of the typed functions is `Reads`, with no cast.
   const reads = {
     changeRequest: (_id: ChangeRequest.ChangeRequestId) => Effect.succeed(Option.none<ChangeRequest.ChangeRequest>()),
+    reviews: () => Effect.succeed<ReadonlyArray<Review.Review>>([]),
+    checks: () => Effect.succeed<ReadonlyArray<Check.Check>>([]),
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
       Effect.succeed<ReadonlyArray<ChangeRequest.ChangeRequest>>([]),
   } satisfies Read.Reads;
@@ -176,12 +179,14 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
   expectTypeOf<typeof reads>().toExtend<Read.Reads>();
 
   const badOne: Read.Reads = {
+    ...reads,
     // @ts-expect-error a one read that answers a list is no adapter function
     changeRequest: (_id: ChangeRequest.ChangeRequestId) => Effect.succeed([]),
     changeRequests: reads.changeRequests,
   };
 
   const badList: Read.Reads = {
+    ...reads,
     changeRequest: reads.changeRequest,
     // @ts-expect-error a list read that answers an Option is no adapter function
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
@@ -511,7 +516,7 @@ it("T2 type: ReadError is exactly the four classes, each with its own tag", () =
   expectTypeOf(errorTypes).toBeFunction();
 });
 
-it("T3 type: an object of the two typed functions is Reads with no cast, and a wrong answer, a bare number for most, an undefined optional key and a misplaced mergedAs do not compile", () => {
+it("T3 type: an object of the typed functions is Reads with no cast, and a wrong answer, a bare number for most, an undefined optional key and a misplaced mergedAs do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(inputTypes).toBeFunction();
 });

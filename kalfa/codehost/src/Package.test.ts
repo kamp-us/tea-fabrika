@@ -11,6 +11,7 @@ import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as ChangeRequests from "./ChangeRequests.ts";
+import * as Check from "./Check.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTestEntry from "./CodeHostTest.ts";
 import * as Comment from "./Comment.ts";
@@ -23,6 +24,7 @@ import * as Issue from "./Issue.ts";
 import * as MemoryHostEntry from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
+import * as Review from "./Review.ts";
 import * as Settings from "./Settings.ts";
 import * as Write from "./Write.ts";
 
@@ -134,6 +136,8 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
 // `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`; leave `Author` out of the root, or export a copy of it.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Codehost.Check, "the checks").toBe(Check);
+  expect(Codehost.Review, "the reviews").toBe(Review);
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
   expect(Codehost.Read, "the reads").toBe(Read);
   expect(Codehost.ChangeRequest, "the change requests").toBe(ChangeRequest);
@@ -162,6 +166,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "Author",
         "ChangeRequest",
         "ChangeRequests",
+        "Check",
         "CodeHost",
         "Comment",
         "Errors",
@@ -170,6 +175,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "Issue",
         "Read",
         "RepositoryPath",
+        "Review",
         "Settings",
         "Write",
       ],
@@ -181,12 +187,14 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "MemoryHost",
         "Unclear",
         "add",
+        "addReview",
         "answer",
         "answerGrants",
         "change",
         "clear",
         "comment",
         "commit",
+        "dismissReview",
         "empty",
         "fail",
         "failGrants",
@@ -202,6 +210,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "markMerged",
         "point",
         "revoke",
+        "setCheck",
         "trouble",
         "update",
       ],
@@ -214,11 +223,13 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "COMMIT_LAWS",
         "GRANT_LAWS",
         "LAWS",
+        "REVIEW_CHECK_LAWS",
         "accessGrants",
         "changeRequests",
         "comments",
         "hostCommits",
         "lawsRun",
+        "reviewChecks",
         "suite",
       ],
     ],

@@ -180,6 +180,9 @@ const comment = (
   );
 
 const reads = (ask: Ask): Read.Reads => ({
+  // The review and check routes are not wired yet (#1970). This is not an empty answer from GitHub.
+  reviews: () => refuse("denied"),
+  checks: () => refuse("denied"),
   changeRequest: (id) =>
     ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
       Effect.asSome,
@@ -227,6 +230,9 @@ const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
   changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
   changeRequests: (repository, filter, most) =>
     Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
+  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), inner.reviews(id, most)),
+  checks: (repository, commit, most) =>
+    Effect.andThen(guard(repository, ["read"]), inner.checks(repository, commit, most)),
 });
 
 /** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
