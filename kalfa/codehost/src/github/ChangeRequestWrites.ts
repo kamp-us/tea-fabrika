@@ -6,7 +6,7 @@ import { HostRefused, type WriteError, WriteMayHaveApplied } from "../Errors.ts"
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
-import { ClosePull, GetPull, PostCloseNote, PostPull, type Pull } from "./Routes.ts";
+import { ClosePull, GetClosePull, PostCloseNote, PostPull, type Pull } from "./Routes.ts";
 
 type Refusal<Tag extends string> = { readonly _tag: Tag; readonly cause?: Redacted.Redacted<unknown> };
 type OpenRefusal = Refusal<"DuplicatePull"> | Refusal<"MissingHead"> | Refusal<"MissingBase">;
@@ -107,7 +107,7 @@ const refusedRead = (error: ClientFailure): Exclude<WriteError, WriteMayHaveAppl
   isNotFound(error) ? { _tag: "MissingPull", cause: Redacted.make(error) } : preflightError(error);
 
 const readPull = Effect.fnUntraced(function* (id: ChangeRequest.ChangeRequestId) {
-  const pull = yield* GitHub.call(GetPull, { params: pullParams(id) }).pipe(Effect.mapError(refusedRead));
+  const pull = yield* GitHub.call(GetClosePull, { params: pullParams(id) }).pipe(Effect.mapError(refusedRead));
 
   if (!isSamePull(id, pull)) return yield* new HostRefused({ reason: "moved" });
 
