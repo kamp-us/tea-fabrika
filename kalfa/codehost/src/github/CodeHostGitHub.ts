@@ -1,5 +1,6 @@
+import { NoSuchCommit } from "@kalfa/git/Repository";
 /**
- * The `@kalfa/codehost/github` entry point: Code hosting over `@kalfa/github`'s client, so a caller reads change requests on
+ * The `@kalfa/codehost/github` entry point: Code hosting over `@kalfa/github`'s client, so a caller reads, opens and closes change requests on
  * GitHub, makes a host commit and comments on a change request or an issue with the same reads, writes and errors as on any host.
  *
  * **Details**
@@ -18,22 +19,43 @@ import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as Comment from "../Comment.ts";
-import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
+import {
+  AlreadyOpen,
+  ChangeRequestEnded,
+  HostRefused,
+  type HostUnavailable,
+  HostUnreadable,
+  NoSuchBranch,
+  NoSuchChangeRequest,
+  type WriteError,
+  WriteMayHaveApplied,
+} from "../Errors.ts";
 import { HostAccount } from "../HostAccount.ts";
 import type { Action } from "../internal/action.ts";
 import { writerOf } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
-import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
+import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
+import * as CheckWrite from "./CheckWrite.ts";
+import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
-import { exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
-import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
+import { exactIssues, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
+import { changeRequest, hasBase } from "./Pull.ts";
+import { GetIssue, GetPull, ListPulls, PostComment, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
 import * as ReviewChecks from "./ReviewChecks.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
+
+type Services =
+  | CodeHost.CodeHost
+  | CodeHost.CommitWriter
+  | CodeHost.CommentWriter
+  | CodeHost.OpenWriter
+  | CodeHost.CloseWriter
+  | CodeHost.PostCheckWriter;
 
 type HostError = HostUnavailable | HostRefused | HostUnreadable;
 
@@ -54,60 +76,6 @@ const stateQuery = (filter: ChangeRequest.Filter): "open" | "closed" | "all" => 
 
   return side !== undefined && others.length === 0 ? side : "all";
 };
-
-/**
- * The class of a pull request. Only `merged_at` says merged: GitHub writes a `merge_commit_sha` on pulls it only test-merged.
- * A closed draft is closed. A merged pull that is still open is none: GitHub never sends one, and an answer that cannot be is
- * not read.
- */
-const classOf = (pull: Pull): Option.Option<Tag> =>
-  Match.value(pull.state).pipe(
-    Match.when("closed", () => Option.some<Tag>(pull.merged_at === null ? "Closed" : "Merged")),
-    Match.when("open", () =>
-      pull.merged_at === null ? Option.some<Tag>(pull.draft === true ? "Draft" : "Open") : Option.none(),
-    ),
-    Match.exhaustive,
-  );
-
-// GitHub's reserved login of the stand-in account it gives a deleted account's work. GitHub reserves the name, so no person holds it.
-const GHOST = "ghost";
-
-/**
- * A pull request's author, in the core's encoded form: GitHub says a deleted account two ways, `user: null` and its `ghost` stand-in, and both
- * are the ghost. Any other login is an account, one that only starts or ends with `ghost` too.
- */
-const authorOf = (user: Pull["user"]) =>
-  user === null || user.login === GHOST
-    ? { _tag: "Ghost" as const }
-    : { _tag: "Account" as const, account: { id: user.id, name: user.login } };
-
-/**
- * A pull request of the repository asked, as a change request. It is written in the core's encoded form and decoded by the
- * core's Schema, so every check of the core's words runs. The id is the asked path, never GitHub's spelling, and so is the
- * source of a pull from the repository itself, told by GitHub's repository id. GitHub's `null` for a deleted fork is the core's
- * `null`, a source repository that is gone. A gone fork is never the asked repository: GitHub answered from that one. A deleted
- * author is the ghost, however GitHub says it.
- */
-const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeRequest.ChangeRequest, HostUnreadable> =>
-  Option.match(classOf(pull), {
-    onNone: () => Effect.fail(new HostUnreadable({})),
-    onSome: (tag) =>
-      Schema.decodeUnknownEffect(ChangeRequest.ChangeRequest)({
-        _tag: tag,
-        id: { repository: asked, number: pull.number },
-        source: {
-          repository:
-            pull.head.repo === null ? null : pull.head.repo.id === pull.base.repo.id ? asked : pull.head.repo.full_name,
-          name: pull.head.ref,
-        },
-        target: pull.base.ref,
-        newest: pull.head.sha,
-        title: pull.title,
-        description: pull.body ?? "",
-        author: authorOf(pull.user),
-        ...(tag === "Merged" ? { mergedAs: pull.merge_commit_sha } : {}),
-      }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) }))),
-  });
 
 /** A refusal with why, holding the client failure under it as its hidden cause when there is one. */
 const refuse = (reason: HostRefused["reason"], under?: ClientFailure): Effect.Effect<never, HostRefused> =>
@@ -180,32 +148,83 @@ const comment = (
     ),
   );
 
-const reads = (ask: Ask): Read.Reads => ({
-  reviews: (id, most) => ask(ReviewChecks.reviews(id, most)),
-  checks: (repository, commit, most) => ask(ReviewChecks.checks(repository, commit, most)),
+/** Only this exact filter can use pull write permission. Own its source across the page requests. */
+const openLookup = ({ states, source, author }: ChangeRequest.Filter) => {
+  if (
+    states?.length !== 2 ||
+    !states.includes("Open") ||
+    !states.includes("Draft") ||
+    author !== undefined ||
+    source === undefined
+  ) {
+    return undefined;
+  }
+
+  const { repository, name } = source;
+  if (Option.isNone(repository)) return undefined;
+
+  const path = repository.value;
+  return {
+    head: `${split(path).owner}:${name}`,
+    filter: new ChangeRequest.Filter({
+      states: ["Draft", "Open"],
+      source: new ChangeRequest.SourceBranch({ repository: Option.some(path), name }),
+    }),
+  };
+};
+
+const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: number, head: string | undefined) => {
+  const params = split(repository);
+  const query =
+    head === undefined
+      ? { state: stateQuery(filter), per_page: PAGE }
+      : { state: "open" as const, per_page: PAGE, head };
+  const pages = GitHub.pages(ListPulls, { params, query });
+  return (head === undefined ? pages : pagesInOrder(pages, query)).pipe(
+    Stream.mapError(readError),
+    Stream.flatMap(Stream.fromIterable),
+    // Verify the base on the scoped path before translation can stamp it with the asked repository.
+    Stream.mapEffect((pull) =>
+      head !== undefined && !hasBase(repository, pull)
+        ? Effect.fail(new HostUnreadable({ cause: Redacted.make(pull) }))
+        : changeRequest(repository, pull),
+    ),
+    Stream.filter((each) => filter.matches(each)),
+    // One past the limit is enough: the core fails it TooMany, and no further page is asked.
+    Stream.take(most + 1),
+    Stream.runCollect,
+  );
+};
+
+const reads = (ask: Ask, guard: Guard): Read.Reads => ({
+  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
+  checks: (repository, commit, most) =>
+    Effect.andThen(guard(repository, ["read"]), ask(ReviewChecks.checks(repository, commit, most))),
   changeRequest: (id) =>
-    ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
-      Effect.asSome,
-      // GitHub's 404 is "it does not have one": none, never an error.
-      Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
-        reason.status === 404 ? Effect.succeedNone : Effect.fail(error),
-      ),
-      Effect.mapError(readError),
-      Effect.flatMap((found) =>
-        Effect.transposeOption(Option.map(found, (pull) => changeRequest(id.repository, pull))),
+    Effect.andThen(
+      guard(id.repository, ["read"]),
+      ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
+        Effect.asSome,
+        // GitHub's 404 is "it does not have one": none, never an error.
+        Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
+          reason.status === 404 ? Effect.succeedNone : Effect.fail(error),
+        ),
+        Effect.mapError(readError),
+        Effect.flatMap((found) =>
+          Effect.transposeOption(Option.map(found, (pull) => changeRequest(id.repository, pull))),
+        ),
       ),
     ),
   changeRequests: (repository, filter, most) =>
-    GitHub.pages(ListPulls, { params: split(repository), query: { state: stateQuery(filter), per_page: PAGE } }).pipe(
-      Stream.mapError(readError),
-      Stream.flatMap(Stream.fromIterable),
-      // Each item is read before the filter, so an unreadable one fails the list and never shortens it.
-      Stream.mapEffect((pull) => changeRequest(repository, pull)),
-      Stream.filter((each) => filter.matches(each)),
-      // One past the limit is enough: the core fails it TooMany, and no further page is asked.
-      Stream.take(most + 1),
-      Stream.runCollect,
-      ask,
+    guard(repository, ["read"]).pipe(
+      Effect.as(undefined),
+      Effect.catchTag("HostRefused", (error) => {
+        const lookup = openLookup(filter);
+        return error.reason === "grant" && lookup !== undefined
+          ? Effect.as(guard(repository, ["open"]), lookup)
+          : Effect.fail(error);
+      }),
+      Effect.flatMap((lookup) => ask(list(repository, lookup?.filter ?? filter, most, lookup?.head))),
     ),
 });
 
@@ -225,16 +244,6 @@ const guarded =
       }),
     );
 
-/** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
-const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
-  changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
-  changeRequests: (repository, filter, most) =>
-    Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
-  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), inner.reviews(id, most)),
-  checks: (repository, commit, most) =>
-    Effect.andThen(guard(repository, ["read"]), inner.checks(repository, commit, most)),
-});
-
 /** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
 const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => ({
   poll: github.poll,
@@ -248,24 +257,25 @@ const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service
 const open: Guard = () => Effect.void;
 
 /**
- * The reads, the commit writer and the comment writer, built once. With no grant, every request goes with the service's own login
+ * The reads and writers, built once. With no grant, every request goes with the service's own login
  * and nothing is checked here. With a grant, every request of a login route goes with its secret, and each read and write is
  * checked against it first.
  */
 const hosting = (
   settings: Settings.Values,
   grant: Option.Option<AccessGrant.AccessGrant>,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
+): Layer.Layer<Services, never, GitHub.GitHub> =>
   Layer.effectContext(
-    GitHub.GitHub.use((service) => {
-      const { github, guard } = Option.match(grant, {
-        onNone: () => ({ github: service, guard: open }),
-        onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
-      });
-      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
+    GitHub.GitHub.use(
+      Effect.fnUntraced(function* (service) {
+        const post = yield* CheckWrite.make;
+        const { github, guard } = Option.match(grant, {
+          onNone: () => ({ github: service, guard: open }),
+          onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
+        });
+        const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
-      return Effect.succeed(
-        Context.make(CodeHost.CodeHost, CodeHost.make(guardedReads(reads(ask), guard), settings)).pipe(
+        return Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
           Context.add(
             CodeHost.CommitWriter,
             writerOf("commit", (asked) => Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked)))),
@@ -273,16 +283,63 @@ const hosting = (
           Context.add(
             CodeHost.CommentWriter,
             writerOf("comment", ({ on, text }) =>
-              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
+              Effect.andThen(
+                guard(
+                  on.id.repository,
+                  Match.valueTags(on, {
+                    OnIssue: () => ["comment"] as const,
+                    OnChangeRequest: () => ["read", "comment"] as const,
+                  }),
+                ),
+                ask(comment(on, text)),
+              ),
             ),
           ),
-        ),
-      );
-    }),
+          Context.add(
+            CodeHost.OpenWriter,
+            writerOf("open", ({ repository, ask: requested }) =>
+              Effect.andThen(guard(repository, ["open"]), ask(ChangeRequestWrites.open(repository, requested))).pipe(
+                Effect.mapError((error) => {
+                  if (error._tag === "DuplicatePull") return new AlreadyOpen({ cause: error.cause });
+                  if (error._tag === "MissingHead" || error._tag === "MissingBase")
+                    return new NoSuchBranch({ cause: error.cause });
+                  return error;
+                }),
+              ),
+            ),
+          ),
+          Context.add(
+            CodeHost.CloseWriter,
+            writerOf("close", ({ id, note }) =>
+              Effect.andThen(guard(id.repository, ["close"]), ask(ChangeRequestWrites.close(id, note))).pipe(
+                Effect.mapError((error) => {
+                  if (error._tag === "MissingPull") return new NoSuchChangeRequest({ id, cause: error.cause });
+                  if (error._tag === "MergedPull") return new ChangeRequestEnded({ id, cause: error.cause });
+                  return error;
+                }),
+              ),
+            ),
+          ),
+          Context.add(
+            CodeHost.PostCheckWriter,
+            writerOf("postCheck", ({ repository, commit, post: requested }) =>
+              Effect.andThen(guard(repository, ["postCheck"]), ask(post(repository, commit, requested))).pipe(
+                Effect.mapError((error) => (error._tag === "MissingCommit" ? new NoSuchCommit({ id: commit }) : error)),
+                Effect.flatMap((run) =>
+                  ReviewChecks.checkFromRun(run).pipe(
+                    Effect.mapError((cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) })),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
+    ),
   );
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads, the commit writer and the comment writer.
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the open, close, check, commit and comment writers.
  * It sends with whatever login the `GitHub` service has.
  *
  * **Details**
@@ -291,6 +348,10 @@ const hosting = (
  * `GET /repos/{owner}/{repo}/pulls` 100 at a time, asks GitHub's `state` for the filter's states and filters the rest on this
  * side, and stops asking once one change request is past the limit. A rate limit, a 5xx and no answer are `HostUnavailable`; any
  * other 4xx is `HostRefused`; an answer it cannot read is `HostUnreadable`.
+ *
+ * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
+ * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.
+ * Posting a check finds its exact name on the requested commit, then creates or updates one run. An uncertain reply is not retried.
  *
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
  * `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. A target that is not there as its kind is `HostRefused`. A 5xx, no
@@ -306,9 +367,7 @@ const hosting = (
  *
  * @category layers
  */
-export const layer = (
-  settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
+export const layer = (settings: Settings.Values): Layer.Layer<Services, never, GitHub.GitHub> =>
   hosting(settings, Option.none());
 
 // ---------------------------------------------------------------------------------------------------------
@@ -373,11 +432,14 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
  * fails as it would; so does a token answer whose other fields do not read. Only the token request holds interrupts.
  */
 const give =
-  (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
+  (github: GitHub.GitHub["Service"], exactComment: boolean): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
       const variables = asked.actions.includes("putRepositoryVariable");
-      if (variables && asked.actions.length !== 1) {
+      if (
+        (variables && asked.actions.length !== 1) ||
+        (exactComment && (asked.actions.length !== 1 || asked.actions[0] !== "comment"))
+      ) {
         return yield* refuse("grant");
       }
 
@@ -390,7 +452,8 @@ const give =
 
       // Remember the wire status while still reading the token so a wrong success can be revoked.
       let tokenStatus: number | undefined;
-      const minting = variables
+      const strictScope = variables || exactComment;
+      const minting = strictScope
         ? {
             ...github,
             send: (request: GitHub.Request) =>
@@ -418,11 +481,11 @@ const give =
           // The rest of GitHub's answer, read here so that a detail that does not read still ends the token.
           const answer = yield* read(issued).pipe(Effect.mapError(readError));
           if (
-            variables
+            strictScope
               ? tokenStatus !== 201 ||
-                !exactVariables(answer.permissions) ||
                 answer.repository_selection !== "selected" ||
-                answer.single_file !== undefined
+                answer.single_file !== undefined ||
+                !(variables ? exactVariables(answer.permissions) : exactIssues(answer.permissions))
               : hasVariables(answer.permissions)
           ) {
             return yield* new HostUnreadable({});
@@ -460,25 +523,34 @@ const give =
  * interrupt waits on the token request only. What it gives for an ask is what the ask's permissions cover (`open` brings `close`,
  * `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
+ * With `exactComment`, the only ask is `comment`. Its token must name a selected repository, with `issues: write`
+ * and optional `metadata: read` as its entire permission map.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
  *
  * @category layers
  */
-export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
+export const grants = (
+  settings: Settings.GrantValues,
+  options?: { readonly exactComment?: boolean },
+): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
   Layer.effect(
     AccessGrant.AccessGrants,
-    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github), gives }, settings))),
+    GitHub.GitHub.use((github) =>
+      Effect.succeed(AccessGrant.make({ give: give(github, options?.exactComment === true), gives }, settings)),
+    ),
   );
 
 /**
- * Code hosting over `@kalfa/github`'s client, sent with one access grant's secret: the same reads, commits and comments as `layer`,
+ * Code hosting over `@kalfa/github`'s client, sent with one access grant's secret: the same reads and writers as `layer`,
  * refused before any request when the grant does not open them.
  *
  * **Details**
  *
- * A read needs `read` on its repository, a host commit needs `push` (on GitHub `contents: write`, which also reads the git data the
- * commit reads), and a comment needs `read` and `comment` (its target is read first). Each is checked against
+ * Opening, closing and adding a close note need only their corresponding action on the target repository. A Draft/Open list for
+ * one known source can also use `open`; it uses the pull list's head query and checks the source on this side. All other reads
+ * need `read` on the target repository. A host commit needs `push` (on GitHub `contents: write`, which also reads the git data the
+ * commit reads). An issue comment needs `comment`; a change request comment needs both `read` and `comment`. Each is checked against
  * the grant, as exact text, at the instant it is asked: a grant that does not open it, or one that has expired, fails `HostRefused`
  * and sends nothing. A list read checks once, before its first page; a grant that ends while later pages are asked gets GitHub's 401,
  * which is `HostRefused`.
@@ -488,8 +560,7 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
 export const granted = (
   grant: AccessGrant.AccessGrant,
   settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
-  hosting(settings, Option.some(grant));
+): Layer.Layer<Services, never, GitHub.GitHub> => hosting(settings, Option.some(grant));
 
 /** Provides repository-variable calls only through the supplied grant. */
 export const repositoryVariables = (

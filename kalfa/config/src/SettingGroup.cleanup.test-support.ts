@@ -19,9 +19,22 @@
  * hook can act between two calls. Nothing sleeps and nothing reads a clock: three `Deferred`s force the order.
  */
 import { expect } from "@effect/vitest";
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Path, References, Schema } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Path,
+  References,
+  Schema,
+  Tracer,
+} from "effect";
 import * as PlatformError from "effect/PlatformError";
 import { Setting, SettingGroup } from "./index.ts";
+import type { Removal } from "./internal/removeEmptyDir.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   type Answer,
@@ -88,14 +101,14 @@ export const SITES: ReadonlyArray<Site> = ["repo", "home"];
  * The set A makes (and B, of another value), where its file is, and everything a case needs from the draw. `root` is the
  * disk's own name for its folder: a real temp folder's, or none for the stand-in, so every path below it reads the same on both.
  */
-export const sceneFor = (draw: CleanupDraw, site: Site, root: string) => {
+export const sceneFor = (draw: CleanupDraw, site: Site, root: string, relativeRepo = false) => {
   const port = Setting.make(`${draw.w}.port`, Schema.Int).pipe(
     Setting.withDefault(1),
     Setting.withDescription("A generated port."),
   );
 
   const settings: ReadonlyArray<Setting.Any> = [port];
-  const repo = `${root}/work`;
+  const repo = relativeRepo ? "work" : `${root}/work`;
   const home = `${root}/home`;
   const dir = `${site === "repo" ? repo : home}/.${draw.app}`;
   const path = `${dir}/${draw.app}.toml`;
@@ -244,23 +257,41 @@ export const shown = (found: Answer) =>
 /** Where a set's removal of its folder goes: through the view's own edge, or through the package's default, which is Node's `rmdir`. */
 type Edge = "view" | "default";
 
-/** One `set` of `value` on a disk, with its answer and every log line it wrote. */
-const set = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: number, edge: Edge = "view") => {
-  const logs: Array<string> = [];
+type CleanupLog = Pick<ReturnType<(typeof Logger.formatStructured)["log"]>, "message" | "level">;
 
-  const logger = Logger.map(Logger.formatStructured, (entry) => {
-    logs.push(JSON.stringify(entry));
+/** One `set` of `value` on a disk, with its answer and the message and level of every log event. */
+export const setOn = (
+  scene: Scene,
+  view: ReturnType<typeof MemoryFiles.hooked>,
+  value: number,
+  edge: Edge = "view",
+) => {
+  const logs: Array<CleanupLog> = [];
+  const spans: Array<Tracer.NativeSpan> = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  const logger = Logger.map(Logger.formatStructured, ({ message, level }) => {
+    logs.push({ message, level });
   });
 
   return SettingGroup.set(scene.group, scene.setting, value, scene.file, { repo: scene.repo }).pipe(
     Effect.exit,
-    Effect.map((exit) => ({ answer: answer(exit), logs: [...logs] })),
+    Effect.map((exit) => ({ answer: answer(exit), logs: [...logs], spans })),
     Effect.provide(
       edge === "view" ? view.layer : Layer.merge(Layer.succeed(FileSystem.FileSystem)(view.fileSystem), Path.layer),
     ),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...scene.env } }))),
     Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
+    Effect.provideService(Tracer.Tracer, tracer),
   );
 };
 
@@ -268,10 +299,10 @@ const set = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: n
 // CU1: one writer fails, and a file arrives in its folder just before its clean-up.
 // ---------------------------------------------------------------------------------------------
 
-/** What one failed set left: its answer, its log lines, every call in the order it started, and the disk before and after. */
+/** What one failed set left: its answer, its log events, every call in the order it started, and the disk before and after. */
 interface Cleaned {
   readonly answer: Answer;
-  readonly logs: ReadonlyArray<string>;
+  readonly logs: ReadonlyArray<CleanupLog>;
   readonly order: ReadonlyArray<MemoryFiles.Step>;
   readonly before: State;
   readonly after: State;
@@ -314,7 +345,7 @@ export const cleanup = Effect.fnUntraced(function* (
     }),
   );
 
-  const ran = yield* set(scene, view, scene.values.a, edge);
+  const ran = yield* setOn(scene, view, scene.values.a, edge);
   const after = yield* survey(base.fileSystem, scene.root);
 
   return { answer: ran.answer, logs: ran.logs, order, before, after } satisfies Cleaned;
@@ -358,11 +389,10 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
     `${label}: the folder is never listed or removed by another call`,
   ).toEqual([]);
 
-  // A folder left in place is no problem and logs nothing. A removal the disk refuses is logged once, and the set still fails as it fails alone.
-  expect(
-    found.logs.filter((line) => line.includes(`${scene.name}'s folder was not removed.`)),
-    `${label}: ${arrival === "refused" ? "a refused removal is logged once" : "a folder left in place logs nothing"}`,
-  ).toHaveLength(arrival === "refused" ? 1 : 0);
+  const message = `${scene.name}'s folder was not removed.`;
+  const levels = found.logs.filter((entry) => entry.message === message).map((entry) => entry.level);
+
+  expect(levels, `${label}: the folder clean-up log levels`).toEqual(arrival === "refused" ? ["WARN"] : []);
 };
 
 /**
@@ -378,10 +408,18 @@ export const holdsDefault = (found: Cleaned, none: Answer, label: string) => {
 // CU2: two writers on one disk, in a forced order.
 // ---------------------------------------------------------------------------------------------
 
+type RecoveryCall = "makeDirectory" | "wx";
+type Recovery =
+  | readonly [RecoveryCall, "done" | PlatformError.PlatformError["reason"]["_tag"]]
+  | readonly ["removeEmptyDir", Removal];
+
 /** What one race left: each writer's answer, every call in the order it began its work, and the disk before, between (turn `after` only) and after. */
 interface Raced {
   readonly a: Answer;
   readonly b: Answer;
+  readonly bLogs: ReadonlyArray<CleanupLog>;
+  readonly bSpans: ReadonlyArray<Tracer.NativeSpan>;
+  readonly recovery: ReadonlyArray<Recovery>;
   readonly order: ReadonlyArray<{ readonly writer: "a" | "b"; readonly step: MemoryFiles.Step }>;
   /** Whether B was held at the gate (it had asked A to go and was waiting for A to end) at the moment A's removal of its folder finished. */
   readonly held: boolean | undefined;
@@ -397,9 +435,16 @@ interface Raced {
  * - `inside`: B holds its lock and, at its read, lets A go and waits for A to end.
  * - `finished`: B runs to its end, and then A goes.
  * - `after`: A goes and ends, and then B starts.
+ * - `pre-lock`: B lets A go just before B's first exclusive create. Only the stand-in uses this turn.
  * Under a 10-second limit, so a gate that never opens fails with a name and never hangs.
  */
-export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, turn: Turn) =>
+export const race = (
+  base: MemoryFiles.Platform,
+  scene: Scene,
+  fault: Fault,
+  turn: Turn | "pre-lock",
+  beforeB: (step: MemoryFiles.Step) => Effect.Effect<void, PlatformError.PlatformError> = () => Effect.void,
+) =>
   Effect.gen(function* () {
     yield* prepare(base.fileSystem, scene);
 
@@ -409,14 +454,19 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
     const aDone = yield* Deferred.make<void>();
     const order: Array<{ readonly writer: "a" | "b"; readonly step: MemoryFiles.Step }> = [];
     const refusal = scene.faults[fault];
+    const recovery: Array<Recovery> = [];
+    let firstLock = true;
     let held = false;
     let heldAtRemoval: boolean | undefined;
 
-    // A's removal of its folder, wherever it ends, says whether B was held at that moment.
-    const removed = (path: string) =>
+    const removed = (path: string, result?: Removal) =>
       Effect.sync(() => {
         if (path === scene.dir) {
           heldAtRemoval = held;
+
+          if (turn === "pre-lock" && result !== undefined) {
+            recovery.push(["removeEmptyDir", result]);
+          }
         }
       });
 
@@ -425,7 +475,7 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
         ...base.fileSystem,
         remove: (path, options) => base.fileSystem.remove(path, options).pipe(Effect.tap(() => removed(path))),
       },
-      removeEmptyDir: (path) => base.removeEmptyDir(path).pipe(Effect.tap(() => removed(path))),
+      removeEmptyDir: (path) => base.removeEmptyDir(path).pipe(Effect.tap((result) => removed(path, result))),
     };
 
     const viewA = MemoryFiles.hooked(watched, (step) =>
@@ -439,7 +489,7 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
         if (removal(scene.dir, step)) {
           // The removal is noted once it is let go, so the record says when it did its work.
           return Deferred.succeed(aWaits, undefined).pipe(
-            Effect.andThen(Deferred.await(go)),
+            Effect.andThen(Deferred.await(go).pipe(Effect.interruptible)),
             // A gives B the turn once it is let go, so a B that is not held by the gate runs before A's removal ends.
             Effect.andThen(Effect.yieldNow),
             Effect.andThen(
@@ -460,24 +510,61 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
       Effect.suspend(() => {
         order.push({ writer: "b", step: below(scene, step) });
 
-        // B's first read of the file, after it made its lock: it lets A go and is held until A ends.
-        return turn === "inside" && step.method === "readFileString" && step.path === scene.path
-          ? Effect.sync(() => {
-              held = true;
-            }).pipe(
-              Effect.andThen(Deferred.succeed(go, undefined)),
-              Effect.andThen(Deferred.await(aDone)),
-              Effect.ensuring(
-                Effect.sync(() => {
-                  held = false;
-                }),
-              ),
-            )
-          : Effect.void;
+        const wx = step.method === "writeFileString" && step.flag === "wx" && step.path === scene.lock;
+        const preLock = turn === "pre-lock" && wx && firstLock;
+
+        if (preLock) {
+          firstLock = false;
+        }
+
+        const gate =
+          preLock || (turn === "inside" && step.method === "readFileString" && step.path === scene.path)
+            ? Effect.sync(() => {
+                held = true;
+              }).pipe(
+                Effect.andThen(Deferred.succeed(go, undefined)),
+                Effect.andThen(Deferred.await(aDone).pipe(Effect.interruptible)),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    held = false;
+                  }),
+                ),
+              )
+            : Effect.void;
+
+        return gate.pipe(Effect.andThen(beforeB(step)));
       }),
     );
 
-    const fiberA = yield* Effect.forkChild(set(scene, viewA, scene.values.a));
+    // Observe what the gated operations actually answered, not just which calls were made.
+    const observed = <A>(name: RecoveryCall, action: Effect.Effect<A, PlatformError.PlatformError>) =>
+      action.pipe(
+        Effect.tap(() => Effect.sync(() => recovery.push([name, "done"]))),
+        Effect.tapError((cause) => Effect.sync(() => recovery.push([name, cause.reason._tag]))),
+      );
+    const disk = viewB.fileSystem;
+    const b = setOn(
+      scene,
+      turn === "pre-lock"
+        ? {
+            ...viewB,
+            layer: Layer.merge(
+              viewB.layer,
+              Layer.succeed(FileSystem.FileSystem)({
+                ...disk,
+                makeDirectory: (path, options) => observed("makeDirectory", disk.makeDirectory(path, options)),
+                writeFileString: (path, text, options) =>
+                  options?.flag === "wx"
+                    ? observed("wx", disk.writeFileString(path, text, options))
+                    : disk.writeFileString(path, text, options),
+              }),
+            ),
+          }
+        : viewB,
+      scene.values.b,
+    );
+
+    const fiberA = yield* Effect.forkChild(setOn(scene, viewA, scene.values.a));
 
     // A is to stop at the removal of its folder. A that ends without one never put its folder at risk, and the race says so.
     const reached = yield* Effect.raceFirst(
@@ -487,10 +574,12 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
 
     expect(reached, "A removes its folder").toBe(true);
 
-    const [a, b, between] = yield* Effect.gen(function* () {
+    const [a, ranB, between] = yield* Effect.gen(function* () {
       switch (turn) {
+        case "pre-lock":
         case "inside": {
-          const fiberB = yield* Effect.forkChild(set(scene, viewB, scene.values.b));
+          // If B never reaches its gate, let A finish and report the missed cut in the law.
+          const fiberB = yield* Effect.forkChild(b.pipe(Effect.ensuring(Deferred.succeed(go, undefined))));
           const a = yield* Fiber.join(fiberA);
 
           yield* Deferred.succeed(aDone, undefined);
@@ -499,11 +588,11 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
         }
 
         case "finished": {
-          const b = yield* set(scene, viewB, scene.values.b);
+          const ran = yield* b;
 
           yield* Deferred.succeed(go, undefined);
 
-          return [yield* Fiber.join(fiberA), b, undefined] as const;
+          return [yield* Fiber.join(fiberA), ran, undefined] as const;
         }
 
         case "after": {
@@ -512,7 +601,7 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
           const a = yield* Fiber.join(fiberA);
           const between = yield* survey(base.fileSystem, scene.root);
 
-          return [a, yield* set(scene, viewB, scene.values.b), between] as const;
+          return [a, yield* b, between] as const;
         }
       }
     });
@@ -521,7 +610,10 @@ export const race = (base: MemoryFiles.Platform, scene: Scene, fault: Fault, tur
 
     return {
       a: a.answer,
-      b: b.answer,
+      b: ranB.answer,
+      bLogs: ranB.logs,
+      bSpans: ranB.spans,
+      recovery,
       order,
       held: heldAtRemoval,
       before,

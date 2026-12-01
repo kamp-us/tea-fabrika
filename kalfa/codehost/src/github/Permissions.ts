@@ -105,20 +105,25 @@ export const gives = (asked: Actions): Actions =>
   Schema.decodeSync(Actions)(Option.getOrElse(opened(needs(asked)), () => asked));
 
 /** Reads the entire raw permission map so an extra key or level cannot be dropped. */
-export const exactVariables = (permissions: unknown): boolean => {
+const exactWrite = (permissions: unknown, name: "issues" | "variables", implicitMetadata: boolean): boolean => {
   if (!Predicate.isObject(permissions) || Array.isArray(permissions)) {
+    return false;
+  }
+
+  if (!Object.hasOwn(permissions, name) || permissions[name] !== "write") {
     return false;
   }
 
   const keys = Object.keys(permissions);
   return (
-    keys.length === 2 &&
-    Object.hasOwn(permissions, "variables") &&
-    permissions["variables"] === "write" &&
-    Object.hasOwn(permissions, "metadata") &&
-    permissions["metadata"] === "read"
+    (implicitMetadata && keys.length === 1) ||
+    (keys.length === 2 && Object.hasOwn(permissions, "metadata") && permissions["metadata"] === "read")
   );
 };
+
+export const exactVariables = (permissions: unknown): boolean => exactWrite(permissions, "variables", false);
+
+export const exactIssues = (permissions: unknown): boolean => exactWrite(permissions, "issues", true);
 
 export const hasVariables = (permissions: unknown): boolean =>
   Predicate.isObject(permissions) && Object.hasOwn(permissions, "variables");

@@ -9,7 +9,7 @@
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
  * kept. The layer owns one fiber that reads the host's changes and keeps each ending and each cancel of a running build. Beside the reader it catches
  * up: it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
- * missed. After any failure it runs the whole pass again on a capped, jittered wait.
+ * missed. If the changes stream or catch-up fails, it runs the whole pass again on a capped, jittered wait.
  *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
  * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
@@ -145,6 +145,12 @@ const retrySchedule = Schedule.min([Schedule.exponential("1 second", 2), Schedul
   Schedule.jittered,
 );
 
+const endingResendDeadline = "1 second";
+
+type EndingFact = typeof Ended.Type | typeof CanceledFact.Type;
+
+type EndingWriter = (fact: EndingFact) => Effect.Effect<boolean, CiRefused | CiUnavailable>;
+
 const badRow = (cause: unknown) => new CiUnavailable({ reason: new BadRow({ cause: Redacted.make(cause) }) });
 
 /** A Ledger error as CI's own: a failure is `CiUnavailable`, a refusal `CiRefused`, a conflict stays itself for the round, a bad entry is CI's own bug. */
@@ -246,13 +252,10 @@ export const layer = (
         }).pipe(Effect.map((folded) => [folded, Option.some(folded)] as const)),
       );
 
-      const append = (id: Parameters<typeof ledger.append>[1], fact: Fact, expectedRevision?: Revision) => {
-        const { entry } = toEntry(fact);
-
-        return ledger
+      const append = ({ id, entry }: ReturnType<typeof toEntry>, expectedRevision?: Revision) =>
+        ledger
           .append(stream, id, entry, expectedRevision === undefined ? undefined : { expectedRevision })
           .pipe(Effect.catch(fromLedger));
-      };
 
       const holds = Effect.fn("ci.holds")(function* (commit: CommitId) {
         yield* Effect.annotateCurrentSpan("vcs.ref.head.revision", commit);
@@ -276,7 +279,7 @@ export const layer = (
           "kalfa.ci.expected_revision": folded.head,
         });
 
-        return yield* tagged(append(toEntry(seated).id, seated, folded.head));
+        return yield* tagged(append(toEntry(seated), folded.head));
       });
 
       const unavailableHost = (error: HostError) => new CiUnavailable({ reason: error });
@@ -391,7 +394,7 @@ export const layer = (
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(id, requested).pipe(Effect.catchTag("RevisionConflict", Effect.die));
+            yield* append(toEntry(requested)).pipe(Effect.catchTag("RevisionConflict", Effect.die));
             yield* rounds;
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
@@ -442,9 +445,35 @@ export const layer = (
           }),
         );
 
-      // Keeps an ending or a cancel of a build CI holds as running, once, and answers whether it appended. A host's cancel is a person's: CI sends no
-      // cancel of its own yet.
-      const keep = (change: HostEnded | HostCanceled): Effect.Effect<boolean, CiRefused | CiUnavailable> =>
+      const appendEnding = (fact: EndingFact) =>
+        append(toEntry(fact)).pipe(Effect.catchTag("RevisionConflict", Effect.die));
+
+      const keepEnding: EndingWriter = (fact) => appendEnding(fact).pipe(Effect.as(true));
+
+      const warnEnding = (error: CiRefused | CiUnavailable) =>
+        Effect.logWarning("ci: an ending could not be kept", error);
+
+      const keepLiveEnding: EndingWriter = (fact) => {
+        const send = appendEnding(fact);
+
+        return send.pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            error._tag === "CiUnavailable" &&
+            (error.reason._tag === "Unreachable" || error.reason._tag === "StorageFailed")
+              ? warnEnding(error).pipe(
+                  Effect.andThen(send.pipe(Effect.timeoutOption(endingResendDeadline))),
+                  Effect.map(Option.isSome),
+                  Effect.catch(() => Effect.succeed(false)),
+                )
+              : Effect.fail(error),
+          ),
+        );
+      };
+
+      // Keeps an ending or a cancel of a build CI holds as running and answers whether the write was acknowledged.
+      // A host's cancel is a person's: CI sends no cancel of its own yet.
+      const keep = (change: HostEnded | HostCanceled, write: EndingWriter) =>
         Effect.gen(function* () {
           const folded = yield* fold;
           const now = folded.slots.build(change.build);
@@ -453,13 +482,11 @@ export const layer = (
             return false;
           }
 
-          const fact: Fact = Predicate.isTagged(change, "HostEnded")
+          const fact = Predicate.isTagged(change, "HostEnded")
             ? Ended.make({ build: change.build, jobs: change.jobs })
             : CanceledFact.make({ build: change.build, canceler: "person" });
 
-          yield* append(toEntry(fact).id, fact).pipe(Effect.catchTag("RevisionConflict", Effect.die));
-
-          return true;
+          return yield* write(fact);
         });
 
       const warnRound = (error: CiRefused | CiUnavailable) => Effect.logWarning("ci: a seating round failed", error);
@@ -495,7 +522,7 @@ export const layer = (
             let facts = 0;
 
             for (const change of listed) {
-              if (!Predicate.isTagged(change, "HostRunning") && (yield* keep(change))) {
+              if (!Predicate.isTagged(change, "HostRunning") && (yield* keep(change, keepEnding))) {
                 facts += 1;
               }
             }
@@ -510,14 +537,13 @@ export const layer = (
         );
       });
 
-      // Each change the host gives: an ending or a cancel is kept, then the seating rounds run. A failed keep or round is a warning, and the reading
-      // goes on (C10): the next pass heals it.
+      // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
       const onChange = (change: HostBuild): Effect.Effect<void> =>
         Predicate.isTagged(change, "HostRunning")
           ? Effect.void
-          : keep(change).pipe(
+          : keep(change, keepLiveEnding).pipe(
               Effect.flatMap((kept) => (kept ? rounds : Effect.void)),
-              Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error)),
+              Effect.catch(warnEnding),
             );
 
       // One pass: read the host's changes, and catch up beside the reader once it joined, so no change falls between the list and the reader. A

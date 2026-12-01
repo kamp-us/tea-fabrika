@@ -131,7 +131,7 @@ const waits = (longest: Duration.Duration) => {
       Effect.succeed(Predicate.isTagged(input, "RateLimited") ? retryDelay(input, now) : Duration.zero),
     ),
     Schedule.while(({ input, attempt, duration }) => {
-      if (!Predicate.isTagged(input, "RateLimited") || !Duration.isPositive(longest)) {
+      if (!Predicate.isTagged(input, "RateLimited")) {
         return false;
       }
 
@@ -187,15 +187,12 @@ const noted = (held: GitHub.RateLimited) =>
 /**
  * Runs `send`, then waits out each rate limit while the wait fits within `longest`; past it, fails
  * with the last limit read. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
- * again). Nothing but `RateLimited` is sent again.
+ * again). A zero budget sends once even if the wake time has already passed. Nothing but `RateLimited` is sent again.
  */
 export const sending = (
   send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
 ): Effect.Effect<GitHub.Reply, Failure> =>
-  Effect.suspend(() =>
-    send.pipe(
-      Effect.retry(waits(longest)),
-      Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
-    ),
+  (Duration.isPositive(longest) ? Effect.suspend(() => Effect.retry(send, waits(longest))) : send).pipe(
+    Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
   );

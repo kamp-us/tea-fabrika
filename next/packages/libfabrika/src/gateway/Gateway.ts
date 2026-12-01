@@ -28,9 +28,9 @@ import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { type Access, admitted, MemberEvent, Saw } from "../access/Access.ts";
 import { foldAccess } from "../access/AccessFold.ts";
-import { appendAdmitted } from "../access/Authorization.ts";
 import { ClientManager, type Written } from "../access/ClientManager.ts";
 import type * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
+import { makeAppendAdmitted } from "../access/internal/appendAdmitted.ts";
 import {
   type Envelope,
   NotGranted,
@@ -384,9 +384,7 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
   const transaction = yield* LedgerTransaction;
   const ids = yield* Id.Generator;
 
-  const appendChecked = Effect.fnUntraced(function* (key: string, write: Parameters<typeof appendAdmitted>[1]) {
-    return yield* appendAdmitted(key, write).pipe(Effect.provideService(LedgerTransaction, transaction));
-  });
+  const appendChecked = makeAppendAdmitted(transaction);
 
   const clients = yield* ClientManager;
   const sink = yield* SpanSink;
