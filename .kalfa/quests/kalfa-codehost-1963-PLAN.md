@@ -162,7 +162,7 @@ also depends on the check contract.
 as on the current writers. Success adds the resulting id and state. Keep the title, description, note, author,
 hidden causes and secrets out of attributes and events on all three calls. The package's imports stay free
 of Telemetry.
-[VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) · [0063](../decisions/0063-every-kalfa-package-traces-every-step.md) · [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
+[VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) · [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) · [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
 
 ## One run
 
