@@ -17,10 +17,8 @@ import {
   Array as Arr,
   Cause,
   ConfigProvider,
-  Deferred,
   Effect,
   Exit,
-  Fiber,
   FileSystem,
   Layer,
   Logger,
@@ -318,8 +316,6 @@ export {
 export interface Breaks {
   readonly at: number;
   readonly as: "Unreachable" | "TooBig";
-  readonly afterCommit?: boolean;
-  readonly times?: number;
 }
 
 /** One ask's world: the settings file's text, the Worker's env, GitHub's answers and the ledger's break, if any. */
@@ -328,9 +324,8 @@ export interface World {
   readonly env: Readonly<Record<string, string>>;
   readonly answers: ReadonlyArray<GitHubTest.Answer>;
   readonly breaks?: Breaks;
-  readonly overlap?: boolean;
-  readonly ledgerEvents?: Array<string>;
-  readonly pauseWrite?: Deferred.Deferred<void>;
+  readonly mapLedger?: (inner: RemoteLedger["Service"]) => Effect.Effect<RemoteLedger["Service"]>;
+  readonly mapClient?: (inner: HttpClient.HttpClient) => HttpClient.HttpClient;
 }
 
 /** What one run did: the answer, every entry the ledger kept, the records, what GitHub saw, the appends tried, the spans and the logs. */
@@ -351,39 +346,21 @@ export interface Run {
 /** A RemoteLedger that passes every call to `inner`, and fails the `breaks.at`-th append as told; it counts every append. */
 const counted = (
   inner: RemoteLedger["Service"],
-  { breaks, ledgerEvents }: World,
-  count: { n: number; starts: number },
-  overlap: Deferred.Deferred<void> | undefined,
+  breaks: Breaks | undefined,
+  count: { n: number },
 ): RemoteLedger["Service"] => ({
   ...inner,
   append: (stream, id, entry, options) =>
     Effect.suspend(() => {
       count.n += 1;
-
-      const append = inner.append(stream, id, entry, options).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            ledgerEvents?.push(entry.type);
-          }),
-        ),
-      );
-      if (breaks !== undefined && count.n >= breaks.at && count.n < breaks.at + (breaks.times ?? 1)) {
-        const broken: Refusal | Failure =
-          breaks.as === "Unreachable"
-            ? new Unreachable({ cause: Redacted.make("the law broke the ledger") })
-            : new TooBig({ limit: 1, bytes: 2 });
-
-        return breaks.afterCommit === true ? Effect.andThen(append, Effect.fail(broken)) : Effect.fail(broken);
+      if (breaks === undefined || count.n !== breaks.at) {
+        return inner.append(stream, id, entry, options);
       }
-
-      if (overlap !== undefined && entry.type === "VariableWriteStarted" && count.starts < 2) {
-        count.starts += 1;
-        return Effect.andThen(
-          count.starts === 2 ? Deferred.succeed(overlap, undefined) : Deferred.await(overlap),
-          append,
-        );
-      }
-      return append;
+      const broken: Refusal | Failure =
+        breaks.as === "Unreachable"
+          ? new Unreachable({ cause: Redacted.make("the law broke the ledger") })
+          : new TooBig({ limit: 1, bytes: 2 });
+      return Effect.fail(broken);
     }),
 });
 
@@ -411,32 +388,22 @@ type Needs =
   | SecureRandom.SecureRandom;
 
 /** Runs `program` in `world`, under a recording tracer and logger, and gives what happened. */
-const within = <A>(
+export const within = <A>(
   world: World,
   program: () => Effect.Effect<A, never, Needs>,
   answer: (value: A) => Effect.Effect<Pick<Run, "status" | "headers" | "body" | "failures">>,
 ): Effect.Effect<Run> =>
   Effect.gen(function* () {
     const github = GitHubTest.httpClient(world.answers);
-    const pause = world.pauseWrite;
+    const mapClient = world.mapClient;
     const client =
-      pause === undefined
+      mapClient === undefined
         ? github.layer
         : Layer.effect(
             HttpClient.HttpClient,
-            HttpClient.HttpClient.use((http) =>
-              Effect.succeed(
-                http.pipe(
-                  HttpClient.transform((response, request) =>
-                    request.method === "POST" && request.url.endsWith("/actions/variables")
-                      ? Effect.andThen(response, Effect.andThen(Deferred.succeed(pause, undefined), Effect.never))
-                      : response,
-                  ),
-                ),
-              ),
-            ),
+            HttpClient.HttpClient.use((http) => Effect.succeed(mapClient(http))),
           ).pipe(Layer.provide(github.layer));
-    const count = { n: 0, starts: 0 };
+    const count = { n: 0 };
     const spans: Array<Tracer.Span> = [];
     const logs: Array<string> = [];
     const delegate = yield* Tracer.Tracer;
@@ -453,8 +420,8 @@ const within = <A>(
     });
 
     const memory = yield* Effect.provide(RemoteLedger, MemoryLedger.layer());
-    const overlap = world.overlap === true ? yield* Deferred.make<void>() : undefined;
-    const ledger = Layer.succeed(RemoteLedger, counted(memory, world, count, overlap));
+    const observed = counted(memory, world.breaks, count);
+    const ledger = Layer.succeed(RemoteLedger, yield* world.mapLedger?.(observed) ?? Effect.succeed(observed));
     const settings = settingsLayer(world.file);
     const reads = { n: 0 };
     const relationships = Layer.effect(
@@ -510,14 +477,14 @@ const ORIGIN = "https://fabrikalfa.invalid";
 /** The commit the Worker of every law runs. */
 export const COMMIT = Commit.make("0123456789abcdef0123456789abcdef01234567");
 
-interface RequestInput {
+export interface RequestInput {
   readonly method: string;
   readonly path?: string;
   readonly authorization?: string;
   readonly body?: string;
 }
 
-const requestIn = (request: RequestInput) =>
+export const requestIn = (request: RequestInput) =>
   Routes.serve(COMMIT).pipe(
     Effect.provideService(
       HttpServerRequest.HttpServerRequest,
@@ -531,7 +498,7 @@ const requestIn = (request: RequestInput) =>
     ),
   );
 
-const responseOf = (response: HttpServerResponse.HttpServerResponse) =>
+export const responseOf = (response: HttpServerResponse.HttpServerResponse) =>
   Effect.gen(function* () {
     const web = HttpServerResponse.toWeb(response);
     const body = yield* Effect.orDie(HttpClientResponse.fromWeb(HttpClientRequest.get(ORIGIN), web).text);
@@ -541,33 +508,6 @@ const responseOf = (response: HttpServerResponse.HttpServerResponse) =>
 /** Sends one request to the grant route in `world`. */
 export const send = (world: World, request: RequestInput): Effect.Effect<Run> =>
   within(world, () => requestIn(request), responseOf);
-
-/** Runs requests in one Worker and ledger, with an optional gate at the competing start appends. */
-export const sendTogether = (world: World, requests: ReadonlyArray<RequestInput>): Effect.Effect<Run> =>
-  within(
-    world,
-    () => Effect.forEach(requests, requestIn, { concurrency: world.overlap === true ? "unbounded" : 1 }),
-    (responses) =>
-      Effect.forEach(responses, responseOf).pipe(
-        Effect.map((outcomes) => ({ status: 0, headers: [], body: JSON.stringify(outcomes), failures: [] })),
-      ),
-  );
-
-/** Interrupts after the stand-in received the mutation, before the caller gets its result. */
-export const interruptWrite = (world: World, request: RequestInput): Effect.Effect<Run> =>
-  Effect.flatMap(Deferred.make<void>(), (pauseWrite) =>
-    within(
-      { ...world, pauseWrite },
-      () =>
-        Effect.gen(function* () {
-          const writing = yield* Effect.forkChild(requestIn(request));
-          yield* Deferred.await(pauseWrite);
-          yield* Fiber.interrupt(writing);
-          return yield* requestIn(request);
-        }),
-      responseOf,
-    ),
-  );
 
 /** Runs `Grant.grant` itself as `asker`, so a stop's whole cause is seen: `failures` holds its `Cause.pretty`. */
 export const grantDirect = (
