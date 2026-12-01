@@ -2,20 +2,82 @@
  * Checks that a key belongs, then writes, in one synchronous ledger transaction.
  */
 import * as Effect from "effect/Effect";
-import * as Rec from "effect/Record";
+import { constVoid } from "effect/Function";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import { LedgerError } from "../ledger/Ledger.ts";
-import { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
-import { Appended, type Line, valueFor } from "../ledger/Log.ts";
+import type { LedgerError } from "../ledger/Ledger.ts";
+import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
+import { Appended, type Line } from "../ledger/Log.ts";
+import type { Rev } from "../Rev.ts";
 import { short } from "../telemetry/Trace.ts";
-import { admitted, MemberEvent } from "./Access.ts";
-import { foldAccess } from "./AccessFold.ts";
+import { type Access, type Folded, admitted, members } from "./Access.ts";
+import { allows, decodeMemberEntry, EMPTY } from "./AccessFold.ts";
 import { NotGranted } from "./SessionManager.ts";
 
-const known: ReadonlySet<string> = new Set(Rec.keys(MemberEvent.cases));
+type Write = { readonly stream: string; readonly id: string; readonly line: Line };
 
-const decodeEventResult = Schema.decodeUnknownResult(MemberEvent);
+type Confirmed = { readonly rev: Rev; readonly folded: Folded; readonly access: Access };
+
+const empty: Confirmed = { rev: 0, folded: EMPTY, access: members(EMPTY) };
+
+const appendInTurn = (
+  turn: LedgerTurn,
+  before: Confirmed,
+  key: string,
+  write: Write,
+): {
+  readonly confirmed: Confirmed;
+  readonly result: Result.Result<Appended, LedgerError | NotGranted>;
+} => {
+  let rev = before.rev;
+  let folded = before.folded;
+
+  for (const entry of turn.read("gateway/access", rev)) {
+    const event = decodeMemberEntry(entry);
+
+    if (Result.isFailure(event)) {
+      return { confirmed: before, result: Result.fail(event.failure) };
+    }
+
+    if (event.success !== null) {
+      folded = Result.getOrElse(allows(folded, event.success), () => folded);
+    }
+
+    rev = entry.rev;
+  }
+
+  const access = folded === before.folded ? before.access : members(folded);
+  const confirmed = { rev, folded, access };
+  const result =
+    "reason" in admitted(access, key)
+      ? Result.fail(NotGranted.make({}))
+      : Result.succeed(Appended.cases.placed.make(turn.append(write.stream, write.id, write.line)));
+
+  return { confirmed, result };
+};
+
+const append = Effect.fn("authorization.appendAdmitted")(
+  function* (
+    transaction: LedgerTransaction["Service"],
+    start: () => Confirmed,
+    publish: (confirmed: Confirmed) => void,
+    key: string,
+    write: Write,
+  ) {
+    yield* Effect.annotateCurrentSpan(
+      short({ "fab.authorization.id": write.id, "fab.authorization.stream": write.stream }),
+    );
+
+    const { confirmed, result } = yield* transaction.transact((turn) => appendInTurn(turn, start(), key, write));
+    publish(confirmed);
+    const appended = yield* Effect.fromResult(result);
+    yield* Effect.annotateCurrentSpan("fab.authorization.outcome", "placed");
+
+    return appended;
+  },
+  Effect.tapError((error) =>
+    Effect.annotateCurrentSpan("fab.authorization.outcome", error._tag === "NotGranted" ? "not_granted" : error.reason),
+  ),
+);
 
 /**
  * Appends a line to a stream only if the key is admitted by the membership as it stands now.
@@ -36,43 +98,24 @@ const decodeEventResult = Schema.decodeUnknownResult(MemberEvent);
  *
  * @category combinators
  */
-export const appendAdmitted = Effect.fn("authorization.appendAdmitted")(
-  function* (key: string, write: { readonly stream: string; readonly id: string; readonly line: Line }) {
-    yield* Effect.annotateCurrentSpan(
-      short({ "fab.authorization.id": write.id, "fab.authorization.stream": write.stream }),
-    );
-    const transaction = yield* LedgerTransaction;
+export const appendAdmitted = Effect.fnUntraced(function* (key: string, write: Write) {
+  const transaction = yield* LedgerTransaction;
 
-    const result = yield* transaction.transact((turn): Result.Result<Appended, LedgerError | NotGranted> => {
-      const events: MemberEvent[] = [];
+  return yield* append(transaction, () => empty, constVoid, key, write);
+});
 
-      for (const row of turn.read("gateway/access", 0)) {
-        if (!known.has(row._tag)) {
-          continue;
-        }
+/** One confirmed membership prefix for the Gateway that owns this transaction service.
+ * @internal
+ */
+export const makeAppendAdmitted = (transaction: LedgerTransaction["Service"]) => {
+  let kept = empty;
 
-        const event = decodeEventResult(valueFor(row));
+  const publish = (confirmed: Confirmed) => {
+    // A turn can finish ringing after a later turn has already published.
+    if (confirmed.rev > kept.rev) {
+      kept = confirmed;
+    }
+  };
 
-        if (Result.isFailure(event)) {
-          return Result.fail(LedgerError.make({ reason: "bad_row", cause: event.failure }));
-        }
-
-        events.push(event.success);
-      }
-
-      if ("reason" in admitted(foldAccess(events), key)) {
-        return Result.fail(NotGranted.make({}));
-      }
-
-      return Result.succeed(Appended.cases.placed.make(turn.append(write.stream, write.id, write.line)));
-    });
-
-    const appended = yield* Effect.fromResult(result);
-    yield* Effect.annotateCurrentSpan("fab.authorization.outcome", "placed");
-
-    return appended;
-  },
-  Effect.tapError((error) =>
-    Effect.annotateCurrentSpan("fab.authorization.outcome", error._tag === "NotGranted" ? "not_granted" : error.reason),
-  ),
-);
+  return (key: string, write: Write) => append(transaction, () => kept, publish, key, write);
+};
