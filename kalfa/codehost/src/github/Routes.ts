@@ -46,6 +46,12 @@ export type Pull = typeof Pull.Type;
  */
 export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
 
+/** Reads the current state that close uses to select its next step. */
+export const GetClosePull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+  successStatus: 200,
+  success: Pull,
+});
+
 /** Opens a pull request and reads the created pull. */
 export const PostPull = GitHub.route("POST /repos/{owner}/{repo}/pulls", {
   successStatus: 201,

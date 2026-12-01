@@ -302,8 +302,13 @@ it.effect.prop(
         expect(requests.map(({ route }) => route)).toEqual([CREATE]);
       }
 
+      const unconfirmed = yield* withReplies(Writes.close(id, note), raw(GET, 202, JSON.stringify(opened)));
+      expect(word(unconfirmed.result)).toBe("HostRefused denied");
+      expect(unconfirmed.requests.map(({ route }) => route)).toEqual([GET]);
+
       for (const reply of [
         raw(CLOSE, 200, "{"),
+        raw(CLOSE, 202, JSON.stringify(toPull(closed))),
         replyWithPull(CLOSE, opened),
         replyWithPull(CLOSE, { ...toPull(closed), number: id.number + 1 }),
       ]) {
@@ -315,6 +320,14 @@ it.effect.prop(
       const partial = yield* withReplies(Writes.close(id, note), onePull(opened), closedReply, denied);
       expect(word(partial.result)).toBe("WriteMayHaveApplied");
       expect(partial.requests.map(({ route }) => route)).toEqual([GET, CLOSE, NOTE]);
+
+      const unconfirmedNote = yield* withReplies(
+        Writes.close(id, note),
+        onePull(toPull(closed)),
+        raw(NOTE, 200, JSON.stringify({ id: 8, html_url: "https://example.test/comment" })),
+      );
+      expect(word(unconfirmedNote.result)).toBe("WriteMayHaveApplied");
+      expect(unconfirmedNote.requests.map(({ route }) => route)).toEqual([GET, NOTE]);
 
       const definite = yield* withReplies(Writes.close(id, note), onePull(toPull(closed)), denied);
       expect(word(definite.result)).toBe("HostRefused denied");
