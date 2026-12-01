@@ -9,9 +9,11 @@ import {
   Arbitrary,
   Cause,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
+  Fiber,
   Inspectable,
   Option,
   Predicate,
@@ -80,6 +82,7 @@ import {
   type Seen,
   stepAnswer,
   stepped,
+  stepWallAfterSample,
   through,
   waitedFake,
   waitedLive,
@@ -1825,6 +1828,60 @@ it.effect("vector: the client waits after the reply and hands off the last limit
       expect.soft(run.slept).toStrictEqual([13_000, 13_000]);
       expect.soft(run.sent.map(({ at }) => at - received)).toStrictEqual([0, 13_000, 13_000, 26_000]);
     }
+  }),
+);
+
+it.effect("vector: zero budget refuses an unanchored limit even after its legacy delay reaches zero", () =>
+  Effect.gen(function* () {
+    const steps = [clockReply({ ...spent, "x-ratelimit-resource": "core" }), repoReply];
+    const options = { login: "ghp_login", longestWait: "0 seconds" };
+    // Past the reset plus margin, without advancing monotonic time.
+    const wallStep = () => stepWallAfterSample(20_000);
+    yield* TestClock.setTime(received);
+    const live = yield* waitedLive(clockRead, options, stepAnswer(steps), undefined, wallStep());
+    yield* TestClock.setTime(received);
+    const fake = yield* waitedFake(clockRead, [stepped(GetRepo.route, steps)], "0 seconds", wallStep());
+
+    for (const { sent, slept, exit } of [live, fake]) {
+      expect(sent.map(({ at }) => at - received)).toStrictEqual([0]);
+      expect(slept).toStrictEqual([]);
+      expect(failure(exit)).toStrictEqual(
+        new GitHub.RateLimited({
+          operation: GetRepo.route,
+          limit: "primary",
+          until: DateTime.makeUnsafe(serverNow + 12_000),
+          resource: "core",
+        }),
+      );
+    }
+  }),
+);
+
+it.effect("vector: the first reply's transit does not spend an exactly fitting retry budget", () =>
+  Effect.gen(function* () {
+    const sentFirst = yield* Deferred.make<void>();
+    const releaseFirst = yield* Deferred.make<void>();
+    const answer = stepAnswer([clockReply({ ...spent, date: httpDate }), repoReply]);
+    yield* TestClock.setTime(serverNow);
+    const run = yield* Effect.forkChild(
+      waitedLive(clockRead, { login: "ghp_login", longestWait: "13 seconds" }, async (seen, index) => {
+        if (index === 0) {
+          Deferred.doneUnsafe(sentFirst, Effect.void);
+          await Effect.runPromise(Deferred.await(releaseFirst));
+        }
+
+        return answer(seen, index);
+      }),
+    );
+
+    yield* Deferred.await(sentFirst);
+    yield* TestClock.adjust("400 millis");
+    yield* Deferred.succeed(releaseFirst, undefined);
+    const { sent, slept, exit } = yield* Fiber.join(run);
+
+    expect(sent.map(({ at }) => at - serverNow)).toStrictEqual([0, 13_400]);
+    expect(slept).toStrictEqual([13_000]);
+    expect(exit).toStrictEqual(Exit.succeed(REPO_ANSWER));
   }),
 );
 

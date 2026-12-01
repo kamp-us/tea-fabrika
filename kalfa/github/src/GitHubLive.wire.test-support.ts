@@ -196,6 +196,21 @@ interface Driven<A, E> {
 /** The most waits a driven run may start before it is stopped: no case of these laws waits more than four times. */
 const MOST_WAITS = 10;
 
+/** The wall shift at a read; `sampled` marks an effectful millisecond read. */
+type WallOffset = (millis: number, sampled: boolean) => number;
+
+/** Keep the first effectful wall sample unchanged, then shift only wall time for later reads. */
+export const stepWallAfterSample = (millis: number): WallOffset => {
+  let shifted = false;
+
+  return (_at, sampled) => {
+    const offset = shifted ? millis : 0;
+    shifted ||= sampled;
+
+    return offset;
+  };
+};
+
 /**
  * Runs `program` in a fiber of its own, on a Clock that tells each wait as it starts, and moves `TestClock` by each wait, so the
  * fiber wakes exactly when its wait ends, until the program ends. A wait is told only once the program has reached it, so a reply
@@ -204,16 +219,16 @@ const MOST_WAITS = 10;
 const drive = <A, E>(
   program: Effect.Effect<A, E>,
   moved: (millis: number) => Effect.Effect<void> = () => Effect.void,
-  wallOffset?: (millis: number) => number,
+  wallOffset?: WallOffset,
 ): Effect.Effect<Driven<A, E>> =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
     const asleep = yield* Queue.unbounded<number>();
 
-    const wall = () => {
+    const wall = (sampled = false) => {
       const now = clock.currentTimeMillisUnsafe();
 
-      return now + (wallOffset?.(now) ?? 0);
+      return now + (wallOffset?.(now, sampled) ?? 0);
     };
     const wallNanos = () => BigInt(wall()) * 1_000_000n;
     const telling: Clock.Clock = {
@@ -221,8 +236,8 @@ const drive = <A, E>(
       ...(wallOffset === undefined
         ? {}
         : {
-            currentTimeMillis: Effect.sync(wall),
-            currentTimeMillisUnsafe: wall,
+            currentTimeMillis: Effect.sync(() => wall(true)),
+            currentTimeMillisUnsafe: () => wall(),
             currentTimeNanos: Effect.sync(wallNanos),
             currentTimeNanosUnsafe: wallNanos,
           }),
@@ -298,7 +313,7 @@ export const waitedLive = <A, E>(
   options: Options,
   script: Script,
   moved?: (millis: number) => Effect.Effect<void>,
-  wallOffset?: (millis: number) => number,
+  wallOffset?: WallOffset,
 ): Effect.Effect<Waited<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -330,7 +345,7 @@ export const waitedFake = <A, E>(
   program: Effect.Effect<A, E, GitHub.GitHub>,
   answers: ReadonlyArray<GitHubTest.Answer>,
   longestWait: Duration.Input | undefined,
-  wallOffset?: (millis: number) => number,
+  wallOffset?: WallOffset,
 ): Effect.Effect<Waited<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
