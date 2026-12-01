@@ -165,7 +165,7 @@ it.effect.prop(
         expect(Result.getOrUndefined(answer)?.given).toMatchObject({ repository: world.repository, actions });
         expect(now.sent.map(({ route }) => route)).toEqual(STEPS);
         expect(now.sent.find(({ route }) => route === TOKEN_ROUTE)?.body).toEqual({
-          repositories: [world.repository.split("/")[1]],
+          repositories: [world.repository.slice(world.repository.indexOf("/") + 1)],
           permissions: exact,
         });
       }
