@@ -434,20 +434,18 @@ export const layer = (options: {
 
               return given;
             },
-            // A failure GitHub may get over waits for the next poll, a rate limit the client gave up on until its time; any other ends the reader with
-            // HostError. The client already waited out every limit within `github.longest-wait`, so this waits once, never twice.
+            // An outage keeps the poll spacing. For a limit the client gave up on, wait once before that spacing.
+            // Legacy errors without timing use the diagnostic timestamp as a best-effort fallback.
             Effect.catch((error) =>
               isPassing(error)
                 ? Effect.andThen(
                     noted(error),
                     Predicate.isTagged(error, "RateLimited")
-                      ? Effect.flatMap(DateTime.now, (at) =>
-                          Effect.sleep(
-                            Duration.millis(
-                              Math.max(0, DateTime.toEpochMillis(error.until) - DateTime.toEpochMillis(at)),
-                            ),
-                          ),
-                        )
+                      ? error.wait !== undefined
+                        ? Effect.sleep(error.wait)
+                        : Effect.flatMap(DateTime.now, (at) =>
+                            Effect.sleep(Duration.max(Duration.zero, DateTime.distance(at, error.until))),
+                          )
                       : Effect.void,
                   ).pipe(Effect.as<ReadonlyArray<HostBuild>>([]))
                 : failed(error),

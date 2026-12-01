@@ -145,8 +145,9 @@ build.
   GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
   may also be told the second before its join's. The ticket's `watch` waits on
   `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
-  or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
-  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
+  or a failed login over one of those waits for the next poll. The client waits out a rate limit that fits its budget.
+  If a limited read escapes, the reader sleeps its `wait` once before the usual poll spacing. Without that duration,
+  it keeps the best-effort wall-clock wait until `until`. Any other failure ends the stream with `HostError`. `list(since)` reads
   the push runs created since `since` minus the look-back.
 - **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
   creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
