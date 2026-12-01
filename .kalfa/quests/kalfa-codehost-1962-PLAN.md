@@ -2,8 +2,9 @@
 
 ## Amendment: reconcile with main
 
-[#3138](https://github.com/kamp-us/tea-fabrika/pull/3138) and [#3066](https://github.com/kamp-us/tea-fabrika/pull/3066)
-landed before this read. Keep main's `reads(ask, guard)` and its existing read and write guard behavior. Memory `get`
+[#3138](https://github.com/kamp-us/tea-fabrika/pull/3138), [#3066](https://github.com/kamp-us/tea-fabrika/pull/3066), and
+[#3140](https://github.com/kamp-us/tea-fabrika/pull/3140) landed on main. Keep main's `reads(ask, guard)` and its existing
+read and write guard behavior. Keep the snapshot input proof from #3140 without adding snapshot work. Memory `get`
 reads the existing cell and the synthetic `/memory` watch reads the snapshot it observed. The generic watch can now
 reach settings, so HS5 checks only this read's watch: the caller still gets the values and original failure, and its one
 native `codehost.watch` span keeps neither. No root or GitHub watch is added or changed.
@@ -32,7 +33,7 @@ writer, caller integration, ref rules, watch or snapshots.
 [#1974](https://github.com/kamp-us/tea-fabrika/issues/1974) owns the GitHub GET and PATCH; this plan uses its GET
 portion as the adapter proof on the existing draft, not as completion of #1974. Its PATCH, writer laws and
 [#1966](https://github.com/kamp-us/tea-fabrika/issues/1966) stay untouched. Do not change issue dependencies,
-close or queue anything in this plan pass. [#3140](https://github.com/kamp-us/tea-fabrika/pull/3140) is held, not a dependency.
+close or queue anything in this plan pass.
 
 ## How others do it
 
