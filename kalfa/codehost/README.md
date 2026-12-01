@@ -641,7 +641,9 @@ can still post a note. A failed note after updating the pull returns `WriteMayHa
 
 Posting a check finds the exact name on the exact commit and updates that run, or creates it if absent. A
 writer runs one lookup and write at a time. If the answer is uncertain, read the check before trying again.
-Separate writer layers do not share that ordering.
+Separate writer layers do not share that ordering. A confirmed post answers with the run GitHub returned.
+A separate combined read can still return `HostUnreadable` if an untimed run and a legacy status share a
+name, disagree, and GitHub cannot establish which is newer.
 
 ### Access grants on GitHub
 
