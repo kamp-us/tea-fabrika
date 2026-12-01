@@ -116,7 +116,8 @@ jobs:
 
       - uses: ./.github/actions/pnpm
 
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror that answers.
       - name: chromium
         if: matrix.shard == 'visual'
@@ -154,13 +155,18 @@ jobs:
             ${{ runner.temp }}/kalfa-config-package/receipt.json
           if-no-files-found: error
           retention-days: 90
-      # Each package's Vitest report, for the report job to name each failing test. After a red step too.
+      # Keep safe evidence even after a red test step, but only with a checkout and install.
+      - name: stage Vitest results
+        id: vitest-results
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        run: node .github/ci/stage-vitest-results.ts 2>/dev/null
       - name: results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.vitest-results.outputs.path != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: results-${{ matrix.shard }}
-          path: "**/.turbo/test-report.json"
+          path: ${{ steps.vitest-results.outputs.path }}
           if-no-files-found: ignore
           retention-days: 7
 

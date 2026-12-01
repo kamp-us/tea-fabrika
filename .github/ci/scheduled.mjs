@@ -30,8 +30,8 @@
 // time-out: by its failed step's own run time against the limit, or, for a leg its job's backstop
 // canceled, by the leg's run time, since GitHub ends that leg `cancelled` as it ends one its
 // matrix's fail-fast stopped (run 43723335863 opened no issue for two timed-out legs).
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The one label automation's issues carry. */
@@ -616,27 +616,77 @@ export const report = async ({ needs, reports, env, api }) => {
   return { result, action };
 };
 
-/**
- * Every Vitest report under `folder`, one per leg (download-artifact puts each in a folder of its
- * own). A missing folder or a report that does not parse is skipped.
- * @param {string} folder
- * @returns {unknown[]}
- */
-const readReports = (folder) => {
-  try {
-    return readdirSync(folder, { recursive: true, encoding: "utf8" })
-      .filter((path) => path.endsWith(".json"))
-      .toSorted()
-      .flatMap((path) => {
-        try {
-          return [JSON.parse(readFileSync(join(folder, path), "utf8"))];
-        } catch {
-          return [];
-        }
-      });
-  } catch {
-    return [];
+/** @param {string} path */
+export const fileKind = (path) => {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) return undefined;
+  return stat.isDirectory() ? "directory" : stat.isFile() ? "file" : "other";
+};
+
+/** Plain repository-relative test paths; only the two scheduled hidden workspace families are allowed. @param {unknown} value */
+export const isTestPath = (value) => {
+  if (typeof value !== "string") return false;
+  const path = value.replace(/^(?:\.github\/ci|\.agents\/skills\/[\w-][\w.-]*\/scripts)\//, "");
+  return path.split("/").every((segment) => /^[\w-][\w.-]*$/.test(segment)) && /\.(?:test|spec)\.[^/]+$/.test(path);
+};
+
+/** @param {unknown} value */
+const isDuration = (value) => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+
+/** @param {unknown} value */
+const isFileStatus = (value) => value === "passed" || value === "failed";
+
+/** @param {unknown} value */
+const isCaseStatus = (value) => isFileStatus(value) || value === "skipped" || value === "todo" || value === "pending";
+
+/** @param {unknown} report */
+const projection = (report) => {
+  if (!isMap(report) || !Array.isArray(report["files"])) return undefined;
+  const files = [];
+  for (const file of report["files"]) {
+    if (!isMap(file)) return undefined;
+    const { path, status, durationMs, cases } = file;
+    if (!isTestPath(path) || !isFileStatus(status) || !isDuration(durationMs) || !Array.isArray(cases))
+      return undefined;
+    const safeCases = [];
+    for (const test of cases) {
+      if (!isMap(test)) return undefined;
+      const { ordinal, status, durationMs } = test;
+      if (
+        typeof ordinal !== "number" ||
+        !Number.isSafeInteger(ordinal) ||
+        ordinal < 1 ||
+        !isCaseStatus(status) ||
+        !isDuration(durationMs)
+      )
+        return undefined;
+      safeCases.push({ ordinal, status, durationMs });
+    }
+    files.push({ path, status, durationMs, cases: safeCases });
   }
+  return { files };
+};
+
+/** @typedef {{kind: (path: string) => "directory" | "file" | "other" | undefined, readText: (path: string) => string}} ReportIO */
+
+/** Read the safe projection in either layout of the pinned downloader.
+ * @param {string} folder
+ * @param {ReportIO} io
+ */
+export const readReports = (folder, io = { kind: fileKind, readText: (path) => readFileSync(path, "utf8") }) => {
+  if (folder === "") return [];
+  const root = resolve(folder);
+  return [root, ...["integration", "test", "visual"].map((leg) => join(root, `results-${leg}`))].flatMap((dir) => {
+    try {
+      if (io.kind(root) !== "directory" || (dir !== root && io.kind(dir) !== "directory")) return [];
+      const path = join(dir, "vitest-results.json");
+      if (io.kind(path) !== "file") return [];
+      const report = projection(JSON.parse(io.readText(path)));
+      return report === undefined ? [] : [report];
+    } catch {
+      return [];
+    }
+  });
 };
 
 /**
@@ -669,8 +719,26 @@ export const main = async (env, reports, send) => {
   return { line: `scheduled: ${result}, ${done}`, code: exitCode(result) };
 };
 
+/** Adapt the safe files to the existing verdict's Vitest-shaped input.
+ * @param {Record<string, string | undefined>} env
+ * @param {Fetch} [send]
+ * @param {ReportIO} [io]
+ */
+export const mainFromDownloads = (env, send, io) =>
+  main(
+    env,
+    readReports(env["RESULTS"] ?? "", io).map(({ files }) => ({
+      testResults: files.map((file) => ({
+        name: file.path,
+        status: file.status,
+        assertionResults: file.cases.map((test) => ({ status: test.status, fullName: `case ${test.ordinal}` })),
+      })),
+    })),
+    send,
+  );
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { line, code } = await main(process.env, readReports(process.env["RESULTS"] ?? ""));
+  const { line, code } = await mainFromDownloads(process.env);
 
   if (code === 0) {
     console.log(line);
