@@ -7,6 +7,8 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
 import * as Law from "./laws.test-support.ts";
 import {
+  ChangeRequestCloseAttempt,
+  ChangeRequestOpenAttempt,
   keep,
   GrantRecord,
   RecordJson,
@@ -219,7 +221,10 @@ it.effect.prop(
       expect(entries.map((entry) => [entry.id, entry.type, entry.body])).toEqual(
         fixtures.map(({ name, body }) => [child(EntryName.make(name), EntryId.make(body.ask)), body._tag, body]),
       );
-      expect(entries.map((entry) => encode(decode(entry.body)))).toEqual(fixtures.map(({ body }) => body));
+      const reread = entries.map((entry) => decode(entry.body));
+      expect(reread.map((record) => encode(record))).toEqual(fixtures.map(({ body }) => body));
+      expect(reread[0]).toBeInstanceOf(ChangeRequestOpenAttempt);
+      expect(reread[1]).toBeInstanceOf(ChangeRequestCloseAttempt);
     }).pipe(Effect.provide(MemoryLedger.layer())),
   { arbitrary: { runs: runsFor({ fast: 30, full: 150 }), seed: Law.SEED } },
 );
