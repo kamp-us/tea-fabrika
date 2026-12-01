@@ -8,7 +8,9 @@
  * `HostRefused` always says why, by its `reason`: a plain word from a closed list, safe to record, that holds no text of the host's.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
+import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Schema } from "effect";
+import { ChangeRequestId } from "./ChangeRequest.ts";
 import { Action } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
 
@@ -88,6 +90,36 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
  * @category errors
  */
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
+
+/** A live change request already has these source and target branches. */
+export class AlreadyOpen extends Schema.TaggedError<AlreadyOpen, { readonly brand: unique symbol }>()(
+  "AlreadyOpen",
+  fields,
+) {}
+
+/** The source branch or target branch does not exist. */
+export class NoSuchBranch extends Schema.TaggedError<NoSuchBranch, { readonly brand: unique symbol }>()(
+  "NoSuchBranch",
+  fields,
+) {}
+
+const changeFields = { id: ChangeRequestId, ...fields };
+
+/** The host has no change request with this id. */
+export class NoSuchChangeRequest extends Schema.TaggedError<NoSuchChangeRequest, { readonly brand: unique symbol }>()(
+  "NoSuchChangeRequest",
+  changeFields,
+) {}
+
+/** The host already merged the change request. */
+export class ChangeRequestEnded extends Schema.TaggedError<ChangeRequestEnded, { readonly brand: unique symbol }>()(
+  "ChangeRequestEnded",
+  changeFields,
+) {}
+
+export type OpenError = WriteError | AlreadyOpen | NoSuchBranch;
+export type CloseError = WriteError | NoSuchChangeRequest | ChangeRequestEnded;
+export type PostCheckError = WriteError | NoSuchCommit;
 
 /**
  * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is

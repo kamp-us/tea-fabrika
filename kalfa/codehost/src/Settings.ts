@@ -1,5 +1,5 @@
 /**
- * The settings `@kalfa/codehost` reads: the most change requests one list read gives, how long an access grant lasts at most, and whether one may open
+ * The settings `@kalfa/codehost` reads: the most items one list read accepts, how long an access grant lasts at most, and whether one may open
  * actions that were not asked.
  *
  * **Details**
@@ -19,14 +19,14 @@ export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Sche
 export type Most = typeof Most.Type;
 
 /**
- * The most change requests one list read gives. A longer list fails with `TooMany`, and is never cut.
+ * The most items one list read accepts. A longer list fails with `TooMany`, and is never cut.
  *
  * @category settings
  */
 export const listMost = Setting.make("codehost.list.most", Most).pipe(
   Setting.withDefault(Most.make(500)),
   Setting.withDescription(
-    "The most change requests one list read gives. A longer list fails with TooMany; it is never cut.",
+    "The most items one list read accepts, before folding repeated check names. A longer list fails with TooMany; it is never cut.",
   ),
 );
 

@@ -3,12 +3,15 @@
  *
  * **Details**
  *
- * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor is one line over its own function, so every type comes from a signature. The core checks each answer is about what was asked, counts a list against the settings' limit and orders it by number, so every adapter fails the same way and the same answer is equal.
+ * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor uses its own function, so every type comes from a signature. The core counts each list against the settings' limit before ordering change requests or folding check candidates. Reviews and checks arrive in host order for the exact target asked.
  */
+import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
+import * as Check from "./Check.ts";
 import { HostUnreadable, TooMany, type ReadError } from "./Errors.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
+import * as Review from "./Review.ts";
 import type * as Settings from "./Settings.ts";
 
 /**
@@ -16,7 +19,7 @@ import type * as Settings from "./Settings.ts";
  *
  * @category models
  */
-export type Name = "changeRequest" | "changeRequests";
+export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks";
 
 /**
  * What an adapter fills: one typed function for each kind of read. `most` lets a list read stop paging past `most` and one.
@@ -32,6 +35,17 @@ export interface Reads {
     filter: ChangeRequest.Filter,
     most: Settings.Most,
   ) => Effect.Effect<ReadonlyArray<ChangeRequest.ChangeRequest>, ReadError>;
+  /** Answered, still-present reviews of this change request, oldest first. */
+  readonly reviews: (
+    id: ChangeRequest.ChangeRequestId,
+    most: Settings.Most,
+  ) => Effect.Effect<ReadonlyArray<Review.Review>, ReadError>;
+  /** Candidates on this repository commit, oldest first, before folding repeated names. */
+  readonly checks: (
+    repository: RepositoryPath,
+    commit: CommitId,
+    most: Settings.Most,
+  ) => Effect.Effect<ReadonlyArray<Check.Check>, ReadError>;
 }
 
 const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
@@ -121,6 +135,40 @@ export class Read<out A> {
 
         return items.toSorted((a, b) => a.id.number - b.id.number);
       }),
+    );
+  }
+
+  /** Reads all surviving answers on this change request, in host order. */
+  static reviews(id: ChangeRequest.ChangeRequestId): Read<Review.ReviewList> {
+    return new Read(
+      "reviews",
+      { "kalfa.codehost.repository": id.repository, "vcs.change.id": String(id.number) },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const candidates = yield* reads.reviews(id, most);
+          if (candidates.length > most) return yield* new TooMany({ most });
+
+          const reviews = new Review.ReviewList({ reviews: candidates });
+          yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": reviews.reviews.length });
+          return reviews;
+        }),
+    );
+  }
+
+  /** Reads the newest check of each exact name on this repository commit. */
+  static checks(repository: RepositoryPath, commit: CommitId): Read<Check.CheckSet> {
+    return new Read(
+      "checks",
+      { "kalfa.codehost.repository": repository, "vcs.ref.head.revision": commit },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const candidates = yield* reads.checks(repository, commit, most);
+          if (candidates.length > most) return yield* new TooMany({ most });
+
+          const checks = Check.CheckSet.from(candidates);
+          yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": checks.checks.length });
+          return checks;
+        }),
     );
   }
 }
