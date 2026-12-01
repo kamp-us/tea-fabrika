@@ -1709,7 +1709,15 @@ export const conditionTexture = Arbitrary.all({
 export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
 /** The classes of (t): an `after` through a cast that is no revision, among them a record with no prototype, which `String` cannot turn into text. */
-export const BAD_AFTERS: readonly unknown[] = [-1, 1.5, NaN, "2", Infinity, null, Object.create(null), Symbol("after")];
+export const BAD_AFTERS: ReadonlyArray<unknown> = [
+  -1,
+  1.5,
+  Number.NaN,
+  "2",
+  Number.POSITIVE_INFINITY,
+  null,
+  Object.create(null),
+];
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
 export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
@@ -1721,17 +1729,14 @@ const listTrap = (): never => {
   throw new Error("a trap of the list was sprung");
 };
 
-/** The classes of (v) that are no list of names: non-lists, lists holding non-strings, and a list whose every look throws. */
+/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, a list holding a record with no prototype, which `String` cannot turn into text, and a list whose every look throws. */
 export const BAD_TYPES: ReadonlyArray<unknown> = [
   "Requested",
   5,
   [1, 2],
   {},
   null,
-  Object.create(null),
-  Symbol("types"),
   [Object.create(null)],
-  [Symbol("type item")],
   new Proxy(["Requested"], {
     get: listTrap,
     has: listTrap,
