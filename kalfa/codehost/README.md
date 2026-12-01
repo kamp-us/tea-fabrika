@@ -102,8 +102,9 @@ const held = yield* CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(re
 ```
 
 `Check.postCheck` needs only `CodeHost.PostCheckWriter`. It puts the supplied state on one exact name in one repository commit,
-returns that check, and does not read or retry. Repeating the same post leaves one row. `None` is held, not missing. A commit not
-held there fails `NoSuchCommit`. After `WriteMayHaveApplied`, read back before trying again. The read limit does not cap writes.
+returns that check, and does not read or retry. Repeating the same post leaves one row. `None` is held, not missing.
+`NoSuchCommit` means the host could establish that the repository does not hold the commit. A refusal or outage does not
+establish absence. After `WriteMayHaveApplied`, read back before trying again. The read limit does not cap writes.
 The `codehost.postCheck` span and write record keep the repository and commit, plus the returned state on success, never the name.
 
 ## Open or close a change request
