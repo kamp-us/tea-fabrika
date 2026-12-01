@@ -1,0 +1,493 @@
+import { expect, it } from "@effect/vitest";
+import type * as GitHubTest from "@kalfa/github/test";
+import { type RemoteLedger, Unreachable } from "@kalfa/ledger";
+import { runsFor } from "@kalfa/quality/vitest";
+import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { HttpClient } from "effect/http";
+import {
+  APP_ID,
+  APP_ROUTES,
+  CLOSE_PULL_ROUTE,
+  COMMENT_ROUTE,
+  GET_PULL_ROUTE,
+  LIST_PULLS_ROUTE,
+  POST_PULL_ROUTE,
+  REVOKE_ROUTE,
+  TOKEN_ROUTE,
+  USER_ROUTE,
+  pull,
+  pullAnswers,
+} from "./github-answers.test-support.ts";
+import * as World from "./grant-world.test-support.ts";
+import * as Law from "./laws.test-support.ts";
+import { STREAM } from "./Record.ts";
+import { sendTogether } from "./RepositoryVariable.test-support.ts";
+
+const runs = { arbitrary: { runs: runsFor({ fast: 8, full: 40 }), seed: Law.SEED } };
+const drawn = {
+  word: Law.askerName,
+  name: Law.askerName,
+  bearer: Law.token,
+  token: Law.token,
+  repository: Law.pick(Law.REPOSITORIES),
+  number: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
+};
+
+type Draw = { readonly [K in keyof typeof drawn]: (typeof drawn)[K] extends Arbitrary.Arbitrary<infer A> ? A : never };
+const actions = ["open", "close"] as const;
+const exact = { pull_requests: "write" } as const;
+const withMetadata = { ...exact, metadata: "read" };
+const OPEN = "ChangeRequestOpenAttempt";
+const CLOSE = "ChangeRequestCloseAttempt";
+const MESSAGE = "synthetic private upstream diagnostic";
+const uncertain = { reason: "write_may_have_applied" };
+const example = ({ word, name, bearer, token, repository, number }: Draw) => {
+  const asker = { name, binding: Law.bindingOf(name), token: bearer };
+  const pair = Law.keyAt(0);
+  const branches = { repository, source: `Work/${word}`, target: `Main-${word}` };
+  const on = { repository, number };
+  const title = `  synthetic private **title-${word}**  `;
+  const description = ` \n_synthetic private description-${word}_ café\n`;
+  const note = ` \t**synthetic private note-${word}** café 漢字\n `;
+  return {
+    asker,
+    pair,
+    on,
+    branches,
+    pull: { ...branches, number },
+    title,
+    description,
+    note,
+    open: { _tag: "OpenChangeRequest", ...branches, title },
+    close: { _tag: "CloseChangeRequest", on, note },
+    token: (n: number) => `ghs_fixture_${token}_${n}`,
+  };
+};
+
+type Example = ReturnType<typeof example>;
+const json = (value: unknown, status = 200) => ({
+  status,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(value),
+});
+const repositoryAnswer = (full_name: string, index = 0) => ({
+  id: index + 1,
+  name: full_name.split("/")[1],
+  full_name,
+});
+const world = (draw: Example, pulls: ReadonlyArray<GitHubTest.Answer>, tokenFields: object = {}): World.World => {
+  const repository = draw.on.repository;
+  let issued = 0;
+  return {
+    file:
+      "[codehost.grant]\nwider = true\n\n" +
+      Law.tomlOf({
+        appId: APP_ID,
+        askers: [draw.asker],
+        rows: [...actions.map((action) => Law.holds(draw.asker.name, action, repository)), Law.FETCHER],
+      }),
+    env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
+    answers: [
+      ...Law.answers({ appId: APP_ID, repository, installationToken: draw.token(0), host: "good" }).filter(
+        (answer) => answer.route !== TOKEN_ROUTE,
+      ),
+      {
+        route: TOKEN_ROUTE,
+        reply: () =>
+          json(
+            {
+              token: draw.token(issued++),
+              expires_at: "2099-01-01T00:00:00Z",
+              repository_selection: "selected",
+              repositories: [repositoryAnswer(repository)],
+              permissions: withMetadata,
+              ...tokenFields,
+            },
+            201,
+          ),
+      },
+      ...pulls,
+    ],
+  };
+};
+const signed = (draw: Example, input: unknown) => ({
+  method: "POST",
+  authorization: `Bearer ${draw.asker.token}`,
+  body: JSON.stringify(input),
+});
+const entries = (run: World.Run) => run.entries.filter((entry) => entry.stream === STREAM);
+const routes = (run: World.Run) => run.seen.map(({ route }) => route);
+const hostRoutes = (run: World.Run) => routes(run).filter((route) => ![...APP_ROUTES, USER_ROUTE].includes(route));
+const kept = ["Decided", "Decided", "Decided", "Granted"];
+const expectScope = (run: World.Run, draw: Example) => {
+  const repository = draw.on.repository;
+  for (const sent of run.seen.filter(({ route }) => route === TOKEN_ROUTE)) {
+    expect(JSON.parse(sent.body)).toEqual({ repositories: [repository.split("/")[1]], permissions: exact });
+  }
+  for (const { route, token } of run.seen.filter(({ route }) => APP_ROUTES.includes(route))) {
+    expect(Law.jwtProof(token, draw.pair.publicPem), route).toEqual({ verified: true, issuer: String(APP_ID) });
+  }
+};
+const noPrivateText = (run: World.Run, draw: Example, tokens = 1) => {
+  const text = [
+    draw.title,
+    draw.description,
+    draw.note,
+    draw.asker.token,
+    MESSAGE,
+    pull(draw.pull).title,
+    pull(draw.pull).body,
+  ];
+  const jwt = run.seen.flatMap(({ route, token }) =>
+    APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
+  );
+  const secrets = [...text, ...jwt, ...Array.from({ length: tokens }, (_, index) => draw.token(index))];
+  const marks = secrets.flatMap((value) => [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]);
+  expect(World.leaks(run, marks, new Set(Law.windows(Law.pemBody(draw.pair.pkcs8)))).length).toBe(0);
+};
+
+it.effect.prop(
+  "P4: signed pull writes demand an exact current single-repository token and revoke it",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const repo = draw.on.repository;
+      for (const permissions of [exact, withMetadata]) {
+        const order: Array<string> = [];
+        const setup = world(draw, pullAnswers(draw.pull), { permissions });
+        const observed: World.World = {
+          ...setup,
+          mapClient: HttpClient.transform((reply, request) =>
+            Effect.tap(reply, () =>
+              Effect.sync(() => {
+                if (request.url.endsWith("/pulls") || request.url.endsWith("/installation/token"))
+                  order.push(request.method);
+              }),
+            ),
+          ),
+          mapLedger: (inner) =>
+            Effect.succeed({
+              ...inner,
+              append: (stream, id, value, placement) =>
+                inner.append(stream, id, value, placement).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      if (stream === STREAM) order.push(value.type);
+                    }),
+                  ),
+                ),
+            }),
+        };
+        const run = yield* World.send(observed, signed(draw, draw.open));
+        expect(run.status).toBe(200);
+        expect(order).toEqual([...kept, "POST", OPEN, "DELETE"]);
+        expectScope(run, draw);
+        expect(routes(run)).toEqual([...APP_ROUTES, USER_ROUTE, LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
+        expect(run.seen.slice(APP_ROUTES.length).map(({ token }) => token)).toEqual(
+          Array.from({ length: 4 }, () => draw.token(0)),
+        );
+        expect(entries(run)[3]?.body).toMatchObject({
+          for: { repository: repo, actions },
+          given: { repository: repo, actions, gives: actions },
+        });
+      }
+      const rejects = [
+        { repositories: [repositoryAnswer(`${repo}-other`)] },
+        { repositories: [repositoryAnswer(repo.toUpperCase())] },
+        { repositories: [repo, `${repo}-other`].map(repositoryAnswer) },
+        { expires_at: "1969-01-01T00:00:00Z" },
+        { permissions: { metadata: "read" } },
+        { permissions: { ...withMetadata, pull_requests: "admin" } },
+        { permissions: { ...withMetadata, metadata: "write" } },
+        { permissions: { ...withMetadata, contents: "read" } },
+        { permissions: { ...withMetadata, issues: "write" } },
+        { permissions: { ...withMetadata, not_a_github_permission: "read" } },
+      ];
+      for (const input of [draw.open, draw.close]) {
+        for (const tokenFields of rejects) {
+          const run = yield* World.send(world(draw, [], tokenFields), signed(draw, input));
+          expect(run.status, JSON.stringify(tokenFields)).toBe(502);
+          expectScope(run, draw);
+          expect(hostRoutes(run)).toEqual([REVOKE_ROUTE]);
+          expect(run.seen.at(-1)?.token).toBe(draw.token(0));
+          expect(entries(run).map(({ type }) => type)).toEqual([...kept.slice(0, -1), "GrantFailed"]);
+          expect(JSON.parse(run.body)).toEqual({ records: entries(run).map(({ body }) => body) });
+          noPrivateText(run, draw);
+        }
+      }
+    }),
+  runs,
+);
+
+const expectWrite = (run: World.Run, draw: Example, result: object, tag: typeof OPEN | typeof CLOSE) => {
+  const rows = entries(run);
+  expect(rows.map(({ type }) => type)).toEqual([...kept, tag]);
+  expect(JSON.parse(run.body)).toEqual({ records: rows.map(({ body }) => body) });
+  expect(rows.at(-1)?.body).toMatchObject({
+    asker: draw.asker.name,
+    for: tag === OPEN ? draw.branches : draw.on,
+    result,
+  });
+};
+
+it.effect.prop(
+  "P5: fresh scoped asks find one draft, close it and keep each answer without recording input text",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const input of [draw.open, { ...draw.open, description: draw.description }]) {
+        const run = yield* sendTogether(
+          world(draw, pullAnswers(draw.pull)),
+          [input, input, draw.close, draw.close].map((body) => signed(draw, body)),
+        );
+        const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> = JSON.parse(run.body);
+        expect(replies.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+        expectScope(run, draw);
+        const rows = entries(run);
+        expect(new Set(rows.map(({ id }) => id)).size).toBe(20);
+        const asked = [
+          {
+            routes: [LIST_PULLS_ROUTE, POST_PULL_ROUTE],
+            tag: OPEN,
+            for: draw.branches,
+            result: { _tag: "FoundOrOpened", id: draw.on, state: "Draft" },
+          },
+          {
+            routes: [LIST_PULLS_ROUTE],
+            tag: OPEN,
+            for: draw.branches,
+            result: { _tag: "FoundOrOpened", id: draw.on, state: "Draft" },
+          },
+          {
+            routes: [GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE],
+            tag: CLOSE,
+            for: draw.on,
+            result: { _tag: "Closed" },
+          },
+          { routes: [GET_PULL_ROUTE, COMMENT_ROUTE], tag: CLOSE, for: draw.on, result: { _tag: "Closed" } },
+        ];
+        let start = 0;
+        for (const [index, each] of asked.entries()) {
+          const written = rows.slice(5 * index, 5 * (index + 1));
+          expect(written.map(({ type }) => type)).toEqual([...kept, each.tag]);
+          expect(JSON.parse(replies[index]?.body ?? "")).toEqual({ records: written.map(({ body }) => body) });
+          expect(written.at(-1)?.body).toMatchObject({ for: each.for, result: each.result });
+          expect(new Set(written.map(({ id }) => id.split(":")[1])).size).toBe(1);
+          const sent = run.seen.slice(start, start + APP_ROUTES.length + each.routes.length + 2);
+          expect(sent.map(({ route }) => route)).toEqual([...APP_ROUTES, USER_ROUTE, ...each.routes, REVOKE_ROUTE]);
+          expect(sent.slice(APP_ROUTES.length).map(({ token }) => token)).toEqual(
+            each.routes.concat([USER_ROUTE, REVOKE_ROUTE]).map(() => draw.token(index)),
+          );
+          start += sent.length;
+        }
+        expect(run.seen).toHaveLength(start);
+        expect(run.seen.find(({ route }) => route === POST_PULL_ROUTE)).toMatchObject({
+          path: `/repos/${draw.on.repository}/pulls`,
+          body: JSON.stringify({
+            head: draw.open.source,
+            base: draw.open.target,
+            title: draw.title,
+            body: "description" in input ? input.description : "",
+            draft: true,
+          }),
+        });
+        expect(run.seen.find(({ route }) => route === CLOSE_PULL_ROUTE)).toMatchObject({
+          path: `/repos/${draw.on.repository}/pulls/${draw.on.number}`,
+          body: '{"state":"closed"}',
+        });
+        expect(
+          run.seen.filter(({ route }) => route === COMMENT_ROUTE).map(({ path, body }) => ({ path, body })),
+        ).toEqual(
+          [0, 1].map(() => ({
+            path: `/repos/${draw.on.repository}/issues/${draw.on.number}/comments`,
+            body: JSON.stringify({ body: draw.note }),
+          })),
+        );
+        noPrivateText(run, draw, 4);
+      }
+    }),
+  runs,
+);
+
+it.effect.prop(
+  "P5: an exact source lookup ignores other heads and rereads after a concurrent open",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const nearby = [
+        pull({ ...draw.pull, number: draw.on.number + 1, sourceRepository: `${draw.on.repository}-fork` }),
+        pull({ ...draw.pull, number: draw.on.number + 2, source: draw.open.source.toLowerCase() }),
+      ];
+      for (const [state, race] of [
+        ["Draft", false],
+        ["Open", false],
+        ["Draft", true],
+      ] as const) {
+        let lookups = 0;
+        const found = pull({ ...draw.pull, target: `${draw.open.target}-other`, state });
+        const run = yield* World.send(
+          world(draw, [
+            { route: LIST_PULLS_ROUTE, reply: () => json(race && lookups++ === 0 ? nearby : [...nearby, found]) },
+            {
+              route: POST_PULL_ROUTE,
+              reply: () =>
+                json(
+                  {
+                    message: MESSAGE,
+                    errors: [
+                      {
+                        resource: "PullRequest",
+                        code: "custom",
+                        message: `A pull request already exists for ${draw.on.repository.split("/")[0]}:${draw.open.source}.`,
+                      },
+                    ],
+                  },
+                  422,
+                ),
+            },
+          ]),
+          signed(draw, draw.open),
+        );
+        expect(run.status).toBe(200);
+        expectWrite(run, draw, { _tag: "FoundOrOpened", id: draw.on, state }, OPEN);
+        expect(hostRoutes(run)).toEqual(
+          race ? [LIST_PULLS_ROUTE, POST_PULL_ROUTE, LIST_PULLS_ROUTE, REVOKE_ROUTE] : [LIST_PULLS_ROUTE, REVOKE_ROUTE],
+        );
+        noPrivateText(run, draw);
+      }
+    }),
+  runs,
+);
+
+it.effect.prop(
+  "P6: write refusals and partial or uncertain writes are reported without replay",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      const reason = { reason: "host_refused", refused: "denied" };
+      for (const [status, why] of [
+        [403, reason],
+        [502, uncertain],
+      ] as const) {
+        const run = yield* World.send(
+          world(draw, [
+            { route: LIST_PULLS_ROUTE, reply: () => json([]) },
+            { route: POST_PULL_ROUTE, reply: () => json({ message: MESSAGE }, status) },
+          ]),
+          signed(draw, draw.open),
+        );
+        expect(run.status).toBe(502);
+        expectWrite(run, draw, { _tag: "Failed", why }, OPEN);
+        expect(hostRoutes(run)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
+        noPrivateText(run, draw);
+      }
+      for (const status of [403, 502]) {
+        const run = yield* World.send(
+          world(draw, [
+            { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
+            { route: CLOSE_PULL_ROUTE, reply: () => json(pull({ ...draw.pull, state: "Closed" })) },
+            { route: COMMENT_ROUTE, reply: () => json({ message: MESSAGE }, status) },
+          ]),
+          signed(draw, draw.close),
+        );
+        expect(run.status).toBe(502);
+        expectWrite(run, draw, { _tag: "Failed", why: uncertain }, CLOSE);
+        expect(hostRoutes(run)).toEqual([GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]);
+        noPrivateText(run, draw);
+      }
+    }),
+  runs,
+);
+
+it.effect.prop(
+  "P6: keeping a write retries only the same ledger entry and cannot acknowledge an unkept result",
+  drawn,
+  (data) =>
+    Effect.gen(function* () {
+      const draw = example(data);
+      for (const [input, tag] of [
+        [draw.open, OPEN],
+        [draw.close, CLOSE],
+      ] as const) {
+        for (const { afterCommit, fails } of [
+          { afterCommit: false, fails: 1 },
+          { afterCommit: true, fails: 1 },
+          { afterCommit: false, fails: 2 },
+        ]) {
+          const attempts: Array<unknown> = [];
+          const setup = world(
+            draw,
+            tag === OPEN
+              ? pullAnswers(draw.pull)
+              : [
+                  { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
+                  { route: CLOSE_PULL_ROUTE, reply: () => json(pull({ ...draw.pull, state: "Closed" })) },
+                  {
+                    route: COMMENT_ROUTE,
+                    reply: () => json({ id: draw.on.number, html_url: "https://github.invalid/close-note" }, 201),
+                  },
+                ],
+          );
+          const mapLedger = (inner: RemoteLedger["Service"]) =>
+            Effect.succeed({
+              ...inner,
+              append: (stream, id, value, placement) =>
+                Effect.suspend(() => {
+                  const append = inner.append(stream, id, value, placement);
+                  if (value.type !== tag) return append;
+                  attempts.push({ stream, id, value });
+                  if (attempts.length > fails) return append;
+                  const failed = Effect.fail(new Unreachable({ cause: Redacted.make(MESSAGE) }));
+                  return afterCommit ? Effect.andThen(append, failed) : failed;
+                }),
+            } satisfies RemoteLedger["Service"]);
+          const run = yield* World.send({ ...setup, mapLedger }, signed(draw, input));
+          expect(run.status).toBe(fails === 1 ? 200 : 503);
+          expect(attempts).toHaveLength(2);
+          expect(attempts[0]).toEqual(attempts[1]);
+          expect(hostRoutes(run)).toEqual(
+            tag === OPEN
+              ? [LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]
+              : [GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE],
+          );
+          expect(entries(run).map(({ type }) => type)).toEqual(fails === 1 ? [...kept, tag] : kept);
+          expect(JSON.parse(run.body)).toEqual({ records: entries(run).map(({ body }) => body) });
+          noPrivateText(run, draw);
+        }
+      }
+      for (const at of [1, 5]) {
+        const setup = world(draw, []);
+        const run = yield* World.send({ ...setup, breaks: { at, as: "Unreachable" } }, signed(draw, draw.open));
+        expect(run.status).toBe(503);
+        expect(hostRoutes(run)).toEqual(at === 1 ? [] : [REVOKE_ROUTE]);
+        expect(entries(run).map(({ type }) => type)).toEqual(at === 1 ? [] : kept.slice(0, -1));
+      }
+
+      const stalled = yield* Deferred.make<void>();
+      const stopped = yield* World.within(
+        {
+          ...world(draw, pullAnswers(draw.pull)),
+          mapClient: HttpClient.transform((reply, request) =>
+            request.method === "POST" && request.url.endsWith("/pulls")
+              ? Effect.andThen(reply, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+              : reply,
+          ),
+        },
+        () =>
+          Effect.gen(function* () {
+            const asking = yield* Effect.forkChild(World.requestIn(signed(draw, draw.open)));
+            yield* Effect.raceFirst(Deferred.await(stalled), Effect.asVoid(Fiber.await(asking)));
+            yield* Fiber.interrupt(asking);
+          }),
+        () => Effect.succeed({ status: 0, headers: [], body: "", failures: [] }),
+      );
+      expect(entries(stopped).map(({ type }) => type)).toEqual([...kept, OPEN]);
+      expect(entries(stopped).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: uncertain } });
+      expect(hostRoutes(stopped)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
+    }),
+  runs,
+);
