@@ -37,7 +37,6 @@ import {
   ID_CHARS,
   LOWER,
   pick,
-  SEED,
   text,
   toJob,
 } from "../BuildHost.test-support.ts";
@@ -644,7 +643,7 @@ const POLL = "10 seconds";
 export const tick = TestClock.adjust(POLL);
 
 /** How many runs each host law draws, and how long one may take. */
-export const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+export const RUNS = { arbitrary: { runs: 100 }, timeout: 60_000 };
 
 /** The GitHub host over a stand-in on the poll above. */
 export const world = (
