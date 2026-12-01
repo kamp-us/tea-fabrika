@@ -5,7 +5,7 @@ import { Arbitrary, Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { HttpClient } from "effect/http";
 import { gitData, routes } from "./commit-answers.test-support.ts";
-import { APP_ID, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
+import { APP_ID, APP_ROUTES, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { STREAM } from "./Record.ts";
@@ -36,9 +36,11 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
   const made = `c${hex.slice(0, 39)}`;
   const path = `${word}-試し.txt`;
   const removed = `${word}-old.txt`;
-  const contents = Base64.encode(Uint8Array.from(bytes));
+  const fileMark = `private-commit-file-${hex.slice(0, 16)}`;
+  const contents = Base64.encode(Uint8Array.from([...new TextEncoder().encode(fileMark), ...bytes]));
   const message = `  ${word} 試し\n`;
   const asker = { name, token: bearer, binding: Law.bindingOf(name) };
+  const pem = Law.keyAt(key).pkcs8;
 
   return {
     repository,
@@ -49,10 +51,12 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
     made,
     path,
     removed,
+    fileMark,
     contents,
     message,
     asker,
-    key: Law.keyAt(key).pkcs8,
+    key: pem,
+    keyWindows: new Set(Law.windows(Law.pemBody(pem))),
     token: `ghs_law_${token}`,
     input: {
       _tag: "CommitOnBranch",
@@ -147,6 +151,14 @@ const recordTags = (run: World.Run) => saved(run).map((entry) => entry.type);
 const seenRoutes = (run: World.Run) => run.seen.map((entry) => entry.route);
 const wrote = ["Decided", "Decided", "Granted", "CommitWritten"];
 const readAsk = Schema.decodeUnknownSync(Schema.Struct({ ask: Schema.String }));
+const noPrivateValues = (run: World.Run, draw: Example, more: ReadonlyArray<string> = []) => {
+  const jwts = run.seen.flatMap(({ route, token }) =>
+    APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
+  );
+  const marks = [draw.message, draw.fileMark, draw.contents, draw.token, draw.asker.token, ...jwts, ...more];
+  const encodings = marks.flatMap((mark) => [mark, JSON.stringify(mark).slice(1, -1)]);
+  expect(World.leaks(run, encodings, draw.keyWindows).length).toBe(0);
+};
 
 it.effect.prop(
   "H1: the signed host commit uses only push and keeps the result after moving its branch",
@@ -196,6 +208,7 @@ it.effect.prop(
           body: JSON.stringify({ sha: draw.made, force: false }),
         });
         expect(seenRoutes(run).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
+        expect(seenRoutes(run).filter((route) => route === routes.move)).toHaveLength(1);
         for (const route of [
           routes.commit,
           routes.tree,
@@ -208,7 +221,7 @@ it.effect.prop(
         ]) {
           expect(step(route)?.token, route).toBe(draw.token);
         }
-        expect(World.leaks(run, [draw.message, draw.token, draw.asker.token])).toEqual([]);
+        noPrivateValues(run, draw);
       }
     }),
   runs,
@@ -322,6 +335,7 @@ it.effect.prop(
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
+      const ledgerFault = "synthetic ledger fault";
       for (const { afterAppend, failures } of [
         { afterAppend: false, failures: 1 },
         { afterAppend: true, failures: 1 },
@@ -341,7 +355,7 @@ it.effect.prop(
                     if (value.type !== "CommitWritten") return append;
                     attempts.push({ stream, id, value });
                     if (attempts.length > failures) return append;
-                    const fail = Effect.fail(new Unreachable({ cause: Redacted.make("synthetic ledger fault") }));
+                    const fail = Effect.fail(new Unreachable({ cause: Redacted.make(ledgerFault) }));
                     return afterAppend ? Effect.andThen(append, fail) : fail;
                   }),
               } satisfies RemoteLedger["Service"]),
@@ -356,6 +370,7 @@ it.effect.prop(
         expect(run.status).toBe(failures === 1 ? 200 : 503);
         expect(recordTags(run)).toEqual(failures === 1 ? wrote : wrote.slice(0, -1));
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
+        noPrivateValues(run, draw, [ledgerFault]);
       }
     }),
   runs,
@@ -367,7 +382,7 @@ it.effect.prop(
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
-      const marker = "synthetic private host detail";
+      const marker = "synthetic private host\n detail";
       const cases = [
         { route: routes.commit, status: 404, reason: "no_such_commit" },
         {
@@ -390,10 +405,8 @@ it.effect.prop(
       const failed = (run: World.Run, reason: string) => {
         expect(recordTags(run)).toEqual(wrote);
         expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
-        const outward = JSON.stringify([run.body, run.entries]);
-        for (const detail of [marker, draw.message, draw.path, draw.token]) {
-          expect(outward).not.toContain(detail);
-        }
+        expect(`${run.body}\n${JSON.stringify(run.entries)}`).not.toContain(draw.path);
+        noPrivateValues(run, draw, [marker]);
         expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
       };
 
@@ -485,7 +498,7 @@ it.effect.prop(
         expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
         expect(run.seen.at(-1)?.token).toBe(draw.token);
         expect(host.at(draw.branch)).toBe(draw.parent);
-        expect(World.leaks(run, [draw.token, draw.asker.token])).toEqual([]);
+        noPrivateValues(run, draw);
       }
     }),
   runs,
