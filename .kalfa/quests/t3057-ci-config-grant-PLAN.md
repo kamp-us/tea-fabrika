@@ -138,8 +138,8 @@ Use one writer during rollout.
   workflow green on the stale live value. It re-exports the existing symbols and still owns reporting and
   file writes. Add an adjacent `.d.mts` only if the Worker cannot consume the checked JSDoc.
 - After 3057 lands and deploys, confirm the owner-set **Variables: Read and write** permission and the
-  intended asker's repository relation. In the authorized rollout, have that asker set `{}` through
-  the Worker and verify the hash record. Rebase PR 2797 onto 3057. Keep its laws and PR guidance,
+  intended asker's repository relation. Keep each supported key and its current value. Remove only
+  the nine stale keys. Have the authorized asker send that replacement and verify the hash record. Rebase PR 2797 onto 3057. Keep its laws and PR guidance,
   remove the temporary allowance, and require a fresh green config run. Both callers then use the same
   strict entry. Confidence 90%. This keeps one validator and avoids the stale-value merge block at
   the cost of a coordinated rebase and a short-lived CLI option.
@@ -155,7 +155,7 @@ Use one writer during rollout.
   [Push 2670](https://github.com/kamp-us/tea-fabrika/issues/2670) ·
   [Owner decision on the POST](https://github.com/kamp-us/tea-fabrika/issues/2668#issuecomment-7267599073)
 
-The only new setting is which named asker gets the relation in
+Production keeps its existing read-only policy until the owner names an asker. Tests use a synthetic asker with the write relation. The later policy change names its asker in
 `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. Reuse the grant duration. The name, scope and validation
 rules define this operation and live in code. Confidence in the scoped Worker path is 90%. It adds
 one Code hosting operation and keeps the full repository Variables credential inside the Worker.
