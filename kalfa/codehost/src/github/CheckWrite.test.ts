@@ -99,17 +99,25 @@ it.effect.prop(
           const match = check(scene, previous);
           const otherName = { ...match, id: scene.id + 1, name: scene.name.toUpperCase() };
           const otherCommit = { ...match, id: scene.id + 2, head_sha: String(scene.otherCommit) };
-          const pages = GitHubTest.pages(List, [page([otherName, otherCommit], 3), page([match, match], 3)]);
+          const pages = GitHubTest.pages(List, [page([otherName], 3), page([otherCommit], 3), page([match, match], 3)]);
           const changed = yield* Effect.gen(function* () {
             const result = yield* tryPost(scene, next);
             expect(word(result)).toBe("answers");
             expect(Result.getOrThrow(result)).toEqual(expected);
             return yield* sent;
           }).pipe(Effect.provide(over(pages, posted(expected), patched(expected))));
-          expect(changed.map(({ route }) => route)).toEqual([List.route, List.route, Patch.route]);
-          expect(changed[1]?.params).toEqual({ ...params, ref: scene.commit });
-          expect(changed[2]?.params).toEqual({ ...params, check_run_id: String(scene.id) });
-          expect(changed[2]?.body).toEqual(next.body);
+          expect(changed.map(({ route }) => route)).toEqual([List.route, List.route, List.route, Patch.route]);
+          for (const [index, request] of changed.slice(0, 3).entries()) {
+            expect(request.params).toEqual({ ...params, ref: scene.commit });
+            expect(request.query).toEqual({
+              check_name: scene.name,
+              filter: "all",
+              per_page: index === 0 ? 100 : "100",
+              ...(index === 0 ? {} : { page: String(index + 1) }),
+            });
+          }
+          expect(changed[3]?.params).toEqual({ ...params, check_run_id: String(scene.id) });
+          expect(changed[3]?.body).toEqual(next.body);
           reached.add(`${previous.state} -> ${next.state}`);
         }
       }

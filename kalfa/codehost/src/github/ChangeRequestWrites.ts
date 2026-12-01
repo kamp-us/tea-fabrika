@@ -6,7 +6,7 @@ import { HostRefused, type WriteError, WriteMayHaveApplied } from "../Errors.ts"
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { type ClientFailure, isNotFound, preflightError, split, writeError } from "./Client.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
-import { ClosePull, GetPull, PostComment, PostPull, type Pull } from "./Routes.ts";
+import { ClosePull, GetPull, PostCloseNote, PostPull, type Pull } from "./Routes.ts";
 
 type Refusal<Tag extends string> = { readonly _tag: Tag; readonly cause?: Redacted.Redacted<unknown> };
 type OpenRefusal = Refusal<"DuplicatePull"> | Refusal<"MissingHead"> | Refusal<"MissingBase">;
@@ -153,7 +153,7 @@ export const close = Effect.fnUntraced(function* (id: ChangeRequest.ChangeReques
   const closed = wasClosed ? pull : yield* closePull(id);
 
   if (note !== undefined) {
-    yield* GitHub.call(PostComment, {
+    yield* GitHub.call(PostCloseNote, {
       params: { ...split(id.repository), issue_number: id.number },
       payload: { body: note },
     }).pipe(Effect.mapError((error) => (wasClosed ? writeError(error) : unclear(error))));

@@ -36,7 +36,7 @@ import type * as Read from "../Read.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
 import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
-import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
+import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
 import { exactIssues, exactPulls, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
@@ -169,37 +169,14 @@ const openLookup = ({ states, source, author }: ChangeRequest.Filter) => {
   };
 };
 
-// `pages` follows the link's query. Do not send a continuation that changes the scope or list size.
-const scopedClient = (head: string) =>
-  Effect.map(GitHub.GitHub, (github) =>
-    GitHub.GitHub.of({
-      ...github,
-      send: (request) => {
-        const { query } = request;
-        return query["head"] === head &&
-          query["state"] === "open" &&
-          String(query["per_page"]) === String(PAGE) &&
-          Object.keys(query).every((key) => key === "head" || key === "state" || key === "per_page" || key === "page")
-          ? github.send(request)
-          : Effect.fail(
-              new GitHub.GitHubError({
-                operation: request.route,
-                reason: new GitHub.Undecodable({
-                  side: "answer",
-                  message: "GitHub's next link changed the pull lookup query",
-                }),
-              }),
-            );
-      },
-    }),
-  );
-
 const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: number, head: string | undefined) => {
-  const pages = GitHub.pages(ListPulls, {
-    params: split(repository),
-    query: head === undefined ? { state: stateQuery(filter), per_page: PAGE } : { state: "open", per_page: PAGE, head },
-  });
-  return (head === undefined ? pages : pages.pipe(Stream.provideServiceEffect(GitHub.GitHub, scopedClient(head)))).pipe(
+  const params = split(repository);
+  const query =
+    head === undefined
+      ? { state: stateQuery(filter), per_page: PAGE }
+      : { state: "open" as const, per_page: PAGE, head };
+  const pages = GitHub.pages(ListPulls, { params, query });
+  return (head === undefined ? pages : pagesInOrder(pages, query)).pipe(
     Stream.mapError(readError),
     Stream.flatMap(Stream.fromIterable),
     // Verify the base on the scoped path before translation can stamp it with the asked repository.
