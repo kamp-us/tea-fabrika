@@ -61,14 +61,14 @@ it("SR4: only guarded flat or named-leg evidence reaches the scheduled verdict",
           },
         };
         expect(scheduled.readReports("", io)).toEqual([]);
+        entries.set("/", "directory");
+        entries.set("/runner", "directory");
         expect(scheduled.readReports(download, io)).toEqual([]);
         entries.set(download, "other");
         put(leaf);
         expect(scheduled.readReports(download, io)).toEqual([]);
         expect(opened).toEqual([]);
         entries.delete(`${download}/${leaf}`);
-        entries.set("/", "directory");
-        entries.set("/runner", "directory");
         entries.set(download, "directory");
         expect(scheduled.readReports(download, io)).toEqual([]);
         for (const path of [
