@@ -3,7 +3,7 @@
 // spawner passes commands to Node's real one and it makes temp folders, so it is `.integration.` (0584).
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { runsFor } from "@kampus/vitest";
+import { Recorder, runsFor } from "@kampus/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -572,21 +572,18 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
       yield* git(f.repo, ["push", "origin", f.branch]);
       const commit = yield* git(f.repo, ["rev-parse", "HEAD"]);
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const commands: Array<ChildProcess.StandardCommand["args"]> = [];
-      const recorder = ChildProcessSpawner.make((command) =>
-        Effect.sync(() => {
-          if (ChildProcess.isStandardCommand(command)) {
-            commands.push(command.args);
-          }
-        }).pipe(Effect.andThen(spawner.spawn(command))),
-      );
+      const recorder = Recorder.layer(ChildProcessSpawner.ChildProcessSpawner, spawner);
+      const spawnCalls = Recorder.calls(ChildProcessSpawner.ChildProcessSpawner, "spawn");
 
       yield* withReader(
         f.person,
         Effect.gen(function* () {
           const pinned = yield* (yield* Repositories).open(f.repo);
-          commands.length = 0;
+          const beforeRead = (yield* spawnCalls).length;
           const directory = yield* Effect.result(pinned.read("docs"));
+          const commands = (yield* spawnCalls)
+            .slice(beforeRead)
+            .flatMap(([command]) => (ChildProcess.isStandardCommand(command) ? [command.args] : []));
           expect(commands.find((args) => args.includes("ls-tree"))?.slice(-5)).toEqual([
             "ls-tree",
             "-z",
@@ -602,7 +599,7 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
           expect(text(yield* pinned.read("docs/intro.txt"))).toBe(intro);
           expect(yield* pinned.read("missing")).toBeNull();
         }),
-      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recorder));
+      ).pipe(Effect.provide(recorder));
     }).pipe(Effect.provide(layer.services)),
   );
 });
