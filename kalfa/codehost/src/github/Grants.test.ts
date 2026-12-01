@@ -633,7 +633,7 @@ it.effect.prop(
         readonly reason: "grant" | "expired";
       }> = [
         {
-          label: "(g2) no comment",
+          label: "(g2) read alone",
           on: world.repository,
           actions: ["read"],
           at: 0,
@@ -641,9 +641,25 @@ it.effect.prop(
           reason: "grant",
         },
         {
-          label: "(g3) no read",
+          label: "(g3) comment alone",
           on: world.repository,
           actions: ["comment"],
+          at: 0,
+          refused: ["one", "list", "onChange"],
+          reason: "grant",
+        },
+        {
+          label: "(g2) all actions except comment",
+          on: world.repository,
+          actions: AccessGrant.ACTIONS.filter((action) => action !== "comment"),
+          at: 0,
+          refused: ["onChange", "onIssue"],
+          reason: "grant",
+        },
+        {
+          label: "(g3) all actions except read",
+          on: world.repository,
+          actions: AccessGrant.ACTIONS.filter((action) => action !== "read"),
           at: 0,
           refused: ["one", "list", "onChange"],
           reason: "grant",
