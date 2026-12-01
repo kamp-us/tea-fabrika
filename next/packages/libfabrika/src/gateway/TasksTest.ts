@@ -67,6 +67,7 @@ const Tag = Schema.TaggedUnion({
  *  wake. `rings` is every ring the store's ledger asked its doorbell for, in order (G2). */
 export type Store = {
   readonly sql: Sql;
+  readonly storedRows: () => ReadonlyArray<ReturnType<Sql["exec"]>>;
   readonly reopen: Effect.Effect<void>;
   readonly gateway: (
     options: Parameters<typeof Gateway.layer<Schema.Json, never, never, never>>[0],
@@ -1106,15 +1107,12 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
         const inputs = () => w.store.sql.exec("SELECT * FROM entries WHERE stream='gateway/inputs'");
         const beforeInputs = inputs();
 
-        const storedRows = () =>
-          Arr.map(["entries", "measurements", "unsent"], (table) => w.store.sql.exec(`SELECT * FROM "${table}"`));
-
-        const beforeStored = move === "reserved" ? storedRows() : [];
+        const beforeStored = move === "reserved" ? w.store.storedRows() : [];
         const answer = yield* w.route(current, method, { ...base, [field]: tape.secret });
 
         if (move === "reserved") {
           expect(inputs()).toEqual(beforeInputs);
-          expect(storedRows()).toEqual(beforeStored);
+          expect(w.store.storedRows()).toEqual(beforeStored);
           const sums = w.store.sql.exec("SELECT * FROM sums WHERE refused='reserved'");
           expect(sums.length).toBeGreaterThan(0);
           expect(new Set(Arr.map(sums, (row) => JSON.stringify([row.piece, row.hour]))).size).toBe(sums.length);
