@@ -43,6 +43,7 @@ import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Result
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
+import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import {
@@ -238,6 +239,7 @@ export type Outcome = Data.TaggedEnum<{
   Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
   Variable: { readonly reply: RepositoryVariable.Response };
   Comment: { readonly reply: Comment.Response };
+  ChangeRequest: { readonly reply: ChangeRequest.Response };
 }>;
 
 /**
@@ -284,7 +286,7 @@ export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailab
  */
 const run = (
   asker: Settings.AskerName,
-  wanted: Wanted | typeof ConfigVariable.Set.Type | typeof Comment.Wanted.Type,
+  wanted: Wanted | typeof ConfigVariable.Set.Type | typeof Comment.Wanted.Type | ChangeRequest.Wanted,
 ): Effect.Effect<
   Outcome,
   GrantStopped,
@@ -303,6 +305,9 @@ const run = (
       "_tag" in wanted
         ? Match.valueTags(wanted, {
             CommentOnIssue: ({ on }) => AccessGrant.ask(on.repository, ["comment"], { proof: Checked }),
+            OpenChangeRequest: ({ repository }) =>
+              AccessGrant.ask(repository, ChangeRequest.actions, { proof: Checked }),
+            CloseChangeRequest: ({ on }) => AccessGrant.ask(on.repository, ChangeRequest.actions, { proof: Checked }),
             SetRepositoryVariable: ({ repository }) =>
               AccessGrant.ask(RepositoryPath.RepositoryPath.make(repository), ["putRepositoryVariable"], {
                 proof: Checked,
@@ -310,7 +315,14 @@ const run = (
           })
         : AccessGrant.ask(wanted.repository, wanted.actions, { proof: Checked });
     const exactComment = Option.exists(operation, (value) => value._tag === "CommentOnIssue");
-    const grants = CodeHostGitHub.grants(exactComment ? { ...settings, wider: false } : settings, { exactComment });
+    const exactPullRequests = Option.exists(
+      operation,
+      (value) => value._tag === "OpenChangeRequest" || value._tag === "CloseChangeRequest",
+    );
+    const grants = CodeHostGitHub.grants(exactComment || exactPullRequests ? { ...settings, wider: false } : settings, {
+      exactComment,
+      exactPullRequests,
+    });
     const asking: Asking = {
       asker,
       id: yield* drawId,
@@ -392,7 +404,14 @@ const run = (
       }
 
       const fields = { asker, ask: asking.id };
+      const writeChangeRequest = (changeRequest: ChangeRequest.Wanted) =>
+        ChangeRequest.write(changeRequest, fields, records).pipe(
+          Effect.provide(CodeHostGitHub.granted(given.success, settings)),
+          Effect.map((reply) => Outcome.ChangeRequest({ reply })),
+        );
       return yield* Match.valueTags(operation.value, {
+        OpenChangeRequest: writeChangeRequest,
+        CloseChangeRequest: writeChangeRequest,
         SetRepositoryVariable: (variable) =>
           RepositoryVariable.set(variable, { ...fields, repository: ask.repository }, records).pipe(
             Effect.provide(CodeHostGitHub.repositoryVariables(given.success)),
@@ -422,3 +441,5 @@ export const setRepositoryVariable = (asker: Settings.AskerName, wanted: typeof 
   run(asker, wanted);
 
 export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) => run(asker, wanted);
+
+export const writeChangeRequest = (asker: Settings.AskerName, wanted: ChangeRequest.Wanted) => run(asker, wanted);
