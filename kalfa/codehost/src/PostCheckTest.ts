@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { NoSuchCommit } from "@kalfa/git/Repository";
-import { Deferred, Effect, Fiber, type Layer, Option, Result } from "effect";
+import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result } from "effect";
 import * as Check from "./Check.ts";
-import { SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import { SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type { SuiteOptions } from "./CodeHostTest.ts";
 import * as Errors from "./Errors.ts";
@@ -209,10 +209,12 @@ export const postCheckSuite = <R>(
 
     it.effect.prop(
       "PC5 each post ends one span with the exact safe request and success attributes",
-      draws,
-      ({ world: { repository, head, elsewhere, absent, name, marker, seed } }) =>
+      { ...draws, causePart: wordPart },
+      ({ world: { repository, head, elsewhere, absent, name, marker, seed }, causePart }) =>
         Effect.gen(function* () {
           expect(Check.postCheck).toBeTypeOf("function");
+          const causeMarker = `«hidden cause/${causePart}»`;
+          const refusalWithCause = new Errors.HostRefused({ reason: "denied", cause: Redacted.make(causeMarker) });
           const record = (commit: CommitId, post: Check.CheckPost, failure?: Errors.PostCheckError) =>
             Effect.gen(function* () {
               const { answer, spans } = yield* traced(Effect.result(Check.postCheck(repository, commit, post)));
@@ -227,15 +229,21 @@ export const postCheckSuite = <R>(
                 "vcs.ref.head.revision": commit,
                 ...(failure === undefined ? { "kalfa.codehost.check.state": post.state } : {}),
               });
-              expect(shown(span).join("\n")).not.toContain(marker);
-              expect(shown(span).join("\n")).not.toContain(encodeURIComponent(marker));
+              const visible = shown(span).join("\n");
+              const events = JSON.stringify(span.events.map(([name, , attributes]) => [name, attributes]));
+              for (const text of [marker, causeMarker]) {
+                expect(visible).not.toContain(text);
+                expect(visible).not.toContain(encodeURIComponent(text));
+                expect(events).not.toContain(text);
+                expect(events).not.toContain(encodeURIComponent(text));
+              }
             });
           for (const state of states) yield* record(head, row(name, state));
           for (const commit of [elsewhere, absent])
             yield* record(commit, row(name, "Passed"), new NoSuchCommit({ id: commit }));
           for (const [trouble, error] of [
             [unavailable, unavailable],
-            [refused, refused],
+            [refusalWithCause, refusalWithCause],
             [unclear(false), ambiguous],
             [unclear(true), ambiguous],
           ] as const) {
