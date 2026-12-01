@@ -12,19 +12,18 @@ report(resolve(fixture));
 // lines: ["config: resolved"]
 ```
 
-Today's shared tooling, serving both versions. The branch starts from held [PR #2797](https://github.com/kamp-us/tea-fabrika/pull/2797)
-at `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00`. The base lead is reconciling it with the separately inspected
-`origin/main` at `4f8af64109180fb6c7c7a7e50e2c5bd449c320c8`. Use the reconciled base before writing laws. No call
-below is under 80%.
+Today's shared tooling, serving both versions. The original local slice started from held [PR #2797](https://github.com/kamp-us/tea-fabrika/pull/2797)
+at `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00`. The separately inspected `origin/main` pin was
+`4f8af64109180fb6c7c7a7e50e2c5bd449c320c8`. No call below is under 80%.
 
-**Local execution override:** The lead read this plan. Reversible local laws and build may proceed from the verified
-held commit `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00` without waiting for reconciliation. Preserve its parser behavior.
-Do not change main's scheduled workflow or validator policy. Recheck on a safe canonical base when one is available.
-The publication hold stands; keep #2816 open.
+**Local reconciliation pin:** Recheck the laws and build on the independently reviewed, local-only #2530 base
+`c8f25ec6f63f7f8c2b83e7f5c9a363f0150a76ab`. It remains strict about unknown keys and supplies the updated repair
+diagnostic. Preserve its shared validator and both workflows. This pin is distinct from the held #2797 remote pin
+and does not authorize publication. Keep #2816 open.
 
 **Refusal coverage note:** Replace the former live and adversarial CLI examples with a wrong-scheme fixture URL and a
 synthetic unknown key with a generated number. Test each with exact channel allowlists alongside the bad count. The
-unknown-key refusal checks the held parser only; reconcile its expectation with canonical parser policy later.
+unknown-key refusal checks the strict local base's existing repair diagnostic.
 
 ## Supported mechanisms first
 
@@ -52,15 +51,16 @@ Neither is part of this step. Leave workflow bindings, triggers, freeze behavior
 
 ## Base and publication gates
 
-- Both refs bind `vars.CI_CONFIG` in `.github/workflows/check.yaml`, `jobs.config.steps[id=resolve]`. Its seven numeric
-  job outputs feed `jobs.turbo` timeouts, counts and artifact retention. On `origin/main`, #2850 adds the same binding
-  to `.github/workflows/scheduled.yaml`, `jobs.tests.steps[id=config]`, on each matrix leg. It uses the concurrency
-  and worker outputs, leaving workers unset for the visual leg. Both sites must be covered by the eventual transport fix.
-- Held #2797 has strict unknown-key handling in `.github/ci/config.mjs`. On main, #3061 moves validation into
-  `.github/ci/config-value.mjs`: the workflow CLI passes `allowUnknownKeys: true`, and
-  `fabrikalfa/src/ConfigVariable.ts` validates writes with the strict default. Both refs have the same report shape.
-  Take the base lead's reconciled behavior as given. Do not choose parser policy, edit the shared validator, or use
-  Fabrikalfa's separate writer or grant path in this ticket.
+- The held #2797 and inspected `origin/main` pins both bind `vars.CI_CONFIG` in `.github/workflows/check.yaml`,
+  `jobs.config.steps[id=resolve]`. Its seven numeric job outputs feed `jobs.turbo` timeouts, counts and artifact
+  retention. The inspected `origin/main` pin also has #2850's binding in `.github/workflows/scheduled.yaml`,
+  `jobs.tests.steps[id=config]`, on each matrix leg. It uses the concurrency and worker outputs, leaving workers unset
+  for the visual leg. The local reconciliation pin has both bindings. Both sites still need a transport fix.
+- The held #2797 pin validates unknown keys strictly in `.github/ci/config.mjs`. The inspected `origin/main` pin has
+  #3061's `.github/ci/config-value.mjs`: its workflow CLI passes `allowUnknownKeys: true`, and
+  `fabrikalfa/src/ConfigVariable.ts` validates writes with the strict default. The local reconciliation pin keeps the
+  shared module and refuses unknown keys in both the CLI and shared resolver. Do not choose parser policy, edit the
+  shared validator, or use Fabrikalfa's separate writer or grant path in this ticket.
 - **Do not open even a draft or push to an open PR without coordination.** `check.yaml` explicitly subscribes to
   `pull_request.opened` and `synchronize` without a draft exclusion. It ignores a plan-only PR diff, not a build diff.
   A PR to `main` from the held stack already has other changed paths; a plan-only diff to the held head would skip
@@ -97,8 +97,8 @@ non-sensitive fixtures. No historical, live, credential-like or adversarial case
 - **(u)** Unset and empty, with independent expected defaults and optional rows unset.
 - **(v)** Valid generated known numbers and optional strings, with a set case for each optional key. Draw the test counts
   as valid pairs and keep timeout relations valid. Use `https://fixture.example` paths and `fixture-` slugs only.
-- **(r)** Ordinary bad count: a generated integer from 0 down to -4 for `turbo_test_concurrency`, no other override.
-  It passes object and key checks and reaches the existing whole-number refusal.
+- **(r)** Ordinary refusals, one override each: an integer from 0 down to -4 for `turbo_test_concurrency`, an
+  `http://fixture.example` URL with a generated path, or the unknown `fixture_extra` key with a generated number.
 
 ## Laws
 
@@ -110,7 +110,7 @@ host-only test. Use exact expected allowlisted text and file contents, not paylo
 | --- | --- | --- |
 | 2816 C4, report | On success `lines` equals `["config: resolved"]`. | (u) (v): the old per-key mapping, or keeping it just for an explicitly set value, fails. |
 | 2816 C7, CLI success | Run the existing Node test seam with a clean, explicitly listed child env and two fresh command files. Expect status 0, that exact stdout, empty stderr, and the independent seven numeric lines and full resolved summary. | Once per (u) and one (v) with both optional fields set, drawn from the seeded fixture generators to keep the spawn count small: the old logging fails; deleting a summary row, omitting an output, or adding an optional string to outputs also fails. |
-| 2816 C7, CLI refusal | Expect status 1, empty stdout and outputs, and the exact existing known-key refusal in the summary and single stderr annotation. | One seeded (r): a success fallback, stale output, or dropping the annotation fails. |
+| 2816 C7, CLI refusal | Expect status 1, empty stdout and outputs, and the exact existing repair diagnostic in the summary and single stderr annotation. | One seeded input per (r) class: a success fallback, stale output, or dropping the annotation fails. |
 
 Replace C4's former value-log contract. Keep the existing C2/C3 coverage for numeric outputs and summary, and keep
 unrelated parser policy laws. For C7, replace value-log expectations with the explicit channel contracts above;
@@ -146,6 +146,7 @@ requested for the local slice. Publication and any change to the source decision
 
 ## Findings
 
-- The current base candidates differ on unknown keys and on the scheduled reader. The static evidence is the CLI's
-  `allowUnknownKeys` call on main, main's strict user in `fabrikalfa/src/ConfigVariable.ts`, and the extra `vars.CI_CONFIG`
-  binding in main's scheduled workflow. Reconcile through the base lead, not by reintroducing strictness here.
+- The held #2797 and inspected `origin/main` pins differed on unknown keys and on the scheduled reader. The static
+  evidence at the inspected main pin was the CLI's `allowUnknownKeys` call, its strict user in
+  `fabrikalfa/src/ConfigVariable.ts`, and the extra `vars.CI_CONFIG` binding in its scheduled workflow. The strict
+  local #2530 pin resolves the base choice for this local replay only.

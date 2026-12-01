@@ -3,9 +3,8 @@
 // `config` job runs this file on the runner's own Node (no install, no type stripping, like required.mjs): it reads
 // CI_CONFIG, refuses unknown keys or wrong values, resolves every known key against its default, and
 // writes each resolved number as a step output, which the job hands on as its outputs. The turbo job reads those
-// outputs for its timeouts and counts, so check.yaml holds no number of its own. It also writes every key, optional ones
-// included, with where its value came from: as a table to the step summary for a person on the run page, and as one
-// `config: ` line each to the log, which an agent reads over the API (the API returns no step summary).
+// outputs for its timeouts and counts, so check.yaml holds no number of its own. The step summary on the run page shows
+// every key, including optional ones, and where its value came from. The resolver logs only the status or error.
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -19,10 +18,10 @@ export { defaults, optional, relations, resolve } from "./config-value.mjs";
 
 /**
  * The three texts the job writes for a resolved or refused config: `output`, the numbers alone as `key=value` lines for
- * `$GITHUB_OUTPUT`; `summary`, Markdown for `$GITHUB_STEP_SUMMARY`; and `lines` for the log. A resolved config shows
- * every known key, its value or `unset`, and whether CI_CONFIG set it or it took its default. No escaping: each value is
- * a whole number or a string that passed its format, which holds no `|`, backtick or newline. A refusal writes no
- * output and shows only its error, which holds no value.
+ * `$GITHUB_OUTPUT`; `summary`, Markdown for `$GITHUB_STEP_SUMMARY`; and `lines` for the log. On success, the summary
+ * shows every known key, its value or `unset`, and whether it came from CI_CONFIG or the default. No escaping: each
+ * value is a whole number or a string that passed its format, which holds no `|`, backtick or newline. The log gets
+ * one fixed status line. A refusal writes no output and shows only its error, which holds no value.
  * @param {Resolved} resolved
  * @returns {{ code: 0 | 1, output: string, summary: string, lines: readonly string[] }}
  */
@@ -60,9 +59,7 @@ export const report = (resolved) => {
       ...rows.map(({ key, value, from }) => `| ${key} | ${value ?? "unset"} | ${from} |`),
       "",
     ].join("\n"),
-    lines: rows.map(({ key, value, from }) =>
-      value === undefined ? `config: ${key} unset` : `config: ${key}=${value} (${from})`,
-    ),
+    lines: ["config: resolved"],
   };
 };
 

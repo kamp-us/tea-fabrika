@@ -178,6 +178,8 @@ People and the lead read the body, so it also holds:
 - **`## Config to set`**, above `## Merge Danger` when the change needs a repository variable set by hand: show the
   proposed JSON, the exact command that runs the same validator as CI, its expected exit status and diagnostic, and
   any owner action that must happen before landing. Say if merging first would break CI.
+  For `CI_CONFIG`, use only the empty fixture `{}` in public evidence, not any proposed or current values. The command
+  `CI_CONFIG='{}' node .github/ci/config.mjs` checks the defaults and exits 0. A refusal prints a diagnostic and exits 1.
 - **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge.
 - **A quest brief's `## pr` section** writes `### Summary`, `### Evidence` and `### Merge Danger`, because a one-word `## ` heading starts a new brief section and cuts the PR body short.
 - **The last line** is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
