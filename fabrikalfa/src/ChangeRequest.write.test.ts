@@ -161,8 +161,10 @@ it.effect.prop(
           mapClient: HttpClient.transform((reply, request) =>
             Effect.tap(reply, () =>
               Effect.sync(() => {
-                if (request.url.endsWith("/pulls") || request.url.endsWith("/installation/token"))
-                  order.push(request.method);
+                const path = new URL(request.url).pathname;
+                if (path.endsWith("/pulls") || path === "/installation/token") {
+                  order.push(`${request.method} ${path}`);
+                }
               }),
             ),
           ),
@@ -181,7 +183,13 @@ it.effect.prop(
         };
         const run = yield* World.send(observed, signed(draw, draw.open));
         expect(run.status).toBe(200);
-        expect(order).toEqual([...kept, "POST", OPEN, "DELETE"]);
+        expect(order).toEqual([
+          ...kept,
+          `GET /repos/${repo}/pulls`,
+          `POST /repos/${repo}/pulls`,
+          OPEN,
+          "DELETE /installation/token",
+        ]);
         expectScope(run, draw);
         expect(routes(run)).toEqual([...APP_ROUTES, USER_ROUTE, LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
         expect(run.seen.slice(APP_ROUTES.length).map(({ token }) => token)).toEqual(
