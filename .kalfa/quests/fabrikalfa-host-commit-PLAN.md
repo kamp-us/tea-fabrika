@@ -66,6 +66,8 @@ The lockfile pins Effect and `@effect/vitest` to 4.1.3, Vitest to 5.1.2, and Alc
 
 Use the usual repo format, lint, affected tests and typecheck, and final repo check. Use narrow tests first. The in-process tests replace Workerd's Workers bindings, Durable Object calls, and WebCrypto integration. The existing Workerd test covers those in CI or a cloud session. Its file starts a local Worker process and binds a port, so run the ordinary in-process checks on the laptop.
 
+After [2669](https://github.com/kamp-us/tea-fabrika/issues/2669) lands, check how the shared in-process test fixture reads the ledger. Its `records` list is for grant records. Select the grant tags before decoding that list so a new write record can still appear in `entries`. The commit laws read `CommitWritten` through `entries` and compare it with the Worker response.
+
 ## Live proof
 
 1. The owner confirms the App installation has Contents read and write and approves who may push on `kamp-us/tea-fabrika`. The production settings currently have no `pusher` row. This build leaves them unchanged. Any needed row goes through the reviewed settings path after the owner approves it. [Settings decision](../decisions/0106-fabrikalfa-holds-its-relationships-in-its-settings-file.md)
@@ -80,6 +82,7 @@ Use the usual repo format, lint, affected tests and typecheck, and final repo ch
 | `fabrikalfa/src/{Ask,Grant,Record}.ts` | Dispatch the signed ask, ask for exact push, and add the record to the shared schema and keep. | 30–60 |
 | `kalfa/codehost/src/github/{CodeHostGitHub,Permissions}.ts` | Add exact push to the upstream strict grant behavior. | 15–35 |
 | `fabrikalfa/src/HostCommit.test.ts` and commit test support | Draw signed asks, feed a Git Data stand-in, assert requests, records and branch state. | 0, about 280–420 test lines |
+| `fabrikalfa/src/grant-world.test-support.ts` | After 2669, restrict `records` decoding to grant tags and keep the full ledger result in `entries`. | 0, about 3–6 test support lines |
 | `fabrikalfa/src/{grant.integration.test,grant-worker.test-support}.ts` | Prove the signed write and its record in Workerd, reusing the Git Data stand-in. | 0, about 30–70 test lines |
 | `fabrikalfa/GLOSSARY.md` | Name the new record and include the action in the grant route. | 0, about 8 prose lines |
 
