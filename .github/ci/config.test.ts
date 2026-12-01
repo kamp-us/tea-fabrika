@@ -206,6 +206,16 @@ const expected = (drawn: Drawn) => ({
   set: KEYS.filter((key) => key in drawn.numbers || key in drawn.strings),
 });
 
+// #2816 uses only harmless generated settings. Both optional keys can be set without a live host or team.
+const fixtureLabel = fc.stringMatching(/^[a-z0-9]{1,8}$/);
+const fixtureFields = {
+  turbo_api: fixtureLabel.map((part) => `https://fixture.example/${part}`),
+  turbo_team: fixtureLabel.map((part) => `fixture-${part}`),
+};
+const fixtureConfig = (fields: fc.Arbitrary<Partial<Record<StringKey, string>>>) =>
+  fc.tuple(numbers, fields).chain(([n, s]) => asText(n, s).map((text) => ({ text, numbers: n, strings: s })));
+const fixtureDefaults = (text: string | undefined): Drawn => ({ text, numbers: {}, strings: {} });
+
 /**
  * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names), the unknown keys it
  * holds, and the texts of the values it drew that no text the job writes may hold. Each is distinctive, a number from
@@ -409,20 +419,10 @@ law(
 );
 
 law(
-  "C4: the log holds one config: line per known key, in key order, with its value and where it came from, or unset",
-  setting,
-  (drawn) => {
-    const { values, strings, set } = expected(drawn);
-
-    expect(report(resolve(drawn.text)).lines).toEqual(
-      KEYS.map((key) => {
-        const value = key in values ? String(values[key as NumberKey]) : strings[key as StringKey];
-
-        return value === undefined
-          ? `config: ${key} unset`
-          : `config: ${key}=${value} (${set.includes(key) ? "CI_CONFIG" : "default"})`;
-      }),
-    );
+  "2816 C4 format: a resolved report has one fixed status line",
+  fc.oneof(unset.map(fixtureDefaults), fixtureConfig(fc.record(fixtureFields, { requiredKeys: [] }))),
+  ({ text }) => {
+    expect(report(resolve(text)).lines).toEqual(["config: resolved"]);
   },
 );
 
@@ -513,7 +513,6 @@ const runScript = (ciConfig: string | undefined) => {
   writeFileSync(summary, "");
 
   const env: Record<string, string> = {
-    PATH: process.env["PATH"] ?? "",
     GITHUB_OUTPUT: output,
     GITHUB_STEP_SUMMARY: summary,
   };
@@ -522,7 +521,7 @@ const runScript = (ciConfig: string | undefined) => {
     env["CI_CONFIG"] = ciConfig;
   }
 
-  const done = spawnSync(process.execPath, [SCRIPT], { env, encoding: "utf8" });
+  const done = spawnSync(process.execPath, [SCRIPT], { cwd: dir, env, encoding: "utf8" });
 
   return {
     status: done.status,
@@ -533,44 +532,73 @@ const runScript = (ciConfig: string | undefined) => {
   };
 };
 
-// The live CI_CONFIG of main before ticket 2530: nine keys of the deleted `select` job, none current.
-const LIVE =
-  '{"most_integration":5,"most_tooling":6,"limit_integration":17,"limit_tooling":30,"max_parallel":11,"select_timeout_minutes":10,"select_set_timeout_minutes":5,"related_integration_timeout_minutes":20,"related_tooling_timeout_minutes":33}';
+const CLI_SAMPLE = { seed: 2816, numRuns: 1 };
 
 it.each([
-  ["unset", undefined, 0],
-  ["numbers and strings set", '{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika"}', 0],
-  ["a refused URL", `{"turbo_api":"https://user:${MARKER}@example.com"}`, 1],
-  ["the live nine stale keys", LIVE, 1],
-] as const)(
-  "C7 scenario: run as a program with CI_CONFIG %s, it writes report's output and summary to their files, its lines to the log, and exits with its code",
-  (_name, ciConfig, code) => {
-    const want = report(resolve(ciConfig));
-    const ran = runScript(ciConfig);
-    const log = `${want.lines.join("\n")}\n`;
+  { name: "unset", drawn: fixtureDefaults(undefined) },
+  { name: "empty", drawn: fixtureDefaults("") },
+  ...fc.sample(fixtureConfig(fc.record(fixtureFields)), CLI_SAMPLE).map((drawn) => ({ name: "set", drawn })),
+])("2816 C7 format: CLI success with $name config writes each channel exactly", ({ drawn }) => {
+  const { values, strings, set } = expected(drawn);
+  const row = (key: Key, value: string | number) =>
+    `| ${key} | ${value} | ${set.includes(key) ? "CI_CONFIG" : "default"} |`;
 
-    expect(want.code).toBe(code);
-    expect(want.lines).toHaveLength(code === 0 ? KEYS.length : 1);
-    expect(ran.status).toBe(want.code);
-    expect(ran.output).toBe(want.output);
-    expect(ran.summary).toBe(want.summary);
-    // A refusal's error line goes to stderr, as gate.mjs's does; the resolved lines go to stdout.
-    expect(want.code === 0 ? ran.stdout : ran.stderr).toBe(log);
-  },
-);
+  expect(runScript(drawn.text)).toEqual({
+    status: 0,
+    stdout: "config: resolved\n",
+    stderr: "",
+    output: NUMBER_KEYS.map((key) => `${key}=${values[key]}\n`).join(""),
+    summary: [
+      "### CI_CONFIG, resolved",
+      "",
+      "| key | value | from |",
+      "| --- | --- | --- |",
+      ...NUMBER_KEYS.map((key) => row(key, values[key])),
+      ...STRING_KEYS.map((key) => row(key, strings[key] ?? "unset")),
+      "",
+    ].join("\n"),
+  });
+});
 
-it("C7 scenario: run on a laptop with CI_CONFIG {} and no GitHub files set, it prints the lines to stdout, exits 0, and writes no file", () => {
+it.each([
+  ...fc.sample(fc.integer({ min: -4, max: 0 }), CLI_SAMPLE).map((count) => ({
+    name: "a bad count",
+    text: JSON.stringify({ turbo_test_concurrency: count }),
+    error:
+      'CI_CONFIG repository variable holds "turbo_test_concurrency" that is no whole number from 1; leave it out for its default',
+  })),
+  ...fc.sample(fixtureLabel, CLI_SAMPLE).map((part) => ({
+    name: "a wrong-scheme URL",
+    text: JSON.stringify({ turbo_api: `http://fixture.example/${part}` }),
+    error:
+      'CI_CONFIG repository variable holds "turbo_api" that is not an https URL of a lowercase host and a plain path alone',
+  })),
+  ...fc.sample(fc.integer({ min: 1, max: 4 }), CLI_SAMPLE).map((value) => ({
+    name: "an unknown key",
+    text: JSON.stringify({ fixture_extra: value }),
+    error:
+      'CI_CONFIG repository variable holds 1 key config.mjs does not know ("fixture_extra"); remove it, or add each to defaults or optional in .github/ci/config.mjs',
+  })),
+])("2816 C7 format: CLI refusal of $name writes each channel exactly", ({ text, error }) => {
+  expect(runScript(text)).toEqual({
+    status: 1,
+    stdout: "",
+    stderr: `::error title=CI_CONFIG::${error}\n`,
+    output: "",
+    summary: `### CI_CONFIG, refused\n\n${error}\n`,
+  });
+});
+
+it("2816 C7 scenario: CLI success without command files exits 0 and writes only the fixed line", () => {
   const dir = freshDir();
-  const want = report(resolve("{}"));
   const done = spawnSync(process.execPath, [SCRIPT], {
     cwd: dir,
-    env: { PATH: process.env["PATH"] ?? "", CI_CONFIG: "{}" },
+    env: { CI_CONFIG: "{}" },
     encoding: "utf8",
   });
 
-  expect(want.code).toBe(0);
   expect(done.status).toBe(0);
-  expect(done.stdout).toBe(`${want.lines.join("\n")}\n`);
+  expect(done.stdout).toBe("config: resolved\n");
   expect(done.stderr).toBe("");
   expect(readdirSync(dir)).toEqual([]);
 });
