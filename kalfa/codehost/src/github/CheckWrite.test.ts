@@ -5,7 +5,7 @@ import * as GitHubTest from "@kalfa/github/test";
 import { Deferred, Effect, Fiber, Layer, Result, Schema } from "effect";
 import { failureWord, SEED, type World } from "../CodeHost.test-support.ts";
 import * as CheckWrite from "./CheckWrite.ts";
-import { NEVER_WAIT, raw, recorded, sent, worlds } from "./CodeHostGitHub.test-support.ts";
+import { failingAt, NEVER_WAIT, raw, recorded, sent, worlds } from "./CodeHostGitHub.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -165,6 +165,35 @@ it.effect.prop(
           expect(word(result), expected).toBe(expected);
           expect((yield* sent).map(({ route }) => route)).toEqual([List.route, ...after]);
         }).pipe(Effect.provide(over(...replies, posted(changed))));
+      }
+
+      for (const route of [List.route, Post.route, Patch.route] as const) {
+        const replies = [listed(route === Patch.route ? [existing] : []), posted(changed), patched(changed)];
+        const expectedRoutes = route === List.route ? [route] : [List.route, route];
+        const wireFailures = [
+          {
+            label: "rate limited",
+            layer: GitHubTest.layer([raw(route, 403, "{}", { "retry-after": "100" }), ...replies], NEVER_WAIT),
+            expected: "HostUnavailable",
+          },
+          ...[false, true].map((mayHaveApplied) => ({
+            label: mayHaveApplied ? "request sent without an answer" : "request failed before send",
+            layer: failingAt(
+              route,
+              new GitHub.Unavailable({ cause: new Error(world.marker), mayHaveApplied }),
+              replies,
+            ),
+            expected: mayHaveApplied && route !== List.route ? "WriteMayHaveApplied" : "HostUnavailable",
+          })),
+        ];
+
+        for (const { label, layer, expected } of wireFailures) {
+          yield* Effect.gen(function* () {
+            const result = yield* tryPost(scene, next);
+            expect(word(result), `${route}: ${label}`).toBe(expected);
+            expect((yield* sent).map((request) => request.route)).toEqual(expectedRoutes);
+          }).pipe(Effect.provide(recorded(layer)));
+        }
       }
 
       for (const [field, wrongRun] of [

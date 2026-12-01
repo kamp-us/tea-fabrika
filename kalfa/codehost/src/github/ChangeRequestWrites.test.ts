@@ -1,15 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, type Layer, Option, Result, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, SEED, type World } from "../CodeHost.test-support.ts";
 import * as Writes from "./ChangeRequestWrites.ts";
 import {
+  failingAt,
   NEVER_WAIT,
   OnePull,
   onePull,
-  POLL,
   PostAComment,
   type PullJson,
   raw,
@@ -222,25 +222,6 @@ it.effect.prop(
     }),
   RUNS,
 );
-
-const failingAt = (
-  route: GitHub.RouteName,
-  reason: GitHub.GitHubError["reason"],
-  replies: ReadonlyArray<GitHubTest.Answer>,
-) =>
-  Layer.effect(
-    GitHub.GitHub,
-    Effect.gen(function* () {
-      const fallback = yield* GitHub.GitHub;
-      return GitHub.GitHub.of({
-        poll: POLL,
-        send: (request) =>
-          request.route === route
-            ? Effect.fail(new GitHub.GitHubError({ operation: route, reason }))
-            : fallback.send(request),
-      });
-    }),
-  ).pipe(Layer.provide(GitHubTest.layer(replies, NEVER_WAIT)));
 
 it.effect.prop(
   "G4 Error tag reflects every visible write so far",
