@@ -15,7 +15,8 @@ const refusedWorkflows = (file: string) => [
   "a.YAML",
   ".yml",
   "",
-  ...[".json", ".YAML", ""].map((suffix) => `${file}${suffix}`),
+  // A drawn stem can already end in .yml or .yaml, so end the extensionless case with X.
+  ...["foo.yml", file].flatMap((stem) => [".json", ".YAML", "X"].map((suffix) => `${stem}${suffix}`)),
   // (w3) Bad stem or path, with the right suffix.
   ...["/check", " a", "é"].map((end) => `${file}${end}.yml`),
   "dir/check.yaml",
