@@ -1,7 +1,7 @@
-// Today's CI, serving both versions. The one home of check.yaml's tunables: each key of the CI_CONFIG repository
-// variable with its default beside it, the formats of the optional keys, and the relations the values keep. check.yaml's
+// Today's CI, serving both versions. Each key of check.yaml's CI_CONFIG repository
+// variable is declared in config-value.mjs, with its defaults, formats and relations. check.yaml's
 // `config` job runs this file on the runner's own Node (no install, no type stripping, like required.mjs): it reads
-// CI_CONFIG, resolves every key against its default, fails naming the key or the relation when a value is wrong, and
+// CI_CONFIG, refuses unknown keys or wrong values, resolves every known key against its default, and
 // writes each resolved number as a step output, which the job hands on as its outputs. The turbo job reads those
 // outputs for its timeouts and counts, so check.yaml holds no number of its own. It also writes every key, optional ones
 // included, with where its value came from: as a table to the step summary for a person on the run page, and as one
@@ -9,16 +9,13 @@
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { optional, resolve as resolveValue } from "./config-value.mjs";
+import { optional, resolve } from "./config-value.mjs";
 
-export { defaults, optional, relations } from "./config-value.mjs";
+export { defaults, optional, relations, resolve } from "./config-value.mjs";
 
 /** @typedef {import("./config-value.mjs").Resolved} Resolved */
 /** @typedef {keyof typeof import("./config-value.mjs").defaults} NumberKey */
 /** @typedef {keyof typeof optional} StringKey */
-
-/** @param {string | undefined} text */
-export const resolve = (text) => resolveValue(text, { allowUnknownKeys: true });
 
 /**
  * The three texts the job writes for a resolved or refused config: `output`, the numbers alone as `key=value` lines for

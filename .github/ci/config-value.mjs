@@ -75,10 +75,9 @@ export const relations = [
  * 1 (or an optional key in its format), with each missing key at its default, holding every relation. A refusal names
  * the key or the relation, and never prints a value: a URL can carry a user and a password, and the run log is public.
  * @param {string | undefined} text
- * @param {{ allowUnknownKeys?: boolean }} [options]
  * @returns {Resolved}
  */
-export const resolve = (text, { allowUnknownKeys = false } = {}) => {
+export const resolve = (text) => {
   /** @type {unknown} */
   let config;
 
@@ -100,11 +99,19 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
 
   const unknown = Object.keys(given).filter((key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key));
 
-  if (!allowUnknownKeys && unknown.length > 0) {
+  if (unknown.length > 0) {
     const safe = unknown.filter((key) => /^[a-z][a-z0-9_]{0,63}$/u.test(key)).sort();
     const hidden = unknown.length - safe.length;
-    const names = [...safe.map((key) => `"${key}"`), ...(hidden === 0 ? [] : ["<unprintable key>"])];
-    return { _tag: "refused", error: `CI_CONFIG repository variable holds unknown keys: ${names.join(", ")}` };
+    const names = safe.map((key) => `"${key}"`).join(", ");
+    const count = `${unknown.length} unknown key${unknown.length === 1 ? "" : "s"}`;
+    const hiddenCount = hidden === 0 ? "" : `; ${hidden} name${hidden === 1 ? "" : "s"} not shown`;
+    const fix =
+      "Remove unknown keys, or declare a supported key in defaults or optional in .github/ci/config-value.mjs.";
+
+    return {
+      _tag: "refused",
+      error: `CI_CONFIG repository variable holds ${count}${names === "" ? "" : `: ${names}`}${hiddenCount}. ${fix}`,
+    };
   }
 
   const wrong = Object.keys(defaults).find(
