@@ -12,7 +12,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse, HttpServerRequest, H
 import { type Seen, seenBy } from "./github-answers.test-support.ts";
 import * as Grant from "./Grant.ts";
 import { Commit } from "./Health.ts";
-import { type Action, type Asker, settingsLayer } from "./laws.test-support.ts";
+import { type Action, type Asker, settingsLayer, windows } from "./laws.test-support.ts";
 import { GrantRecord, type GrantRecord as Kept, STREAM } from "./Record.ts";
 import * as Relationships from "./Relationships.ts";
 import * as Routes from "./Routes.ts";
@@ -252,7 +252,11 @@ export const spanText = (span: Tracer.Span): string =>
   ].join("\n");
 
 /** Secret marks found in what the Worker exposed, excluding the stand-in's private wire log. */
-export const leaks = (run: Run, marks: ReadonlyArray<string>): ReadonlyArray<string> => {
+export const leaks = (
+  run: Run,
+  marks: ReadonlyArray<string>,
+  keyWindows?: ReadonlySet<string>,
+): ReadonlyArray<string> => {
   const shown = [
     ...run.spans.map(spanText),
     ...run.logs,
@@ -261,7 +265,10 @@ export const leaks = (run: Run, marks: ReadonlyArray<string>): ReadonlyArray<str
     JSON.stringify(run.headers),
     ...run.failures,
   ];
-  return marks.filter((mark) => shown.some((text) => text.includes(mark)));
+  const matched = marks.filter((mark) => shown.some((text) => text.includes(mark)));
+  return keyWindows !== undefined && shown.some((text) => windows(text).some((window) => keyWindows.has(window)))
+    ? [...matched, "App key fragment"]
+    : matched;
 };
 
 /** Asks for a grant through the route as `asker`, with a JSON body of `wanted`. */

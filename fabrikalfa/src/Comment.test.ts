@@ -51,12 +51,14 @@ const example = ({
   const repository = `kamp-us/${place}`;
   const text = ` \t **${word}** 漢字\n `;
   const asker = { name, binding: Law.bindingOf(name), token: bearer };
+  const pair = Law.keyAt(key);
   return {
     repository,
     number,
     text,
     asker,
-    pair: Law.keyAt(key),
+    pair,
+    keyWindows: keyWindowsOf(pair.pkcs8),
     token: `ghs_law_${token}`,
     link: `https://github.com/${repository}/issues/${number}#issuecomment-${number + 1}`,
     input: { _tag: "CommentOnIssue", on: { repository, number }, text },
@@ -163,26 +165,29 @@ const tags = (run: World.Run) => records(run).map((entry) => entry.type);
 const routes = (run: World.Run) => run.seen.map((entry) => entry.route);
 const kept = ["Decided", "Decided", "Granted", "CommentWritten"];
 const foot = (run: World.Run) => records(run).at(-1)?.body;
-const encodings = (mark: string) => [
-  mark,
-  JSON.stringify(mark).slice(1, -1),
-  encodeURIComponent(mark),
-  Buffer.from(mark).toString("base64"),
-  Buffer.from(mark).toString("base64url"),
-  Buffer.from(mark).toString("hex"),
-];
+const encodings = (mark: string) => {
+  const bytes = Buffer.from(mark);
+  return [
+    mark,
+    JSON.stringify(mark).slice(1, -1),
+    encodeURIComponent(mark),
+    bytes.toString("base64"),
+    bytes.toString("base64url"),
+    bytes.toString("hex"),
+  ];
+};
+
+const keyWindowsOf = (pem: string) =>
+  new Set([...encodings(Law.pemBody(pem)).flatMap(Law.windows), ...encodings(pem).slice(1).flatMap(Law.windows)]);
 
 const noMarks = (run: World.Run, draw: Example) => {
   const jwt = run.seen.flatMap(({ route, token }) =>
     APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
   );
-  const pem = draw.pair.pkcs8;
-  const keyMarks = [
-    ...encodings(Law.pemBody(pem)).flatMap(Law.windows),
-    ...encodings(pem).slice(1).flatMap(Law.windows),
-  ];
-  const marks = [...keyMarks, ...[draw.text, draw.token, draw.asker.token, privateMessage, ...jwt].flatMap(encodings)];
-  expect(World.leaks(run, marks).length, "comment text, credentials or host diagnostics escaped").toBe(0);
+  const marks = [draw.text, draw.token, draw.asker.token, privateMessage, ...jwt].flatMap(encodings);
+  expect(World.leaks(run, marks, draw.keyWindows).length, "comment text, credentials or host diagnostics escaped").toBe(
+    0,
+  );
 };
 
 it.effect.prop(
