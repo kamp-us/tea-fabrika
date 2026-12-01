@@ -26,7 +26,7 @@ import {
 import { answered, hold, startupScene, storageFailure, STUCK, stuckRun } from "./CI.startup.test-support.ts";
 import { entriesIn, foldEntries, recording, Watched } from "./CI.test-support.ts";
 import { ask, get, request, RUNS, STREAM } from "./CI.world.test-support.ts";
-import { Seated, toEntry } from "./Fact.ts";
+import { Ended, Seated, toEntry } from "./Fact.ts";
 import { MemoryBuildHost } from "./MemoryBuildHost.ts";
 import { startedValues, type RawSettings } from "./Settings.test-support.ts";
 import { requestFact } from "./Slots.test-support.ts";
@@ -313,6 +313,8 @@ it.effect("C16 scenario: a kept startup seat opens reads, but requests wait for 
       const appendHold = yield* hold;
       const startFirst = yield* hold;
       const startSecond = yield* hold;
+      const idleRead = yield* hold;
+      const readsWhileHeld = yield* Ref.make<number | undefined>(undefined);
       const starts = yield* Ref.make<ReadonlyArray<Parameters<BuildHost["Service"]["start"]>>>([]);
       const facts = entriesIn(watched.inner, STREAM).pipe(Effect.map((rows) => factsIn(rows).map(({ fact }) => fact)));
       const withoutReader = Effect.map(controls.calls, (calls) => calls.filter((each) => each.call !== "changes"));
@@ -328,6 +330,19 @@ it.effect("C16 scenario: a kept startup seat opens reads, but requests wait for 
             append: (...args) =>
               (args[1] === toEntry(firstSeat).id ? appendHold.wait : Effect.void).pipe(
                 Effect.andThen(ledger.append(...args)),
+              ),
+            read: (...args) =>
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  const count = yield* Ref.getAndUpdate(readsWhileHeld, (count) =>
+                    count === undefined ? undefined : count + 1,
+                  );
+                  if (count !== undefined) {
+                    yield* idleRead.wait;
+                  }
+
+                  return ledger.read(...args);
+                }),
               ),
           }),
         ),
@@ -385,7 +400,19 @@ it.effect("C16 scenario: a kept startup seat opens reads, but requests wait for 
       ]);
       expect((yield* withoutReader).map((each) => each.call)).toEqual(["start"]);
 
+      const beforeIdleRound = yield* watched.log;
+      yield* Ref.set(readsWhileHeld, 0);
       yield* startSecond.release;
+      yield* drain;
+      expect(yield* idleRead.entered).toBe(true);
+      expect(asking.pollUnsafe(), "request while the trailing startup fold is held").toBeUndefined();
+      expect(yield* Ref.get(readsWhileHeld), "only the trailing startup fold entered the Ledger").toBe(1);
+      expect(yield* watched.log).toEqual(beforeIdleRound);
+      expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
+      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start"]);
+
+      yield* Ref.set(readsWhileHeld, undefined);
+      yield* idleRead.release;
       yield* drain;
       expect(yield* answered(asking, "request after the startup rounds")).toBe(late);
       const readingLate = yield* Effect.forkScoped(get(late).pipe(Effect.provide(ci)));
@@ -441,7 +468,17 @@ it.effect("C16 scenario: typed seating failure opens both gates without a pass r
         request(ask(startupCommit, "ordinary"), "fresh").pipe(Effect.provide(ci)),
       );
       yield* drain;
-      expect(yield* answered(asking, "request after clearing seating failure")).toBe(buildText("fresh"));
+      const fresh = yield* answered(asking, "request after clearing seating failure");
+      expect(fresh).toBe(buildText("fresh"));
+      expect((yield* controls.calls).filter((each) => each.call === "changes")).toHaveLength(1);
+
+      const jobs = reportOf(startupSettings, fresh);
+      yield* controls.end(fresh, jobs);
+      yield* drain;
+      const kept = factsIn(yield* entriesIn(watched.inner, STREAM)).map(({ fact }) => fact);
+      expect(kept, "the original changes reader keeps an ending without a retry").toContainEqual(
+        Ended.make({ build: fresh, jobs }),
+      );
       expect((yield* controls.calls).filter((each) => each.call === "changes")).toHaveLength(1);
     }),
   ),
