@@ -16,6 +16,7 @@ import {
   Path,
   Result,
   Schema,
+  SchemaIssue,
 } from "effect";
 import * as EffectJsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
@@ -426,6 +427,20 @@ it.effect(
 // ---- A1 to A4 and S4 (ticket 2770): api-url is one pattern, so its rule has an exact JSON Schema form
 
 const holdsAddress = Schema.is(GitHubSettings.apiUrl.schema);
+
+it("GAM1 format: GitHub's API address check says the complete rule", () => {
+  const result = Schema.decodeUnknownResult(GitHubSettings.apiUrl.schema)("http://example.test");
+
+  expect(Result.isFailure(result)).toBe(true);
+
+  if (Result.isFailure(result)) {
+    const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(result.failure.issue);
+
+    expect(issues.map((issue) => issue.message)).toEqual([
+      "Expected an https address with no user, password, query or fragment, as https://api.github.com.",
+    ]);
+  }
+});
 
 const drawnAddress = Arbitrary.all({ address: addresses, marker: word, ip: octets });
 
