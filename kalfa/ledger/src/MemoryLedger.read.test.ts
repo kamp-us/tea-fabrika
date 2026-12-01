@@ -1,5 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Option, Result } from "effect";
+import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import { EmptyTypes } from "./Errors.ts";
 import { takeRaw } from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
@@ -44,7 +44,7 @@ it.effect("A4 companion scenario: after wins and empty types still fails as Empt
     assert(Exit.isFailure(empty), "(e): empty types does not succeed");
     expect(Cause.hasDies(empty.cause), "(e): empty types is not a defect").toBe(false);
     const error = Cause.findErrorOption(empty.cause);
-    assert(Option.isSome(error) && error.value instanceof EmptyTypes, "(e): empty types fails as EmptyTypes");
+    assert(Option.isSome(error) && Schema.is(EmptyTypes)(error.value), "(e): empty types fails as EmptyTypes");
     expect(error.value.message).toBe(new EmptyTypes({}).message);
   }).pipe(Effect.provide(MemoryLedger.layer())),
 );
