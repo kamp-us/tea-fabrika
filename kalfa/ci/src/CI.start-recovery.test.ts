@@ -1,6 +1,6 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { StorageFailed } from "@kalfa/ledger";
-import { Arbitrary, Context, DateTime, Effect, Exit, Option, Redacted, Ref, Array as Arr } from "effect";
+import { Arbitrary, Context, DateTime, Effect, Exit, Option, Redacted, Ref, Schema, Array as Arr } from "effect";
 import { TestClock } from "effect/testing";
 import {
   HEX,
@@ -37,6 +37,7 @@ const recoveryTexture = Arbitrary.all({
 
 type RecoveryTexture = typeof recoveryTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
+const isCiUnavailable = Schema.is(CiUnavailable);
 const loss = new HostError({});
 const disk = new StorageFailed({ cause: Redacted.make(new Error("ledger offline")) });
 
@@ -124,10 +125,8 @@ it.effect.prop(
             yield* test.failStart;
             const answer = yield* Effect.exit(Effect.provide(older ? test.askNewer : test.ask, ci));
             const error = failure(answer);
-            expect(error).toBeInstanceOf(CiUnavailable);
-            if (error instanceof CiUnavailable) {
-              expect(error.reason).toBe(loss);
-            }
+            assert(isCiUnavailable(error), "expected CI to be unavailable");
+            expect(error.reason).toBe(loss);
             if (caseName === "equal repeat") {
               expect(yield* Effect.provide(test.ask, ci)).toBe(test.build);
             }
