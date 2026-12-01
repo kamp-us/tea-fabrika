@@ -115,7 +115,7 @@ export const refRuleSuite = <R>(
         return withHost(
           settings,
           Effect.gen(function* () {
-            const raw = rawPair(word, count, opaque);
+            const raw = rawPair(word, count, opaque).toReversed();
             const replacement = [rawRule(`${word}-replacement`, count, opaque)];
             const twinRows = [rawRule(`${word}-twin`, count, opaque)];
             const otherRows = [rawRule(`${word}-other`, count, opaque)];
@@ -127,7 +127,7 @@ export const refRuleSuite = <R>(
             yield* subject.set(twin, decodeList(twinRows));
             yield* subject.set(beside, decodeList(otherRows));
             const first = yield* read(here);
-            expect(first.rules.map((rule) => rule.readOnly)).toEqual([false, true]);
+            expect(first.rules.map((rule) => rule.readOnly)).toEqual([true, false]);
             expect(encode(first)).toEqual({ rules: raw });
             yield* subject.set(here, decodeList(replacement));
             expect(encode(yield* read(here))).toEqual({ rules: replacement });

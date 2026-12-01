@@ -14,9 +14,16 @@ it.effect.prop(
   ({ word, count, opaque }) =>
     Effect.sync(() => {
       const [current, older] = rawPair(word, count, opaque);
-      const empty = { ...current, matches: { include: [], exclude: [] }, mayPush: [], requiredChecks: [] };
-      const raw = [current, older, empty];
-      const readOnly = [false, true, false];
+      const empty = { matches: { include: [], exclude: [] }, mayPush: [], requiredChecks: [] };
+      const raw = [
+        current,
+        older,
+        { ...older, _tag: "Current" },
+        { ...current, _tag: "Older" },
+        { ...current, ...empty },
+        { ...older, ...empty },
+      ] as const;
+      const readOnly = raw.map((row) => row._tag === "Older");
       const decoded = Schema.decodeUnknownSync(RefRule.RefRuleList)({
         rules: raw.map((row, i) => ({ ...row, readOnly: !readOnly[i] })),
       });

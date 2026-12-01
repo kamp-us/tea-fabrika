@@ -70,6 +70,10 @@ it.effect.prop(
       expect((yield* read(withCommit)).rules).toEqual([]);
       yield* subject.set(here, after);
       expect(encode(yield* read(here))).toEqual({ rules: raw });
+      yield* MemoryHost.update((host) =>
+        MemoryHost.hold(host, here, commit, { files: new Map(), message: word, parents: [] }),
+      );
+      expect(encode(yield* read(here))).toEqual({ rules: raw });
       for (const error of readFailures(`«cause-${word}»`)) {
         yield* subject.fail(Option.some(error));
         expect(yield* Effect.flip(read(here))).toBe(error);
