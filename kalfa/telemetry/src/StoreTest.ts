@@ -15,6 +15,7 @@ import {
 import type { Scope } from "effect";
 import type { FinishedSpan, Store } from "./index.ts";
 import { tracer } from "./index.ts";
+import { ingestLaws } from "./IngestLaws.test-support.ts";
 import { nestedSpans } from "./Spans.test-support.ts";
 
 export interface Subject {
@@ -67,6 +68,7 @@ class Declared extends Schema.TaggedError<Declared, { readonly brand: unique sym
 
 export const suite = (nameOfStore: string, subject: Subject): void => {
   describe(nameOfStore, () => {
+    ingestLaws(subject);
     it.effect.prop(
       "S1: plain Effect keeps only finished spans, once, even with repeated names or no sampling",
       { name, copies: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 })) },
