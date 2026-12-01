@@ -35,6 +35,11 @@ const between = (minimum: bigint, maximum: bigint) =>
   Arbitrary.schema(Schema.BigInt.check(Schema.isBetweenBigInt({ minimum, maximum })));
 const spanId = between(1n, 2n ** 64n - 1n).pipe(Arbitrary.map((id) => id.toString(16).padStart(16, "0")));
 const traceId = between(1n, 2n ** 127n - 1n).pipe(Arbitrary.map((id) => id.toString(16).padStart(32, "0")));
+const revokedProxy = <A extends object>(target: A): A => {
+  const { proxy, revoke } = Proxy.revocable(target, {});
+  revoke();
+  return proxy;
+};
 const byId = (spans: ReadonlyArray<FinishedSpan>) => spans.map((span) => span.spanId).toSorted();
 const only = (spans: ReadonlyArray<FinishedSpan>) => {
   expect(spans).toHaveLength(1);
@@ -212,6 +217,12 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           const marker = `synthetic-error-${mark}`;
           const declared = Declared.make({ marker });
           const defect = new RangeError(marker);
+          const revoked = revokedProxy({ marker });
+          const throwingName = new Proxy(defect, {
+            getOwnPropertyDescriptor: () => {
+              throw new Error(marker);
+            },
+          });
           const compound = Cause.fromReasons([Cause.makeDieReason(defect), Cause.makeFailReason(declared)]);
           const cases = [
             { label: "success", exit: Exit.succeed(marker), outcome: "success", errorType: undefined },
@@ -219,11 +230,14 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
             { label: "defect", exit: Exit.die(defect), outcome: "failure", errorType: "RangeError" },
             { label: "string-failure", exit: Exit.fail(marker), outcome: "failure", errorType: "string" },
             { label: "number-defect", exit: Exit.die(mark.length), outcome: "failure", errorType: "number" },
+            { label: "revoked-failure", exit: Exit.fail(revoked), outcome: "failure", errorType: "object" },
+            { label: "revoked-defect", exit: Exit.die(revoked), outcome: "failure", errorType: "object" },
+            { label: "throwing-error-name", exit: Exit.fail(throwingName), outcome: "failure", errorType: "object" },
             { label: "compound", exit: Exit.failCause(compound), outcome: "failure", errorType: "Declared" },
             { label: "interruption", exit: Exit.interrupt(21), outcome: "interruption", errorType: undefined },
           ] as const;
           for (const { label, exit, errorType } of cases) {
-            const input: Exit.Exit<string, string | Declared> = exit;
+            const input: Exit.Exit<string, string | Declared | { marker: string } | RangeError> = exit;
             const actual = yield* input.pipe(
               Effect.withSpan(`${name}.${label}`, { attributes: errorType ? { "error.type": "stale" } : {} }),
               Effect.exit,
@@ -232,13 +246,13 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
             expect(actual._tag, label).toBe(input._tag);
             if (Exit.isSuccess(actual) && Exit.isSuccess(input)) expect(actual.value).toBe(input.value);
             if (Exit.isFailure(actual) && Exit.isFailure(input)) {
-              const payload = (reason: Cause.Reason<string | Declared>) =>
+              const payload = (reason: Cause.Reason<unknown>) =>
                 Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : reason.fiberId;
               expect(actual.cause.reasons.map((reason) => reason._tag)).toEqual(
                 input.cause.reasons.map((reason) => reason._tag),
               );
               for (const [index, reason] of input.cause.reasons.entries()) {
-                expect(payload(actual.cause.reasons[index]!)).toBe(payload(reason));
+                expect(Object.is(payload(actual.cause.reasons[index]!), payload(reason)), label).toBe(true);
               }
             }
           }
@@ -254,7 +268,11 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
               contains(
                 span,
                 (value) =>
-                  value === declared || value === defect || (typeof value === "string" && value.includes(marker)),
+                  value === declared ||
+                  value === defect ||
+                  value === revoked ||
+                  value === throwingName ||
+                  (typeof value === "string" && value.includes(marker)),
               ),
             ).toBe(false);
           }
@@ -292,6 +310,113 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
               (value) => Redacted.isRedacted(value) || (typeof value === "string" && value.includes(marker)),
             ),
           ).toBe(false);
+        }),
+      depth,
+    );
+
+    it.effect.prop(
+      "S5a: a value that fails inspection leaves the program exit and supported siblings intact",
+      { name, mark: word, safe: Schema.Boolean },
+      ({ name, mark, safe }) =>
+        Effect.gen(function* () {
+          const { store, read } = yield* subject.make;
+          const throwingTrap = () => {
+            throw new Error(mark);
+          };
+          let getterReads = 0;
+          const forbiddenRead = () => {
+            getterReads++;
+            return throwingTrap();
+          };
+          const values = [
+            revokedProxy({ mark }),
+            new Proxy({ mark }, { has: throwingTrap }),
+            new Proxy([mark], {
+              getOwnPropertyDescriptor: (target, key) =>
+                key === "0" ? throwingTrap() : Object.getOwnPropertyDescriptor(target, key),
+            }),
+            new Proxy([mark], { get: forbiddenRead }),
+            Object.defineProperty([mark], "0", { get: forbiddenRead }),
+          ];
+          const active = tracer(store);
+          for (const [index, bad] of values.entries()) {
+            const attributes = { safe, bad, good: [mark] };
+            const exit = yield* Effect.gen(function* () {
+              const span = yield* Effect.currentSpan;
+              span.event(`${name}.event`, 12n, attributes);
+              span.addLinks([{ span, attributes }]);
+              return mark;
+            }).pipe(Effect.withSpan(`${name}.${index}`, { attributes }), Effect.exit, Effect.withTracer(active));
+            expect(Exit.isSuccess(exit) && exit.value).toBe(mark);
+          }
+          expect(getterReads).toBe(0);
+          const spans = yield* read;
+          expect(spans).toHaveLength(values.length);
+          for (const span of spans) {
+            expect(span.events).toHaveLength(1);
+            expect(span.links).toHaveLength(1);
+            for (const attributes of [span.attributes, span.events[0]!.attributes, span.links[0]!.attributes]) {
+              expect(attributes.safe).toBe(safe);
+              expect(attributes.good).toEqual([mark]);
+            }
+          }
+        }),
+      depth,
+    );
+
+    it.effect.prop(
+      "S5b: an unreadable event or link attribute record leaves identity and readable data intact",
+      { name, mark: word, time: between(1n, 10n ** 16n) },
+      ({ name, mark, time }) =>
+        Effect.gen(function* () {
+          const { store, read } = yield* subject.make;
+          const throwingTrap = () => {
+            throw new Error(mark);
+          };
+          let getterReads = 0;
+          const partial = new Proxy(
+            {
+              bad: mark,
+              safe: mark,
+              get accessor() {
+                getterReads++;
+                return throwingTrap();
+              },
+            },
+            {
+              getOwnPropertyDescriptor: (target, key) =>
+                key === "bad" ? throwingTrap() : Object.getOwnPropertyDescriptor(target, key),
+            },
+          );
+          const records = [revokedProxy({}), new Proxy({}, { ownKeys: throwingTrap }), partial, { safe: mark }];
+          const exit = yield* Effect.gen(function* () {
+            const span = yield* Effect.currentSpan;
+            for (const [index, attributes] of records.entries()) {
+              span.event(`${name}.${index}`, time + BigInt(index), attributes);
+              span.addLinks([
+                {
+                  span: Tracer.externalSpan({ traceId: span.traceId, spanId: `link-${index}`, sampled: true }),
+                  attributes,
+                },
+              ]);
+            }
+            return ref(span);
+          }).pipe(Effect.withSpan(name, { attributes: { kept: mark } }), Effect.exit, Effect.withTracer(tracer(store)));
+          expect(Exit.isSuccess(exit)).toBe(true);
+          expect(getterReads).toBe(0);
+          const span = only(yield* read);
+          expect(Exit.isSuccess(exit) ? exit.value : undefined).toEqual(ref(span));
+          expect(span.attributes.kept).toBe(mark);
+          expect(span.events.map((event) => [event.name, event.timeUnixNano])).toEqual(
+            records.map((_, index) => [`${name}.${index}`, time + BigInt(index)]),
+          );
+          expect(span.links.map(({ traceId, spanId, sampled }) => ({ traceId, spanId, sampled }))).toEqual(
+            records.map((_, index) => ({ traceId: span.traceId, spanId: `link-${index}`, sampled: true })),
+          );
+          for (const index of [2, 3]) {
+            expect(span.events[index]?.attributes.safe).toBe(mark);
+            expect(span.links[index]?.attributes.safe).toBe(mark);
+          }
         }),
       depth,
     );
@@ -337,6 +462,49 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
         expect(allocations).toEqual(["probe.first", "probe.last"]);
         expect((yield* read).map((span) => span.name).toSorted()).toEqual(["probe.first", "probe.last"]);
       }),
+    );
+
+    it.effect.prop(
+      "S6a: a synchronous store fault does not replace the program result or cause",
+      { name, mark: word },
+      ({ name, mark }) =>
+        Effect.gen(function* () {
+          const { store, read } = yield* subject.make;
+          const fault = new Error(mark);
+          const construction = `${name}.construction`;
+          const execution = `${name}.execution`;
+          const recovery = `${name}.recovery`;
+          const attempted: Array<string> = [];
+          const active = tracer({
+            write: (span) => {
+              attempted.push(span.name);
+              if (span.name === construction) throw fault;
+              if (span.name === execution) return Effect.die(fault);
+              return store.write(span);
+            },
+          });
+          for (const failedWrite of [construction, execution]) {
+            const succeeded = yield* Effect.succeed(mark).pipe(
+              Effect.withSpan(failedWrite),
+              Effect.exit,
+              Effect.withTracer(active),
+            );
+            expect(Exit.isSuccess(succeeded) && succeeded.value, succeeded._tag).toBe(mark);
+            const failed = yield* Effect.fail(mark).pipe(
+              Effect.withSpan(failedWrite),
+              Effect.exit,
+              Effect.withTracer(active),
+            );
+            const reasons = Exit.isFailure(failed) ? failed.cause.reasons : [];
+            expect(reasons).toHaveLength(1);
+            const reason = reasons[0]!;
+            expect(Cause.isFailReason(reason) && reason.error, reason._tag).toBe(mark);
+          }
+          yield* Effect.void.pipe(Effect.withSpan(recovery), Effect.withTracer(active));
+          expect(attempted).toEqual([construction, construction, execution, execution, recovery]);
+          expect(only(yield* read).name).toBe(recovery);
+        }),
+      depth,
     );
 
     it.effect.prop(
