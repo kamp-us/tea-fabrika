@@ -65,20 +65,17 @@ const signIn = Effect.fnUntraced(function* (shown: string) {
 const variableAnswer = (reply: RepositoryVariable.Response) =>
   HttpServerResponse.jsonUnsafe("ask" in reply ? encodeBlocked(reply) : encodeAnswer(reply), { status: reply.code });
 
+const grantAnswer = (code: number, records: ReadonlyArray<Record>) =>
+  HttpServerResponse.jsonUnsafe(encodeAnswer({ records }), { status: code });
+
 /** The answer of an outcome: its status, and its records as JSON. */
-const answer = (outcome: Grant.Outcome) => {
-  if (outcome._tag === "Variable") {
-    return variableAnswer(outcome.reply);
-  }
-  return HttpServerResponse.jsonUnsafe(encodeAnswer(outcome), {
-    status: Grant.Outcome.$match(outcome, {
-      Granted: () => 200,
-      Refused: () => 403,
-      Failed: ({ why }) => (why.reason === "key_missing" ? 503 : 502),
-      Variable: ({ reply }) => reply.code,
-    }),
+const answer = (outcome: Grant.Outcome) =>
+  Grant.Outcome.$match(outcome, {
+    Granted: ({ records }) => grantAnswer(200, records),
+    Refused: ({ records }) => grantAnswer(403, records),
+    Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
+    Variable: ({ reply }) => variableAnswer(reply),
   });
-};
 
 /**
  * The grant route's handler. It answers every request: a stop of the ask is 503.

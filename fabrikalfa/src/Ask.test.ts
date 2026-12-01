@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect } from "effect";
+import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 
 const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
@@ -18,7 +19,7 @@ const draw = Arbitrary.all({
 type Draw = typeof draw extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** A world where every asker holds every action on every repository, the key is there and GitHub grants. */
-const open = (drawn: Draw, env?: Readonly<Record<string, string>>): Law.World => ({
+const open = (drawn: Draw, env?: Readonly<Record<string, string>>): World.World => ({
   file: Law.tomlOf({
     appId: drawn.appId,
     askers: drawn.askers,
@@ -45,7 +46,7 @@ const offByOne = (text: string, at: number): string =>
   `${text.slice(0, at)}${text[at] === "0" ? "1" : "0"}${text.slice(at + 1)}`;
 
 /** What a refused door must hold: the status, and nothing kept, read or sent. */
-const expectNothing = (run: Law.Run, status: number, why: string) => {
+const expectNothing = (run: World.Run, status: number, why: string) => {
   expect(run.status, why).toBe(status);
   expect(run.entries, why).toEqual([]);
   expect(run.reads, why).toBe(0);
@@ -61,7 +62,7 @@ it.effect.prop(
       const asker = Arr.getUnsafe(drawn.askers, 0);
       const body = JSON.stringify(drawn.wanted);
       const post = (authorization: string | undefined) =>
-        Law.send(open(drawn), { method: "POST", body, ...(authorization === undefined ? {} : { authorization }) });
+        World.send(open(drawn), { method: "POST", body, ...(authorization === undefined ? {} : { authorization }) });
 
       // (t) Bearer inputs that reach the compare, and the ones that do not.
       for (const [why, authorization] of [
@@ -90,7 +91,7 @@ it.effect.prop(
         ["first half only", { ...unset, [asker.binding]: `${hash.slice(0, 32)}${offByOne(hash, 40).slice(32)}` }],
       ] as const) {
         expectNothing(
-          yield* Law.send(open(drawn, env), { method: "POST", body, authorization: `Bearer ${asker.token}` }),
+          yield* World.send(open(drawn, env), { method: "POST", body, authorization: `Bearer ${asker.token}` }),
           401,
           `hash ${why}`,
         );
@@ -129,22 +130,22 @@ it.effect.prop(
       const authorization = `Bearer ${Arr.getUnsafe(drawn.askers, 0).token}`;
 
       for (const body of NOT_ASKS) {
-        expectNothing(yield* Law.send(open(drawn), { method: "POST", authorization, body }), 400, body);
+        expectNothing(yield* World.send(open(drawn), { method: "POST", authorization, body }), 400, body);
       }
 
-      const other = yield* Law.send(open(drawn), { method, authorization });
+      const other = yield* World.send(open(drawn), { method, authorization });
 
       expectNothing(other, 405, method);
       expect(new Map(other.headers).get("allow")).toBe("POST");
 
-      const health = yield* Law.send(open(drawn), { method: "GET", path: "/health" });
+      const health = yield* World.send(open(drawn), { method: "GET", path: "/health" });
 
       expect(health.status).toBe(200);
-      expect(JSON.parse(health.body)).toEqual({ status: "up", commit: Law.COMMIT });
+      expect(JSON.parse(health.body)).toEqual({ status: "up", commit: World.COMMIT });
 
       for (const path of ["/grants/", "/grantsx", "/Grants", "/grants/x", "//grants", "/"]) {
         expectNothing(
-          yield* Law.send(open(drawn), { method: "POST", path, authorization, body: JSON.stringify(drawn.wanted) }),
+          yield* World.send(open(drawn), { method: "POST", path, authorization, body: JSON.stringify(drawn.wanted) }),
           404,
           path,
         );

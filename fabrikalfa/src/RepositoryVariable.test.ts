@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
-import { APP_ROUTE, INSTALLATION_ROUTE, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
+import { APP_ROUTE, INSTALLATION_ROUTE, REVOKE_ROUTE, TOKEN_ROUTE, USER_ROUTE } from "./github-answers.test-support.ts";
+import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 
 import {
@@ -96,6 +97,10 @@ it.effect.prop(
   },
   ({ other }) =>
     Effect.gen(function* () {
+      const ownerWrite = yield* post(ask("{}"), world(), `Bearer ${owner.token}`);
+      expect(ownerWrite.status).toBe(403);
+      expect(ownerWrite.seen).toEqual([]);
+
       for (const options of [{ allowed: false }, { fetch: false }]) {
         const run = yield* post(ask("{}"), world(options));
         expect(run.status).toBe(403);
@@ -190,7 +195,7 @@ it.effect.prop(
       expect(run.entries.map(({ type }) => type)).toEqual(
         expect.arrayContaining(["VariableWriteStarted", "VariableWriteFinished"]),
       );
-      const output = JSON.stringify([run.body, run.entries, run.spans.map(Law.spanText), run.logs, run.failures]);
+      const output = JSON.stringify([run.body, run.entries, run.spans.map(World.spanText), run.logs, run.failures]);
       for (const secret of [token, "fast_times_retention_days", "stale", "秘密"]) expect(output).not.toContain(secret);
     }),
   runs,
@@ -246,7 +251,7 @@ it.effect.prop(
       const inputs = [first, second].map((days) => requestOf(JSON.stringify({ fast_times_retention_days: days })));
       const events: Array<string> = [];
       const run = yield* sendTogether(
-        world({ overlap: true, ledgerEvents: events }),
+        world({ overlap: "VariableWriteStarted", ledgerEvents: events }),
         swap ? inputs.toReversed() : inputs,
         true,
       );
@@ -361,7 +366,9 @@ it.effect("V5 scenario: a create reply with an unexpected body is unknown", () =
     expect(run.status).toBe(502);
     expect(routes(run).slice(-3)).toEqual([get, create, REVOKE_ROUTE]);
     expect(run.entries.find(({ type }) => type === "VariableWriteFinished")?.body).toMatchObject({ result: "unknown" });
-    expect(JSON.stringify([run.body, run.entries, run.spans.map(Law.spanText)])).not.toContain("private-create-reply");
+    expect(JSON.stringify([run.body, run.entries, run.spans.map(World.spanText)])).not.toContain(
+      "private-create-reply",
+    );
   }),
 );
 
@@ -382,9 +389,9 @@ it.effect.prop(
       const observed = hasValue ? { _tag: "Present", hash: Law.sha256(replacement) } : { _tag: "Missing" };
       const result = yield* sequence(setup, () =>
         Effect.gen(function* () {
-          const sent = yield* Law.requestIn(request);
-          const blocked = yield* Law.requestIn(request);
-          const { ask: id } = JSON.parse((yield* Law.responseOf(blocked)).body);
+          const sent = yield* World.requestIn(request);
+          const blocked = yield* World.requestIn(request);
+          const { ask: id } = JSON.parse((yield* World.responseOf(blocked)).body);
           const different = (String(id).startsWith("0") ? "1" : "0") + String(id).slice(1);
           const recover = { _tag: "ResolveRepositoryVariable", repository, name, blocked: id, observed };
           const responses = yield* Effect.forEach(
@@ -396,7 +403,7 @@ it.effect.prop(
               signed(recover, owner),
               request,
             ],
-            Law.requestIn,
+            World.requestIn,
           );
           return [sent, blocked, ...responses];
         }),
@@ -428,7 +435,7 @@ it.effect("V8 scenario: interruption revokes before a stalled bot lookup returns
   Effect.gen(function* () {
     const { beforeRelease, result } = yield* interruptBotLookup(world(), requestOf("{}"));
     expect(beforeRelease).toBe(true);
-    expect(routes(result)).toEqual([APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE, REVOKE_ROUTE]);
+    expect(routes(result)).toEqual([APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE, USER_ROUTE, REVOKE_ROUTE]);
     expect(result.seen.at(-1)?.token).toBe(token);
   }),
 );
@@ -451,7 +458,7 @@ it.effect.prop(
           }),
         );
         expect(run.status).toBe(502);
-        const spans = run.spans.map(Law.spanText).join("\n");
+        const spans = run.spans.map(World.spanText).join("\n");
         expect(spans).toContain("kalfa.github.limit=secondary");
         expect(spans).toContain("kalfa.github.until=");
         expect(spans).not.toContain(marker);
@@ -489,6 +496,36 @@ it.effect.prop(
         );
         expect(routes(run).filter((route) => route === REVOKE_ROUTE)).toHaveLength(2);
       }
+    }),
+  runs,
+);
+
+it.effect.prop(
+  "V6: two recoveries at the same revision keep one resolution",
+  {
+    days: Law.pick([21, 45, 90]),
+  },
+  ({ days }) =>
+    Effect.gen(function* () {
+      const replacement = JSON.stringify({ fast_times_retention_days: days });
+      const run = yield* sequence(world({ writeStatus: 202, overlap: "VariableWriteResolved" }), () =>
+        Effect.gen(function* () {
+          yield* World.requestIn(requestOf(replacement));
+          const blocked = yield* World.responseOf(yield* World.requestIn(requestOf(replacement)));
+          const { ask: id } = JSON.parse(blocked.body);
+          const requests = [{ _tag: "Missing" }, { _tag: "Present", hash: Law.sha256(replacement) }].map((observed) =>
+            signed({ _tag: "ResolveRepositoryVariable", repository, name, blocked: id, observed }, owner),
+          );
+          return yield* Effect.forEach(requests, World.requestIn, { concurrency: "unbounded" });
+        }),
+      );
+      expect(
+        JSON.parse(run.body)
+          .map(({ status }: { status: number }) => status)
+          .toSorted(),
+      ).toEqual([200, 409]);
+      expect(run.entries.filter(({ type }) => type === "VariableWriteResolved")).toHaveLength(1);
+      expect(routes(run).filter((route) => route === TOKEN_ROUTE)).toHaveLength(2);
     }),
   runs,
 );

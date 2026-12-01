@@ -1,17 +1,22 @@
 import { type RemoteLedger, TooBig, Unreachable } from "@kalfa/ledger";
 import { Deferred, Effect, Fiber, Option, Redacted } from "effect";
-import { HttpClient, HttpClientError, type HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientError, type HttpClientRequest, type HttpServerResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { TOKEN_ROUTE } from "./github-answers.test-support.ts";
+import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 
-interface Breaks extends Law.Breaks {
+interface Breaks extends World.Breaks {
   readonly afterCommit?: boolean;
   readonly times?: number;
 }
 
 const ledgerFor =
-  (options: { readonly breaks?: Breaks; readonly overlap?: boolean; readonly ledgerEvents?: Array<string> }) =>
+  (options: {
+    readonly breaks?: Breaks;
+    readonly overlap?: "VariableWriteStarted" | "VariableWriteResolved";
+    readonly ledgerEvents?: Array<string>;
+  }) =>
   (inner: RemoteLedger["Service"]) =>
     Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
@@ -37,7 +42,7 @@ const ledgerFor =
                   : new Unreachable({ cause: Redacted.make("synthetic ledger failure") });
               return broken.afterCommit === true ? Effect.andThen(append, Effect.fail(failure)) : Effect.fail(failure);
             }
-            if (options.overlap === true && entry.type === "VariableWriteStarted" && starts < 2) {
+            if (entry.type === options.overlap && starts < 2) {
               starts += 1;
               return Effect.andThen(starts === 2 ? Deferred.succeed(gate, undefined) : Deferred.await(gate), append);
             }
@@ -103,7 +108,7 @@ export const world = (
     readonly tokenStatus?: number;
     readonly writeBody?: string;
     readonly wider?: boolean;
-    readonly overlap?: boolean;
+    readonly overlap?: "VariableWriteStarted" | "VariableWriteResolved";
     readonly ledgerEvents?: Array<string>;
     readonly writeStatus?: number;
     readonly breaks?: Breaks;
@@ -111,7 +116,7 @@ export const world = (
     readonly wire?: Array<Uint8Array>;
     readonly fault?: "before" | "after";
   } = {},
-): Law.World => ({
+): World.World => ({
   mapLedger: ledgerFor(options),
   mapClient: clientFor(options),
   file:
@@ -191,38 +196,38 @@ export const world = (
 });
 
 export const post = (input: unknown, setup = world(), authorization = `Bearer ${asker.token}`) =>
-  Law.send(setup, { method: "POST", authorization, body: JSON.stringify(input) });
-export const routes = (run: Law.Run) => run.seen.map(({ route }) => route);
+  World.send(setup, { method: "POST", authorization, body: JSON.stringify(input) });
+export const routes = (run: World.Run) => run.seen.map(({ route }) => route);
 
 export const requestOf = (value: string) => signed(ask(value), asker);
 
-export const signed = (input: unknown, by: Law.Asker): Law.RequestInput => ({
+export const signed = (input: unknown, by: Law.Asker): World.RequestInput => ({
   method: "POST",
   authorization: `Bearer ${by.token}`,
   body: JSON.stringify(input),
 });
 
 export const sequence = (
-  setup: Law.World,
+  setup: World.World,
   program: () => Effect.Effect<
-    ReadonlyArray<ReturnType<typeof Law.requestIn> extends Effect.Effect<infer A, never, infer _R> ? A : never>,
+    ReadonlyArray<HttpServerResponse.HttpServerResponse>,
     never,
-    Effect.Services<ReturnType<typeof Law.requestIn>>
+    Effect.Services<ReturnType<typeof World.requestIn>>
   >,
 ) =>
-  Law.within(setup, program, (responses) =>
-    Effect.forEach(responses, Law.responseOf).pipe(
+  World.within(setup, program, (responses) =>
+    Effect.forEach(responses, World.responseOf).pipe(
       Effect.map((outcomes) => ({ status: 0, headers: [], body: JSON.stringify(outcomes), failures: [] })),
     ),
   );
 
-export const sendTogether = (setup: Law.World, requests: ReadonlyArray<Law.RequestInput>, concurrent = false) =>
-  sequence(setup, () => Effect.forEach(requests, Law.requestIn, { concurrency: concurrent ? "unbounded" : 1 }));
+export const sendTogether = (setup: World.World, requests: ReadonlyArray<World.RequestInput>, concurrent = false) =>
+  sequence(setup, () => Effect.forEach(requests, World.requestIn, { concurrency: concurrent ? "unbounded" : 1 }));
 
-export const interruptWrite = (setup: Law.World, request: Law.RequestInput) =>
+export const interruptWrite = (setup: World.World, request: World.RequestInput) =>
   Effect.gen(function* () {
     const stalled = yield* Deferred.make<void>();
-    return yield* Law.within(
+    return yield* World.within(
       {
         ...setup,
         mapClient: HttpClient.transform((response, sent) =>
@@ -233,28 +238,27 @@ export const interruptWrite = (setup: Law.World, request: Law.RequestInput) =>
       },
       () =>
         Effect.gen(function* () {
-          const writing = yield* Effect.forkChild(Law.requestIn(request));
+          const writing = yield* Effect.forkChild(World.requestIn(request));
           yield* Deferred.await(stalled);
           yield* Fiber.interrupt(writing);
-          return yield* Law.requestIn(request);
+          return yield* World.requestIn(request);
         }),
-      Law.responseOf,
+      World.responseOf,
     );
   });
 
-export const interruptBotLookup = (setup: Law.World, request: Law.RequestInput) =>
+export const interruptBotLookup = (setup: World.World, request: World.RequestInput) =>
   Effect.gen(function* () {
     const stalled = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     const revoked = yield* Deferred.make<void>();
-    const result = yield* Law.within(
+    const result = yield* World.within(
       {
         ...setup,
         mapClient: HttpClient.transform((response, sent) => {
           if (sent.url.includes("/users/")) {
-            return Effect.andThen(
-              Deferred.succeed(stalled, undefined),
-              Effect.andThen(Deferred.await(release), response),
+            return Effect.tap(response, () =>
+              Effect.andThen(Deferred.succeed(stalled, undefined), Deferred.await(release)),
             );
           }
           return sent.url.endsWith("/installation/token")
@@ -264,7 +268,7 @@ export const interruptBotLookup = (setup: Law.World, request: Law.RequestInput) 
       },
       () =>
         Effect.gen(function* () {
-          const asking = yield* Effect.forkChild(Law.requestIn(request));
+          const asking = yield* Effect.forkChild(World.requestIn(request));
           yield* Deferred.await(stalled);
           yield* Effect.forkChild(Fiber.interrupt(asking));
           const beforeRelease = yield* TestClock.withLive(Effect.timeoutOption(Deferred.await(revoked), "1 second"));
