@@ -224,8 +224,25 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   }>();
   expectTypeOf(writerOf<"commit">).returns.toEqualTypeOf<CodeHost.CommitWriter["Service"]>();
   expectTypeOf(writerOf<"comment">).returns.toEqualTypeOf<CodeHost.CommentWriter["Service"]>();
+  expectTypeOf<CodeHost.OpenWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"open">,
+    ) => Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError>;
+  }>();
+  expectTypeOf<CodeHost.CloseWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (write: Write.Write<"close">) => Effect.Effect<ChangeRequest.Closed, Errors.CloseError>;
+  }>();
+  expectTypeOf(writerOf<"open">).returns.toEqualTypeOf<CodeHost.OpenWriter["Service"]>();
+  expectTypeOf(writerOf<"close">).returns.toEqualTypeOf<CodeHost.CloseWriter["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | MemoryHost.MemoryHost>
+    Layer.Layer<
+      | CodeHost.CodeHost
+      | CodeHost.CommitWriter
+      | CodeHost.CommentWriter
+      | CodeHost.OpenWriter
+      | CodeHost.CloseWriter
+      | MemoryHost.MemoryHost
+    >
   >();
 };
 
@@ -355,7 +372,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf<keyof Write.Write<"comment">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof Write.Write<"commit">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
-    "CodeHost" | "CommitWriter" | "CommentWriter" | "RepositoryVariables" | "make"
+    "CodeHost" | "CommitWriter" | "CommentWriter" | "OpenWriter" | "CloseWriter" | "RepositoryVariables" | "make"
   >();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
@@ -478,6 +495,10 @@ const frozenTypes = (forged: { readonly [K in keyof typeof Write.Write]: (typeof
   Write.Write.commit = forged.commit;
   // @ts-expect-error the same for a comment
   Write.Write.comment = forged.comment;
+  // @ts-expect-error the same for opening a change request
+  Write.Write.open = forged.open;
+  // @ts-expect-error the same for closing a change request
+  Write.Write.close = forged.close;
 };
 
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
@@ -538,4 +559,43 @@ it("T11 type: a refusal's reason is exactly the eight words, and a refusal with 
 it("T12 type: a change request's author is exactly an account or the ghost and never none, the ghost holds no id, name, login or account, an author is no host account, a filter's author is an author or none, its source's repository is an Option, none when gone, a filter's source is a source branch or none, and a bare path does not compile as a source repository", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(goneTypes).toBeFunction();
+});
+
+const changeRequestWriteTypes = (
+  id: ChangeRequest.ChangeRequestId,
+  repository: RepositoryPath.RepositoryPath,
+  openAsk: ChangeRequest.OpenAsk,
+  opener: CodeHost.OpenWriter["Service"],
+  closer: CodeHost.CloseWriter["Service"],
+) => {
+  const { ChangeRequests } = Codehost;
+  expectTypeOf(Write.Write.open(repository, openAsk)).toEqualTypeOf<Write.Write<"open">>();
+  expectTypeOf(Write.Write.close(id)).toEqualTypeOf<Write.Write<"close">>();
+  expectTypeOf<Errors.OpenError>().toEqualTypeOf<Errors.WriteError | Errors.AlreadyOpen | Errors.NoSuchBranch>();
+  expectTypeOf<Errors.CloseError>().toEqualTypeOf<
+    Errors.WriteError | Errors.NoSuchChangeRequest | Errors.ChangeRequestEnded
+  >();
+  expectTypeOf(ChangeRequests.open(repository, openAsk)).toEqualTypeOf<
+    Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError, CodeHost.OpenWriter>
+  >();
+  expectTypeOf(ChangeRequests.close(id)).toEqualTypeOf<
+    Effect.Effect<ChangeRequest.Closed, Errors.CloseError, CodeHost.CloseWriter>
+  >();
+  expectTypeOf(ChangeRequests.openOrFind(repository, openAsk)).toEqualTypeOf<
+    Effect.Effect<
+      ChangeRequest.Draft | ChangeRequest.Open,
+      Errors.ReadError | Errors.WriteError | Errors.NoSuchBranch,
+      CodeHost.CodeHost | CodeHost.OpenWriter
+    >
+  >();
+  return [
+    // @ts-expect-error closing a request requires a close writer
+    opener.write(Write.Write.close(id)),
+    // @ts-expect-error opening a request requires an open writer
+    closer.write(Write.Write.open(repository, openAsk)),
+  ];
+};
+
+it("CR8 type: each writer handles its own write, with exact answers, failures and requirements", () => {
+  expectTypeOf(changeRequestWriteTypes).toBeFunction();
 });
