@@ -102,6 +102,10 @@ number has a whole part of at most 15 digits. Every text it takes, `Schema.Durat
 
 A URL works the same way, with `Schema.URLFromString` where it is read.
 
+Compiler observation at `dd225d8d3d7d`: a codec typed with an interface declaring `readonly [key: string]: number`
+passed `Setting.make`. The runtime plain-data check is separate. This is not new caller guidance. The owner question
+about the scope of ADR 0089's interface refusal remains open in [#2364](https://github.com/kamp-us/tea-fabrika/issues/2364).
+
 ## When a start is refused, and why
 
 A refusal of `SettingGroup.layer` says what went wrong in the words a person can act on, and never holds a value, a
