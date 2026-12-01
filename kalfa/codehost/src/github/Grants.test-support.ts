@@ -12,7 +12,6 @@ import {
   DateTime,
   Duration,
   Effect,
-  Fiber,
   Hash,
   Layer,
   Option,
@@ -24,7 +23,14 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { granted, grantSettings, type GrantWorld, proven, type StandInProof } from "../AccessGrant.test-support.ts";
+import {
+  granted,
+  grantSettings,
+  type GrantWorld,
+  interruptGrant,
+  proven,
+  type StandInProof,
+} from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import { traced } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
@@ -427,23 +433,16 @@ export const grantInterrupted = (
     let ended: number | undefined;
 
     yield* TestClock.setTime(start);
-    const fiber = yield* Effect.forkChild(
-      AccessGrant.AccessGrants.use((grants) =>
-        grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions))),
-      ).pipe(
-        Effect.onExit(() =>
-          Effect.map(DateTime.now, (now) => {
-            ended = DateTime.toEpochMillis(now) - start;
-          }),
-        ),
+    const timed = AccessGrant.AccessGrants.use((grants) =>
+      grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions))),
+    ).pipe(
+      Effect.onExit(() =>
+        Effect.map(DateTime.now, (now) => {
+          ended = DateTime.toEpochMillis(now) - start;
+        }),
       ),
     );
-
-    yield* TestClock.adjust(Duration.divideUnsafe(slow[1], 2));
-    // Forked: an interrupt the grant holds must not hold the test's clock with it.
-    yield* Effect.forkChild(Fiber.interrupt(fiber));
-    yield* TestClock.adjust(Duration.times(slow[1], 2));
-    const exit = yield* Fiber.await(fiber);
+    const exit = yield* interruptGrant(timed, Duration.divideUnsafe(slow[1], 2), slow[1]);
 
     return { exit, ended, now: yield* held };
   }).pipe(Effect.provide(grantsOn(seedOf(world, seed), grantSettings(world, wider), { slow: Option.some(slow) })));
