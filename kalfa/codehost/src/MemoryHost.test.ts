@@ -31,6 +31,7 @@ import {
   type Trouble,
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { contextKeys, forge, labels, probe } from "./Write.test-support.ts";
@@ -721,6 +722,8 @@ it.effect.prop(
             CodeHost.CodeHost.key,
             CodeHost.CommitWriter.key,
             CodeHost.CommentWriter.key,
+            CodeHost.OpenWriter.key,
+            CodeHost.CloseWriter.key,
             MemoryHost.MemoryHost.key,
           ].toSorted(),
         );
@@ -732,9 +735,13 @@ it.effect.prop(
           seen.start,
         );
 
-        for (const [key, value] of seen.found.added.filter(
-          ([each]) => each === CodeHost.CommitWriter.key || each === CodeHost.CommentWriter.key,
-        )) {
+        const writerKeys = new Set<string>([
+          CodeHost.CommitWriter.key,
+          CodeHost.CommentWriter.key,
+          CodeHost.OpenWriter.key,
+          CodeHost.CloseWriter.key,
+        ]);
+        for (const [key, value] of seen.found.added.filter(([each]) => writerKeys.has(each))) {
           expect(labels(value), `${label}: ${key} holds write and nothing else`).toEqual(["write"]);
         }
       }
@@ -847,13 +854,36 @@ CodeHostTest.comments(
   { runs: 100, timeout: 60_000 },
 );
 
+CodeHostTest.changeRequests(
+  "memory",
+  {
+    host: (seed, settings) => MemoryHost.layer(changeHost(seed), settings),
+    branch: (repository, name) =>
+      Effect.map(MemoryHost.get, (host) =>
+        Option.flatMap(store(host, repository), (each) => HashMap.get(each.branches, name)),
+      ),
+    comments: Effect.map(MemoryHost.get, (host) => host.comments),
+    trouble: (name, trouble) =>
+      MemoryHost.update((host) =>
+        Result.succeed(
+          Option.match(trouble, {
+            onNone: () => MemoryHost.clear(host, name),
+            onSome: (each) => MemoryHost.trouble(host, name, toMemory(each)),
+          }),
+        ),
+      ).pipe(Effect.orDie),
+  },
+  { runs: 100, timeout: 60_000 },
+);
+
 // Vitest runs the tests of a file in order, so this one runs after every law the suite calls above made.
-it("M2 scenario: the four suites ran every law they hold to their end on the memory host", () => {
+it("M2 scenario: the five suites ran every law they hold to their end on the memory host", () => {
   // scenario: the suites' own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("memory"), "every law of the four shared suites ran to its end on /memory").toEqual(
+  expect(CodeHostTest.lawsRun("memory"), "every law of the five shared suites ran to its end on /memory").toEqual(
     [
       ...CodeHostTest.LAWS,
       ...CodeHostTest.COMMIT_LAWS,
+      ...CodeHostTest.CHANGE_REQUEST_LAWS,
       ...CodeHostTest.COMMENT_LAWS,
       ...CodeHostTest.GRANT_LAWS,
     ].toSorted(),

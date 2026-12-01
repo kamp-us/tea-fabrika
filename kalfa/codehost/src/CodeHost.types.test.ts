@@ -224,8 +224,25 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   }>();
   expectTypeOf(writerOf<"commit">).returns.toEqualTypeOf<CodeHost.CommitWriter["Service"]>();
   expectTypeOf(writerOf<"comment">).returns.toEqualTypeOf<CodeHost.CommentWriter["Service"]>();
+  expectTypeOf<CodeHost.OpenWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"open">,
+    ) => Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError>;
+  }>();
+  expectTypeOf<CodeHost.CloseWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (write: Write.Write<"close">) => Effect.Effect<ChangeRequest.Closed, Errors.CloseError>;
+  }>();
+  expectTypeOf(writerOf<"open">).returns.toEqualTypeOf<CodeHost.OpenWriter["Service"]>();
+  expectTypeOf(writerOf<"close">).returns.toEqualTypeOf<CodeHost.CloseWriter["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | MemoryHost.MemoryHost>
+    Layer.Layer<
+      | CodeHost.CodeHost
+      | CodeHost.CommitWriter
+      | CodeHost.CommentWriter
+      | CodeHost.OpenWriter
+      | CodeHost.CloseWriter
+      | MemoryHost.MemoryHost
+    >
   >();
 };
 
@@ -355,7 +372,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf<keyof Write.Write<"comment">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof Write.Write<"commit">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
-    "CodeHost" | "CommitWriter" | "CommentWriter" | "RepositoryVariables" | "make"
+    "CodeHost" | "CommitWriter" | "CommentWriter" | "OpenWriter" | "CloseWriter" | "RepositoryVariables" | "make"
   >();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
@@ -478,6 +495,10 @@ const frozenTypes = (forged: { readonly [K in keyof typeof Write.Write]: (typeof
   Write.Write.commit = forged.commit;
   // @ts-expect-error the same for a comment
   Write.Write.comment = forged.comment;
+  // @ts-expect-error the same for opening a change request
+  Write.Write.open = forged.open;
+  // @ts-expect-error the same for closing a change request
+  Write.Write.close = forged.close;
 };
 
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {

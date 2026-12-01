@@ -1,8 +1,8 @@
 # @kalfa/codehost
 
 Read a change request from a code host, make a commit on a branch through it, comment on a change request or an issue, and ask it for an
-access grant. The package so far holds three services, one that reads, one that writes and one that gives access grants, the words a change
-request, a host commit, a comment and a grant are made of, a host held in memory, a host over GitHub, and the laws every host adapter passes.
+access grant. The package also opens and closes change requests. It has a reading service, a writer for each kind of write, an access
+grant service, a host held in memory, a host over GitHub, and the laws every host adapter passes.
 More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
 https://github.com/kamp-us/tea-fabrika/issues/2659). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
@@ -68,6 +68,33 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
   `kalfa.codehost.found`, `vcs.change.state` (`wip`, `open`, `merged`, `closed`) and `kalfa.codehost.count`. No title, description or account is
   ever an attribute.
 - **`codehost.list.most`** is the one setting: the most change requests one list read gives, 500 at first.
+
+## Open or close a change request
+
+```ts
+import { ChangeRequests } from "@kalfa/codehost";
+
+const ask = new ChangeRequests.OpenAsk({
+  source: { repository, name: work },
+  target: main,
+  title: "Update the state page",
+  description: "",
+  draft: true,
+});
+
+const opened = yield* ChangeRequests.openOrFind(repository, ask);
+const closed = yield* ChangeRequests.close(opened.id, note);
+```
+
+- `openOrFind` returns the lowest-numbered Draft or Open request with the exact source repository and branch.
+  With an empty list it calls `OpenWriter` once. If the write returns `AlreadyOpen`, it reads once more.
+- `open` goes straight to `OpenWriter`. A duplicate returns `AlreadyOpen`. A missing branch returns `NoSuchBranch`.
+- `close` uses `CloseWriter`. It can add a note to an already Closed request. A Merged request returns
+  `ChangeRequestEnded`. An absent request returns `NoSuchChangeRequest`.
+- After `WriteMayHaveApplied`, read back before repeating the write. A Closed state alone cannot tell you
+  whether the host posted the note. Each explicit note request can post another comment.
+- To record the calls, wrap `CodeHost.OpenWriter` and `CodeHost.CloseWriter` as described below.
+  The memory host provides both writers for tests.
 
 ## Write: a host commit
 
@@ -313,14 +340,14 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
 service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
-nothing. The controls are those two functions of `/memory`, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value
+nothing. The controls live on `/memory` and use `MemoryHost`. The service's value
 holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member, and a write to the
 context's map changes only what the lookups after it give, never the host; only `/memory`'s functions
 open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
 tool, and oxlint refuses that import, and any import of `MemoryHost.ts`, outside test, test support, `*Test.ts` and fixture files (the
 root `.oxlintrc.json`). It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
-`Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
+`Layer<CodeHost | CommitWriter | CommentWriter | OpenWriter | CloseWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`,
@@ -332,6 +359,9 @@ For comments, `file` holds an issue as a person files one, and `comment` posts b
 repository, else `HostRefused` (`kind` or `missing`). Issues and change requests are two number lists here, as on some hosts. The comments are kept in the order
 posted, each with an id one past how many the host holds, and a link under `https://memory.invalid/`. `trouble` and `clear` take `"comment"`
 as they take `"commit"`, with the same meaning.
+
+For change requests, `markMerged(id, commit)` simulates the host marking a Draft or Open request as Merged.
+`trouble` and `clear` also take `"open"` and `"close"`.
 
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
@@ -374,6 +404,13 @@ state, an issue, and the same number held as the other kind in a look-alike repo
 held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span, and that the
 host's comment writer is frozen (W7). The suites write
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
+
+The change request write suite takes a `ChangeRequestSubject` with seeded branches, requests and issues,
+plus ways to read branches and comments and set write trouble. Its law IDs are in `CHANGE_REQUEST_LAWS`.
+
+```ts
+CodeHostTest.changeRequests("my host", { host, branch, comments, trouble }, { runs: 100, timeout: 60_000 });
+```
 
 ```ts
 CodeHostTest.accessGrants("my host", { host, fail, secrets, revoked }, { runs: 100, timeout: 60_000 });

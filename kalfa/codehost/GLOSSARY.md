@@ -92,8 +92,12 @@ them, ends closed.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request that the host did not mark merged.
+Ending a change request without merging it. A Closed request can still get a note.
 _Avoid_: cancel, abandon, decline
+
+**Open or find**:
+Get a live change request for an exact source repository and branch, or open one when none exists.
+_Avoid_: upsert, reopen, create or update
 
 ### Reviews
 
@@ -156,7 +160,8 @@ saw it, or made when the caller says it is new. A Worker makes its commits this 
 _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
-An ask that changes something on the host, as a value: a host commit or a comment. It may fail as any write does, and
+An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
+request, or close one. It may fail as any write does, and
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
@@ -168,6 +173,14 @@ _Avoid_: committer, writer (one for every kind), commits service
 **Comment writer**:
 The service that posts comments on one host, as the commit writer makes host commits.
 _Avoid_: commenter, poster, writer (one for every kind), comments service
+
+**Open writer**:
+The service that opens change requests on one host.
+_Avoid_: opener, generic writer
+
+**Close writer**:
+The service that closes change requests and can post a note on one host.
+_Avoid_: closer, generic writer
 
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.

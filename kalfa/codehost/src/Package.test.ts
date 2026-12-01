@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
+import * as ChangeRequests from "./ChangeRequests.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTestEntry from "./CodeHostTest.ts";
 import * as Comment from "./Comment.ts";
@@ -136,6 +137,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
   expect(Codehost.Read, "the reads").toBe(Read);
   expect(Codehost.ChangeRequest, "the change requests").toBe(ChangeRequest);
+  expect(Codehost.ChangeRequests, "the change request calls").toBe(ChangeRequests);
   expect(Codehost.HostAccount, "the host account").toBe(HostAccount);
   expect(Codehost.RepositoryPath, "the repository path").toBe(RepositoryPath);
   expect(Codehost.Errors, "the errors").toBe(Errors);
@@ -159,6 +161,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "AccessGrant",
         "Author",
         "ChangeRequest",
+        "ChangeRequests",
         "CodeHost",
         "Comment",
         "Errors",
@@ -196,6 +199,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "hold",
         "install",
         "layer",
+        "markMerged",
         "point",
         "revoke",
         "trouble",
@@ -205,11 +209,13 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
     "./test": [
       CodeHostTestEntry,
       [
+        "CHANGE_REQUEST_LAWS",
         "COMMENT_LAWS",
         "COMMIT_LAWS",
         "GRANT_LAWS",
         "LAWS",
         "accessGrants",
+        "changeRequests",
         "comments",
         "hostCommits",
         "lawsRun",
@@ -233,9 +239,24 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   expect(
     Object.keys(Codehost.CodeHost).toSorted(),
     "the root's CodeHost: no writer a program could write past the app's with",
-  ).toEqual(["CodeHost", "CommentWriter", "CommitWriter", "RepositoryVariables", "make"].toSorted());
+  ).toEqual(
+    [
+      "CloseWriter",
+      "CodeHost",
+      "CommentWriter",
+      "CommitWriter",
+      "OpenWriter",
+      "RepositoryVariables",
+      "make",
+    ].toSorted(),
+  );
   expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
   expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["CommentWrite", "CommitWrite", "Write", "writerOf"].toSorted(),
+    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "Write", "writerOf"].toSorted(),
   );
+});
+
+it("CR8 scenario: the change request calls expose only their ask and three operations", () => {
+  expect(Object.keys(Codehost.ChangeRequests).toSorted()).toEqual(["OpenAsk", "close", "open", "openOrFind"]);
+  expect(Codehost.ChangeRequests.OpenAsk).toBe(ChangeRequest.OpenAsk);
 });
