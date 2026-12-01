@@ -15,6 +15,7 @@ import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { Check, type Review } from "./index.ts";
 import * as Codehost from "./index.ts";
 import { writerOf } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
@@ -166,9 +167,11 @@ interface Fields {
 // T3. Plant: type `most` in `Values` as `number`, and the 500 line compiles; make `mergedAs` optional, and the `Merged` line compiles; make `source` `Schema.optional`,
 // and the `undefined` source line compiles.
 const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeRequest.Merged["mergedAs"]) => {
-  // An object of the two typed functions is `Reads`, with no cast.
+  // An object of the typed functions is `Reads`, with no cast.
   const reads = {
     changeRequest: (_id: ChangeRequest.ChangeRequestId) => Effect.succeed(Option.none<ChangeRequest.ChangeRequest>()),
+    reviews: () => Effect.succeed<ReadonlyArray<Review.Review>>([]),
+    checks: () => Effect.succeed<ReadonlyArray<Check.Check>>([]),
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
       Effect.succeed<ReadonlyArray<ChangeRequest.ChangeRequest>>([]),
   } satisfies Read.Reads;
@@ -176,12 +179,14 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
   expectTypeOf<typeof reads>().toExtend<Read.Reads>();
 
   const badOne: Read.Reads = {
+    ...reads,
     // @ts-expect-error a one read that answers a list is no adapter function
     changeRequest: (_id: ChangeRequest.ChangeRequestId) => Effect.succeed([]),
     changeRequests: reads.changeRequests,
   };
 
   const badList: Read.Reads = {
+    ...reads,
     changeRequest: reads.changeRequest,
     // @ts-expect-error a list read that answers an Option is no adapter function
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
@@ -224,8 +229,26 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   }>();
   expectTypeOf(writerOf<"commit">).returns.toEqualTypeOf<CodeHost.CommitWriter["Service"]>();
   expectTypeOf(writerOf<"comment">).returns.toEqualTypeOf<CodeHost.CommentWriter["Service"]>();
+  expectTypeOf<CodeHost.OpenWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"open">,
+    ) => Effect.Effect<ChangeRequest.Draft | ChangeRequest.Open, Errors.OpenError>;
+  }>();
+  expectTypeOf<CodeHost.CloseWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (write: Write.Write<"close">) => Effect.Effect<ChangeRequest.Closed, Errors.CloseError>;
+  }>();
+  expectTypeOf(writerOf<"open">).returns.toEqualTypeOf<CodeHost.OpenWriter["Service"]>();
+  expectTypeOf(writerOf<"close">).returns.toEqualTypeOf<CodeHost.CloseWriter["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | MemoryHost.MemoryHost>
+    Layer.Layer<
+      | CodeHost.CodeHost
+      | CodeHost.CommitWriter
+      | CodeHost.CommentWriter
+      | CodeHost.OpenWriter
+      | CodeHost.CloseWriter
+      | CodeHost.PostCheckWriter
+      | MemoryHost.MemoryHost
+    >
   >();
 };
 
@@ -355,7 +378,14 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf<keyof Write.Write<"comment">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof Write.Write<"commit">>().toEqualTypeOf<"name" | "attributes" | "answered">();
   expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
-    "CodeHost" | "CommitWriter" | "CommentWriter" | "RepositoryVariables" | "make"
+    | "CodeHost"
+    | "CommitWriter"
+    | "CommentWriter"
+    | "OpenWriter"
+    | "CloseWriter"
+    | "PostCheckWriter"
+    | "RepositoryVariables"
+    | "make"
   >();
   expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
@@ -478,6 +508,10 @@ const frozenTypes = (forged: { readonly [K in keyof typeof Write.Write]: (typeof
   Write.Write.commit = forged.commit;
   // @ts-expect-error the same for a comment
   Write.Write.comment = forged.comment;
+  // @ts-expect-error the same for opening a change request
+  Write.Write.open = forged.open;
+  // @ts-expect-error the same for closing a change request
+  Write.Write.close = forged.close;
 };
 
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
@@ -490,12 +524,12 @@ it("T2 type: ReadError is exactly the four classes, each with its own tag", () =
   expectTypeOf(errorTypes).toBeFunction();
 });
 
-it("T3 type: an object of the two typed functions is Reads with no cast, and a wrong answer, a bare number for most, an undefined optional key and a misplaced mergedAs do not compile", () => {
+it("T3 type: an object of the typed functions is Reads with no cast, and a wrong answer, a bare number for most, an undefined optional key and a misplaced mergedAs do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(inputTypes).toBeFunction();
 });
 
-it("T4 type: CodeHost is exactly get, each writer exactly a write of its own kind, writerOf gives a writer of its kind, and the memory host's layer is a Layer of CodeHost, both writers and MemoryHost with no error and no requirement", () => {
+it("T4 type: CodeHost is exactly get, each writer exactly a write of its own kind, writerOf gives a writer of its kind, and the memory host's layer is a Layer of CodeHost, every writer and MemoryHost with no error and no requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(serviceTypes).toBeFunction();
 });
@@ -538,4 +572,37 @@ it("T11 type: a refusal's reason is exactly the eight words, and a refusal with 
 it("T12 type: a change request's author is exactly an account or the ghost and never none, the ghost holds no id, name, login or account, an author is no host account, a filter's author is an author or none, its source's repository is an Option, none when gone, a filter's source is a source branch or none, and a bare path does not compile as a source repository", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(goneTypes).toBeFunction();
+});
+
+const postCheckTypes = ({ host, repository }: Parts, commit: CommitId, post: Check.CheckPost) => {
+  expectTypeOf<Check.CheckPost>().toEqualTypeOf<{
+    readonly name: Check.CheckName;
+    readonly state: Check.CheckState;
+  }>();
+  expectTypeOf<Errors.PostCheckError>().toEqualTypeOf<Errors.WriteError | Repository.NoSuchCommit>();
+  expectTypeOf(Check.postCheck(repository, commit, post)).toEqualTypeOf<
+    Effect.Effect<Check.Check, Errors.WriteError | Repository.NoSuchCommit, CodeHost.PostCheckWriter>
+  >();
+  expectTypeOf(writerOf<"postCheck">).returns.toEqualTypeOf<CodeHost.PostCheckWriter["Service"]>();
+  expectTypeOf<CodeHost.PostCheckWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (write: Write.Write<"postCheck">) => Effect.Effect<Check.Check, Errors.PostCheckError>;
+  }>();
+  const write = Write.Write.postCheck(repository, commit, post);
+  expectTypeOf(write).toEqualTypeOf<Write.Write<"postCheck">>();
+  expectTypeOf<keyof typeof write>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf(
+    Check.postCheck(repository, commit, post).pipe(Effect.provideService(CodeHost.CodeHost, host)),
+  ).toEqualTypeOf<Effect.Effect<Check.Check, Errors.PostCheckError, CodeHost.PostCheckWriter>>();
+  return [
+    // @ts-expect-error readers do not write
+    host.write(write),
+    // @ts-expect-error a check write cannot go to the close writer
+    CodeHost.CloseWriter.use((writer) => writer.write(write)),
+    // @ts-expect-error a structural copy is not a check write
+    CodeHost.PostCheckWriter.use((writer) => writer.write({ ...write })),
+  ];
+};
+
+it("PC8 type: posting a check has the exact answer, errors and sole writer requirement", () => {
+  expectTypeOf(postCheckTypes).toBeFunction();
 });

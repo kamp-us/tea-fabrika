@@ -1,4 +1,4 @@
-// T1 as a value: what `GitHub.route` makes from a route text. The type laws are in GitHub.types.test.ts; this one runs, so a
+// T26 and T27: what `GitHub.route` makes from a route text. The type laws are in GitHub.types.test.ts; these run, so a
 // route that compiles but carries the wrong method or path is caught before `call` (ticket 1944's second slice) reads it.
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Exit, Inspectable, Option, Predicate, Redacted, Schema } from "effect";
@@ -77,7 +77,7 @@ const RefOnly = Schema.Struct({ ref: Schema.String });
 
 // Plant: split the route text on its last space instead of its first, or drop the slash from the path, and a vector
 // route names a wrong method or path.
-it("T1 vector: route holds the route text, the method and the path template of each real route, and its declared parts", () => {
+it("T26 vector: route holds the route text, the method and the path template of each real route, and its declared parts", () => {
   // vector: the routes the plan names, each of a different shape; no generated input says what GitHub's description holds.
   const made = [
     GitHub.route(CANCEL),
@@ -115,7 +115,7 @@ const held = (made: object): ReadonlyArray<string> =>
 
 // Plant: set `bodiless` to `undefined` instead of leaving it out, or drop it from the value, or keep it on a route that
 // declared none; do the same for `success`, `query` and `payload`: the own keys differ from what was declared.
-it("T1 vector: a made Route holds a declared part as an own key, and holds no key for a part left out", () => {
+it("T27 vector: a made Route holds a declared part as an own key, and holds no key for a part left out", () => {
   // vector: one route for each combination of declared parts that GitHub's routes make; no generated input says what a route's parts are.
   const success = Schema.Struct({ workflow_run_id: Schema.Finite });
   const answer = Schema.Struct({ check_runs: Schema.Array(Schema.Struct({ id: Schema.Finite })) });

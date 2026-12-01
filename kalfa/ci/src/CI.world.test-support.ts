@@ -4,7 +4,7 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Schema, Stream } from "effect";
 import { type Build, BuildRequest, EndingNumber, JobName } from "./Build.ts";
-import { asBuildId, buildText, toCommit, SEED } from "./BuildHost.test-support.ts";
+import { asBuildId, buildText, toCommit } from "./BuildHost.test-support.ts";
 import { BuildHost, HostRunning } from "./BuildHost.ts";
 import {
   toAsk,
@@ -23,7 +23,7 @@ import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import { toClass, toRequest } from "./Slots.test-support.ts";
 
-export const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+export const RUNS = { arbitrary: { runs: 100 }, timeout: 60_000 };
 
 export const REPOSITORY = toRepository("kamp-us/tea-fabrika");
 
