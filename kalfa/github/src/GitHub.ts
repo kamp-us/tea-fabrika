@@ -10,7 +10,20 @@
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
 import type { Redacted } from "effect";
-import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -614,14 +627,26 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
 });
 
-const run = Effect.fn("github.call")(function* (
+const run = Effect.fnUntraced(function* (
   op: AnyRoute,
   given: CallInput,
   options?: { readonly token?: Redacted.Redacted<string> },
 ) {
-  yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+  const answer = yield* Deferred.make<unknown, GitHubError | RateLimited>();
+  const work = Effect.gen(function* () {
+    yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+    return (yield* read(op, yield* prepare(op, given, options))).value;
+  });
 
-  return (yield* read(op, yield* prepare(op, given, options))).value;
+  // The span reports success or failure without keeping the caller's value or cause.
+  yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(restore(work));
+      yield* Deferred.done(answer, exit);
+      if (Exit.isFailure(exit)) return yield* Effect.failCause(Cause.empty);
+    }).pipe(Effect.withSpan("github.call"), Effect.exit, Effect.asVoid),
+  );
+  return yield* Deferred.await(answer);
 });
 
 /**
@@ -638,8 +663,8 @@ const run = Effect.fn("github.call")(function* (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
- * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
+ * no value is put in it. The span keeps its success or failure status, not the value or failure cause. On a rate-limited
+ * reply the live client and the fake add its status. On a call that gives up on a limit, the span also keeps `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
  * only when it happened.
  *
