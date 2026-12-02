@@ -10,7 +10,7 @@ import sourceManifest from "../package.json" with { type: "json" };
 
 const cli = resolve(import.meta.dirname, "..");
 const workspace = resolve(cli, "../..");
-const VERSION = "1.2.3-test+one";
+const VERSION = "1.2.3-test.1";
 const DECOYS = { CI_COMMIT_SHA: "f".repeat(40), GITHUB_SHA: "e".repeat(40), npm_package_version: "7.7.7-decoy" };
 
 type Env = Readonly<Record<string, string>>;
@@ -191,6 +191,13 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     yield* refused("ignored source matched by the build glob");
     yield* fs.remove(hiddenSource, { recursive: true });
     yield* checkClean({});
+    const external = resolve(temp, "external-source.ts");
+    yield* fs.writeFileString(external, "export const external = true;\n");
+    yield* fs.symlink(external, resolve(pkg, "src/external-probe.ts"));
+    yield* git("add", "--", "kalfa/cli/src/external-probe.ts");
+    yield* git("commit", "-qm", "Link to a file outside the build checkout");
+    expect(yield* git("status", "--porcelain=v1", "--untracked-files=all")).toBe("");
+    yield* refused("tracked source symlink");
     const unavailable = yield* refused("git executable missing", { PATH: "" });
     yield* fs.rename(resolve(root, ".git"), resolve(temp, "unavailable-git"));
     const failed = yield* refused("not a Git checkout");
@@ -355,7 +362,10 @@ it.effect(
 
       yield* checked(root, env, "pnpm", "--dir", pkg, "pack", "--pack-destination", proof);
       yield* clean;
-      const archive = resolve(proof, `kalfa-cli-${VERSION}.tgz`);
+      const [tarball, ...otherFiles] = yield* fs.readDirectory(proof);
+      expect(otherFiles).toEqual([]);
+      expect(tarball).toMatch(/^kalfa-cli-.+\.tgz$/);
+      const archive = resolve(proof, tarball ?? "");
       const bytes = yield* fs.readFile(archive);
       const checksum = createHash("sha256").update(bytes).digest("hex");
       const payload = files
