@@ -154,6 +154,7 @@ interface Faked {
   readonly sent: ReadonlyArray<GitHub.Request>;
   /** How a case changes the token answer. */
   readonly token: (written: TokenJson) => unknown;
+  readonly tokenStatus: number;
   /** The route that fails, and how. */
   readonly broken: Option.Option<readonly [route: string, how: Broken]>;
   /** The route whose reply is slow, and by how much: the fake updates its cell, then waits, then replies. */
@@ -266,7 +267,7 @@ const answer = (
         ],
       };
 
-      return [reply(201, now.token(written)), { ...now, handed: [...now.handed, Redacted.make(token)] }];
+      return [reply(now.tokenStatus, now.token(written)), { ...now, handed: [...now.handed, Redacted.make(token)] }];
     }
     case USER_ROUTE: {
       if (Option.isNone(liveToken(now, request))) {
@@ -339,7 +340,7 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
 /** A new cell of this seed: no trouble, nothing handed out or revoked, nothing sent, the token answer as written, no route broken or slow. */
 const cellOf = (
   seed: CodeHostTest.GrantSeed,
-  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
+  how: Partial<Pick<Faked, "token" | "tokenStatus" | "broken" | "slow">> = {},
 ): Layer.Layer<Granting> =>
   Layer.effect(
     Granting,
@@ -350,6 +351,7 @@ const cellOf = (
       revoked: [],
       sent: [],
       token: (written) => written,
+      tokenStatus: 201,
       broken: Option.none(),
       slow: Option.none(),
       ...how,
@@ -360,7 +362,7 @@ const cellOf = (
 export const grantsOn = (
   seed: CodeHostTest.GrantSeed,
   settings: Settings.GrantValues,
-  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
+  how: Partial<Pick<Faked, "token" | "tokenStatus" | "broken" | "slow">> = {},
   options?: Parameters<typeof CodeHostGitHub.grants>[1],
 ): Layer.Layer<AccessGrant.AccessGrants | Granting> =>
   CodeHostGitHub.grants(settings, options).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
@@ -400,6 +402,7 @@ export const grantWith = (
   how: {
     readonly seed?: Partial<CodeHostTest.GrantSeed>;
     readonly token?: (written: TokenJson) => unknown;
+    readonly tokenStatus?: number;
     readonly broken?: readonly [string, Broken];
     readonly options?: Parameters<typeof CodeHostGitHub.grants>[1];
   } = {},
@@ -417,6 +420,7 @@ export const grantWith = (
         grantSettings(world, wider),
         {
           ...(how.token === undefined ? {} : { token: how.token }),
+          ...(how.tokenStatus === undefined ? {} : { tokenStatus: how.tokenStatus }),
           ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
         },
         how.options,

@@ -8,6 +8,7 @@ import { RemoteLedger, Revision } from "@kalfa/ledger";
 import { stub } from "@kalfa/ledger/cloudflare";
 import { Effect, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { gitData, workerdCommit } from "./commit-answers.test-support.ts";
 import {
   APP_ID,
   ASKER_BINDING,
@@ -26,6 +27,12 @@ import {
 } from "./github-answers.test-support.ts";
 import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
 
+const commits = gitData({
+  commits: [workerdCommit.parent],
+  branches: [[workerdCommit.branch, workerdCommit.parent]],
+  made: workerdCommit.next,
+});
+
 const pulls = pullAnswers(WORKER_PULL);
 const github = GitHubTest.httpClient([
   ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
@@ -43,6 +50,7 @@ const github = GitHubTest.httpClient([
         : answer,
   ),
   ...pulls.filter(({ route }) => route !== COMMENT_ROUTE),
+  ...commits.answers,
   {
     route: VARIABLE_ROUTE,
     reply: () => ({

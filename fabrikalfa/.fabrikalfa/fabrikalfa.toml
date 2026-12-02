@@ -19,6 +19,11 @@ object = "repository:kamp-us/tea-fabrika"
 
 [[relationships]]
 subject = "asker:owner"
+relation = "pusher"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
 relation = "commenter"
 object = "repository:kamp-us/tea-fabrika"
 
