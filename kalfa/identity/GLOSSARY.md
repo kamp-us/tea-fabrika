@@ -160,7 +160,7 @@ A human getting back in after losing every device: by the printed sheet, by emai
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
-A browser's own key of kind `passkey`, unlocked by the human each time it is used. It gives presence and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs an approval from a passkey they hold, or the recovery sheet.
+A browser's own key of kind `passkey`, unlocked by the human each time it is used. It gives a passkey proof and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs an approval from a passkey they hold, or the recovery sheet.
 _Avoid_: WebAuthn key, security key
 
 **Recovery sheet**:
@@ -223,7 +223,7 @@ _Avoid_: log in, sign in (Identity's own), connect, OAuth
 The port the core declares, which runs an authorize on one site and answers the account, and never a token.
 _Avoid_: login service, OAuth client, connector
 
-**Presence**:
+**Passkey proof**:
 Proof that a human was there and approved one message, given with a passkey. An app asks for it only on the acts
 its own rules name.
-_Avoid_: confirmation, second factor, step-up, sudo
+_Avoid_: presence (who is online now), approval (Delivery's yes), confirmation, second factor, step-up, sudo
