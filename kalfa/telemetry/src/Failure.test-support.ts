@@ -144,7 +144,14 @@ export const failureSuite = (subject: Subject): void => {
         });
         const input = Exit.fail(failure);
         const decode = Schema.decodeUnknownSync(FinishedSpan, { onExcessProperty: "error" });
-        for (const detail of [{ ...fullDetail, retryable: true }, { ...fullDetail, retryable: false }, reasonOnly]) {
+        for (const detail of [
+          { ...fullDetail, retryable: true },
+          { ...fullDetail, retryable: false },
+          { ...reasonOnly, retryable: true },
+          { ...reasonOnly, retryable: false },
+          fullDetail,
+          reasonOnly,
+        ]) {
           const { store, read, offered } = withOffers(yield* subject.make);
           const childName = `${name}.claim`;
           const parentName = `${name}.reconcile`;
