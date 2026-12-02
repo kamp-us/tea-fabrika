@@ -65,14 +65,14 @@ import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
 
 /**
- * What an asker asks for: one repository and at least one action. The grant route's body.
+ * A bare grant asks for one repository and at least one action. Push and variable writes require separate typed asks.
  *
  * @category models
  */
 export const Wanted = Schema.Struct({
   repository: RepositoryPath.RepositoryPath,
   actions: Schema.NonEmptyArray(
-    Schema.Literals(AccessGrant.ACTIONS.filter((action) => action !== "putRepositoryVariable")),
+    Schema.Literals(AccessGrant.ACTIONS.filter((action) => action !== "push" && action !== "putRepositoryVariable")),
   ),
 });
 
