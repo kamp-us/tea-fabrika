@@ -217,3 +217,37 @@ it("RR3 pinned: ten thousand nested arrays compare without exhausting the call s
   expect(local.differences(changed)).toEqual(["unrecognizedLimits"]);
   expect(changed.differences(local)).toEqual(["unrecognizedLimits"]);
 });
+
+it("RR3 pinned: shared opaque subtrees are compared as pairs without treating sharing as data", () => {
+  let visits = 0;
+  const shared = () => {
+    let value: Schema.Json = {
+      get leaf() {
+        visits++;
+        return "kept";
+      },
+    };
+    for (let depth = 0; depth < 8; depth++) value = [value, value];
+    return value;
+  };
+  const rule = (value: Schema.Json) => decode({ ...rawRule("shared", 1, null), unrecognizedLimits: [value] });
+  const left = rule(shared());
+  const right = rule(shared());
+  visits = 0;
+  expect(left.differences(right)).toEqual([]);
+  expect(visits).toBeLessThanOrEqual(2);
+
+  const leaf = { value: "kept" };
+  const repeated = rule([leaf, leaf]);
+  const copied = rule([{ value: "kept" }, { value: "kept" }]);
+  expect(repeated.differences(copied)).toEqual([]);
+  expect(copied.differences(repeated)).toEqual([]);
+  for (const values of [
+    ["changed", "kept"],
+    ["kept", "changed"],
+  ]) {
+    const changed = rule(values.map((value) => ({ value })));
+    expect(repeated.differences(changed)).toEqual(["unrecognizedLimits"]);
+    expect(changed.differences(repeated)).toEqual(["unrecognizedLimits"]);
+  }
+});
