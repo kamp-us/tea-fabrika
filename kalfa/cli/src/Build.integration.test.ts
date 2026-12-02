@@ -5,6 +5,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ByteSize, Effect, FileSystem, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import sourceManifest from "../package.json" with { type: "json" };
 
 const cli = resolve(import.meta.dirname, "..");
@@ -172,11 +173,13 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     const timestamp = new Date("2000-01-01T00:00:00Z");
     yield* fs.utimes(absolute, timestamp, timestamp);
     yield* git("update-index", "--refresh");
+    // Some Git builds compare ctime at whole-second precision.
+    yield* TestClock.withLive(Effect.sleep("1 second"));
     const sameSize = text.replace("ES2023", "ES2022");
     expect(sameSize).not.toBe(text);
     yield* fs.writeFileString(absolute, sameSize);
     yield* fs.utimes(absolute, timestamp, timestamp);
-    expect(yield* git("status", "--porcelain=v1", "--untracked-files=all")).toBe("");
+    expect(yield* git("--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all")).toBe("");
     yield* refused("same-size edit hidden by local Git stat configuration");
     yield* git("config", "--unset", "core.trustctime");
     yield* git("config", "--unset", "core.checkStat");
