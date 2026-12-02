@@ -39,6 +39,7 @@ merge queue land it. No agent approves a pull request or answers a question the 
 ```sh
 pnpm format                                                  # first: formats and applies safe fixes, in place
 pnpm lint                                                    # changes nothing; a warning fails it too
+pnpm lint-prose                                              # instead of lint, for a change to Markdown alone
 nice -n 15 pnpm exec vitest run <test file> ...              # test files by path while you work
 nice -n 15 pnpm exec turbo run test --filter=<package>       # one package's tests
 nice -n 15 pnpm exec turbo run test typecheck --affected     # once at the end: every package your change reaches
@@ -49,13 +50,13 @@ Every machine runs these same commands; its limits and its cache come from its o
 `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
-Run the narrowest check that covers the change; prose no program reads needs only `pnpm lint`. Fix a lint finding in
-the code, never by switching its rule off. Never run a test on the laptop that sends a real signal, calls `launchctl` or
-starts Electron.
+Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, since the
+other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
 On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,
 `lint:boundaries`); the merge queue and main run them. So a green pull request does not prove `pnpm lint`: run it
-yourself before you call the work done.
+yourself before you call a code change done.
 
 ## This repo is public
 
