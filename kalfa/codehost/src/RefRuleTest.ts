@@ -163,8 +163,14 @@ export const refRuleSuite = <R>(
                 yield* subject.set(here, decodeList(rows));
                 const whole = Result.getOrThrow(yield* read(here));
                 expect(Schema.encodeSync(RefRule.RefRuleList)(whole)).toEqual({ rules: rows });
+                const distinctCurrent = Array.from({ length: limit + 1 }, (_, i) => ({
+                  ...current,
+                  name: `${current.name}-${i}`,
+                }));
+                yield* subject.set(here, decodeList(distinctCurrent));
+                expect(Result.getFailure(yield* read(here)), "every row is current").toEqual(tooMany);
                 yield* subject.set(here, decodeList([...rows, older]));
-                expect(Result.getFailure(yield* read(here))).toEqual(tooMany);
+                expect(Result.getFailure(yield* read(here)), "one row is older").toEqual(tooMany);
                 for (const error of readFailures(`«cause-${word}»`)) {
                   yield* subject.fail(Option.some(error));
                   expect(Result.getFailure(yield* read(empty))).toEqual(Option.some(error));

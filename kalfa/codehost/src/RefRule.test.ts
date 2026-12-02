@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { SEED } from "./CodeHost.test-support.ts";
@@ -172,3 +173,47 @@ it.effect.prop(
     }),
   run,
 );
+
+it.effect.prop(
+  "RR3 compares opaque JSON from another realm by its own keys and values",
+  ruleDraw,
+  ({ word, count, opaque }) =>
+    Effect.sync(() => {
+      const raw = rawRule(word, count, opaque);
+      const limit = { first: opaque, second: [word, count] };
+      const local = decode({ ...raw, unrecognizedLimits: [limit] });
+      const foreign = (payload: Schema.Json) => {
+        const body: unknown = runInNewContext("JSON.parse(json)", { json: JSON.stringify([payload]) });
+        return decode({ ...raw, unrecognizedLimits: body });
+      };
+      const same = foreign(limit);
+      expect(JSON.stringify(encode(same))).toBe(JSON.stringify(encode(local)));
+      expect(Object.getPrototypeOf(same.unrecognizedLimits[0])).not.toBe(Object.prototype);
+      const cases = [
+        [same, []],
+        [foreign({ second: [word, count], first: opaque }), []],
+        [foreign({ first: opaque, second: [count, word] }), ["unrecognizedLimits"]],
+        [foreign({ first: opaque, another: [word, count] }), ["unrecognizedLimits"]],
+      ] as const;
+      for (const [other, expected] of cases) {
+        expect(local.differences(other)).toEqual(expected);
+        expect(other.differences(local)).toEqual(expected);
+      }
+    }),
+  run,
+);
+
+it("RR3 pinned: ten thousand nested arrays compare without exhausting the call stack", () => {
+  const ruleAtDepth = (leaf: Schema.Json) => {
+    let nested = leaf;
+    for (let depth = 0; depth < 10_000; depth++) nested = [nested];
+    return decode({ ...rawRule("deep", 1, null), unrecognizedLimits: [nested] });
+  };
+  const local = ruleAtDepth("leaf");
+  const copy = ruleAtDepth("leaf");
+  const changed = ruleAtDepth("changed");
+  expect(local.differences(copy)).toEqual([]);
+  expect(copy.differences(local)).toEqual([]);
+  expect(local.differences(changed)).toEqual(["unrecognizedLimits"]);
+  expect(changed.differences(local)).toEqual(["unrecognizedLimits"]);
+});
