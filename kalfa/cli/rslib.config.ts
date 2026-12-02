@@ -54,6 +54,9 @@ const capture = () => {
   if (git(pkg, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "src") !== "") {
     throw new Error("CLI build cannot use ignored files under src.");
   }
+  if (/(?:^|\0)120000 /.test(git(pkg, "ls-files", "--stage", "-z", "--", "src"))) {
+    throw new Error("CLI build cannot use symlinks under src.");
+  }
   const version = readVersion(() => readFileSync(manifest, "utf8"));
   const committed = git(root, "show", `${revision}:${relative(root, manifest).replaceAll("\\", "/")}`);
   if (readVersion(() => committed) !== version) throw new Error("CLI package version differs from its Git commit.");
