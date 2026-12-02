@@ -12,7 +12,7 @@
  * resends through the login only within `github.longest-wait`. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
-import { Effect, Equal, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
+import { Context, Effect, Equal, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClientError,
@@ -93,10 +93,16 @@ export const layer = <L extends Login.Login>(options: {
   Layer.effect(
     GitHub.GitHub,
     Effect.gen(function* () {
-      const client = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.apiUrl)),
-      );
-      const answers = remembered.make(options.settings.rememberedAnswers);
+      const supplied = yield* HttpClient.HttpClient;
+      // A supplied wrapper can rewrite the request in postprocess. Only the exact stock client already built in this
+      // Layer graph proves that no such middleware runs before Fetch. Reading the memo map does not build another client.
+      const memoMap = yield* Effect.serviceOption(Layer.CurrentMemoMap);
+      const stock = Option.isSome(memoMap) ? memoMap.value.get(FetchHttpClient.layer, yield* Effect.scope) : undefined;
+      const answers =
+        stock !== undefined && Context.get(yield* stock, HttpClient.HttpClient) === supplied
+          ? remembered.make(options.settings.rememberedAnswers)
+          : undefined;
+      const client = supplied.pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.apiUrl)));
       const longest = Schema.decodeSync(Schema.DurationFromString)(options.settings.longestWait);
 
       const send = Effect.fnUntraced(function* (request: Sent) {
@@ -148,15 +154,17 @@ export const layer = <L extends Login.Login>(options: {
             : undefined;
 
         let firstHop = true;
-        let pairing: { selection: remembered.Selection; sent: ReturnType<typeof answers.validator> } | undefined;
+        let pairing:
+          | { selection: remembered.Selection; sent: ReturnType<NonNullable<typeof answers>["validator"]> }
+          | undefined;
 
         // Resolve each redirect hop before handing it to a supplied client that can retry the same request effect.
         const redirecting = HttpClient.makeWith(
           (hop: ReturnType<typeof client.preprocess>) =>
             Effect.flatMap(hop, (outgoing) => {
-              const selection = firstHop ? select(outgoing) : undefined;
+              const selection = firstHop && answers !== undefined ? select(outgoing) : undefined;
               firstHop = false;
-              const sent = selection === undefined ? undefined : answers.validator(selection);
+              const sent = selection === undefined ? undefined : answers?.validator(selection);
               pairing = selection === undefined ? undefined : { selection, sent };
               const prepared =
                 sent === undefined
@@ -174,9 +182,10 @@ export const layer = <L extends Login.Login>(options: {
         const body = response.status === 304 ? "" : yield* response.text.pipe(Effect.mapError(unavailable));
         const reply = { status: response.status, headers: response.headers, body };
 
-        // Late middleware can still change the request. Neither replay nor storage may use an unconfirmed pairing.
+        // Check the response's own request as well before replay or storage.
         const proposed = pairing;
         const answer =
+          answers !== undefined &&
           proposed !== undefined &&
           response.request.headers["if-none-match"] === proposed.sent?.etag &&
           Equal.equals(select(response.request), proposed.selection)

@@ -234,10 +234,14 @@ const live = Layer.unwrap(
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
   body with its content type when it has one. A query list is sent as its key with `[]` after it, once per item
   (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
-- **A remembered answer** is a direct GET reply kept in memory by one live Layer. Every read still sends a request. On the
-  same URL, media type, API version and bearer, the client sends the saved ETag on the first hop. A matching `304`
-  confirms the saved wire body for the caller's reader; an unpaired `304` fails as an `Undecodable` answer. Writes and
-  redirected answers are not remembered. At the bound, the oldest stored answer leaves; a `304` does not renew its age.
+- **A remembered answer** is a direct GET reply kept in memory by one live Layer. Every read still sends a request. The
+  Layer revalidates only when the supplied client is the unwrapped `FetchHttpClient.layer` instance from the same or an
+  enclosing Layer build. Other clients, including retry or request middleware wrappers, still make ordinary reads but
+  do not send remembered ETags or keep replies: they can change the request after the live Layer prepares it.
+  On the same URL, media type, API version and bearer, the client sends the saved ETag on the first hop. A matching `304`
+  confirms the saved wire body for the caller's reader; an unpaired `304` fails as an `Undecodable` answer. Writes, range
+  requests and redirected answers are not remembered. At the bound, the oldest stored answer leaves; a `304` does not
+  renew its age.
   [GitHub says](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)
   a correctly authorized `304` does not count against the primary rate limit. This does not cover anonymous reads,
   secondary limits or ordinary `200` replies.

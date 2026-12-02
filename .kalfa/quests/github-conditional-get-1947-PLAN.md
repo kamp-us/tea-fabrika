@@ -14,6 +14,20 @@ return yield* limit.pass(request.route, answer);
 
 Base: `fddb14c5fe7fc951d49bce26d948ff3eaef515c9` (`origin/main` at planning time). [Ticket #1947](https://github.com/kamp-us/tea-fabrika/issues/1947) has no comments. [Parent rulings 7–9](https://github.com/kamp-us/tea-fabrika/issues/1753#issuecomment-7066254129) set the default at 500, put conditional GET in the client, and keep declarations on the caller side. [0050](../decisions/0050-a-vendor-client-is-its-own-package.md) and [0058](../decisions/0058-a-vendor-client-names-no-operation.md) put transport below the adapters. There is no PR for this plan.
 
+## Amendment: Only the verified final send can revalidate
+
+Keep HTTP client injection. An unwrapped `FetchHttpClient.layer` instance can revalidate only if the current Layer's
+memo map contains that exact instance, including when an enclosing build provides its context. Look up the existing
+entry through `Layer.CurrentMemoMap` and `MemoMap.get`; do not build a second client or infer trust from its shape.
+Middleware can change the request after preparation, so an opaque or unverified client makes ordinary reads without
+sending a remembered validator, storing a reply or replaying a `304`. Its own retry behavior stays in place. A range
+request does not use remembered answers, and an unsolicited `304` still fails on the answer side.
+
+This narrows C1–C5's transport boundary. Keep the stock Fetch law matrix. For opaque clients, inspect the actual
+outbound sends after header rewrites and retries: no old validator, fresh answers read normally, and unsolicited `304`s
+refused. Test both direct stock Fetch and the worker's build-then-provide-context shape, and refuse reuse when the stock
+instance cannot be verified in the memo map.
+
 ## Known way and the code on main
 
 - [Elm commands and subscriptions](https://guide.elm-lang.org/effects/) keep external effects at the edge. Here one command still sends one read; changing how it is sent does not turn it into a subscription. [OTP ETS](https://www.erlang.org/doc/apps/stdlib/ets.html) ties a private table to its owner. The equivalent owner here is one live Layer instance, not a new tea machine, process, daemon or app setting for lifetime.
