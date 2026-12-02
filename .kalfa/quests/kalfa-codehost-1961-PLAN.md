@@ -19,7 +19,7 @@ for (const rule of rules.rules) {
 
 **Call (99%): keep the shared read sealed.** In `kalfa/codehost/src/Read.ts`, only the private constructor creates `Read<A>` and the five existing operations, including `hostSettings`, make up `Read.Name` and required `Reads`. `CodeHost.make` dispatches every `Read<A>` through that table. Normal and grant-backed GitHub layers build it via `reads`, `guardedReads` and `hosting` in `src/github/CodeHostGitHub.ts`. A sixth slot would advertise a read both must fulfill. An optional slot, fake `denied`/empty answer, or separate public service either lies about the host or changes the agreed caller contract. Leave `Read.ts`, `CodeHost.ts`, their typed fixtures, `/github`, `Write`, settings, grants, and existing readers and writers untouched. As in [#3142](https://github.com/kamp-us/tea-fabrika/pull/3142), export only the value module from the root, nothing that can read or change host state. The only new reader and seed control are test-only `/memory` exports. No real repository, branch protection, settings, grants, or repository operations, even for sampling. No calls to ref-rule endpoints, no host writes, no GitHub fake ref-rule implementation, and no Delivery or Reconciliation integration. [#1965](https://github.com/kamp-us/tea-fabrika/issues/1965) owns writes and [#1973](https://github.com/kamp-us/tea-fabrika/issues/1973) owns the GitHub adapter; the tracker has #1973 waiting on #1965, which waits on #1961. [Reconciliation #2194](https://github.com/kamp-us/tea-fabrika/issues/2194) and [Delivery #2251](https://github.com/kamp-us/tea-fabrika/issues/2251) need the public contract and remain blocked. Change no dependency edge.
 
-**Tools checked.** The `kalfa/codehost` lockfile importer uses patched Effect 4.1.3, `@effect/vitest` 4.1.3, Vitest 5.1.2 and TypeScript 7.0.2. The installed Effect guide and source define `Schema.Class`, `Schema.Struct`, `Schema.Literals`, `Schema.NonEmptyString`, `Schema.Int`, `Schema.isGreaterThanOrEqualTo`, `Schema.Array` and `Schema.Json`. Use `Equal.equals` on immutable sets of exact strings or account ids and on the opaque JSON arrays; installed `Equal.ts` compares sets by membership, arrays by position and plain objects by keys recursively. Reuse package patterns in `Check.ts`, `HostAccount.ts`, `Settings.ts`, `ReviewCheckTest.ts` and `CodeHost.test-support.ts`: no import of vendor or telemetry code, no new dependencies or tool.
+**Tools checked.** The `kalfa/codehost` lockfile importer uses patched Effect 4.1.3, `@effect/vitest` 4.1.3, Vitest 5.1.2 and TypeScript 7.0.2. The installed Effect guide and source define `Schema.Class`, `Schema.Struct`, `Schema.Literals`, `Schema.NonEmptyString`, `Schema.Int`, `Schema.isGreaterThanOrEqualTo`, `Schema.Array` and `Schema.Json`. Use `Equal.equals` on immutable sets of exact strings or account ids. Review found that `Equal.equals` reports different opaque JSON when plain objects from two realms encode identically, and throws on 10,000 nested arrays that `Schema.Json` decodes successfully. Compare opaque JSON by its own keys and array positions without recursion. Reuse package patterns in `Check.ts`, `HostAccount.ts`, `Settings.ts`, `ReviewCheckTest.ts` and `CodeHost.test-support.ts`: no import of vendor or telemetry code, no new dependencies or tool.
 
 ## Shape (sketch)
 
@@ -110,7 +110,7 @@ The ref rule slice touches these package paths.
 
 | File (under `kalfa/codehost/`) | Work | Product lines expected |
 | --- | --- | ---: |
-| `src/RefRule.ts`, `src/index.ts` | Schema values, comparison, root value namespace only. | 65–90 |
+| `src/RefRule.ts`, `src/index.ts` | Schema values, comparison, root value namespace only. | About 100 |
 | `src/MemoryHost.ts`, `src/internal/memoryRefRules.ts` | Exact path map, pure seed control, memory-local failure name, bounded and traced read. Keep the new read and shared memory failure bookkeeping private so the entry point stays within its line limit. Preserves `get`, `update`, `layer`, `Controls`, and the five existing readers. | 60–70 |
 | `src/internal/memoryRead.ts` | Settings failure lookup needs only `get("hostSettings")`, not a map limited to shared read names. | 0–2 |
 | `src/RefRuleTest.ts`, `src/CodeHostTest.ts` | Adapter-neutral driver contract and laws, registration. | 0 |
@@ -119,7 +119,7 @@ The ref rule slice touches these package paths.
 
 ## Size
 
-1. One whole memory-only slice: thirteen package files, about 140 added product lines plus 605 lines of tests and docs, 3–5 agent hours including red plants and review (85%). Value, read and laws land together as evidence; no public cut follows from this plan. Planning estimate: a few dollars for this single bounded pass.
+1. One whole memory-only slice: thirteen package files, about 170 added product lines plus 655 lines of tests and docs, 3–5 agent hours including red plants and review (85%). Value, read and laws land together as evidence; no public cut follows from this plan. Planning estimate: a few dollars for this single bounded pass.
 
 ## Words
 
