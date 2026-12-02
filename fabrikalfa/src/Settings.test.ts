@@ -1,5 +1,6 @@
 // The laws of fabrikalfa's settings: a valid file carries to the Worker whole, through the snapshot the deploy takes and the start the Worker
-// makes from it, and a broken file stops the start naming the setting at fault. The file is held in memory (laws.test-support.ts).
+// makes from it, and a broken file stops the start naming the setting at fault. Generated files are held in memory (laws.test-support.ts).
+import { readFileSync } from "node:fs";
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -57,6 +58,17 @@ it.effect.prop(
       expect(fromFile.values.relationships).toEqual(file.rows);
     }),
   runs(20, 100),
+);
+
+it.effect("S scenario: the repository file and Worker snapshot carry only the owner pusher row", () =>
+  Effect.gen(function* () {
+    const file = readFileSync(new URL("../.fabrikalfa/fabrikalfa.toml", import.meta.url), "utf8");
+    const { fromFile, fromSnapshot } = yield* both(file);
+    const expected = [{ subject: "asker:owner", relation: "pusher", object: "repository:kamp-us/tea-fabrika" }];
+
+    expect(fromFile.values.relationships.filter(({ relation }) => relation === "pusher")).toEqual(expected);
+    expect(fromSnapshot.values.relationships.filter(({ relation }) => relation === "pusher")).toEqual(expected);
+  }),
 );
 
 /** (m) The ways a settings file breaks, each with the setting the stop must name. */

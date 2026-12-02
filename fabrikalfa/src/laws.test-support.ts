@@ -332,10 +332,10 @@ export const askers = Arbitrary.array(Arbitrary.all({ name: askerName, token }),
 /** The repositories a draw asks on: this one among them. */
 export const REPOSITORIES = ["kamp-us/tea-fabrika", "kamp-us/other", "o/r"] as const;
 
-/** (b) An ask: a repository and one to four actions, repeats allowed. */
+/** (b) A valid bare grant: a repository and one to four bare actions, repeats allowed. Push belongs to the typed commit ask. */
 export const wanted = Arbitrary.all({
   repository: pick(REPOSITORIES),
-  actions: Arbitrary.array(pick(ACTIONS), { minLength: 1, maxLength: 4 }),
+  actions: Arbitrary.array(pick(ACTIONS.filter((action) => action !== "push")), { minLength: 1, maxLength: 4 }),
 });
 
 /** An instant on the app's clock, in milliseconds since 1970: after 1970 and before any grant the stand-in gives runs out (2099). */
