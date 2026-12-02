@@ -21,8 +21,9 @@ import { Config, Effect, Layer, Scope } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, type HttpClient } from "effect/http";
+import packageJson from "../package.json" with { type: "json" };
 import * as Grant from "./Grant.ts";
-import { Commit } from "./Health.ts";
+import * as LedgerWriter from "./LedgerWriter.ts";
 import * as Relationships from "./Relationships.ts";
 import * as Routes from "./Routes.ts";
 import * as Settings from "./Settings.ts";
@@ -66,9 +67,9 @@ export const RecordsLive = Records.make(
  */
 export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
   Effect.gen(function* () {
-    const commit = yield* Config.schema(Commit, "FABRIKALFA_COMMIT");
+    const { commit, wrap } = yield* LedgerWriter.start(packageJson);
     const snapshot = yield* Config.String("FABRIKALFA_SETTINGS");
-    const ledger = stub(yield* Records.from(Fabrikalfa), LEDGER);
+    const ledger = wrap(stub(yield* Records.from(Fabrikalfa), LEDGER));
     const version = yield* Cloudflare.Workers.VersionMetadata();
 
     // Built once, when the Worker starts: the settings, the store of their relationships, the ledger and the platform's services.
