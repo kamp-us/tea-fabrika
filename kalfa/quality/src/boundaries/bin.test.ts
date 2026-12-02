@@ -24,6 +24,7 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
   ]);
   const aliases = new Map<string, string>();
   const links = new Set<string>();
+  const hardLinks = new Set<string>();
   const unreadable = new Set<string>();
   const writes = new Map<string, string>();
   const report = vi.fn<(message: string) => void>();
@@ -33,7 +34,8 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
   );
   const edge = {
     realpath: (path: string) => aliases.get(path) ?? path,
-    stat: (path: string) => (files.has(path) ? { isFile: () => !links.has(path), nlink: 1 } : undefined),
+    stat: (path: string) =>
+      files.has(path) ? { isFile: () => !links.has(path), nlink: hardLinks.has(path) ? 2 : 1 } : undefined,
     read: (path: string) => {
       if (unreadable.has(path)) throw new Error("EACCES");
       return files.get(path) ?? "";
@@ -45,7 +47,7 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
     report,
   };
   const local = (dir = dirs[0] ?? "kalfa/local") => join(cwd, dir, "boundary-rules.json");
-  return { projects, files, aliases, links, unreadable, writes, edge, command, report, local };
+  return { projects, files, aliases, links, hardLinks, unreadable, writes, edge, command, report, local };
 }
 
 type Fixture = ReturnType<typeof fixture>;
@@ -110,6 +112,8 @@ it.each<[string, (f: Fixture) => void, string]>([
   ["unreadable file", (f) => f.unreadable.add(f.local()), "kalfa/local/boundary-rules.json"],
   ["symlinked declaration", (f) => f.links.add(f.local()), "kalfa/local/boundary-rules.json"],
   ["symlinked manifest", (f) => f.links.add(join(cwd, "kalfa/local/package.json")), "kalfa/local/package.json"],
+  ["hard-linked declaration", (f) => f.hardLinks.add(f.local()), "kalfa/local/boundary-rules.json"],
+  ["hard-linked manifest", (f) => f.hardLinks.add(join(cwd, "kalfa/local/package.json")), "kalfa/local/package.json"],
   ["symlinked directory", (f) => f.aliases.set(join(cwd, "kalfa/local"), join(cwd, "kalfa/elsewhere")), "kalfa/local"],
   ["escape", (f) => addProject(f, "escaped", "/outside"), "/outside"],
   ["noncanonical path", (f) => addProject(f, "alias", `${cwd}/kalfa/../kalfa/alias`), "alias"],
