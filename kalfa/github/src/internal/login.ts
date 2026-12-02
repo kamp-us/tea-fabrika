@@ -8,6 +8,7 @@ import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redact
 import { AccessToken, Answer, read, RevokeToken } from "../AccessToken.ts";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
+import { hasGraphQLErrors } from "./graphql.ts";
 import { errorBody } from "./wire.ts";
 
 type Request = GitHub.Request | GitHub.GraphQLRequest;
@@ -247,7 +248,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
     Effect.gen(function* () {
       const reply = yield* jwt(operation).pipe(Effect.flatMap(send));
       // A GraphQL mutation that got a server failure may already have run, even if the body resembles auth text.
-      if (!rest && reply.status >= 500) return reply;
+      if (!rest && (reply.status >= 500 || hasGraphQLErrors(reply))) return reply;
 
       const skew = skewOf(reply, yield* DateTime.now);
 
@@ -262,7 +263,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
     });
 
   /** A request sent with the installation token, and sent again on a 401 to a try that starts within 5 seconds of its making. */
-  const asInstallation = (installation: Login.Installation, operation: string, send: Send) =>
+  const asInstallation = (installation: Login.Installation, operation: string, send: Send, rest: boolean) =>
     Effect.gen(function* () {
       const given = yield* installationToken(installation, operation);
       const madeAt = DateTime.make(given.createdAt);
@@ -280,6 +281,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         schedule: replicating,
         while: ([sentAt, sent]) =>
           sent.status === 401 &&
+          (rest || !hasGraphQLErrors(sent)) &&
           Option.exists(madeAt, (made) => Duration.isLessThan(DateTime.distance(made, sentAt), REPLICATION_DELAY)),
       }).pipe(
         Effect.ensuring(
@@ -295,7 +297,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
   const service = serviceFor(
     wire,
     (operation, send, rest) =>
-      login._tag === "App" ? asApp(operation, send, rest) : asInstallation(login, operation, send),
+      login._tag === "App" ? asApp(operation, send, rest) : asInstallation(login, operation, send, rest),
     asApp,
   );
 

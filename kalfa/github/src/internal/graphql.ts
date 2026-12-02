@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, type Redacted, Schema, SchemaAST } from "effect";
+import { Array as Arr, Effect, Option, Predicate, type Redacted, Schema, SchemaAST } from "effect";
 import type { GraphQL } from "effect/graphql";
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
@@ -7,7 +7,16 @@ export type Operation = GraphQL.Operation<"query" | "mutation", string, Schema.T
 
 const namePattern = /^[_A-Za-z][_0-9A-Za-z]*$/u;
 const readEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
-const readErrors = (input: unknown) => Schema.decodeUnknownOption(GitHub.GraphQLErrors.fields.errors)(input);
+const readErrors = (fields: Schema.JsonObject | undefined) =>
+  fields !== undefined && Object.hasOwn(fields, "errors")
+    ? Schema.decodeUnknownOption(GitHub.GraphQLErrors.fields.errors)(fields.errors)
+    : Option.none();
+
+// Login must not replay an answer that the GraphQL decoder will report as an execution error.
+export const hasGraphQLErrors = (reply: GitHub.Reply): boolean =>
+  reply.status >= 400 &&
+  reply.status < 500 &&
+  Option.isSome(readErrors(Option.getOrUndefined(readEnvelope(reply.body))));
 const readData = Schema.decodeUnknownOption(Schema.JsonObject);
 
 // Record decoding can turn a Date or a Map into an empty record. Guard the original tree before that projection.
@@ -21,9 +30,93 @@ const holdsPlainObjects = (value: unknown, ancestors = new WeakSet<object>()): b
   }
 
   ancestors.add(value);
-  const plain = Object.values(value).every((child) => holdsPlainObjects(child, ancestors));
+  const plain = Reflect.ownKeys(value).every((key) => {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    return (
+      field?.enumerable !== true ||
+      (Predicate.isString(key) && Object.hasOwn(field, "value") && holdsPlainObjects(field.value, ancestors))
+    );
+  });
   ancestors.delete(value);
   return plain;
+};
+
+// Effect's empty Struct parser is permissive even with onExcessProperty. Close that node in the
+// encoding parser itself, so arrays, unions and codec links use the same branches and transformations.
+const emptyObject = Schema.makeFilter(
+  (value: unknown) => Predicate.isObject(value) && Reflect.ownKeys(value).length === 0,
+  { expected: "an empty object" },
+);
+const encodingParsers = new WeakMap<SchemaAST.AST, SchemaAST.AST>();
+const closeEmptyObjects = (ast: SchemaAST.AST): SchemaAST.AST => {
+  const cached = encodingParsers.get(ast);
+  if (cached !== undefined) return cached;
+
+  const { annotations, checks, context } = ast;
+  const encoding =
+    ast.encoding === undefined
+      ? undefined
+      : Arr.map(ast.encoding, (link) => {
+          const to = closeEmptyObjects(link.to);
+          return to === link.to ? link : new SchemaAST.Link(to, link.transformation);
+        });
+  let closed: SchemaAST.AST;
+  if (SchemaAST.isObjects(ast)) {
+    const empty = ast.propertySignatures.length === 0 && ast.indexSignatures.length === 0;
+    closed = new SchemaAST.Objects(
+      ast.propertySignatures.map(({ name, type }) => new SchemaAST.PropertySignature(name, closeEmptyObjects(type))),
+      ast.indexSignatures.map(
+        ({ parameter, type }) => new SchemaAST.IndexSignature(parameter, closeEmptyObjects(type)),
+      ),
+      annotations,
+      empty ? [emptyObject, ...(checks ?? [])] : checks,
+      encoding,
+      context,
+      ast.encodingChecks,
+    );
+  } else if (SchemaAST.isArrays(ast)) {
+    closed = new SchemaAST.Arrays(
+      ast.isMutable,
+      ast.elements.map(closeEmptyObjects),
+      ast.rest.map(closeEmptyObjects),
+      annotations,
+      checks,
+      encoding,
+      context,
+      ast.encodingChecks,
+    );
+  } else if (SchemaAST.isUnion(ast)) {
+    closed = new SchemaAST.Union(
+      ast.types.map(closeEmptyObjects),
+      ast.options,
+      annotations,
+      checks,
+      encoding,
+      context,
+      ast.encodingChecks,
+    );
+  } else if (SchemaAST.isSuspend(ast)) {
+    closed = new SchemaAST.Suspend(() => closeEmptyObjects(ast.thunk()), annotations, checks, encoding, context);
+  } else if (SchemaAST.isDeclaration(ast)) {
+    closed = new SchemaAST.Declaration(
+      ast.typeParameters.map(closeEmptyObjects),
+      ast.run,
+      annotations,
+      checks,
+      encoding,
+      context,
+      ast.encodingChecks,
+      ast.encodingRun,
+    );
+  } else if (encoding?.some((link, index) => link !== ast.encoding?.[index])) {
+    // Preserve Effect's AST prototype when only the scalar node's codec links change.
+    closed = Object.assign({}, ast, { encoding });
+    Object.setPrototypeOf(closed, Object.getPrototypeOf(ast));
+  } else {
+    closed = ast;
+  }
+  encodingParsers.set(ast, closed);
+  return closed;
 };
 
 const refuse = (operation: string, side: "input" | "answer", message: string, cause?: unknown) =>
@@ -51,7 +144,7 @@ const read = Effect.fnUntraced(function* (op: GraphQL.Any, reply: GitHub.Reply) 
   const envelope = readEnvelope(reply.body);
   const fields = Option.getOrUndefined(envelope);
   const hasErrors = fields !== undefined && Object.hasOwn(fields, "errors");
-  const errors = hasErrors ? readErrors(fields.errors) : Option.none();
+  const errors = readErrors(fields);
 
   if (Option.isSome(errors)) {
     return yield* new GitHub.GitHubError({
@@ -107,21 +200,10 @@ export const run = Effect.fn("github.call")(function* (
 
   const badVariables = (cause?: unknown) =>
     refuse(name, "input", "the GraphQL variables did not encode to a JSON object", cause);
-  const encoded = yield* Schema.encodeUnknownEffect(op.variables, { onExcessProperty: "error" })(input).pipe(
+  const encoding = Schema.make<Schema.Decoder<unknown, unknown>>(closeEmptyObjects(SchemaAST.flip(op.variables.ast)));
+  const encoded = yield* Schema.decodeUnknownEffect(encoding, { onExcessProperty: "error" })(input).pipe(
     Effect.mapError(badVariables),
   );
-
-  // Effect's empty Struct (also the native default) does not check for excess keys.
-  const shape = op.variables.ast;
-  if (
-    SchemaAST.isObjects(shape) &&
-    shape.propertySignatures.length === 0 &&
-    shape.indexSignatures.length === 0 &&
-    Predicate.isObject(input) &&
-    Object.keys(input).length > 0
-  ) {
-    return yield* refuse(name, "input", "an empty variables declaration does not accept keys");
-  }
   if (!holdsPlainObjects(encoded)) return yield* badVariables();
 
   const tree = yield* Schema.decodeUnknownEffect(wire.TreeRecord)(encoded).pipe(Effect.mapError(badVariables));

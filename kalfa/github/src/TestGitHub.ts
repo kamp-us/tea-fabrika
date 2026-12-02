@@ -139,7 +139,7 @@ export interface GraphQLAnswer {
  *
  * `f` is handed what the request carried, and may answer with fields the caller's Schema does not read, as GitHub does: the
  * caller's decoding drops them. A field the description's answer lacks does not compile. A value of `undefined` makes an empty
- * body, for a route that answers a status with none. For GraphQL, `f` receives encoded variables and returns a raw JSON envelope.
+ * body, for a route that answers a status with none. For GraphQL, `f` receives the calling operation's encoded JSON variables and returns a raw JSON envelope.
  *
  * @category constructors
  */
@@ -176,9 +176,9 @@ export const answer = ((
       };
     },
   };
-  // Each overload names the encoded input for its declared operation, enforced by the call and exact fake match.
+  // REST names the route’s encoded input; GraphQL reports the JSON object the matched call actually sent.
 }) as {
-  <Op extends Operation>(op: Op, f: (variables: Op["variables"]["Encoded"]) => Schema.Json): GraphQLAnswer;
+  (op: Operation, f: (variables: Schema.JsonObject) => Schema.Json): GraphQLAnswer;
   <
     Op extends GitHub.AnyRoute,
     const Option extends StatusOption<Op>,

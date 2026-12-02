@@ -69,11 +69,11 @@ export const layer = <L extends Login.Login>(options: {
         HttpClient.followRedirects(options.settings.redirects),
       );
 
-      // Match the Enterprise suffix only in the path, never across the authority.
-      const graphBase = options.settings.apiUrl
-        .replace(/\/+$/u, "")
-        .replace(/^(https:\/\/[^/]+(?:\/.*)?)\/api\/v3$/u, "$1/api");
-      const graphqlUrl = `${graphBase}/graphql`;
+      const address = URL.parse(options.settings.apiUrl);
+      const graphqlUrl =
+        address === null
+          ? undefined
+          : `${address.origin}${address.pathname.replace(/\/+$/u, "").replace(/\/api\/v3$/u, "/api")}/graphql`;
 
       const longest = Schema.decodeSync(Schema.DurationFromString)(options.settings.longestWait);
 
@@ -101,7 +101,10 @@ export const layer = <L extends Login.Login>(options: {
                 "user-agent": USER_AGENT,
               },
             })
-          : HttpClientRequest.post(graphqlUrl, { headers: { accept: "application/json", "user-agent": USER_AGENT } });
+          : graphqlUrl === undefined
+            ? undefined
+            : HttpClientRequest.post(graphqlUrl, { headers: { accept: "application/json", "user-agent": USER_AGENT } });
+        if (base === undefined) return yield* undecodable("the GraphQL API address is not a URL");
         const built = base.pipe(
           token === undefined ? (self) => self : HttpClientRequest.bearerToken(token),
           request.body === undefined

@@ -1,17 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import {
-  Cause,
-  Clock,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Redacted,
-  Schema,
-  SchemaGetter,
-  SchemaIssue,
-} from "effect";
+import { Cause, Clock, Duration, Effect, Exit, Layer, Redacted, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { GraphQL, GraphQLMiddleware } from "effect/graphql";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
