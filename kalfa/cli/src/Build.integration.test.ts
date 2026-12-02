@@ -116,8 +116,10 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     const head = (yield* git("rev-parse", "HEAD^{commit}")).trim();
     expect(head).not.toBe(other.head);
     const config = resolve(pkg, "rslib.config.ts");
+    const buildTmp = resolve(temp, "build-tmp");
+    yield* fs.makeDirectory(buildTmp);
     const read = (decoys: Env) =>
-      command(other.cwd, { ...env, ...decoys }, process.execPath, [
+      command(other.cwd, { ...env, TMPDIR: buildTmp, ...decoys }, process.execPath, [
         "--input-type=module",
         "-e",
         `import config from ${JSON.stringify(config)}; console.log(config.source?.define?.["import.meta.kalfaCliBuild"]);`,
@@ -142,6 +144,7 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     });
 
     yield* checkClean({ ...DECOYS, ...index, ...repo, ...configEnv });
+    expect(yield* fs.readDirectory(buildTmp)).toEqual([]);
     yield* fs.makeDirectory(resolve(root, "dist"));
     yield* fs.writeFileString(resolve(root, "dist/ignored.js"), "ignored");
     yield* checkClean({});
@@ -184,6 +187,16 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     yield* git("config", "--unset", "core.trustctime");
     yield* git("config", "--unset", "core.checkStat");
     yield* git("restore", "--", tracked);
+
+    // With no wait, Git on a coarse clock can reuse the cached stat even with its normal checks on.
+    yield* fs.utimes(absolute, timestamp, timestamp);
+    yield* git("update-index", "--refresh");
+    yield* fs.writeFileString(absolute, sameSize);
+    yield* fs.utimes(absolute, timestamp, timestamp);
+    yield* refused("in-place edit with the same size and mtime, without waiting for the next stat tick");
+    expect(yield* fs.readDirectory(buildTmp)).toEqual([]);
+    yield* fs.writeFileString(absolute, text);
+    yield* git("update-index", "--refresh");
 
     for (const mark of ["assume-unchanged", "skip-worktree"]) {
       yield* git("update-index", `--${mark}`, "--", tracked);
