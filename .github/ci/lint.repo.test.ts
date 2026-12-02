@@ -38,11 +38,11 @@ const scripts = (): Record<string, string> =>
 
 /**
  * What a root script runs, as pnpm reads it: each `"/<regex>/"` selects every script whose name matches
- * `new RegExp(<regex>)`, and each `pnpm run <name>` runs that one script.
+ * `new RegExp(<regex>)`, and each `pnpm run <name>` or `turbo run <name>` runs that one script.
  */
 const selection = (script: string) => {
   const patterns = [...script.matchAll(/"\/(.*?)\/"/g)].map((found) => new RegExp(found[1] ?? ""));
-  const named = [...script.matchAll(/\bpnpm run ([a-z][\w:-]*)/g)].map((found) => found[1] ?? "");
+  const named = [...script.matchAll(/\b(?:pnpm|turbo) run ([a-z][\w:-]*)/g)].map((found) => found[1] ?? "");
 
   return (name: string) => patterns.some((pattern) => pattern.test(name)) || named.includes(name);
 };
@@ -81,6 +81,29 @@ it("LS2: the dead exports ledger step comes after `pnpm lint`, which prunes the 
   expect(condition(steps[ledger]), "the ledger step runs on the same events as pnpm lint").toBe(
     condition(steps[whole]),
   );
+});
+
+/** The file types code-graph reads to find dead exports; turbo must hash every one. */
+const CODE = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "json"] as const;
+
+it("LS5: `lint` runs `lint:dead` through turbo's cache, which hashes every code file git tracks and keeps the pruned ledger", () => {
+  // Plant: `lint` back to `pnpm run lint:dead`; drop `//#lint:dead` or set `cache: false`; drop `$TURBO_DEFAULT$`;
+  // add `!**/*.ts` to its inputs; drop `unreachable-ledger.json` from its outputs.
+  const turbo = JSON.parse(readFileSync(join(repo, "turbo.json"), "utf8"));
+  const task = turbo?.tasks?.["//#lint:dead"];
+  const inputs: string[] = task?.inputs ?? [];
+
+  expect(scripts().lint ?? "", "lint runs lint:dead through turbo, on the root only").toMatch(
+    /\bturbo run lint:dead --filter=\/\/(?=\s|$)/,
+  );
+  expect(task, "turbo.json has the root task //#lint:dead").toBeDefined();
+  expect(task?.cache, "the task is cached").not.toBe(false);
+  expect(inputs, "the inputs start from what git tracks").toContain("$TURBO_DEFAULT$");
+  expect(
+    inputs.filter((glob) => glob.startsWith("!") && CODE.some((ext) => glob.endsWith(`.${ext}`))),
+    "no input drops a code file",
+  ).toEqual([]);
+  expect(task?.outputs, "a cache hit restores the pruned ledger").toContain("unreachable-ledger.json");
 });
 
 it("LS3: the lists-only-shrink step runs on every event", () => {
