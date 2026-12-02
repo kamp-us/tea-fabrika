@@ -13,6 +13,7 @@
     "lane-e2e.ts",
     "ruler-e2e.ts",
     "shots.ts",
+    "shots-a.ts",
     "summon-e2e.ts",
     "table.ts",
     "test-window.ts"

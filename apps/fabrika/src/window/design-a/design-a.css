@@ -1,0 +1,574 @@
+/*
+ * Design A, "in the ticket": a look tryout for the family-language study (design-a/data.ts).
+ * Every rule is under `.dA`, drawn only with `?design=a`; shots-a.ts serves this file after window.css. Sizes, weights and text colors come
+ * from the six text styles on Manti's Text and Heading; this file sets layout, marks and fills.
+ * One edge per thing: a list's head draws one hairline, the ticket's side column one; nothing
+ * else draws a box, except the ask's one soft fill.
+ */
+
+.dA {
+  color: var(--text-primary);
+  background: var(--surface);
+}
+
+.dA ol,
+.dA ul,
+.dA dl,
+.dA dd {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dA-code {
+  font-family: var(--mono);
+  font-size: 0.93em;
+  letter-spacing: -0.01em;
+}
+
+/* A state's word takes the state's color; its mark too. The word is always there (1.4.1). */
+.dA-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.dA-state [data-scope="text"] {
+  color: inherit;
+}
+
+.dA [data-state="done"] > .dA-state-mark,
+.dA .dA-state[data-state="done"] {
+  color: var(--done);
+}
+
+.dA [data-state="running"] > .dA-state-mark,
+.dA .dA-state[data-state="running"] {
+  color: var(--running);
+}
+
+.dA [data-state="refused"] > .dA-state-mark,
+.dA .dA-state[data-state="refused"] {
+  color: var(--stuck);
+}
+
+.dA .dA-state[data-state="unknown"],
+.dA .dA-state[data-state="turn"],
+.dA .dA-state[data-state="started"] {
+  color: var(--text-primary);
+}
+
+/* Unknown's own mark: a question in a dashed ring, so it never reads as done or refused (P4). */
+.dA [data-state="unknown"] > .dA-state-mark,
+.dA .dA-list-mark[data-state="unknown"] {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 14px;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1;
+  align-self: center;
+}
+
+/* A writer's mark: the shape says the kind (a person round, an agent and a service square). */
+.dA-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  flex: none;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dA-mark.person {
+  border-radius: 50%;
+}
+
+.dA-mark.agent {
+  border-radius: 6px;
+}
+
+.dA-mark.service {
+  border-radius: 3px;
+}
+
+.dA-mark svg {
+  inline-size: 10px;
+  block-size: 10px;
+}
+
+/* ---------------------------------------------------------------- the ticket */
+
+.dA-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  min-block-size: 100%;
+}
+
+.dA-main {
+  justify-self: center;
+  inline-size: 100%;
+  max-inline-size: 760px;
+  padding: 36px 48px 64px;
+  display: flex;
+  flex-direction: column;
+}
+
+.dA-side {
+  border-inline-start: 1px solid var(--border-faint);
+  padding: 40px 20px 40px 24px;
+}
+
+.dA-kicker {
+  margin-block-end: 6px;
+}
+
+.dA-title {
+  margin: 0;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+.dA-propsline {
+  display: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+  margin-block-start: 10px;
+}
+
+.dA-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block-start: 18px;
+  max-inline-size: 68ch;
+  text-wrap: pretty;
+}
+
+.dA-activity {
+  margin-block-start: 32px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--border-faint);
+}
+
+.dA-act-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+
+.dA-act-head h2 {
+  margin: 0;
+}
+
+.dA-hint {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.dA-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One row: the writer's mark, what happened, how long, and when. Meta gives way before the line. */
+.dA .dA-line {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto 40px;
+  align-items: center;
+  column-gap: 12px;
+  inline-size: calc(100% + 16px);
+  min-block-size: 36px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--r);
+}
+
+.dA button.dA-line:hover {
+  background: var(--surface-hover);
+}
+
+.dA-what {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dA-what > * {
+  flex: none;
+}
+
+.dA-what > .dA-said {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dA-at {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.dA-took {
+  white-space: nowrap;
+}
+
+/* What a running or unknown step says, always shown under its line, in the quiet text style. */
+.dA-sub {
+  display: block;
+  padding-inline-start: 32px;
+  margin-block: -6px 6px;
+  max-inline-size: calc(68ch + 32px);
+  text-wrap: pretty;
+}
+
+.dA-detail {
+  padding: 2px 0 12px 32px;
+}
+
+.dA-detail[hidden] {
+  display: none;
+}
+
+.dA-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 20px;
+  row-gap: 4px;
+  align-items: baseline;
+}
+
+.dA-dl dd {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The ask: the one row with a fill, and the one control with the accent (P2). */
+.dA-ask {
+  margin-block: 6px;
+  margin-inline: -16px;
+  padding: 10px 16px 16px;
+  background: var(--surface-hover);
+  border-radius: var(--r-lg);
+}
+
+.dA .dA-ask .dA-line {
+  inline-size: 100%;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.dA-ask-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-inline-start: 32px;
+}
+
+.dA-question {
+  margin: 2px 0 0;
+}
+
+.dA-rec {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.dA-why {
+  max-inline-size: 64ch;
+  text-wrap: pretty;
+}
+
+.dA-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+
+.dA-keys {
+  margin-inline-start: 6px;
+  white-space: nowrap;
+}
+
+/* The side column: what the rows add up to, as a description list. */
+.dA-props {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 14px;
+  align-items: baseline;
+}
+
+.dA-props dd {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@container main (width < 860px) {
+  .dA-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dA-side {
+    display: none;
+  }
+
+  .dA-propsline {
+    display: flex;
+  }
+
+  .dA-main {
+    padding: 24px 28px 48px;
+  }
+}
+
+@container main (width < 560px) {
+  .dA-main {
+    padding: 18px 18px 40px;
+  }
+
+  .dA-took,
+  .dA-hint,
+  .dA-keys {
+    display: none;
+  }
+
+  .dA .dA-line {
+    grid-template-columns: 20px minmax(0, 1fr) 0 40px;
+    column-gap: 10px;
+  }
+
+  .dA-ask {
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+
+  .dA-ask-body,
+  .dA-sub,
+  .dA-detail {
+    padding-inline-start: 30px;
+  }
+}
+
+/* ---------------------------------------------------------------- the tracker's list */
+
+.dA-list-head,
+.dA-trace-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  border-block-end: 1px solid var(--border-faint);
+}
+
+.dA-list-head h1,
+.dA-trace-head h1 {
+  margin: 0;
+}
+
+.dA-list-sum {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.dA-list-rows {
+  padding-block: 4px;
+}
+
+.dA .dA-list-row {
+  display: grid;
+  grid-template-columns: 14px max-content minmax(16ch, 1fr) minmax(0, max-content) 40px;
+  align-items: center;
+  column-gap: 10px;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding-inline: 16px;
+}
+
+.dA .dA-list-row:hover {
+  background: var(--surface-hover);
+}
+
+.dA .dA-list-row[aria-current="true"] {
+  background: var(--surface-selected);
+}
+
+.dA-list-row[aria-current="true"] .dA-list-num {
+  color: var(--text-primary);
+}
+
+.dA-list-mark {
+  text-align: center;
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+
+.dA-list-mark[data-state="done"] {
+  color: var(--done);
+}
+
+.dA-list-mark[data-state="running"] {
+  color: var(--running);
+}
+
+.dA-list-mark[data-state="refused"] {
+  color: var(--stuck);
+}
+
+.dA-list-mark[data-state="turn"],
+.dA-list-mark[data-state="unknown"] {
+  color: var(--text-primary);
+}
+
+.dA-list-num,
+.dA-list-at {
+  white-space: nowrap;
+}
+
+.dA-list-at {
+  text-align: end;
+}
+
+.dA-list-title,
+.dA-list-said {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container main (width < 600px) {
+  .dA .dA-list-row {
+    grid-template-columns: 14px max-content minmax(0, 1fr) 40px;
+  }
+
+  .dA-list-said {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the trace */
+
+.dA-trace-head {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dA-trace-title {
+  text-wrap: balance;
+}
+
+.dA-axis,
+.dA .dA-span {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  column-gap: 12px;
+  padding-inline: 16px 24px;
+}
+
+.dA-axis {
+  padding-block: 10px 2px;
+}
+
+.dA-axis-track {
+  position: relative;
+  block-size: 18px;
+}
+
+.dA-tick {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.dA-span {
+  inline-size: 100%;
+  min-block-size: 36px;
+  align-items: center;
+}
+
+.dA .dA-span:hover {
+  background: var(--surface-hover);
+}
+
+.dA-span-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.dA-span-track {
+  position: relative;
+  align-self: stretch;
+}
+
+.dA-grid {
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: 1px solid var(--border-faint);
+}
+
+.dA-bar {
+  position: absolute;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  block-size: 8px;
+  min-inline-size: 3px;
+  border-radius: 4px;
+  background: var(--wire);
+}
+
+.dA-bar[data-state="running"] {
+  background: var(--running);
+}
+
+.dA-bar[data-state="refused"] {
+  background: var(--stuck);
+}
+
+/* A wait and an unknown reach to now as an outline, not a fill: nothing is done there yet. */
+.dA-bar[data-state="turn"],
+.dA-bar[data-state="unknown"] {
+  background: none;
+  border: 1px dashed var(--focus);
+}
+
+@container main (width < 480px) {
+  .dA-axis,
+  .dA .dA-span {
+    grid-template-columns: 116px minmax(0, 1fr);
+  }
+}
+
+/* The ask scrolls into view with room under it; the side column stays put as the page scrolls. */
+.dA-ask {
+  scroll-margin-block: 24px;
+}
+
+.dA-props {
+  position: sticky;
+  inset-block-start: 0;
+}
