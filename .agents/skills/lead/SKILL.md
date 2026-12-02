@@ -57,7 +57,7 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **Product code,** `next/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in its own pull request and merges on green.
-- **Skill prose or Markdown no program reads:** run `pnpm lint` locally and admin merge on zero findings.
+- **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally and admin merge on zero findings.
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
   request, and no agent answers a question the machine put to a person.
 
