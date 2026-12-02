@@ -51,6 +51,7 @@ import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
+import { putHostSettingsSuite, type PutHostSettingsSubject } from "./PutHostSettingsTest.ts";
 import * as Read from "./Read.ts";
 import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
@@ -134,6 +135,12 @@ export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest
 /** Runs the host settings laws and adds their IDs to the tally for this suite. */
 export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, options: SuiteOptions): void =>
   hostSettingsSuite(name, subject, options, recordLaw(name));
+
+export { PUT_HOST_SETTINGS_LAWS, type PutHostSettingsSubject } from "./PutHostSettingsTest.ts";
+export type { HostSettingsPutSeed } from "./HostSettings.test-support.ts";
+/** Runs the synthetic settings put laws and records their completion. */
+export const putHostSettings = <R>(name: string, subject: PutHostSettingsSubject<R>, options: SuiteOptions): void =>
+  putHostSettingsSuite(name, subject, options, recordLaw(name));
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 

@@ -1,7 +1,7 @@
-import { expectTypeOf, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { BranchName } from "@kalfa/git/Ref";
 import { Effect } from "effect";
-import type { ReadError } from "./Errors.ts";
+import type { HostRefused, ReadError } from "./Errors.ts";
 import { CodeHost, HostSettings, Read, type RepositoryPath, type Write } from "./index.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 
@@ -63,4 +63,14 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
 
 it("HS7 type: settings have exact keys and brands, and their public read needs only CodeHost", () => {
   expectTypeOf(settingsTypes).toBeFunction();
+});
+
+it("HP5 type: the synthetic put has the exact path, patch, answer, refusal and service types", () => {
+  expect(MemoryHost).toHaveProperty("putHostSettings");
+  expectTypeOf(MemoryHost.putHostSettings).toEqualTypeOf<
+    (
+      repository: RepositoryPath.RepositoryPath,
+      patch: Patch,
+    ) => Effect.Effect<HostSettings.HostSettings, HostRefused, MemoryHost.MemoryHost>
+  >();
 });
