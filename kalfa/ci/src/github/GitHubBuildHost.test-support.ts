@@ -43,7 +43,7 @@ import {
 } from "../BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import * as Branch from "./Branch.ts";
-import { garbledReply, rateLimitReply, reply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
+import { reply, scriptedReply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Settings from "./Settings.ts";
 
@@ -171,7 +171,7 @@ export class StandIn extends Context.Service<
       branch: string,
       ending: { readonly conclusion: string; readonly jobs: ReadonlyArray<StandJob> },
     ) => Effect.Effect<void>;
-    /** The next `times` requests of a route fail as told. */
+    /** The next `times` matching requests of a route fail as told. */
     readonly fail: (route: string, trouble: Trouble, times?: number) => Effect.Effect<void>;
     /** Every run is sent with its `run_started_at` from now on, or with none, whatever the world's `sendsStart` said. */
     readonly startTimes: (send: boolean) => Effect.Effect<void>;
@@ -303,25 +303,16 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       run.notes = notesFrom(run.id, ending.jobs);
     };
 
-    /** The next trouble of a route that a reply says, taken off its queue: a status, an answer that does not decode, or a rate limit. */
-    const replied = (route: string): GitHub.Reply | undefined => {
-      const queued = troubles.get(route) ?? [];
-      const head = queued[0];
+    /** Take the next scripted reply off its route's queue only if it matches the request. */
+    const replied = (request: GitHub.Request): GitHub.Reply | undefined => {
+      const queued = troubles.get(request.route);
+      const answer = scriptedReply(queued?.[0], request.params["ref"]);
 
-      if (head === undefined || head.kind === "drop" || head.kind === "login" || head.kind === "legacy-limit") {
-        return undefined;
+      if (answer !== undefined) {
+        queued?.shift();
       }
 
-      queued.shift();
-
-      switch (head.kind) {
-        case "status":
-          return reply(head.status, { message: head.message ?? "trouble" });
-        case "garbled":
-          return garbledReply;
-        case "limit":
-          return rateLimitReply(head);
-      }
+      return answer;
     };
 
     const number = (value: GitHub.QueryValue | undefined): number => Number(value);
@@ -478,7 +469,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
                 at: clock.currentTimeMillisUnsafe(),
               });
 
-              return replied(ROUTES[key]) ?? answers[key](request);
+              return replied(request) ?? answers[key](request);
             },
           })),
           { poll: options.poll ?? "30 seconds", longestWait: `${LONGEST_WAIT_MILLIS} millis` },

@@ -9,7 +9,7 @@ import type { Schema } from "effect";
 export type Trouble =
   | { readonly kind: "status"; readonly status: number; readonly message?: string }
   | { readonly kind: "garbled" }
-  | { readonly kind: "limit"; readonly until: number; readonly date?: string }
+  | { readonly kind: "limit"; readonly until: number; readonly date?: string; readonly ref?: string }
   | { readonly kind: "legacy-limit"; readonly error: GitHub.RateLimited }
   | { readonly kind: "drop" }
   | { readonly kind: "login"; readonly over: "ServerError" | "Unavailable" | "KeyRefused" };
@@ -26,9 +26,9 @@ export const reply = (
   body: body === undefined ? "" : JSON.stringify(body),
 });
 
-export const garbledReply: GitHub.Reply = { status: 200, headers: JSON_HEADERS, body: "{ not json" };
+const garbledReply: GitHub.Reply = { status: 200, headers: JSON_HEADERS, body: "{ not json" };
 
-export const rateLimitReply = ({ until, date }: Extract<Trouble, { kind: "limit" }>): GitHub.Reply =>
+const rateLimitReply = ({ until, date }: Extract<Trouble, { kind: "limit" }>): GitHub.Reply =>
   reply(
     403,
     { message: "API rate limit exceeded" },
@@ -38,3 +38,16 @@ export const rateLimitReply = ({ until, date }: Extract<Trouble, { kind: "limit"
       ...(date === undefined ? {} : { date }),
     },
   );
+
+export const scriptedReply = (trouble: Trouble | undefined, ref: string | undefined): GitHub.Reply | undefined => {
+  switch (trouble?.kind) {
+    case "status":
+      return reply(trouble.status, { message: trouble.message ?? "trouble" });
+    case "garbled":
+      return garbledReply;
+    case "limit":
+      return trouble.ref === undefined || trouble.ref === ref ? rateLimitReply(trouble) : undefined;
+    default:
+      return undefined;
+  }
+};
