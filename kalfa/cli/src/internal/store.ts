@@ -63,33 +63,35 @@ const dropped = (name: string, reason: keyof typeof REASONS) =>
 /**
  * The store's `layer`. An entry with no `default` condition refuses the start. One that throws as it loads, has no `layer` of its own (an inherited one is not read) or has a `layer` that is not a Layer prints the warning and gives none. It makes no span.
  */
-export const load = Effect.fnUntraced(function* (store: Store) {
-  const packages = yield* Packages;
+export const load: (store: Store) => Effect.Effect<Option.Option<StoreLayer>, Refused, Packages> = Effect.fnUntraced(
+  function* (store: Store) {
+    const packages = yield* Packages;
 
-  // The seam knows only what Node refused: the field and the subpath it was reading are known here.
-  const exports = yield* packages.load(store.name, specifier(store.name, store.spans)).pipe(
-    Effect.asSome,
-    Effect.catchIf(Schema.is(Unloaded), (unloaded) =>
-      unloaded.reason === "not-exported"
-        ? Effect.fail(
-            new Refused({ reason: "not-exported", packages: [store.name], field: "spans", subpath: store.spans }),
-          )
-        : Effect.succeed(Option.none()),
-    ),
-  );
+    // The seam knows only what Node refused: the field and the subpath it was reading are known here.
+    const exports = yield* packages.load(store.name, specifier(store.name, store.spans)).pipe(
+      Effect.asSome,
+      Effect.catchIf(Schema.is(Unloaded), (unloaded) =>
+        unloaded.reason === "not-exported"
+          ? Effect.fail(
+              new Refused({ reason: "not-exported", packages: [store.name], field: "spans", subpath: store.spans }),
+            )
+          : Effect.succeed(Option.none()),
+      ),
+    );
 
-  if (Option.isNone(exports)) {
-    return yield* dropped(store.name, "threw");
-  }
+    if (Option.isNone(exports)) {
+      return yield* dropped(store.name, "threw");
+    }
 
-  if (!Object.hasOwn(exports.value, "layer")) {
-    return yield* dropped(store.name, "no-layer");
-  }
+    if (!Object.hasOwn(exports.value, "layer")) {
+      return yield* dropped(store.name, "no-layer");
+    }
 
-  const layer = exports.value.layer;
+    const layer = exports.value.layer;
 
-  return isStoreLayer(layer) ? Option.some(layer) : yield* dropped(store.name, "not-layer");
-});
+    return isStoreLayer(layer) ? Option.some(layer) : yield* dropped(store.name, "not-layer");
+  },
+);
 
 // The tracer a store's Layer gives, or none when it fails or dies as it builds.
 const tracer = (layer: StoreLayer, scope: Scope.Scope) =>

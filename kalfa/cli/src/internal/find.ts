@@ -50,8 +50,9 @@ export const list: Effect.Effect<ReadonlyArray<Listed>, Refused, Packages> = Eff
 });
 
 /** `cli.find`: the direct dependencies that have `kalfa.cli`, from what `list` read, or the refusal that read ended with. */
-export const find = Effect.fn("cli.find")(function* (listed: Exit.Exit<ReadonlyArray<Listed>, Refused>) {
-  const all = yield* listed;
+export const find: (listed: Exit.Exit<ReadonlyArray<Listed>, Refused>) => Effect.Effect<Array<Found>, Refused> =
+  Effect.fn("cli.find")(function* (listed: Exit.Exit<ReadonlyArray<Listed>, Refused>) {
+    const all = yield* listed;
 
-  return Arr.getSomes(all.map(({ name, cli }) => Option.map(cli, (subpath): Found => ({ name, cli: subpath }))));
-});
+    return Arr.getSomes(all.map(({ name, cli }) => Option.map(cli, (subpath): Found => ({ name, cli: subpath }))));
+  });
