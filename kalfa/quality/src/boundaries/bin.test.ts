@@ -50,6 +50,11 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
 
 type Fixture = ReturnType<typeof fixture>;
 
+function addProject(f: Fixture, name: string, path: string) {
+  f.projects.push({ name, path });
+  f.files.set(join(path, "package.json"), "{}");
+}
+
 function refuse({ edge, command, report, writes }: Fixture, identity: string) {
   expect(runBoundaries(cwd, edge)).not.toBe(0);
   expect(command.mock.calls.map(([file]) => file)).toEqual(["pnpm"]);
@@ -106,15 +111,11 @@ it.each<[string, (f: Fixture) => void, string]>([
   ["symlinked declaration", (f) => f.links.add(f.local()), "kalfa/local/boundary-rules.json"],
   ["symlinked manifest", (f) => f.links.add(join(cwd, "kalfa/local/package.json")), "kalfa/local/package.json"],
   ["symlinked directory", (f) => f.aliases.set(join(cwd, "kalfa/local"), join(cwd, "kalfa/elsewhere")), "kalfa/local"],
-  ["escape", (f) => f.projects.push({ name: "escaped", path: "/outside" }), "/outside"],
-  ["noncanonical path", (f) => f.projects.push({ name: "alias", path: `${cwd}/kalfa/../kalfa/alias` }), "alias"],
+  ["escape", (f) => addProject(f, "escaped", "/outside"), "/outside"],
+  ["noncanonical path", (f) => addProject(f, "alias", `${cwd}/kalfa/../kalfa/alias`), "alias"],
   ["root declaration", (f) => f.files.set(rules, JSON.stringify(policy())), rules],
-  [
-    "duplicate workspace name",
-    (f) => f.projects.push({ name: "kalfa/local", path: join(cwd, "kalfa/other") }),
-    "kalfa/local",
-  ],
-  ["duplicate workspace dir", (f) => f.projects.push({ name: "other", path: join(cwd, "kalfa/local") }), "kalfa/local"],
+  ["duplicate workspace name", (f) => addProject(f, "kalfa/local", join(cwd, "kalfa/other")), "kalfa/local"],
+  ["duplicate workspace dir", (f) => addProject(f, "other", join(cwd, "kalfa/absent")), "kalfa/absent"],
   ["missing census root", (f) => f.projects.shift(), cwd],
   ["malformed census", (f) => f.command.mockReturnValue({ status: 0, stdout: "not JSON" }), "pnpm"],
   ["relative census path", (f) => f.projects.push({ name: "relative", path: "relative" }), "relative"],
@@ -131,19 +132,20 @@ it("refuses ineligible owners, collisions and bad imports regardless of discover
     fc.property(fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/), fc.boolean(), (name, reverse) => {
       const dir = `kalfa/first-${name}`;
       const sibling = `kalfa-sibling/${name}`;
+      const type = `local-${name}`;
       const cases = [
-        { dirs: [dir, sibling], declarations: [[sibling, policy(name)]] },
-        { dirs: [dir, "kalfa/base"], declarations: [["kalfa/base", policy(name)]] },
+        { dirs: [dir, sibling], declarations: [[sibling, policy(type)]] },
+        { dirs: [dir, "kalfa/base"], declarations: [["kalfa/base", policy(type)]] },
         { dirs: [dir], declarations: [[dir, policy("base")]] },
         {
           dirs: [dir, "kalfa/other"],
           declarations: [
-            [dir, policy(name)],
-            ["kalfa/other", policy(name)],
+            [dir, policy(type)],
+            ["kalfa/other", policy(type)],
           ],
         },
-        { dirs: [dir], declarations: [[dir, policy(name, ["base", "base"])]] },
-        { dirs: [dir], declarations: [[dir, policy(name, ["unlisted-type"])]] },
+        { dirs: [dir], declarations: [[dir, policy(type, ["base", "base"])]] },
+        { dirs: [dir], declarations: [[dir, policy(type, ["unlisted-type"])]] },
       ] satisfies { dirs: string[]; declarations: [string, ReturnType<typeof policy>][] }[];
       for (const { dirs, declarations } of cases) {
         const f = fixture(reverse ? dirs.toReversed() : dirs);
