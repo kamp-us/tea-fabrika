@@ -18,7 +18,7 @@ first, so a failed `sync` leaves nothing half-applied; a failed `rebase` stops m
 
 ```bash
 gh stack rebase
-# exit 3 — conflicted paths are listed on stderr
+# exit 3 - conflicted paths are listed on stderr
 git add <resolved paths>
 gh stack rebase --continue     # repeat if the next branch also conflicts
 ```
@@ -26,7 +26,7 @@ gh stack rebase --continue     # repeat if the next branch also conflicts
 `gh stack rebase --abort` restores every branch in the stack, not just the current one.
 
 Because `init` enables `git rerere`, a conflict you resolve once is replayed automatically the next
-time the same conflict appears — which is common, since a change low in the stack is rebased through
+time the same conflict appears - which is common, since a change low in the stack is rebased through
 every branch above it. Without `rerere`, repeated conflicts may need manual resolution on each
 affected layer.
 
@@ -50,7 +50,7 @@ merged PRs.
 
 ## Local and remote stacks have diverged
 
-Divergence means the local stack and the stack on GitHub changed in different ways — for example
+Divergence means the local stack and the stack on GitHub changed in different ways - for example
 branches were added locally while a PR was added to the stack on github.com.
 
 When non-interactive, `sync` prints both chains, changes nothing, and exits **0** with
@@ -116,7 +116,7 @@ moving any branch. For a different reorder, identify each layer's range with
 
 ## Branch belongs to several stacks (exit 6)
 
-Commands exit 6 when the current branch cannot identify a single stack — typically because it is the
+Commands exit 6 when the current branch cannot identify a single stack - typically because it is the
 trunk of more than one stack. There is no flag to disambiguate.
 
 ```bash
