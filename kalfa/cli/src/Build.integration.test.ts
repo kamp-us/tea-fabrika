@@ -298,6 +298,15 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const { temp, root, pkg, env, git, clean } = yield* fixture;
       const { cwd, head: other } = yield* consumer(temp, env);
+      const runtimeHome = resolve(temp, "runtime-home");
+      yield* fs.makeDirectory(runtimeHome);
+      const runtimeEnv = {
+        HOME: runtimeHome,
+        PATH: "",
+        ...DECOYS,
+        GIT_DIR: resolve(cwd, ".git"),
+        GIT_WORK_TREE: cwd,
+      };
       const proof = resolve(temp, "proof");
       const dist = resolve(pkg, "dist");
       const previous = resolve(temp, "previous-dist");
@@ -410,7 +419,7 @@ it.effect(
       const packedBin = resolve(packed, packedManifest.bin.kalfa);
       const sourceBin = resolve(cli, "src/bin.ts");
       const launch = (bin: string, arg: string) =>
-        command(cwd, { ...env, ...DECOYS }, process.execPath, [
+        command(cwd, runtimeEnv, process.execPath, [
           "--permission",
           "--allow-fs-read=*",
           `--allow-fs-write=${cwd}`,
@@ -428,8 +437,8 @@ it.effect(
         expect(help.stdout).toMatch(/USAGE\s+kalfa/);
         expect(yield* launch(bin, "--version")).toEqual(VERSION_OUTPUT(version));
       }
-      expect((yield* readIdentity(cwd, { ...env, ...DECOYS }, resolve(packed, "dist/Build.js"))).trim()).toBe(expected);
-      expect((yield* readIdentity(cwd, { ...env, ...DECOYS }, resolve(cli, "src/Build.ts"))).trim()).toBe(
+      expect((yield* readIdentity(cwd, runtimeEnv, resolve(packed, "dist/Build.js"))).trim()).toBe(expected);
+      expect((yield* readIdentity(cwd, runtimeEnv, resolve(cli, "src/Build.ts"))).trim()).toBe(
         JSON.stringify({ _tag: "source", version: sourceManifest.version }),
       );
 
