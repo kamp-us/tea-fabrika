@@ -48,6 +48,7 @@ import * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
+import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
@@ -127,6 +128,12 @@ export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.ts";
 /** Runs the post check laws and adds their IDs to the tally for this suite. */
 export const postChecks = <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions): void =>
   postCheckSuite(name, subject, options, recordLaw(name));
+
+export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.ts";
+
+/** Runs the host settings laws and adds their IDs to the tally for this suite. */
+export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, options: SuiteOptions): void =>
+  hostSettingsSuite(name, subject, options, recordLaw(name));
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 

@@ -1,9 +1,7 @@
 // Whether GitHub's reply is a rate limit, read from its status, its headers and its message: which limit, until when, and
-// for which resource. `read` is pure, with the time handed in; `pass` reads the time from `Clock` and fails with
-// `RateLimited`; `sending` runs a send, and runs it again one second past each limit's time, while all its waiting stays within
-// the longest wait. Not exported from the package: the live Layer and the fake both send through `sending`, so the two cannot
-// drift.
-import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
+// for which resource. `pass` also works out how long to wait from that same reply. The live Layer and the fake both use
+// `sending`, so the two cannot drift.
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
 import { Headers } from "effect/http";
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
@@ -12,6 +10,7 @@ import * as wire from "./wire.ts";
 export interface Limit {
   readonly limit: "primary" | "secondary";
   readonly until: DateTime.Utc;
+  readonly wait?: Duration.Duration;
   readonly resource?: string;
 }
 
@@ -28,8 +27,11 @@ const Reset = Schema.String.check(Schema.isPattern(/^\d+$/u)).pipe(Schema.decode
 /** A time `millis` from the epoch, or none when `DateTime` cannot hold it. */
 const at = (millis: number): Option.Option<DateTime.Utc> => DateTime.make(millis);
 
-/** The later of a time and now, so a reset already past gives the reply's own time. */
-const notBefore = (now: DateTime.Utc) => (time: DateTime.Utc) => DateTime.max(time, now);
+// Octokit's margin (@octokit/plugin-throttling 11.0.5 dist-src/index.js:126): send after the reset. Apply it to every
+// limit, not just primary, since Retry-After can be in whole seconds too.
+const MARGIN = Duration.seconds(1);
+
+const delay = (from: DateTime.Utc, to: DateTime.Utc) => Duration.max(Duration.zero, DateTime.distance(from, to));
 
 /** Whether a reply is a rate limit, read from its status, headers and message. Pure: `now` is handed in. */
 export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limit> => {
@@ -41,47 +43,57 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
   const secondaryText = SECONDARY.test(wire.errorBody(reply.body).message ?? "");
   const spent = reply.headers["x-ratelimit-remaining"] === "0";
 
-  const reset = header("x-ratelimit-reset").pipe(
-    Option.flatMap(Schema.decodeUnknownOption(Reset)),
-    Option.flatMap((seconds) => at(seconds * 1000)),
-    Option.map(notBefore(now)),
-  );
+  const reset = spent
+    ? header("x-ratelimit-reset").pipe(
+        Option.flatMap(Schema.decodeUnknownOption(Reset)),
+        Option.flatMap((seconds) => at(seconds * 1000)),
+        Option.getOrUndefined,
+      )
+    : undefined;
 
+  const from = DateTime.toEpochMillis(now);
   const retryAfter = header("retry-after").pipe(
     Option.flatMap((value) => Result.getSuccess(Headers.parseRetryAfter(value))),
-    Option.flatMap((value) => {
-      const from = DateTime.toEpochMillis(now);
-
-      // Never before now: Effect's delay is never below zero, and its parser refuses a negative number.
-      return at(from + Duration.toMillis(Headers.retryAfterDelay(value, from)));
-    }),
+    // Keep the same supported range as the diagnostic timestamp.
+    Option.flatMap((value) =>
+      Option.map(at(from + Duration.toMillis(Headers.retryAfterDelay(value, from))), (until) => ({ value, until })),
+    ),
+    Option.getOrUndefined,
   );
 
-  const limit: Option.Option<Limit["limit"]> = secondaryText
-    ? Option.some("secondary")
-    : spent
-      ? Option.some("primary")
-      : Option.isSome(retryAfter) || reply.status === 429
-        ? Option.some("secondary")
-        : Option.none();
+  if (!secondaryText && !spent && retryAfter === undefined && reply.status !== 429) {
+    return Option.none();
+  }
 
-  const fallback = DateTime.addDuration(now, FALLBACK);
+  const limit = !secondaryText && spent ? "primary" : "secondary";
+  const resetUntil = reset === undefined ? undefined : DateTime.max(reset, now);
+  const diagnostic = limit === "primary" ? (resetUntil ?? retryAfter?.until) : (retryAfter?.until ?? resetUntil);
+  const until = diagnostic ?? DateTime.addDuration(now, FALLBACK);
   const resource = reply.headers["x-ratelimit-resource"];
 
-  return Option.map(limit, (kind) => ({
-    limit: kind,
-    until:
-      kind === "primary"
-        ? Option.getOrElse(
-            Option.orElse(reset, () => retryAfter),
-            () => fallback,
-          )
-        : Option.getOrElse(
-            Option.orElse(retryAfter, () => (spent ? reset : Option.none())),
-            () => fallback,
-          ),
+  const retry = retryAfter?.value;
+  const relative = retry?._tag === "Duration" ? retry.duration : undefined;
+  const absolute =
+    retry?._tag === "DateTime" ? (reset === undefined ? retry.dateTime : DateTime.max(reset, retry.dateTime)) : reset;
+  const date = header("date").pipe(
+    Option.flatMap((value) => Result.getSuccess(Headers.parseHttpDate(value))),
+    Option.getOrUndefined,
+  );
+  const wait =
+    absolute === undefined
+      ? (relative ?? FALLBACK)
+      : date !== undefined
+        ? Duration.max(relative ?? Duration.zero, delay(date, absolute))
+        : relative === undefined
+          ? undefined
+          : Duration.max(relative, delay(now, until));
+
+  return Option.some({
+    limit,
+    until,
+    ...(wait === undefined ? {} : { wait: Duration.sum(wait, MARGIN) }),
     ...(resource === undefined || resource === "" ? {} : { resource }),
-  }));
+  });
 };
 
 /**
@@ -101,44 +113,47 @@ export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitH
     ),
   );
 
-// Octokit's margin, @octokit/plugin-throttling 11.0.5 dist-src/index.js:126: "Add one second so we retry _after_ the reset
-// time". On every limit, not only the primary's: `retry-after` is whole seconds too, and one second more never sends early.
-// It is GitHub's rounding, not a setting of ours.
-const MARGIN = Duration.seconds(1);
-
-/** When to send again: one second past the time GitHub gave. */
-const wake = (held: GitHub.RateLimited): DateTime.Utc => DateTime.addDuration(held.until, MARGIN);
-
 type Failure = GitHub.GitHubError | GitHub.RateLimited;
 
+const retryDelay = (held: GitHub.RateLimited, now: number) =>
+  held.wait ?? Duration.millis(Math.max(0, DateTime.toEpochMillis(DateTime.addDuration(held.until, MARGIN)) - now));
+
 /**
- * The waits of one request: until each limit's wake, while the time from the first limit to the next send stays within
- * `longest`. A failure that is not a limit, and a wait that would pass `longest`, end it with no sleep.
+ * The waits of one request. A failure that is not a limit, or a wait that would pass `longest`, ends it with no sleep.
+ * Schedule's elapsed time is a wall-clock difference, so measure the budget separately.
  */
-const waits = (longest: Duration.Duration) =>
-  Schedule.forever.pipe(
+const waits = (longest: Duration.Duration) => {
+  let firstLimit: bigint | undefined;
+
+  return Schedule.forever.pipe(
     Schedule.setInputType<Failure>(),
     Schedule.modifyDelay(({ input, now }) =>
-      Effect.succeed(
-        Predicate.isTagged(input, "RateLimited")
-          ? Duration.millis(Math.max(0, DateTime.toEpochMillis(wake(input)) - now))
-          : Duration.zero,
-      ),
+      Effect.succeed(Predicate.isTagged(input, "RateLimited") ? retryDelay(input, now) : Duration.zero),
     ),
-    Schedule.while(
-      ({ input, elapsed, duration }) =>
-        Predicate.isTagged(input, "RateLimited") &&
-        Duration.isLessThanOrEqualTo(Duration.sum(Duration.millis(elapsed), duration), longest),
-    ),
-    // Runs only for a wait that happens: `attempt` is how many so far, and `waited` the time from the first limit to this
-    // wait's end, in ms.
-    Schedule.tap(({ attempt, elapsed, duration }) =>
-      Effect.annotateCurrentSpan({
-        "kalfa.github.waits": attempt,
-        "kalfa.github.waited": elapsed + Duration.toMillis(duration),
-      }),
-    ),
+    Schedule.while(({ input, attempt, duration }) => {
+      if (!Predicate.isTagged(input, "RateLimited")) {
+        return false;
+      }
+
+      return Effect.gen(function* () {
+        const tick = yield* Clock.monotonicTimeNanos;
+        firstLimit ??= tick;
+        const waited = Duration.sum(Duration.nanos(tick - firstLimit), duration);
+
+        if (!Duration.isLessThanOrEqualTo(waited, longest)) {
+          return false;
+        }
+
+        yield* Effect.annotateCurrentSpan({
+          "kalfa.github.waits": attempt,
+          "kalfa.github.waited": Duration.toMillis(waited),
+        });
+
+        return true;
+      });
+    }),
   );
+};
 
 // Only documented GitHub resource names can go in telemetry.
 const traceResources: ReadonlySet<string> = new Set([
@@ -157,7 +172,7 @@ const traceResources: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * What the span keeps of the limit a request gave up on: the limit, GitHub's time, and the resource when its name is recognized.
+ * What the span keeps of the limit a request gave up on: the limit, its diagnostic time, and the resource when recognized.
  * Written once, from the last limit: a span attribute cannot be taken away, so an earlier try's resource would stay.
  */
 const noted = (held: GitHub.RateLimited) =>
@@ -170,7 +185,7 @@ const noted = (held: GitHub.RateLimited) =>
   });
 
 /**
- * Runs `send`, and again one second past each rate limit's time, while all the waiting stays within `longest`; past it, fails
+ * Runs `send`, then waits out each rate limit while the wait fits within `longest`; past it, fails
  * with the last limit read. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
  * again). A zero budget sends once even if the wake time has already passed. Nothing but `RateLimited` is sent again.
  */
@@ -178,6 +193,6 @@ export const sending = (
   send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
 ): Effect.Effect<GitHub.Reply, Failure> =>
-  (Duration.isZero(longest) ? send : Effect.retry(send, waits(longest))).pipe(
+  (Duration.isPositive(longest) ? Effect.suspend(() => Effect.retry(send, waits(longest))) : send).pipe(
     Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
   );

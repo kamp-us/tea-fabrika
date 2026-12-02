@@ -31,6 +31,7 @@ import {
   WriteMayHaveApplied,
 } from "../Errors.ts";
 import { HostAccount } from "../HostAccount.ts";
+import { HostSettings } from "../HostSettings.ts";
 import type { Action } from "../internal/action.ts";
 import { writerOf } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
@@ -42,7 +43,16 @@ import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeErro
 import * as Commit from "./Commit.ts";
 import { exactIssues, exactPulls, exactVariables, gives, hasVariables, needs, opened } from "./Permissions.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
-import { GetIssue, GetPull, ListPulls, PostComment, PullNumber, RepoInstallation, User } from "./Routes.ts";
+import {
+  GetHostSettings,
+  GetIssue,
+  GetPull,
+  ListPulls,
+  PostComment,
+  PullNumber,
+  RepoInstallation,
+  User,
+} from "./Routes.ts";
 
 import * as RepositoryVariables from "./RepositoryVariables.ts";
 import * as ReviewChecks from "./ReviewChecks.ts";
@@ -197,6 +207,24 @@ const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: nu
 };
 
 const reads = (ask: Ask, guard: Guard): Read.Reads => ({
+  hostSettings: (repository) =>
+    Effect.andThen(
+      guard(repository, ["read"]),
+      ask(GitHub.call(GetHostSettings, { params: split(repository) })).pipe(
+        Effect.map(
+          (current) =>
+            new HostSettings({
+              mergeCommit: current.allow_merge_commit,
+              squash: current.allow_squash_merge,
+              rebase: current.allow_rebase_merge,
+              defaultBranch: current.default_branch,
+              deleteSourceBranch: current.delete_branch_on_merge,
+              autoMerge: current.allow_auto_merge,
+            }),
+        ),
+        Effect.mapError(readError),
+      ),
+    ),
   reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
   checks: (repository, commit, most) =>
     Effect.andThen(guard(repository, ["read"]), ask(ReviewChecks.checks(repository, commit, most))),
