@@ -9,6 +9,7 @@
     "src",
     "build.ts",
     "bundles.ts",
+    "crew-shots.ts",
     "e2e.ts",
     "lane-e2e.ts",
     "ruler-e2e.ts",

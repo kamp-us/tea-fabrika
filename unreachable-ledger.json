@@ -17,6 +17,12 @@
       "kind": "only-called-from-tests",
       "reason": "Right (2026-10-29): only tests call it. It is kept for them.",
       "scope": "."
+    },
+    {
+      "id": "apps/fabrika/src/window/tryout/crew/registry.tsx:constant:WINDOWS",
+      "kind": "unused-export",
+      "reason": "Right (2026-12-01): crew-shots.ts swaps it in for the app's window list through an esbuild alias, which the graph cannot see. A design tryout on a throwaway branch.",
+      "scope": "."
     }
   ]
 }
