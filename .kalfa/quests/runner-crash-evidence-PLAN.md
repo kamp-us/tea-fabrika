@@ -3,7 +3,7 @@
 [PR #3136](https://github.com/kamp-us/tea-fabrika/pull/3136) delivers one standalone regression law in `next/` (`@kampus/libfabrika`).
 The [owner lifted the hold for this law](https://github.com/kamp-us/tea-fabrika/issues/2994#issuecomment-7331157125):
 land it through the protected merge queue after exact-diff review and green checks. Reference, but do not close,
-[#2994](https://github.com/kamp-us/tea-fabrika/issues/2994). No runtime, retry policy, receipt accounting or new law.
+[#2994](https://github.com/kamp-us/tea-fabrika/issues/2994). No runtime, retry policy or receipt accounting changes, and no additional law.
 
 ```text
 open(client) → init throws on A → commit observation → cut before exit

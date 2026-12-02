@@ -300,11 +300,6 @@ export const suite = (
         const firstScope = yield* Scope.fork(parent);
         const firstContext = yield* Layer.buildWithScope(w.layer(), firstScope);
         const firstRunner = Context.get(firstContext, ProgramRunner);
-        const lifecycle = w.lives.pipe(
-          Effect.map((rows) =>
-            Arr.filter(rows, (row) => row._tag === "started" || row._tag === "exited" || row._tag === "restarted"),
-          ),
-        );
         const firstStart = { _tag: "started", body: { process: A, hash: BUILD } };
 
         w.controls.throws = true;
@@ -318,7 +313,7 @@ export const suite = (
           origin: { _tag: "crash", failure: { _tag: "saved", ...failure, build: BUILD } },
         });
         expect(saved?.observations).toEqual([{ ...failure, at, phase: "saved" }]);
-        expect(yield* lifecycle).toMatchObject([firstStart]);
+        expect(yield* w.lives).toMatchObject([firstStart]);
 
         let runner = firstRunner;
 
@@ -339,7 +334,7 @@ export const suite = (
         yield* runner.due(due);
         yield* runner.open(client);
 
-        expect(yield* lifecycle).toMatchObject([
+        expect(yield* w.lives).toMatchObject([
           firstStart,
           {
             _tag: "exited",
