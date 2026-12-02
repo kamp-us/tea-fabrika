@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Context, Effect, Exit, Option, Redacted, Schema, Tracer } from "effect";
-import { FinishedSpan, tracer as captureTracer } from "./index.ts";
+import { FinishedSpan, tracer } from "./index.ts";
 import type { Store } from "./index.ts";
 import { contains, depth, name, ref, revokedProxy, spanId, traceId, word } from "./Spans.test-support.ts";
 import type { Subject } from "./StoreTest.ts";
@@ -47,7 +47,6 @@ const ruleFor = (
   span: string,
   detail = reasonOnly,
 ): { span: string; prototype: object; detail: typeof reasonOnly } => ({ span, prototype: LeaseBusy.prototype, detail });
-const tracer: (store: Store, rules?: ReadonlyArray<ReturnType<typeof ruleFor>>) => Tracer.Tracer = captureTracer;
 
 export const failureSuite = (subject: Subject): void => {
   it.effect.prop(

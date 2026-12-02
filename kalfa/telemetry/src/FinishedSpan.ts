@@ -16,7 +16,16 @@ const SpanRef = Schema.Struct({
 });
 const Link = Schema.Struct({ ...SpanRef.fields, attributes: Attributes });
 const Event = Schema.Struct({ name: Schema.String, timeUnixNano: Schema.BigInt, attributes: Attributes });
-const Outcome = Schema.TaggedUnion({ success: {}, failure: {}, interruption: {} });
+export const FailureDetail = Schema.Struct({
+  reason: Schema.NonEmptyString,
+  explanation: Schema.optionalKey(Schema.NonEmptyString),
+  retryable: Schema.optionalKey(Schema.Boolean),
+});
+const Outcome = Schema.TaggedUnion({
+  success: {},
+  failure: { detail: Schema.optionalKey(FailureDetail) },
+  interruption: {},
+});
 
 export const FinishedSpan = Schema.Struct({
   ...SpanRef.fields,
