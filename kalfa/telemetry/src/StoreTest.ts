@@ -1,21 +1,21 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Arbitrary,
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Option,
-  Predicate,
-  Redacted,
-  References,
-  Schema,
-  Tracer,
-} from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Option, Redacted, References, Schema, Tracer } from "effect";
 import type { Scope } from "effect";
+import { failureSuite } from "./Failure.test-support.ts";
 import type { FinishedSpan, Store } from "./index.ts";
 import { tracer } from "./index.ts";
-import { nestedSpans } from "./Spans.test-support.ts";
+import {
+  between,
+  contains,
+  depth,
+  name,
+  nestedSpans,
+  ref,
+  revokedProxy,
+  spanId,
+  traceId,
+  word,
+} from "./Spans.test-support.ts";
 
 export interface Subject {
   readonly make: Effect.Effect<
@@ -28,45 +28,18 @@ export interface Subject {
   >;
 }
 
-const depth = { arbitrary: { runs: 200, seed: 2221 } };
-const word = Arbitrary.schema(Schema.String.check(Schema.isBetweenLength(1, 20)));
-const name = Arbitrary.all([word, word]).pipe(Arbitrary.map(([pkg, call]) => `${pkg}.${call}`));
-const between = (minimum: bigint, maximum: bigint) =>
-  Arbitrary.schema(Schema.BigInt.check(Schema.isBetweenBigInt({ minimum, maximum })));
-const spanId = between(1n, 2n ** 64n - 1n).pipe(Arbitrary.map((id) => id.toString(16).padStart(16, "0")));
-const traceId = between(1n, 2n ** 127n - 1n).pipe(Arbitrary.map((id) => id.toString(16).padStart(32, "0")));
-const revokedProxy = <A extends object>(target: A): A => {
-  const { proxy, revoke } = Proxy.revocable(target, {});
-  revoke();
-  return proxy;
-};
 const byId = (spans: ReadonlyArray<FinishedSpan>) => spans.map((span) => span.spanId).toSorted();
 const only = (spans: ReadonlyArray<FinishedSpan>) => {
   expect(spans).toHaveLength(1);
   return spans[0]!;
 };
-const ref = ({ traceId, spanId, sampled }: Pick<Tracer.AnySpan, "traceId" | "spanId" | "sampled">) => ({
-  traceId,
-  spanId,
-  sampled,
-});
-
-const contains = (value: unknown, match: (value: unknown) => boolean, seen = new WeakSet<object>()): boolean => {
-  if (match(value)) return true;
-  if (!Predicate.isObjectOrArray(value) || seen.has(value)) return false;
-  seen.add(value);
-  return Reflect.ownKeys(value).some((key) => {
-    const property = Object.getOwnPropertyDescriptor(value, key);
-    return property !== undefined && "value" in property && contains(property.value, match, seen);
-  });
-};
-
 class Declared extends Schema.TaggedError<Declared, { readonly brand: unique symbol }>()("Declared", {
   marker: Schema.String,
 }) {}
 
 export const suite = (nameOfStore: string, subject: Subject): void => {
   describe(nameOfStore, () => {
+    failureSuite(subject);
     it.effect.prop(
       "S1: plain Effect keeps only finished spans, once, even with repeated names or no sampling",
       { name, copies: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 })) },
@@ -218,8 +191,8 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           const declared = Declared.make({ marker });
           const defect = new RangeError(marker);
           const revoked = revokedProxy({ marker });
-          const throwingName = new Proxy(defect, {
-            getOwnPropertyDescriptor: () => {
+          const throwingPrototype = new Proxy(defect, {
+            getPrototypeOf: () => {
               throw new Error(marker);
             },
           });
@@ -232,7 +205,12 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
             { label: "number-defect", exit: Exit.die(mark.length), outcome: "failure", errorType: "number" },
             { label: "revoked-failure", exit: Exit.fail(revoked), outcome: "failure", errorType: "object" },
             { label: "revoked-defect", exit: Exit.die(revoked), outcome: "failure", errorType: "object" },
-            { label: "throwing-error-name", exit: Exit.fail(throwingName), outcome: "failure", errorType: "object" },
+            {
+              label: "throwing-error-prototype",
+              exit: Exit.fail(throwingPrototype),
+              outcome: "failure",
+              errorType: "object",
+            },
             { label: "compound", exit: Exit.failCause(compound), outcome: "failure", errorType: "Declared" },
             { label: "interruption", exit: Exit.interrupt(21), outcome: "interruption", errorType: undefined },
           ] as const;
@@ -271,7 +249,7 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
                   value === declared ||
                   value === defect ||
                   value === revoked ||
-                  value === throwingName ||
+                  value === throwingPrototype ||
                   (typeof value === "string" && value.includes(marker)),
               ),
             ).toBe(false);

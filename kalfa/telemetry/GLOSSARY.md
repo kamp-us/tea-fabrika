@@ -47,6 +47,11 @@ _Avoid_: version stamp, release tag
 
 ### Keeping spans
 
+**Failure detail**:
+On a failed finished span, a reason and any safe facts the test explicitly chose for the failure the source declares.
+It is not the failure itself.
+_Avoid_: exception dump, error message, error payload
+
 **Store**:
 A place finished spans, logs and metrics are kept, picked by a setting. The default is the span log; another sends them
 to an outside viewer, and others are for tests.

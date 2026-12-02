@@ -68,6 +68,19 @@ const conclusionState: Readonly<Record<NonNullable<(typeof Verdict.Type)["conclu
   stale: "None",
 };
 
+/** A single run's current answer, without the timestamps used only to compare rows. */
+export const checkFromRun = (row: { readonly name: string; readonly status: string; readonly conclusion: unknown }) =>
+  Schema.decodeUnknownEffect(Verdict)(row).pipe(
+    Effect.mapError(unreadable),
+    Effect.map(
+      (verdict) =>
+        new Check({
+          name: CheckName.make(row.name),
+          state: verdict.status === "completed" ? conclusionState[verdict.conclusion] : "Pending",
+        }),
+    ),
+  );
+
 const statusState = { pending: "Pending", success: "Passed", failure: "Failed", error: "Failed" } as const;
 
 type CheckCandidate = { readonly check: Check; readonly at: DateTime.Utc | null };
@@ -114,13 +127,11 @@ export const checks = (repository: RepositoryPath, commit: CommitId, most: Most)
         : Effect.succeed(check_runs),
     ),
     Stream.flattenIterable,
-    Stream.mapEffect(
-      Effect.fnUntraced(function* (row) {
-        const verdict = yield* Schema.decodeUnknownEffect(Verdict)(row).pipe(Effect.mapError(unreadable));
-        return verdict.status === "completed"
-          ? candidate(row.name, conclusionState[verdict.conclusion], row.completed_at)
-          : candidate(row.name, "Pending", row.started_at);
-      }),
+    Stream.mapEffect((row) =>
+      Effect.map(checkFromRun(row), (check) => ({
+        check,
+        at: row.status === "completed" ? row.completed_at : row.started_at,
+      })),
     ),
   );
   return statuses.pipe(

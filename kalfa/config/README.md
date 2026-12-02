@@ -77,10 +77,21 @@ in-memory file service above. `TomlParser.layer` supplies the TOML service. Snap
 ## A setting's value is plain data
 
 A setting made with `Setting.make` from `@kalfa/config` holds plain data only: text, numbers,
-booleans, and arrays and records of those, branded or not. A `Date`, a `Duration`, a `URL`, a `Map`
-or a class does not compile. A value type written as an `interface` is refused too, since the type
-cannot tell an interface from a class: write it as a `type`. Declare a length of time or an address
-as text, and decode it where it is read:
+booleans, and arrays and records of those, branded or not.
+
+**Caller guidance:** Follow [ADR 0089](../../.kalfa/decisions/0089-a-settings-value-is-plain-data.md):
+use a `type` alias, not an `interface`, for a setting's value type.
+
+**What the checks do:** `Setting.make` checks the codec's decoded structural type, not whether it was declared with
+`type` or `interface`. On base `dd225d8d3d7d` with TypeScript `7.0.2+effect-tsgo.0.63.0` and Effect `4.1.3`,
+an independent check confirmed that a codec typed with an interface declaring `readonly [key: string]: number` passed.
+That result is not an exception to the guidance or a recommendation to use an interface. The scope of the ADR's interface
+rule is still open in [#2364](https://github.com/kamp-us/tea-fabrika/issues/2364).
+
+The runtime check separately inspects actual values, including their prototypes. It rejects non-plain values such as
+`Date`, `Duration`, `URL`, and `Map` instances. Each start gives readers fresh deep-frozen copies of arrays and records.
+
+Declare a length of time or an address as text, and decode it where it is read:
 
 ```ts
 import { Setting } from "@kalfa/config";

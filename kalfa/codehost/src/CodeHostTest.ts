@@ -48,11 +48,13 @@ import * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
+import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
 import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 import type * as Settings from "./Settings.ts";
+import { watchSuite, type WatchSubject } from "./WatchTest.ts";
 import * as Write from "./Write.ts";
 
 export type { CommentSeed, HeldComment } from "./Comment.test-support.ts";
@@ -81,6 +83,11 @@ export interface SuiteOptions {
 /** The laws that finished a run, by the name the suite was given: a runner's own file checks that every one of them ran. */
 const finished = new Map<string, Set<string>>();
 
+const recordLaw = (name: string) => (id: string) =>
+  Effect.sync(() => {
+    finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
+  });
+
 /** The ids of the laws of the suite named `name` that have run to their end, in order. */
 export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.get(name) ?? [])].toSorted();
 
@@ -92,49 +99,41 @@ export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.ts";
 
 /** Runs the host commit laws, H1 to H11, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions): void =>
-  hostCommitSuite(name, subject, options, (id) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    }),
-  );
+  hostCommitSuite(name, subject, options, recordLaw(name));
 
 /** Runs the access grant laws, N0 to N7 and N9, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
-  grantSuite(name, subject, options, (id) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    }),
-  );
+  grantSuite(name, subject, options, recordLaw(name));
 
 export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
 export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>
-  changeRequestSuite(name, subject, options, (id) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    }),
-  );
+  changeRequestSuite(name, subject, options, recordLaw(name));
 
 export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
 
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
 export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
-  reviewCheckSuite(name, subject, options, (id) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    }),
-  );
+  reviewCheckSuite(name, subject, options, recordLaw(name));
+
+export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
+
+/** Runs the watch laws and adds their IDs to the tally for this suite. */
+export const watches = <R>(name: string, subject: WatchSubject<R>, options: SuiteOptions): void =>
+  watchSuite(name, subject, options, recordLaw(name));
 
 export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.ts";
 
 /** Runs the post check laws and adds their IDs to the tally for this suite. */
 export const postChecks = <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions): void =>
-  postCheckSuite(name, subject, options, (id) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    }),
-  );
+  postCheckSuite(name, subject, options, recordLaw(name));
+
+export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.ts";
+
+/** Runs the host settings laws and adds their IDs to the tally for this suite. */
+export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, options: SuiteOptions): void =>
+  hostSettingsSuite(name, subject, options, recordLaw(name));
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 
@@ -163,10 +162,7 @@ const sameList = (
 export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
-  const done = (id: string) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    });
+  const done = recordLaw(name);
 
   const hostWith = (world: World) => subject.host(world.held, world.settings);
 
@@ -606,10 +602,7 @@ const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a c
 export const comments = <R>(name: string, subject: CommentSubject<R>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
-  const done = (id: string) =>
-    Effect.sync(() => {
-      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-    });
+  const done = recordLaw(name);
 
   /** Each case runs on a new host of the world's seed. */
   const onHost = <A, E>(world: CommentWorld, effect: Effect.Effect<A, E, CodeHost.CommentWriter | R>) =>

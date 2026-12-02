@@ -12,6 +12,7 @@ both tools.
 | [mutation](./mutation/SKILL.md) | the hourly StrykerJS run on what merged to main, a ticket per real gap; no step of a pull request |
 | [review](./review/SKILL.md) | the one read-only review of the whole diff |
 | [lead](./lead/SKILL.md) | start each step's agent, approve plans, land on green CI |
+| [gh-stack](./gh-stack/SKILL.md) | manage dependent pull requests with GitHub's CLI extension; copied from [github/gh-stack](https://github.com/github/gh-stack/tree/80b6d6e910cc1b7eaa26b961d7721ade21084fed/skills/gh-stack) |
 | [guidelines](./guidelines/SKILL.md) | study one design area, show the choices and plan the build |
 | [adr](./adr/SKILL.md) | write one hard-to-reverse owner decision to `.kalfa/decisions/` |
 | [write-pattern](./write-pattern/SKILL.md) | write or re-ground one `.kalfa/patterns/` doc on how the code is shaped now |

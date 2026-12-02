@@ -18,6 +18,7 @@ import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
+import * as HostSettings from "./HostSettings.ts";
 import * as Codehost from "./index.ts";
 import * as InternalWrite from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
@@ -148,6 +149,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Settings, "the settings").toBe(Settings);
   expect(Codehost.Write, "the writes").toBe(Write);
   expect(Codehost.HostCommit, "the host commit").toBe(HostCommit);
+  expect(Codehost.HostSettings, "the host settings model").toBe(HostSettings);
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
   expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
@@ -172,6 +174,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "Errors",
         "HostAccount",
         "HostCommit",
+        "HostSettings",
         "Issue",
         "Read",
         "RepositoryPath",
@@ -205,14 +208,17 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "grants",
         "handOut",
         "hold",
+        "hostSettings",
         "install",
         "layer",
         "markMerged",
         "point",
         "revoke",
         "setCheck",
+        "setHostSettings",
         "trouble",
         "update",
+        "watch",
       ],
     ],
     "./test": [
@@ -222,17 +228,21 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
         "COMMENT_LAWS",
         "COMMIT_LAWS",
         "GRANT_LAWS",
+        "HOST_SETTINGS_LAWS",
         "LAWS",
         "POST_CHECK_LAWS",
         "REVIEW_CHECK_LAWS",
+        "WATCH_LAWS",
         "accessGrants",
         "changeRequests",
         "comments",
         "hostCommits",
+        "hostSettings",
         "lawsRun",
         "postChecks",
         "reviewChecks",
         "suite",
+        "watches",
       ],
     ],
   };
@@ -284,4 +294,15 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
     "CheckState",
     "postCheck",
   ]);
+});
+
+it("HS8 scenario: the root exposes the host settings value and patch, without settings controls or a vendor route", () => {
+  expect(Object.keys(Codehost.HostSettings).toSorted()).toEqual(["HostSettings", "Patch"]);
+  expect(Object.keys(Codehost.Read)).toEqual(["Read"]);
+});
+
+it("CW7 scenario: the mock watch is exposed only on the memory entry point", () => {
+  expect(MemoryHostEntry.watch).toBeTypeOf("function");
+  expect(Codehost).not.toHaveProperty("watch");
+  expect(Codehost.CodeHost).not.toHaveProperty("watch");
 });

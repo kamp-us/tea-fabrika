@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-two exist so
-far: fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-three exist so
+far: Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -68,8 +68,12 @@ moves the line here if it does.
   severity, the alerts that open and resolve it, its fixes, and paging the people who run it.
 - **Secrets** ([`kalfa/secrets/GLOSSARY.md`](../../kalfa/secrets/GLOSSARY.md)): a value few may read, known to others only by its name;
   fetched, or used to sign without leaving.
-- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room of
-  a chat app someone else runs, or in a pull request's comments, the comments under a line of code included.
+- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
+  of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
+  app's own rooms.
+- **Rooms** ([`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md)):
+  Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
+  they are doing. The path waits on mapping Fabrika's own words, and may move.
 - **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
   repository, ref, commit, push, rebase. Not GitHub.
 - **Code hosting** ([`kalfa/codehost/GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md)): what a remote host adds on top of git: a proposal
@@ -101,6 +105,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
+- **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
+  either place settles it, and only a clear pick answers: other chat text is talk.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
 - **Each context's `/github` entry point is its anticorruption layer.** `@kalfa/codehost/github` translates
   GitHub's words (pull request, check run, ruleset) into Code hosting's. Each such entry point uses `@kalfa/github`
@@ -172,9 +178,9 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
   it covers.
-- **Approval vs presence:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
-  gives Identity's presence. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
-  is presence, never an approval, and Identity's grant is not one either.
+- **Approval vs passkey proof:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
+  gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
+  is a passkey proof, never an approval, and Identity's grant is not one either. Presence means who is online now.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
@@ -193,8 +199,14 @@ words are ours. The client names no operation: each entry point declares the Git
   words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a room, and the comments
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
-- **An app's own rooms are not Conversation's.** Rooms with members who join, leave and fork belong to the app that
-  has them. Conversation is only the way to chat apps someone else runs.
+- **Fabrika's rooms implement Conversation and add membership and fork.** libfabrika is one more Conversation
+  provider, beside each chat app's, and lives in libfabrika: a kalfa package imports no app, so an app plugs its own
+  rooms in from outside. Rooms is built from Conversation's words, the way Code hosting is built from Source
+  control's. A fork's starting talk is not new talk: only lines said after the fork reach Conversation.
+- **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
+  human or agent into the project.
+- **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
+  relayed message, such as someone answering in a chat app, need not be a member.
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
   hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
   (file, line, commit).
@@ -265,5 +277,3 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
-- **Conversation vs Tracker:** Conversation carries a message and the app decides it is an ask; an
-  ask in chat and an ask in the inbox may still be one thing.
