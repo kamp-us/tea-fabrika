@@ -267,6 +267,8 @@ const stagePeers = Effect.fnUntraced(function* (modules: string) {
   const platform = fromCli.resolve("@effect/platform-node/package.json");
   const fromPlatform = createRequire(platform);
   const shared = fromPlatform.resolve("@effect/platform-node-shared/package.json");
+  const redis = fromPlatform.resolve("redis/package.json");
+  const fromRedis = createRequire(redis);
 
   for (const [name, manifest] of [
     ["effect", fromCli.resolve("effect/package.json")],
@@ -274,8 +276,12 @@ const stagePeers = Effect.fnUntraced(function* (modules: string) {
     ["@effect/platform-node-shared", shared],
     ["undici", fromPlatform.resolve("undici/package.json")],
     ["ws", createRequire(shared).resolve("ws/package.json")],
-  ]) {
-    yield* fs.copy(dirname(manifest ?? ""), resolve(modules, name ?? ""));
+    ["redis", redis],
+  ] as const) {
+    yield* fs.copy(dirname(manifest), resolve(modules, name));
+  }
+  for (const name of ["@redis/client", "@redis/bloom", "@redis/json", "@redis/search", "@redis/time-series"]) {
+    yield* fs.copy(dirname(fromRedis.resolve(`${name}/package.json`)), resolve(modules, name));
   }
 });
 
