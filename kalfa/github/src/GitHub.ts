@@ -25,6 +25,7 @@ import {
 } from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
+import { inCallSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
 
 import { GraphQL } from "effect/graphql";
@@ -656,27 +657,13 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
 });
 
-const run = Effect.fnUntraced(function* (
-  op: AnyRoute,
-  given: CallInput,
-  options?: { readonly token?: Redacted.Redacted<string> },
-) {
-  const answer = yield* Deferred.make<unknown, GitHubError | RateLimited>();
-  const work = Effect.gen(function* () {
-    yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
-    return (yield* read(op, yield* prepare(op, given, options))).value;
-  });
-
-  // The span reports success or failure without keeping the caller's value or cause.
-  yield* Effect.uninterruptibleMask((restore) =>
+const run = (op: AnyRoute, given: CallInput, options?: { readonly token?: Redacted.Redacted<string> }) =>
+  inCallSpan(
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(restore(work));
-      yield* Deferred.done(answer, exit);
-      if (Exit.isFailure(exit)) return yield* Effect.failCause(Cause.empty);
-    }).pipe(Effect.withSpan("github.call"), Effect.exit, Effect.asVoid),
+      yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+      return (yield* read(op, yield* prepare(op, given, options))).value;
+    }),
   );
-  return yield* Deferred.await(answer);
-});
 
 /**
  * Calls a declared operation: fills its path, encodes its query and payload, sends the request through the `GitHub` service

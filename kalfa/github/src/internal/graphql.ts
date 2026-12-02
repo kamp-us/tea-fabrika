@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Option, Predicate, type Redacted, Schema, SchemaAST } from "effect";
 import type { GraphQL } from "effect/graphql";
 import * as GitHub from "../GitHub.ts";
+import { inCallSpan } from "./span.ts";
 import * as wire from "./wire.ts";
 
 export type Operation = GraphQL.Operation<"query" | "mutation", string, Schema.Top, Schema.Top, never>;
@@ -175,7 +176,7 @@ const read = Effect.fnUntraced(function* (op: GraphQL.Any, reply: GitHub.Reply) 
   );
 });
 
-export const run = Effect.fn("github.call")(function* (
+const work = Effect.fnUntraced(function* (
   op: GraphQL.Any,
   input: unknown,
   options?: { readonly token?: Redacted.Redacted<string> },
@@ -218,3 +219,7 @@ export const run = Effect.fn("github.call")(function* (
   });
   return yield* read(op, reply);
 });
+
+/** Calls a native GraphQL operation in the shared `github.call` span, which keeps no value or failure cause. */
+export const run = (op: GraphQL.Any, input: unknown, options?: { readonly token?: Redacted.Redacted<string> }) =>
+  inCallSpan(work(op, input, options));
