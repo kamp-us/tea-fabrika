@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { LedgerError, Mailbox, ProcessEvent, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
+import { valueFor } from "../ledger/Log.ts";
 import { A, B, brain, data, first, from, ids, PIDS, read } from "../processes/Process.test-support.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
@@ -302,7 +303,7 @@ export const suite = (
         const firstRunner = Context.get(firstContext, ProgramRunner);
         const decodeEvent = Schema.decodeUnknownSync(ProcessEvent);
         const lifecycle = w.lives.pipe(
-          Effect.map((rows) => rows.map(({ _tag, body }) => decodeEvent(Object.assign({}, body, { _tag })))),
+          Effect.map((rows) => rows.map((row) => decodeEvent(valueFor(row)))),
           Effect.map((events) => Arr.filter(events, ProcessEvent.isAnyOf(["started", "exited", "restarted"]))),
         );
         const firstStart = { _tag: "started", process: A, hash: BUILD };
