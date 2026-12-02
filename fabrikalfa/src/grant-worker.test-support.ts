@@ -1,13 +1,14 @@
+// The laws use the real program and SQLite-backed Ledger with GitHub standing in for fetch.
+// `/seen` inspects the GitHub stand-in; `/ledger` only inspects the grant object. The Feed object
+// seeds itself once in its constructor, without a writer route or RPC during the shared Worker build.
+import { DurableObjectState } from "@alchemy.run/cloudflare";
 import * as GitHubTest from "@kalfa/github/test";
-// The Worker W1 to W3 (grant.integration.test.ts) talk to: the real fabrikalfa Worker's program, its real Ledger object and Secrets' real
-// Cloudflare store, with one change: GitHub is `GitHubTest.httpClient` over the answers of `github-answers.test-support.ts`, in place of `fetch`. Two routes of its own let the
-// test see inside: `/seen` answers what the stand-in was sent, and `/ledger` every entry the Ledger object holds. Its env holds a throwaway
-// key and an asker's hash, which the test sets before it loads this module. It is bundled by Alchemy and run by workerd with no Node
-// compatibility, so it imports nothing of Node's.
-import { RemoteLedger, Revision } from "@kalfa/ledger";
-import { stub } from "@kalfa/ledger/cloudflare";
-import { Effect, Stream } from "effect";
+import { Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
+import { layer as ledgerLayer, serve as ledgerCalls, stub } from "@kalfa/ledger/cloudflare";
+import { Effect, Layer, Result, Scope, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { shared, trace } from "./feed.test-support.ts";
+import * as FeedMcp from "./FeedMcp.ts";
 import {
   APP_ID,
   ASKER_BINDING,
@@ -21,7 +22,8 @@ import {
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
 } from "./github-answers.test-support.ts";
-import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
+import * as ReadFeed from "./ReadFeed.ts";
+import { Fabrikalfa, program, Records } from "./worker.ts";
 
 const github = GitHubTest.httpClient([
   ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
@@ -36,6 +38,28 @@ const github = GitHubTest.httpClient([
   },
   { route: UPDATE_VARIABLE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
 ]);
+
+const syntheticName = "fabrikalfa-synthetic-feed";
+const RecordsFixture = Records.make(
+  Effect.succeed(
+    Effect.gen(function* () {
+      const state = yield* DurableObjectState;
+      const built = yield* Layer.buildWithScope(ledgerLayer(), yield* Scope.make()).pipe(Effect.orDie);
+      if (state.id.name === syntheticName) {
+        yield* Ledger.use((ledger) =>
+          ledger.transaction((tx) => {
+            if (tx.head(shared).revision !== 0) return;
+            for (const { stream, id, type, body } of trace) {
+              const kept = tx.append(stream, id, { type, body });
+              if (Result.isFailure(kept)) throw kept.failure;
+            }
+          }),
+        ).pipe(Effect.provide(built), Effect.orDie);
+      }
+      return yield* ledgerCalls.pipe(Effect.provide(built));
+    }),
+  ),
+);
 
 const json = (value: unknown) => HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
 
@@ -52,8 +76,10 @@ export default Fabrikalfa.make(
     },
   },
   Effect.gen(function* () {
-    const app = yield* program(github.layer);
-    const ledger = stub(yield* Records.from(Fabrikalfa), "fabrikalfa");
+    const binding = yield* Records.from(Fabrikalfa);
+    const ledger = stub(binding, "fabrikalfa");
+    const synthetic = stub(binding, syntheticName);
+    const app = yield* program(github.layer, FeedMcp.serve(ReadFeed.read.pipe(Effect.provide(synthetic))));
 
     return {
       fetch: Effect.gen(function* () {
@@ -76,5 +102,5 @@ export default Fabrikalfa.make(
         return yield* app.fetch;
       }),
     };
-  }).pipe(Effect.provide(RecordsLive)),
+  }).pipe(Effect.provide(RecordsFixture)),
 );

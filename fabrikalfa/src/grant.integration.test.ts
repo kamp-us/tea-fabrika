@@ -10,6 +10,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as Feed from "./feed.test-support.ts";
 import {
   ASKER_BINDING,
   COMMENT_ROUTE,
@@ -23,7 +24,6 @@ import {
   VARIABLE_ROUTE,
 } from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
-import { RecordJson } from "./Record.ts";
 import * as Settings from "./Settings.ts";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
@@ -48,7 +48,6 @@ const settingsOf = (token: string) =>
   });
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const boardToken = (token: string) => `board-${token}`;
 
 class Deployed extends Context.Service<
   Deployed,
@@ -97,7 +96,7 @@ const deployed = Layer.effect(
       DO_NOT_TRACK: "1",
       [KEY_VARIABLE]: pair.pkcs8,
       [HASH_VARIABLE]: Law.sha256(token),
-      FABRIKALFA_LAW_BOARD_HASH: Law.sha256(boardToken(token)),
+      FABRIKALFA_LAW_BOARD_HASH: Law.sha256(Feed.board),
     });
 
     const snapshot = yield* Settings.snapshot.pipe(
@@ -145,13 +144,20 @@ const deployed = Layer.effect(
   }).pipe(Effect.provide([NodeServices.layer])),
 );
 
-const call = (method: "GET" | "POST", path: string, body?: unknown, as: "asker" | "board" | "anonymous" = "asker") =>
+const call = (
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  as: "asker" | "board" | "anonymous" = "asker",
+  headers: Readonly<Record<string, string>> = {},
+) =>
   Effect.gen(function* () {
     const { url, token } = yield* Deployed;
     const request = HttpClientRequest.make(method)(`${url}${path}`).pipe(
+      HttpClientRequest.setHeaders(headers),
       as === "anonymous"
         ? (self) => self
-        : HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? boardToken(token) : token}`),
+        : HttpClientRequest.setHeader("authorization", `Bearer ${as === "board" ? Feed.board : token}`),
       body === undefined ? (self) => self : HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
     );
     const response = yield* HttpClient.execute(request);
@@ -170,14 +176,6 @@ const Seen = Schema.Array(
 
 const Entries = Schema.Array(Entry);
 const decodeEntries = Schema.decodeUnknownSync(Schema.fromJsonString(Entries));
-const recordTime = Schema.decodeUnknownSync(Schema.Struct({ at: Schema.String }));
-const replyJson = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(Schema.Json) })),
-);
-const decodeRecords = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ records: Schema.Array(RecordJson) })),
-);
-
 const seenDetails = Effect.flatMap(call("GET", "/seen"), ({ body }) =>
   Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(Seen))(body)),
 );
@@ -342,85 +340,57 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
       }),
     );
 
-    it.effect("B6 scenario: workerd returns the full ordered board feed without allowing writes", () =>
+    it.effect("F6 scenario: Workerd serves MCP from the separate synthetic Ledger object", () =>
       Effect.gen(function* () {
-        const input = { repository: REPOSITORY, actions: ["open"] };
-        const refused = yield* call("POST", "/grants", input);
-        expect(refused.status).toBe(403);
-        const refusal = decodeRecords(refused.body);
-        expect(refusal.records).toHaveLength(2);
-        expect(refusal.records).toMatchObject([
-          { _tag: "Decided", result: "refused" },
-          { _tag: "Decided", result: "refused" },
-        ]);
-        const comment = yield* call("POST", "/grants", {
-          _tag: "CommentOnIssue",
-          on: { repository: REPOSITORY, number: 2411 },
-          text: "Comment for the board Feed",
-        });
-        expect(comment.status).toBe(200);
-        const posted = decodeRecords(comment.body);
-        expect(posted.records.at(-1)).toMatchObject({
-          _tag: "CommentWritten",
-          result: { _tag: "Posted", link: `https://github.com/${REPOSITORY}/issues/2411#issuecomment-77` },
-        });
-
-        const variable = yield* call("POST", "/grants", {
-          _tag: "SetRepositoryVariable",
-          repository: REPOSITORY,
-          name: "CI_CONFIG",
-          value: '{ "fast_times_retention_days": 46 }',
-        });
-        expect(variable.status).toBe(200);
-        expect(decodeRecords(variable.body).records.slice(-2)).toMatchObject([
-          { _tag: "VariableWriteStarted" },
-          { _tag: "VariableWriteFinished", result: "written" },
-        ]);
-
-        const before = JSON.parse((yield* call("GET", "/ledger")).body);
-        const entries = Schema.decodeUnknownSync(Entries)(before);
-        const shared = entries.filter((entry) => entry.stream === "fabrikalfa/records");
-        const variables = entries.filter((entry) => entry.stream === "fabrikalfa/repository-variables/CI_CONFIG");
-        const variableReply = replyJson(variable.body).records;
-        const sharedBodies = shared.map(({ body }) => body);
-        for (const record of [
-          ...replyJson(refused.body).records,
-          ...replyJson(comment.body).records,
-          ...variableReply.slice(0, -2),
-        ]) {
-          expect(sharedBodies).toContainEqual(record);
-        }
-        const variableBodies = variables.map(({ body }) => body);
-        for (const record of variableReply.slice(-2)) {
-          expect(variableBodies).toContainEqual(record);
-        }
-        expect(entries.some(({ stream }) => stream.startsWith("secrets/uses/"))).toBe(true);
-        const records = [...shared, ...variables]
-          .map(({ body, position }) => ({ body, position, at: Date.parse(recordTime(body).at) }))
-          .toSorted((a, b) => b.at - a.at || b.position - a.position)
-          .map(({ body }) => body);
+        const before = yield* ledgerNow;
         const seen = yield* seenDetails;
-
-        const response = yield* call("GET", "/records", undefined, "board");
-        expect(response.status).toBe(200);
-        expect(response.headers["content-type"]).toContain("application/json");
-        expect(response.headers["cache-control"]).toBe("no-store");
-        expect(JSON.parse(response.body)).toEqual({ records });
-        decodeRecords(response.body);
-
-        for (const as of ["anonymous", "asker"] as const) {
-          const denied = yield* call("GET", "/records", undefined, as);
+        const mcp = (message: object, as: "board" | "asker" | "anonymous" = "board") =>
+          call("POST", "/mcp", message, as, Feed.legacyHeaders);
+        const data = (body: string) => {
+          const frame = body.split("\n").find((line) => line.startsWith("data: "));
+          return JSON.parse(frame === undefined ? body : frame.slice(6));
+        };
+        for (const as of ["asker", "anonymous"] as const) {
+          const denied = yield* mcp(Feed.readCall, as);
           expect([denied.status, denied.body]).toEqual([401, ""]);
           expect(denied.headers["www-authenticate"]).toBe("Bearer");
           expect(denied.headers["cache-control"]).toBe("no-store");
         }
-        const wrongMethod = yield* call("POST", "/records", input, "board");
-        expect([wrongMethod.status, wrongMethod.body]).toEqual([405, ""]);
-        expect(wrongMethod.headers.allow).toBe("GET");
-        expect(wrongMethod.headers["cache-control"]).toBe("no-store");
-        const boardAsk = yield* call("POST", "/grants", input, "board");
+        const initialize = yield* mcp(
+          Feed.rpc("initialize", {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "synthetic", version: "1" },
+          }),
+        );
+        expect(initialize.status).toBe(200);
+        expect(data(initialize.body).result.capabilities).toStrictEqual({ tools: {} });
+        const initialized = yield* mcp({ jsonrpc: "2.0", method: "notifications/initialized" });
+        expect([initialized.status, initialized.body]).toEqual([202, ""]);
+        const discovery = yield* mcp(Feed.rpc("tools/list"));
+        expect(discovery.status).toBe(200);
+        expect(data(discovery.body).result.tools).toMatchObject([
+          { name: "read_feed", annotations: { readOnlyHint: true } },
+        ]);
+        const feed = yield* mcp(Feed.readCall);
+        expect(feed.status).toBe(200);
+        expect(data(feed.body).result).toStrictEqual({
+          structuredContent: Feed.traceFeed,
+          content: [{ type: "text", text: JSON.stringify(Feed.traceFeed) }],
+        });
+        for (const reply of [initialize, initialized, discovery, feed]) {
+          expect(reply.headers["cache-control"]).toBe("no-store");
+          expect(reply.headers["mcp-session-id"]).toBeUndefined();
+        }
+        for (const method of ["GET", "DELETE"] as const) {
+          const reply = yield* call(method, "/mcp", undefined, "board", Feed.legacyHeaders);
+          expect(reply.status).toBe(405);
+        }
+        expect((yield* call("GET", "/records", undefined, "board")).status).toBe(404);
+        const boardAsk = yield* call("POST", "/grants", { repository: REPOSITORY, actions: ["read"] }, "board");
         expect([boardAsk.status, boardAsk.body]).toEqual([401, ""]);
-        expect(JSON.parse((yield* call("GET", "/ledger")).body)).toEqual(before);
+        expect(before.some(({ id }) => Feed.trace.some((entry) => entry.id === id))).toBe(false);
+        expect(yield* ledgerNow).toEqual(before);
         expect(yield* seenDetails).toEqual(seen);
       }),
     );
