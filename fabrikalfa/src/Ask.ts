@@ -1,5 +1,5 @@
 /**
- * The grant route, `POST /grants`: an asker uses a bearer token to ask for an access grant, a CI_CONFIG write, or an issue comment.
+ * The grant route, `POST /grants`: an asker uses a bearer token to ask for an access grant, a CI_CONFIG write, an issue comment, or a change request write.
  *
  * **Details**
  *
@@ -17,6 +17,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import * as Grant from "./Grant.ts";
@@ -78,6 +79,7 @@ const answer = (outcome: Grant.Outcome) =>
     Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
     Variable: ({ reply }) => variableAnswer(reply),
     Comment: ({ reply }) => grantAnswer(reply.code, reply.records),
+    ChangeRequest: ({ reply }) => grantAnswer(reply.code, reply.records),
   });
 
 /**
@@ -129,6 +131,15 @@ export const serve = Effect.gen(function* () {
     const wanted = decodeComment(input);
     if (Option.isNone(wanted)) return status(400);
     return yield* Grant.commentOnIssue(asker.value, wanted.value).pipe(
+      Effect.map(answer),
+      Effect.catch(() => Effect.succeed(status(503))),
+    );
+  }
+
+  if (Predicate.isTagged(input, "OpenChangeRequest") || Predicate.isTagged(input, "CloseChangeRequest")) {
+    const wanted = ChangeRequest.decode(input);
+    if (Option.isNone(wanted)) return status(400);
+    return yield* Grant.writeChangeRequest(asker.value, wanted.value).pipe(
       Effect.map(answer),
       Effect.catch(() => Effect.succeed(status(503))),
     );

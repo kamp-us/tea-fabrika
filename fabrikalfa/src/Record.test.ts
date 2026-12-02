@@ -1,12 +1,14 @@
 // The law of fabrikalfa's records: every kind goes onto the ledger and comes back the same, and none can hold a secret's field.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
-import { RemoteLedger, Revision } from "@kalfa/ledger";
+import { AccessGrant, ChangeRequest, Errors, RepositoryPath } from "@kalfa/codehost";
+import { child, EntryId, EntryName, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
 import * as Law from "./laws.test-support.ts";
 import {
+  ChangeRequestCloseAttempt,
+  ChangeRequestOpenAttempt,
   keep,
   GrantRecord,
   RecordJson,
@@ -126,6 +128,105 @@ it.effect.prop(
       }
     }).pipe(Effect.provide(MemoryLedger.layer())),
   { arbitrary: { runs: runsFor({ fast: 50, full: 300 }), seed: Law.SEED } },
+);
+
+const writeFailures = [
+  { reason: "host_unavailable" },
+  { reason: "write_may_have_applied" },
+  ...Errors.HostRefused.fields.reason.literals.map((refused) => ({ reason: "host_refused", refused })),
+];
+
+it.effect.prop(
+  "P3: change request records round trip on the shared stream under separate ask children",
+  {
+    drawn: common,
+    number: Arbitrary.schema(ChangeRequest.ChangeNumber),
+    branch: Law.askerName,
+    openWhy: Law.pick([
+      ...writeFailures,
+      { reason: "host_unreadable" },
+      { reason: "too_many" },
+      { reason: "no_such_branch" },
+    ]),
+    closeWhy: Law.pick([...writeFailures, { reason: "no_such_change_request" }, { reason: "change_request_ended" }]),
+  },
+  ({ drawn, number, branch, openWhy, closeWhy }) =>
+    Effect.gen(function* () {
+      const ledger = yield* RemoteLedger;
+      const encode = Schema.encodeSync(RecordJson);
+      const at = new Date(drawn.at).toISOString();
+      const on = { repository: drawn.repository, number };
+      const branches = { repository: drawn.repository, source: `work/${branch}`, target: `Main-${branch}` };
+      const fields = { asker: drawn.asker, ask: `0${drawn.ask.slice(1)}`, at };
+      const next = { ...fields, ask: `1${drawn.ask.slice(1)}` };
+      const fixtures = [
+        {
+          name: "change-request-open-attempt",
+          body: {
+            _tag: "ChangeRequestOpenAttempt",
+            ...fields,
+            for: branches,
+            result: { _tag: "FoundOrOpened", id: on, state: "Draft" },
+          },
+        },
+        {
+          name: "change-request-close-attempt",
+          body: { _tag: "ChangeRequestCloseAttempt", ...fields, for: on, result: { _tag: "Closed" } },
+        },
+        {
+          name: "change-request-open-attempt",
+          body: {
+            _tag: "ChangeRequestOpenAttempt",
+            ...next,
+            for: branches,
+            result: { _tag: "FoundOrOpened", id: on, state: "Open" },
+          },
+        },
+        {
+          name: "change-request-close-attempt",
+          body: { _tag: "ChangeRequestCloseAttempt", ...next, for: on, result: { _tag: "Failed", why: closeWhy } },
+        },
+        {
+          name: "change-request-open-attempt",
+          body: {
+            _tag: "ChangeRequestOpenAttempt",
+            ...next,
+            ask: `2${drawn.ask.slice(1)}`,
+            for: branches,
+            result: { _tag: "Failed", why: openWhy },
+          },
+        },
+        {
+          name: "comment-written",
+          body: {
+            _tag: "CommentWritten",
+            ...fields,
+            for: on,
+            result: { _tag: "Posted", link: `https://example.invalid/issue/${number}` },
+          },
+        },
+      ];
+      for (const { body } of fixtures) {
+        const record = decode(body);
+        if (
+          record._tag === "VariableWriteStarted" ||
+          record._tag === "VariableWriteFinished" ||
+          record._tag === "VariableWriteResolved"
+        ) {
+          return yield* Effect.die("expected a shared record, not a variable record");
+        }
+        yield* keep(record, 0).pipe(Effect.orDie);
+      }
+      const entries = yield* Stream.runCollect(ledger.read(STREAM, Revision.make(0))).pipe(Effect.orDie);
+      expect(entries.map((entry) => [entry.id, entry.type, entry.body])).toEqual(
+        fixtures.map(({ name, body }) => [child(EntryName.make(name), EntryId.make(body.ask)), body._tag, body]),
+      );
+      const reread = entries.map((entry) => decode(entry.body));
+      expect(reread.map((record) => encode(record))).toEqual(fixtures.map(({ body }) => body));
+      expect(reread[0]).toBeInstanceOf(ChangeRequestOpenAttempt);
+      expect(reread[1]).toBeInstanceOf(ChangeRequestCloseAttempt);
+    }).pipe(Effect.provide(MemoryLedger.layer())),
+  { arbitrary: { runs: runsFor({ fast: 30, full: 150 }), seed: Law.SEED } },
 );
 
 it("V4 type: variable write records keep no raw value", () => {

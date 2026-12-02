@@ -361,8 +361,9 @@ export const grantsOn = (
   seed: CodeHostTest.GrantSeed,
   settings: Settings.GrantValues,
   how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
+  options?: Parameters<typeof CodeHostGitHub.grants>[1],
 ): Layer.Layer<AccessGrant.AccessGrants | Granting> =>
-  CodeHostGitHub.grants(settings).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
+  CodeHostGitHub.grants(settings, options).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
 
 /** What the fake holds now. */
 const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
@@ -400,6 +401,7 @@ export const grantWith = (
     readonly seed?: Partial<CodeHostTest.GrantSeed>;
     readonly token?: (written: TokenJson) => unknown;
     readonly broken?: readonly [string, Broken];
+    readonly options?: Parameters<typeof CodeHostGitHub.grants>[1];
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -410,10 +412,15 @@ export const grantWith = (
     return { answer, now, spans };
   }).pipe(
     Effect.provide(
-      grantsOn(seedOf(world, how.seed), grantSettings(world, wider), {
-        ...(how.token === undefined ? {} : { token: how.token }),
-        ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
-      }),
+      grantsOn(
+        seedOf(world, how.seed),
+        grantSettings(world, wider),
+        {
+          ...(how.token === undefined ? {} : { token: how.token }),
+          ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
+        },
+        how.options,
+      ),
     ),
   );
 
