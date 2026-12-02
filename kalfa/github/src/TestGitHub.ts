@@ -11,9 +11,11 @@
  */
 import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { KeyFormat, SecureRandom, Signature } from "effect/crypto";
+import { GraphQL } from "effect/graphql";
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
+import type { Operation } from "./internal/graphql.ts";
 import * as limit from "./internal/limit.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -118,6 +120,14 @@ export interface Answer {
   readonly reply: (request: GitHub.Request) => GitHub.Reply;
 }
 
+/** One fake answer for an exact GraphQL declaration. */
+export interface GraphQLAnswer {
+  readonly name: string;
+  readonly kind: "query" | "mutation";
+  readonly document: string;
+  readonly reply: (request: GitHub.GraphQLRequest) => GitHub.Reply;
+}
+
 /**
  * A fake answer for a route: `f`'s value written as JSON text, with status 200 or the status given.
  *
@@ -129,38 +139,56 @@ export interface Answer {
  *
  * `f` is handed what the request carried, and may answer with fields the caller's Schema does not read, as GitHub does: the
  * caller's decoding drops them. A field the description's answer lacks does not compile. A value of `undefined` makes an empty
- * body, for a route that answers a status with none.
+ * body, for a route that answers a status with none. For GraphQL, `f` receives the calling operation's encoded JSON variables and returns a raw JSON envelope.
  *
  * @category constructors
  */
-export const answer = <
-  Op extends GitHub.AnyRoute,
-  const Option extends StatusOption<Op>,
-  const A extends Answered<Op, GivenStatus<Option>>,
->(
-  op: Op,
-  f: (asked: Asked<Op>) => A & Check.ExactFake<OperationRoute<Op>, A>,
-  ...options: Option
-): Answer => ({
-  route: op.route,
-  reply: (request) => {
-    const [given] = options;
-
-    // SAFETY: `call` made the request's body by encoding the payload through this route's own Schema, so it is that Schema's
-    // encoded type, and `undefined` when no payload was given.
-    const asked = { params: request.params, query: request.query, payload: request.body } as Asked<Op>;
-    const value = f(asked);
-
-    const text = op.body === "text";
-
+export const answer = ((
+  op: GitHub.AnyRoute | Operation,
+  f: (asked: unknown) => unknown,
+  ...options: ReadonlyArray<{ readonly status?: number }>
+): Answer | GraphQLAnswer => {
+  if (GraphQL.isOperation(op)) {
     return {
-      status: given?.status ?? 200,
-      headers: text ? TEXT_HEADERS : HEADERS,
-      // A text route's value is the body as it is; any other is written as JSON.
-      body: value === undefined ? "" : text ? String(value) : JSON.stringify(value),
+      name: op.name,
+      kind: op.kind,
+      document: op.document,
+      reply: (request: GitHub.GraphQLRequest) => ({
+        status: 200,
+        headers: HEADERS,
+        body: JSON.stringify(f(request.body.variables)),
+      }),
     };
-  },
-});
+  }
+
+  return {
+    route: op.route,
+    reply: (request: GitHub.Request) => {
+      const [given] = options;
+      const value = f({ params: request.params, query: request.query, payload: request.body });
+      const text = op.body === "text";
+
+      return {
+        status: given?.status ?? 200,
+        headers: text ? TEXT_HEADERS : HEADERS,
+        // A text route's value is the body as it is; any other is written as JSON.
+        body: value === undefined ? "" : text ? String(value) : JSON.stringify(value),
+      };
+    },
+  };
+  // REST names the route’s encoded input; GraphQL reports the JSON object the matched call actually sent.
+}) as {
+  (op: Operation, f: (variables: Schema.JsonObject) => Schema.Json): GraphQLAnswer;
+  <
+    Op extends GitHub.AnyRoute,
+    const Option extends StatusOption<Op>,
+    const A extends Answered<Op, GivenStatus<Option>>,
+  >(
+    op: Op,
+    f: (asked: Asked<Op>) => A & Check.ExactFake<OperationRoute<Op>, A>,
+    ...options: Option
+  ): Answer;
+};
 
 /**
  * A fake 4xx answer for a route, as GitHub's error body says it.
@@ -189,7 +217,7 @@ export const refuse = (
 };
 
 /**
- * A `GitHub` Layer that answers each request with the first answer whose route text is the request's.
+ * A `GitHub` Layer that picks the first exact match: route text for REST, or name, kind and document for GraphQL.
  *
  * **When to use**
  *
@@ -206,20 +234,36 @@ export const refuse = (
  * @category layers
  */
 export const layer = (
-  answers: ReadonlyArray<Answer>,
+  answers: ReadonlyArray<Answer | GraphQLAnswer>,
   options?: { readonly poll?: Duration.Input; readonly longestWait?: Duration.Input },
 ): Layer.Layer<GitHub.GitHub> => {
   const longest = Duration.fromInputUnsafe(options?.longestWait ?? LONGEST_WAIT);
 
   return Layer.succeed(GitHub.GitHub, {
     send: (request) => {
-      const found = answers.find((each) => each.route === request.route);
+      const found = answers.find((each): each is Answer => "route" in each && each.route === request.route);
 
       // Each try calls the answer again, so an answer can limit, then answer; one that throws dies with what it threw.
       return found === undefined
         ? Effect.die(`no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`)
         : limit.sending(
             Effect.sync(() => found.reply(request)).pipe(Effect.flatMap((reply) => limit.pass(request.route, reply))),
+            longest,
+          );
+    },
+    sendGraphQL: (request) => {
+      const found = answers.find(
+        (each): each is GraphQLAnswer =>
+          "name" in each &&
+          each.name === request.name &&
+          each.kind === request.kind &&
+          each.document === request.body.query,
+      );
+
+      return found === undefined
+        ? Effect.die(`no fake answer covers ${request.name}: declare one with GitHubTest.answer`)
+        : limit.sending(
+            Effect.sync(() => found.reply(request)).pipe(Effect.flatMap((reply) => limit.pass(request.name, reply))),
             longest,
           );
     },

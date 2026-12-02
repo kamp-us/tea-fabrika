@@ -90,6 +90,43 @@ that also has a 2xx with no body (a workflow dispatch answers 204 or 200).
   a service works, and its services show in the call's requirements.
 - **The answer.** Fields the caller did not declare are dropped. The body is read as JSON text.
 
+## GraphQL preview
+
+`call` also accepts a native Effect query or mutation without middleware. Declare it with `GitHub.GraphQL.query` or
+`GitHub.GraphQL.mutation` and give it a static operation name. Pass the variables directly to `call`, with `{ token }`
+if this call should use its own login token. The variables Schema encodes a JSON object before any send, and the result
+Schema decodes the `data` object. This is one call, not a paging, subscription, or partial-success API.
+
+The live Layer sends a JSON POST to the configured API address plus `/graphql`. For Enterprise, a terminal `/api/v3`
+becomes `/api/graphql`, keeping the origin and any preceding prefix. The POST is not forwarded on a redirect. HTTP rate
+limits use the same wait budget as REST. A GraphQL `errors` array fails even with valid `data`, and a limit reported in
+an HTTP 200 error body is not retried. Read the ordered `message`, optional `type`, and optional `path` of each error in
+`GitHubError.reason`, tagged `GraphQLErrors`. Only a sent mutation may have applied after a 5xx or lost answer.
+
+Both provided Layers support the operation. A hand-built REST-only Layer refuses it before sending. In a test where
+`ReadNode` is a declared query, the fake answers with the raw envelope, not the decoded result:
+
+```ts
+import * as GitHubTest from "@kalfa/github/test";
+
+const fake = GitHubTest.layer([
+  GitHubTest.answer(ReadNode, ({ id }) => ({
+    data: {
+      node: { id },
+    },
+  })),
+]);
+```
+
+The `github.call` span records `graphql.operation.name` and `graphql.operation.type`, with safe HTTP method, status and
+wait facts. It does not record the document, variables, response values, or error text.
+
+The build checks the package's test declarations against its pinned GitHub.com schema, offline. It does not validate
+consumer documents, check result Schemas against selections, or establish permissions or live behavior. The mock-backed
+preview has not been verified by a live GitHub read. The export is Effect's native experimental namespace. The repository's
+checker allowance is scoped to this package: it still rejects a downstream constructor call through the re-export as
+`experimentalApiUsage` (TS377135). Adoption in other packages is not enabled by this change.
+
 ## Read a long list
 
 ```ts
