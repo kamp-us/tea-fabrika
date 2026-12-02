@@ -7,9 +7,10 @@
 // leave `./Cli` out of `publishConfig.exports`, so the consumer's import fails and the export list differs.
 // Ticket 1839 P1: the root entry `.` ships beside the twelve modules, mapped to `dist/index`. Plant: drop `.` from the
 // published exports, so the manifest check below and the consumer's import of `@kalfa/config` fail.
-// Ticket 1310 C4 (slice 2): the package depends on `@kalfa/diagnostics`, for the hidden cause its errors hold, so the consumer installs that package's archive beside
-// it, and the packed dependencies are exactly the two of the parser and that one, with a plain version. Plant: leave `@kalfa/diagnostics` as a dev dependency of the
-// package, so its declarations name a package the consumer cannot find, and the consumer's typecheck fails.
+// Ticket 1310 C4 (slice 2): `@kalfa/diagnostics` is a runtime dependency for the hidden cause its errors hold. The consumer
+// installs that archive beside config. The test checks the exact packed dependency names and a plain Diagnostics version.
+// Plant: leave `@kalfa/diagnostics` as a dev dependency, so config's declarations name a package the consumer cannot find,
+// and the consumer's typecheck fails.
 // scenario: only a real build, archive and installation prove installed Node and compiler resolution.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -251,6 +252,7 @@ it.effect(
       expect(Object.keys(manifest.dependencies).sort()).toEqual([
         "@decimalturn/toml-patch",
         "@kalfa/diagnostics",
+        "ajv",
         "toml-eslint-parser",
       ]);
 

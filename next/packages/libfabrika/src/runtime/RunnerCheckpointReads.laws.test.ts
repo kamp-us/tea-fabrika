@@ -4,8 +4,9 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
+import type { Accounting } from "../processes/Quotas.ts";
 import type { Sql } from "../Sql.ts";
-import { delivery, letterId, OWNER, world } from "./RunnerWorld.test-support.ts";
+import { delivery, letterId, OWNER, PID, world } from "./RunnerWorld.test-support.ts";
 
 /** The runner's `Sql`, counting in `sent.reads` each statement whose answer holds checkpoint text. */
 const counting =
@@ -65,4 +66,65 @@ it.effect.prop(
       }
     }),
   options,
+);
+
+// Ticket 3049, next/: a cold open saves recovery only when its loaded build moves the journal.
+/** Records every journal charge, even when a save wrote no rows. */
+const account = (charges: Array<number>): Accounting => ({
+  check: Effect.void,
+  recordFault: () => Effect.void,
+  change: (operation, writes) => {
+    if (operation === "journal") {
+      charges.push(writes);
+    }
+  },
+  protect: (step) => step(),
+  status: Effect.die("these laws read no account status"),
+  resume: Effect.void,
+});
+
+const idle = { _tag: "idle", process: PID };
+
+const coldOpen = Effect.fnUntraced(function* (hash: string) {
+  const w = yield* world();
+  yield* Effect.scoped(w.open([]));
+  expect(yield* w.savedRecovery).toMatchObject({ build: "test", journal: idle });
+
+  const charges: Array<number> = [];
+  const requestedBuilds: Array<string | undefined> = [];
+  const opened = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const runner = yield* w.cold({
+        accounting: account(charges),
+        loadHash: (requestedBuild) => {
+          requestedBuilds.push(requestedBuild);
+
+          return hash;
+        },
+      });
+
+      return yield* runner.open("watcher");
+    }),
+  );
+  expect(opened.view).toEqual({ count: 0 });
+  expect(requestedBuilds, "the cold loader requests the saved build").toEqual(["test"]);
+
+  return { charges, saved: yield* w.savedRecovery };
+});
+
+it.effect("scenario: T3049 L1: a cold open on the saved build attempts no recovery save", () =>
+  Effect.gen(function* () {
+    const { charges, saved } = yield* coldOpen("test");
+    expect(charges, "journal save attempts").toEqual([]);
+    expect(saved).toMatchObject({ build: "test", journal: idle });
+  }),
+);
+
+it.effect("scenario: T3049 L2: a cold open on another build saves it in the same idle journal once", () =>
+  Effect.gen(function* () {
+    const { charges, saved } = yield* coldOpen("next");
+    expect(saved?.build, "persisted build").toBe("next");
+    expect(saved?.journal).toEqual(idle);
+    expect(charges, "journal save attempts").toEqual([1]);
+  }),
 );

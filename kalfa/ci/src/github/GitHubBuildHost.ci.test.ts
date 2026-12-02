@@ -5,7 +5,7 @@ import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Clock, Effect, Exit, Layer, Option, Predicate, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { BuildRequest, type BuildId } from "../Build.ts";
-import { eventually, SEED, toCommit } from "../BuildHost.test-support.ts";
+import { eventually, toCommit } from "../BuildHost.test-support.ts";
 import { BuildHost } from "../BuildHost.ts";
 import * as BuildHostTest from "../BuildHostTest.ts";
 import { toRepository } from "../CI.test-support.ts";
@@ -193,7 +193,7 @@ it.effect.prop(
       expect(seen.before, "(g) CI read the first ending").toBe(firstTag);
       expect(seen.after, "(g) and keeps it after the re-run ended otherwise").toBe(firstTag);
     }),
-  { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 },
+  { arbitrary: { runs: 100 }, timeout: 60_000 },
 );
 
 // G8. Plant: post a check run for the build: red (the stand-in holds no check-run route, so it dies).

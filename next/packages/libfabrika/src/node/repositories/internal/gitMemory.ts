@@ -590,36 +590,37 @@ export const make = Effect.fnUntraced(function* () {
   const commands: Record<string, Run> = {
     init: Effect.fnUntraced(function* (args, cwd) {
       const { set, rest } = flags(args, ["--bare", "-q", "--quiet"]);
-
-      const format = Function.pipe(
-        Arr.findFirst(rest, (a) => Function.pipe(a, Str.startsWith("--object-format="))),
-        Option.map(Str.slice(16)),
-        Option.getOrElse(() => "sha1"),
-      );
-
-      const branch = Function.pipe(
-        Arr.findFirst(rest, (a) => Function.pipe(a, Str.startsWith("--initial-branch="))),
-        Option.map(Str.slice(17)),
-        Option.getOrElse(() => "master"),
-      );
-
+      const formatOption = rest.find((arg) => arg.startsWith("--object-format="));
+      const branchOption = rest.find((arg) => arg.startsWith("--initial-branch="));
+      const format = formatOption?.slice(16) ?? "sha1";
+      const branch = branchOption?.slice(17) ?? "master";
       const target = Arr.filter(rest, (a) => !Function.pipe(a, Str.startsWith("--")));
+      const bare = set.has("--bare");
+      const worktreeInit =
+        set.size === 0 && rest.length === 3 && formatOption !== undefined && branchOption !== undefined;
 
-      if (!set.has("--bare") || target.length !== 1 || (format !== "sha1" && format !== "sha256")) {
+      if ((!bare && !worktreeInit) || target.length !== 1 || (format !== "sha1" && format !== "sha256")) {
         return yield* unsupported(["init", ...args]);
       }
 
-      yield* fs.makeDirectory(path.resolve(cwd, target[0] ?? ""), { recursive: true });
-      const directory = yield* canonical(path.resolve(cwd, target[0] ?? ""));
-      stores.set(directory, {
+      const location = path.resolve(cwd, target[0] ?? "");
+      yield* fs.makeDirectory(bare ? location : path.join(location, ".git"), { recursive: true });
+      const root = yield* canonical(location);
+      const directory = bare ? root : path.join(root, ".git");
+      const head = { ref: `refs/heads/${branch}` };
+      const store: Store = {
         directory,
-        bare: true,
+        bare,
         format,
         objects: new Map(),
         refs: new Map(),
         config: new Map(),
-        head: { ref: `refs/heads/${branch}` },
-      });
+        head,
+      };
+      stores.set(directory, store);
+      if (!bare) {
+        worktrees.set(root, { root, store, head, index: new Map() });
+      }
 
       return answer(0, set.has("-q") ? "" : `Initialized empty Git repository in ${directory}/\n`);
     }),

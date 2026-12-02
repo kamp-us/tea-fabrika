@@ -6,8 +6,9 @@
 //
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the
 // generator fails the law that names it, loudly.
-import { Arbitrary, Cause, Context, DateTime, Duration, Effect, Exit, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Cause, Context, DateTime, Duration, Effect, Exit, Fiber, Redacted, Result, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+import { TestClock } from "effect/testing";
 import * as AccessGrant from "./AccessGrant.ts";
 import { between, path } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
@@ -294,6 +295,19 @@ export const granted = (ask: AccessGrant.Ask<StandInProof>) =>
   Effect.result(
     AccessGrant.AccessGrants.use((grants) => grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions)))),
   );
+
+export const interruptGrant = Effect.fnUntraced(function* <A, E, R>(
+  grant: Effect.Effect<A, E, R>,
+  interruptAt: Duration.Duration,
+  wait: Duration.Duration,
+): Effect.fn.Return<Exit.Exit<A, E>, never, R> {
+  const fiber = yield* Effect.forkChild(grant);
+  yield* TestClock.adjust(interruptAt);
+  // Forked: an interrupt the grant holds must not hold the test's clock with it.
+  yield* Effect.forkChild(Fiber.interrupt(fiber));
+  yield* TestClock.adjust(Duration.times(wait, 2));
+  return yield* Fiber.await(fiber);
+});
 
 // ---------------------------------------------------------------------------------------------------------
 // The stand-in adapter

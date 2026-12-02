@@ -16,6 +16,10 @@ pull request's activity and fixes its own red CI. A lane or a lead session is ne
 and restarts a lane for any failed pull request that nobody is on. If the log goes quiet, the hourly
 `lead-quiet.yaml` workflow opens an issue for the owner; that is the only ping the owner gets.
 
+Write and update each pull request body with the [PR skill](../pr/SKILL.md).
+
+For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). Queue only the reviewed PR and any approved layers below it.
+
 ## Steps
 
 1. **Plan.** A fresh agent with the plan skill writes `.kalfa/quests/<quest>-PLAN.md`.

@@ -5,7 +5,6 @@
 // the oracle is the committed entries themselves, measured with the ledger's own encoder.
 // edge: Effect has no synchronous SQLite handle for the object stores
 import { DatabaseSync } from "node:sqlite";
-import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { checklist } from "@kampus/checklist";
 import { counter } from "@kampus/counter";
@@ -17,11 +16,8 @@ import { acked, Start } from "@kampus/libfabrika/processes/Process";
 import { Quotas } from "@kampus/libfabrika/processes/Quotas";
 import * as QuotasSql from "@kampus/libfabrika/processes/QuotasSql";
 import * as Audit from "@kampus/libfabrika/runtime/Audit";
-import { hands } from "@kampus/libfabrika/runtime/Hands";
 import * as QuotaRunnerTest from "@kampus/libfabrika/runtime/QuotaRunnerTest";
-import { send } from "@kampus/libfabrika/runtime/Send";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
-import { Command } from "@kampus/libfabrika/tasks/Task";
 import { targetStream } from "@kampus/libfabrika/tasks/Tasks";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import type { ProcessBinding, ProjectBinding } from "@kampus/libfabrika/workers/bindings";
@@ -36,16 +32,17 @@ import {
 } from "@kampus/libfabrika/workers/runtime";
 import { runsFor, Stub } from "@kampus/vitest";
 import { ByteSize, Clock, Effect, Match, Option, Predicate, Schema, String as Str, Record as Rec } from "effect";
-import { Digest } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import { programs } from "virtual:fabrika-built";
 import { vi } from "vitest";
 import * as RecordWireTest from "./record-wire.test-support.ts";
+import * as QuotaProgramTest from "./runtime-quotas.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
-// SAFETY: the program table starts empty, and world() writes only `built(...)` rows into it, each a
-// `{ hash, source }` pair.
+const { alphaCode, betaCode, checklistCode, counterCode, Msg, tezgahCode, View, worker } = QuotaProgramTest;
+
+// SAFETY: the program table starts empty, and world() writes only hashed program rows into it.
 const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
 
 vi.mock("./table.ts", () => table);
@@ -85,78 +82,24 @@ const required = <A>(value: A | undefined): A => Option.getOrThrow(Option.fromUn
 
 const live = TestClock.withLive;
 
-// One program under two identities. It counts `inc`, throws on `throw`, on `tell` mails an `inc`
-// to another registered name, and on `ask` asks the hands for a task; `told` and `failed` record
-// the answers its Cmds got.
-const Model = Schema.Struct({
-  count: Schema.Int,
-  told: Schema.Int,
-  failed: Schema.Array(Schema.String),
-  text: Schema.String,
-});
+type FixtureClock = {
+  readonly advanceTo: (at: number) => Effect.Effect<void>;
+};
 
-const Msg = Schema.TaggedUnion({
-  inc: { text: Schema.optionalKey(Schema.String), parent: Schema.optionalKey(Schema.String) },
-  throw: { parent: Schema.optionalKey(Schema.String) },
-  tell: { to: Schema.NonEmptyString, parent: Schema.optionalKey(Schema.String) },
-  ask: { parent: Schema.optionalKey(Schema.String) },
-});
+// The object RPC runtimes use the live clock outside TestClock. Fake only Date so their timers still run.
+const fixtureClock = Effect.acquireRelease(
+  Effect.sync((): FixtureClock => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(SENT) });
 
-const worker = (name: string) => ({
-  name,
-  machine: Machine.make({
-    model: Model,
-    msg: Msg,
-    cmds: [send, hands],
-    init: (saved) => [saved ?? { count: 0, told: 0, failed: [], text: "" }, []],
-    update: {
-      inc: (s, m) => [{ ...s, count: s.count + 1, text: m.text ?? s.text }, []],
-      throw: () => {
-        throw new TypeError("quota wiring fixture");
-      },
-      tell: (s, m) => [s, [send({ to: m.to, m: Msg.cases.inc.make({}) })]],
-      ask: (s) => [s, [hands({ command: Command.cases.git_version.make({}) })]],
-      send_ok: (s) => [{ ...s, told: s.told + 1 }, []],
-      send_err: (s, m) => [{ ...s, failed: [...s.failed, m.error._tag] }, []],
-      hands_ok: (s) => [s, []],
-      hands_err: (s, m) => [{ ...s, failed: [...s.failed, m.error._tag] }, []],
-    },
+    return {
+      advanceTo: (at) =>
+        Effect.sync(() => {
+          vi.setSystemTime(at);
+        }),
+    };
   }),
-  state: { v: 1, schema: Model, upgrades: [] },
-  msg: Msg,
-  view: { data: Model, select: (s: typeof Model.Type) => s },
-  refuse: () => null,
-  inputs: {
-    inc: { _tag: "write", schema: Msg, description: "Count", personOnly: false },
-    throw: { _tag: "write", schema: Msg, description: "Fail", personOnly: false },
-    tell: { _tag: "write", schema: Msg, description: "Mail another name", personOnly: false },
-    ask: { _tag: "write", schema: Msg, description: "Ask the hands", personOnly: false },
-  },
-  outputs: {},
-  writes: {},
-  wake: () => null,
-});
-
-const View = Schema.Struct({ view: Model });
-
-/** A built program's table row: its hash is the SHA-256 of its source, as the builder's is. */
-const built = (source: string) =>
-  Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(source))).pipe(
-      Effect.map((hash) => ({ hash, source })),
-      Effect.provide(Digest.layerWebCrypto),
-    ),
-  );
-
-const counterCode = await built("counter");
-
-const checklistCode = await built("checklist");
-
-const tezgahCode = await built("tezgah");
-
-const alphaCode = await built("alpha");
-
-const betaCode = await built("beta");
+  () => Effect.sync(() => vi.useRealTimers()),
+);
 
 /** A recovery allowance as the recovery setting's value holds it once decoded. */
 const allowance = (limits: Limits["recovery"]["project"]) => ({
@@ -229,7 +172,7 @@ const storage = (db: DatabaseSync, alarm: (at: number | null) => void) => {
 
 // The assembled instance. The Project and each Process run their real services; a platform restart
 // (`reopen`) ends every runtime and keeps every store and saved alarm.
-const world = Effect.fnUntraced(function* (limits: Limits) {
+const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock) {
   table.programs["fabrika/counter"] = counterCode;
   // The boot list's later entries, the checklist and the founder's tezgah, so the table holds them too.
   table.programs["fabrika/checklist"] = checklistCode;
@@ -555,6 +498,14 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
     ),
   ).toMatchObject({ _tag: "online" });
 
+  const journal = Effect.fnUntraced(function* (name: string) {
+    const { db } = yield* storeFor(name);
+
+    return yield* Schema.decodeUnknownEffect(Schema.String)(
+      db.prepare("SELECT value FROM process_recovery WHERE name=?").get(name)?.value,
+    );
+  });
+
   const view = Effect.fnUntraced(function* (name: string) {
     const store = yield* storeFor(name);
 
@@ -564,7 +515,22 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
   /** Fires each saved alarm that is due, as the platform would, until `done` holds and none is saved. */
   const settle = Effect.fnUntraced(function* (done: Effect.Effect<boolean, unknown>) {
     for (let n = 0; n < 2_000; n++) {
-      const now = yield* live(Clock.currentTimeMillis);
+      let now = yield* live(Clock.currentTimeMillis);
+
+      if (clock !== undefined) {
+        let nextAlarm: number | null = null;
+
+        for (const { alarm } of stores.values()) {
+          if (alarm !== null && (nextAlarm === null || alarm < nextAlarm)) {
+            nextAlarm = alarm;
+          }
+        }
+
+        if (nextAlarm !== null && nextAlarm > now) {
+          yield* clock.advanceTo(nextAlarm);
+          now = yield* live(Clock.currentTimeMillis);
+        }
+      }
 
       for (const store of stores.values()) {
         if (store.alarm !== null && store.alarm <= now) {
@@ -651,6 +617,7 @@ const world = Effect.fnUntraced(function* (limits: Limits) {
   return {
     pid,
     view,
+    journal,
     settle,
     handsKey: handsKey.fingerprint,
     accounts,
@@ -711,9 +678,7 @@ const Cell = Schema.Struct({
 
 const Tape = Schema.Array(Cell).check(Schema.isMinLength(3), Schema.isMaxLength(10));
 
-// Q12's first law runs a cell per tape entry, each a quarter of them a crash whose restart backoff is waited out in real time (settle polls the
-// live clock for the alarm), about 75 ms a cell: a tape of 10 cells took 25 s of CI's 60 s limit across 40 runs. A drawn tape stops at 4 cells and
-// the pinned run takes 10.
+// Keep generated charge tapes short for CI; the pinned tape reaches 10 cells.
 const Narrow = Schema.Array(Cell).check(Schema.isMinLength(3), Schema.isMaxLength(4));
 
 const WIDE_TAPE = Array.from({ length: 10 }, (_, i) => ({ pick: i, amount: (i * 37) % 251, reopen: i % 2 === 0 }));
@@ -734,11 +699,12 @@ const cost = (entries: ReadonlyArray<Parameters<typeof encodedBytes>[0]>) => ({
   bytes: entries.reduce((n, entry) => n + encodedBytes(entry), 0),
 });
 
-describe("P34c live wiring, both object stores", () => {
+describe("P34c live wiring, both object stores", { concurrent: false }, () => {
   const charged = (tape: typeof Tape.Type) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const w = yield* world(QuotaRunnerTest.defaults);
+        const clock = yield* fixtureClock;
+        const w = yield* world(QuotaRunnerTest.defaults, clock);
         const counted = new Map<string, number>(NAMES.map((name) => [name, 0]));
         const told = new Map<string, number>(NAMES.map((name) => [name, 0]));
         const crashes = new Map<string, number>(NAMES.map((name) => [name, 0]));
@@ -868,6 +834,46 @@ describe("P34c live wiring, both object stores", () => {
   }
 
   it.effect("pinned: Q12 charges a tape of 10 cells", () => charged(WIDE_TAPE));
+
+  it.effect("pinned: Q12 idle open at the reset boundary charges one write and no bytes", () =>
+    Effect.gen(function* () {
+      const clock = yield* fixtureClock;
+      const w = yield* world(QuotaRunnerTest.defaults, clock);
+      const name = "alpha:2";
+      const start = Date.parse(SENT);
+      const decodeJournal = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+      );
+
+      yield* w.view(name);
+      const before = yield* w.accounts;
+      const text = yield* w.journal(name);
+      const journal = yield* decodeJournal(text);
+      expect(journal).toMatchObject({ healthyAt: start, journal: { _tag: "idle" } });
+
+      yield* clock.advanceTo(start + 4_999);
+      yield* w.view(name);
+      expect(yield* w.journal(name), "saved journal before reset").toBe(text);
+      expect(yield* w.accounts).toEqual(before);
+
+      const boundary = start + 5_000;
+      yield* clock.advanceTo(boundary);
+      yield* w.view(name);
+      const updated = yield* w.journal(name);
+      expect(yield* decodeJournal(updated), "saved journal at reset").toEqual({ ...journal, healthyAt: boundary });
+      const encoder = new TextEncoder();
+      expect(encoder.encode(updated).length).toBe(encoder.encode(text).length);
+
+      const local = required(before.local[name]);
+      expect(yield* w.accounts).toEqual({
+        ...before,
+        local: {
+          ...before.local,
+          [name]: { ...local, program: { ...local.program, writes: local.program.writes + 1 } },
+        },
+      });
+    }),
+  );
 
   for (const part of PARTS) {
     it.effect.prop(

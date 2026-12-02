@@ -80,6 +80,12 @@ export const readJwt = (
   return Option.some({ iss: claims.iss, verified });
 };
 
+/** What the signer and issuer checks learned, without returning the JWT. */
+export const jwtProof = (token: string | undefined, publicPem: string) => {
+  const jwt = Option.getOrUndefined(readJwt(token ?? "", publicPem));
+  return { verified: jwt?.verified === true, issuer: String(jwt?.iss) };
+};
+
 /** SHA-256 of a text, as 64 lowercase hex digits. */
 export const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 

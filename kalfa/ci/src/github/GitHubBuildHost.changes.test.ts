@@ -1,6 +1,7 @@
+import { expect, it } from "@effect/vitest";
 // G3, G4, G6, G9, G12, G13 and G14: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told
 // after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll and the client's waits run on the test's clock. In memory, on every pull request.
-import { expect, it } from "@effect/vitest";
+import * as GitHub from "@kalfa/github";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import type { BuildId } from "../Build.ts";
@@ -259,6 +260,98 @@ it.effect.prop(
       ).toEqual(["ClientError", "LoginFailed", "Undecodable"]);
     }),
   RUNS,
+);
+
+it.effect("vector: changes hands a limited read from client to poll without losing its own state", () =>
+  Effect.gen(function* () {
+    const joined = 1_767_225_600_400;
+    const limitedAt = joined + 10_000;
+    const build = buildAt("clock", 0);
+    const earlier = buildAt("clock", 1);
+    const running = buildAt("clock", 2);
+    const commit = "1".repeat(40);
+    const finish = { conclusion: "success", jobs: jobsFrom(reportFrom([true, true, true])) };
+
+    for (const [mode, skew, until, nextRead] of [
+      ["list", -180_000, 60_000, 71_000],
+      ["list", 180_000, 60_000, 71_000],
+      ["details", -180_000, 60_000, 71_000],
+      ["within", -180_000, 9_000, 10_000],
+      ["legacy", 0, 55_000, 65_000],
+    ] as const) {
+      yield* TestClock.setTime(joined);
+      const label = `${mode}, GitHub offset ${skew}`;
+      yield* Effect.gen(function* () {
+        const standIn = yield* StandIn;
+        const watcher = yield* reader;
+        const listReads = Effect.map(mode === "legacy" ? standIn.sent : standIn.attempts, (all) =>
+          all.filter(isPoll).map(({ at }) => at - limitedAt),
+        );
+        const remote = Math.floor((limitedAt + skew) / 1000) * 1000;
+        const add = (id: BuildId, updated: number) =>
+          standIn.add({
+            event: "push",
+            workflow: WORKFLOW,
+            head_branch: ciBranch(id),
+            head_sha: commit,
+            status: "in_progress",
+            conclusion: null,
+            created: updated,
+            updated,
+            started: updated,
+            attempt: 1,
+          });
+        const reports = Effect.map(Ref.get(watcher.seen), (all) =>
+          all.map(({ _tag, build }) => `${_tag} ${build}`).toSorted(),
+        );
+        const route = mode === "details" ? Routes.ListJobs.route : Routes.ListRuns.route;
+
+        // The successful baseline has a Date ten seconds earlier than the limited reply's Date.
+        // A run read before a failing details call must still be new on the next poll.
+        if (mode === "details") {
+          yield* add(earlier, remote - 1_000);
+          yield* standIn.move(ciBranch(earlier), "completed", finish);
+          yield* add(running, remote - 1_000);
+        }
+        yield* standIn.fail(
+          route,
+          mode === "legacy"
+            ? {
+                kind: "legacy-limit",
+                error: new GitHub.RateLimited({
+                  operation: route,
+                  limit: "primary",
+                  until: DateTime.makeUnsafe(limitedAt + until),
+                }),
+              }
+            : { kind: "limit", until: remote + until, date: new Date(remote).toUTCString() },
+        );
+        yield* tick;
+        expect(yield* listReads, label).toStrictEqual([-10_000, 0]);
+        expect(yield* reports, label).toStrictEqual([]);
+
+        yield* add(build, remote);
+        yield* TestClock.adjust("5 seconds");
+        yield* standIn.move(ciBranch(build), "completed", finish);
+        yield* TestClock.adjust(nextRead - 5_001);
+        expect.soft(yield* listReads, `${label}: no early request`).toStrictEqual([-10_000, 0]);
+        expect.soft(yield* reports, `${label}: no early report`).toStrictEqual([]);
+        yield* TestClock.adjust(1);
+        expect.soft(yield* listReads, `${label}: next request on time`).toStrictEqual([-10_000, 0, nextRead]);
+        const expected = [
+          `HostEnded ${build}`,
+          ...(mode === "details" ? [`HostEnded ${earlier}`, `HostRunning ${running}`] : []),
+        ].toSorted();
+        expect.soft(yield* reports, label).toStrictEqual(expected);
+        yield* tick;
+        expect
+          .soft(yield* listReads, `${label}: ordinary spacing resumes`)
+          .toStrictEqual([-10_000, 0, nextRead, nextRead + 10_000]);
+        expect.soft(yield* reports, `${label}: no duplicate reports`).toStrictEqual(expected);
+        yield* Fiber.interrupt(watcher.fiber);
+      }).pipe(Effect.provide(world({ skew })));
+    }
+  }),
 );
 
 // G9. Plant: set the baseline at the first poll that answers, and not at the time the reader joined, so a build started, or started and ended, while the

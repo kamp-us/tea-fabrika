@@ -4,7 +4,7 @@ import { child, Entry, EntryId, EntryName } from "@kalfa/ledger";
 import * as Errors from "@kalfa/ledger";
 import { Cause, Effect, Redacted, Result, Schema } from "effect";
 import { buildFor } from "./Build.ts";
-import { buildText, SEED, toCommit, toJob } from "./BuildHost.test-support.ts";
+import { buildText, toCommit, toJob } from "./BuildHost.test-support.ts";
 import { CiRefused, CiUnavailable, HostError } from "./Errors.ts";
 import { Requested } from "./Fact.ts";
 import { fromEntry, toEntry } from "./Fact.ts";
@@ -189,7 +189,7 @@ it.effect.prop(
         ).toBe(true);
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  { arbitrary: { runs: 200 } },
 );
 
 // E1. Plant: drop `override readonly cause` from `CiUnavailable`; drop it from `CiRefused`; write `cause = undefined`; write the reason's tag as text in its place.

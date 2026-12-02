@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { NoSuchCommit } from "@kalfa/git/Repository";
-import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result } from "effect";
+import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result, type Tracer } from "effect";
 import * as Check from "./Check.ts";
 import { SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -20,6 +20,31 @@ type PostCheckTrouble =
   | Errors.HostRefused
   | { readonly _tag: "Unclear"; readonly applies: boolean };
 
+type PostCheckPath = "create" | "update" | "missing";
+
+type ChildSpan = {
+  readonly name: string;
+  readonly parent: number;
+  readonly attributes: Readonly<Record<string, string | number>>;
+};
+
+/** Check the whole trace, including the route and ancestry of each declared adapter operation. */
+export const checkPostTrace = (spans: ReadonlyArray<Tracer.NativeSpan>, children: ReadonlyArray<ChildSpan>) => {
+  expect(spans.map(({ name }) => name)).toEqual(["codehost.postCheck", ...children.map(({ name }) => name)]);
+  expect(spans.filter(({ name }) => name === "codehost.postCheck")).toHaveLength(1);
+  const [post, ...rest] = spans;
+  if (post === undefined) return expect.fail("the write ended a span");
+  expect(post.status._tag).toBe("Ended");
+  for (const [index, child] of rest.entries()) {
+    const expected = children[index];
+    if (expected === undefined) return expect.fail("unexpected child span");
+    expect(child.status._tag).toBe("Ended");
+    expect(Option.getOrUndefined(child.parent)).toBe(spans[expected.parent]);
+    expect(Object.fromEntries(child.attributes)).toMatchObject(expected.attributes);
+  }
+  return post;
+};
+
 export interface PostCheckSubject<R> {
   readonly host: (
     seed: ReadonlyArray<CheckCommitSeed>,
@@ -31,6 +56,8 @@ export interface PostCheckSubject<R> {
     commit: CommitId,
   ) => Effect.Effect<ReadonlyArray<Check.Check>, never, R>;
   readonly trouble: (trouble: Option.Option<PostCheckTrouble>) => Effect.Effect<void, never, R>;
+  /** A subject with no client spans still expects one span total. */
+  readonly childSpans?: (path: PostCheckPath) => ReadonlyArray<ChildSpan>;
 }
 
 export const POST_CHECK_LAWS = ["PC1", "PC2", "PC3", "PC4", "PC5", "PC7"] as const;
@@ -215,32 +242,37 @@ export const postCheckSuite = <R>(
           expect(Check.postCheck).toBeTypeOf("function");
           const causeMarker = `«hidden cause/${causePart}»`;
           const refusalWithCause = new Errors.HostRefused({ reason: "denied", cause: Redacted.make(causeMarker) });
-          const record = (commit: CommitId, post: Check.CheckPost, failure?: Errors.PostCheckError) =>
+          const record = (
+            path: PostCheckPath,
+            commit: CommitId,
+            post: Check.CheckPost,
+            failure?: Errors.PostCheckError,
+          ) =>
             Effect.gen(function* () {
               const { answer, spans } = yield* traced(Effect.result(Check.postCheck(repository, commit, post)));
               if (failure === undefined) expect(Result.getOrThrow(answer)).toEqual(new Check.Check(post));
               else expect(Option.getOrUndefined(Result.getFailure(answer))).toEqual(failure);
-              expect(spans.map((span) => span.name)).toEqual(["codehost.postCheck"]);
-              const span = spans[0];
-              if (span === undefined) return expect.fail("the write ended a span");
-              expect(span.status._tag).toBe("Ended");
+              const span = checkPostTrace(spans, subject.childSpans?.(path) ?? []);
               expect(Object.fromEntries(span.attributes)).toEqual({
                 "kalfa.codehost.repository": repository,
                 "vcs.ref.head.revision": commit,
                 ...(failure === undefined ? { "kalfa.codehost.check.state": post.state } : {}),
               });
-              const visible = shown(span).join("\n");
-              const events = JSON.stringify(span.events.map(([name, , attributes]) => [name, attributes]));
-              for (const text of [marker, causeMarker]) {
-                expect(visible).not.toContain(text);
-                expect(visible).not.toContain(encodeURIComponent(text));
-                expect(events).not.toContain(text);
-                expect(events).not.toContain(encodeURIComponent(text));
+              for (const captured of spans) {
+                const visible = shown(captured).join("\n");
+                const events = JSON.stringify(captured.events.map(([name, , attributes]) => [name, attributes]));
+                for (const text of [marker, causeMarker]) {
+                  expect(visible).not.toContain(text);
+                  expect(visible).not.toContain(encodeURIComponent(text));
+                  expect(events).not.toContain(text);
+                  expect(events).not.toContain(encodeURIComponent(text));
+                }
               }
             });
-          for (const state of states) yield* record(head, row(name, state));
+          for (const [index, state] of states.entries())
+            yield* record(index === 0 ? "create" : "update", head, row(name, state));
           for (const commit of [elsewhere, absent])
-            yield* record(commit, row(name, "Passed"), new NoSuchCommit({ id: commit }));
+            yield* record("missing", commit, row(name, "Passed"), new NoSuchCommit({ id: commit }));
           for (const [trouble, error] of [
             [unavailable, unavailable],
             [refusalWithCause, refusalWithCause],
@@ -248,7 +280,7 @@ export const postCheckSuite = <R>(
             [unclear(true), ambiguous],
           ] as const) {
             yield* subject.trouble(Option.some(trouble));
-            yield* record(head, row(name, "Passed"), error);
+            yield* record("update", head, row(name, "Passed"), error);
           }
           yield* done("PC5");
         }).pipe(Effect.provide(subject.host(seed, withMost(5)))),

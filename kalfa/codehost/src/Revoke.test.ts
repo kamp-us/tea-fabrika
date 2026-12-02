@@ -5,7 +5,7 @@
 // G12: an interrupt that lands while `give` runs waits for its answer, and the answer is revoked, since the caller never gets it; a `give`
 // that restores its wait is stopped at the interrupt, unless the caller holds interrupts itself: `restore` gives back the caller's state.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Duration, Effect, Exit, Fiber } from "effect";
+import { Cause, DateTime, Duration, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
 import {
   answerOf,
@@ -18,6 +18,7 @@ import {
   grantTroubles,
   type GrantWorld,
   grantWorld,
+  interruptGrant,
   later,
   opened,
   pairedGives,
@@ -118,14 +119,11 @@ const grantRevoking = (
           }),
         ),
       );
-      const fiber = yield* Effect.forkChild(options.callerHolds === true ? Effect.uninterruptible(timed) : timed);
-
-      yield* TestClock.adjust(options.interruptAt);
-      // Forked: an interrupt the grant holds must not hold the test's clock with it.
-      yield* Effect.forkChild(Fiber.interrupt(fiber));
-      yield* TestClock.adjust(Duration.times(WAIT, 2));
-
-      const exit = yield* Fiber.await(fiber);
+      const exit = yield* interruptGrant(
+        options.callerHolds === true ? Effect.uninterruptible(timed) : timed,
+        options.interruptAt,
+        WAIT,
+      );
 
       return { exit: own ?? exit, log, ended };
     }),
