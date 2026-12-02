@@ -32,10 +32,20 @@ const sameMembers = <A>(left: ReadonlyArray<A>, right: ReadonlyArray<A>): boolea
 // Schema.Json admits deeply nested values and plain objects from other realms. Compare their data without hashing or recursion.
 const sameJson = (left: Schema.Json, right: Schema.Json): boolean => {
   const pending: Array<readonly [Schema.Json | undefined, Schema.Json | undefined]> = [[left, right]];
+  const compared = new WeakMap<object, WeakSet<object>>();
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
     const [a, b] = pair;
     if (a === b) continue;
     if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+
+    // Shared subtrees need one visit per pair, not one visit per path or per object alone.
+    let partners = compared.get(a);
+    if (partners?.has(b)) continue;
+    if (partners === undefined) {
+      partners = new WeakSet();
+      compared.set(a, partners);
+    }
+    partners.add(b);
 
     if (Arr.isArray<Schema.Json>(a)) {
       if (!Arr.isArray<Schema.Json>(b) || a.length !== b.length) return false;
