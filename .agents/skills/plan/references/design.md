@@ -114,6 +114,13 @@ what it would undo. **A stated principle covers every case it fits:** apply an o
 principle to each case it decides, not only the one it came with. Only a case it truly cannot decide
 becomes a question.
 
+**The known way is not a question.** When the industry's way, our code and the glossary all give the
+same answer, do not ask the owner. Take that answer, write it down where the question lives, and tell
+the owner in one line with its sources, so a no undoes it. That holds for a question a ticket was
+labelled to ask as well. For chat, rooms, notifications and bots, check Discord first, then the
+others. Ask only when the sources disagree, or when the pick is the owner's by these rules, such as
+what a person sees.
+
 ## Writing a design document
 
 - **Show it in code.** A design or direction document carries code blocks: the types, the state, the

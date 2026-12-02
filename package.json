@@ -10,6 +10,7 @@
     "check": "vitest run --project repo",
     "lint": "pnpm run --no-bail \"/^lint:(?!dead$)/\"; s=$?; pnpm run lint:dead && exit $s",
     "lint-pr": "pnpm run --no-bail \"/^lint:(?!(dead|layers|boundaries)$)/\"",
+    "lint-prose": "pnpm run --no-bail \"/^lint:(records|runbooks)$/\"",
     "lint:records": "node kalfa/records/src/bin.ts check",
     "lint:runbooks": "node kalfa/records/src/bin.ts check runbook",
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",

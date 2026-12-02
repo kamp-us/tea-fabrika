@@ -101,6 +101,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
+- **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
+  either place settles it, and only a clear pick answers: other chat text is talk.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
 - **Each context's `/github` entry point is its anticorruption layer.** `@kalfa/codehost/github` translates
   GitHub's words (pull request, check run, ruleset) into Code hosting's. Each such entry point uses `@kalfa/github`
@@ -265,5 +267,3 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
-- **Conversation vs Tracker:** Conversation carries a message and the app decides it is an ask; an
-  ask in chat and an ask in the inbox may still be one thing.
