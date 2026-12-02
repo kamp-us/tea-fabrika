@@ -1,6 +1,5 @@
 // These laws need an offline host with the locked workspace dependencies already installed. They do not install anything.
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 import { delimiter, dirname, resolve } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
@@ -263,25 +262,14 @@ const canPack = Effect.fnUntraced(function* (
 
 const stagePeers = Effect.fnUntraced(function* (modules: string) {
   const fs = yield* FileSystem.FileSystem;
-  const fromCli = createRequire(resolve(cli, "package.json"));
-  const platform = fromCli.resolve("@effect/platform-node/package.json");
-  const fromPlatform = createRequire(platform);
-  const shared = fromPlatform.resolve("@effect/platform-node-shared/package.json");
-  const redis = fromPlatform.resolve("redis/package.json");
-  const fromRedis = createRequire(redis);
+  const store = yield* fs.realPath(resolve(workspace, "node_modules/.pnpm"));
 
-  for (const [name, manifest] of [
-    ["effect", fromCli.resolve("effect/package.json")],
-    ["@effect/platform-node", platform],
-    ["@effect/platform-node-shared", shared],
-    ["undici", fromPlatform.resolve("undici/package.json")],
-    ["ws", createRequire(shared).resolve("ws/package.json")],
-    ["redis", redis],
-  ] as const) {
-    yield* fs.copy(dirname(manifest), resolve(modules, name));
-  }
-  for (const name of ["@redis/client", "@redis/bloom", "@redis/json", "@redis/search", "@redis/time-series"]) {
-    yield* fs.copy(dirname(fromRedis.resolve(`${name}/package.json`)), resolve(modules, name));
+  // Borrow the pinned peers and their transitive dependencies, not any workspace source.
+  yield* fs.makeDirectory(resolve(modules, "@effect"));
+  for (const name of ["effect", "@effect/platform-node"]) {
+    const installed = yield* fs.realPath(resolve(cli, "node_modules", name));
+    expect(installed.startsWith(`${store}/`)).toBe(true);
+    yield* fs.symlink(installed, resolve(modules, name));
   }
 });
 
