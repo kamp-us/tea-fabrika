@@ -278,3 +278,56 @@ an interruption and restarted without changing `tries` or `errors`; neither opti
 
 The result is limited to these two cut points on SQLite `:memory:` with the fixture policy and one fixed backoff.
 It says nothing about real storage loss, unknown commit outcomes, repeated crashes, or what the policy should count.
+
+## Law candidate: keep a committed init crash through restart
+
+[Draft #3136](https://github.com/kamp-us/tea-fabrika/pull/3136) at `4b1b1529f55fc14ca17ba2c9940bd378bdda3a0a`.
+This is one test-only follow-up to rows **(e)** and **(f)**, not a change to the evidence pass above. The existing
+`RunnerInitTest.ts` law covers a throwing init without cutting after its save. The fresh-update cut already has
+coverage in `RunnerSupervision.integration.test.ts`; do not add it here. The Elm/tea save boundary and OTP
+exit/restart distinction above still apply: `Runner.observed` commits before `after_observation`, and `ensure`
+resumes the journal before looking for an interruption.
+
+```text
+open(client) → init throws on A → save observation → cut before exit
+             → same or rebuilt Runner: open(client) → exit A → alarm → start B
+             → open(client) succeeds; the originally saved observation is still there
+```
+
+| Law | Kind and inputs | What must hold | What turns it red |
+| --- | --- | --- | --- |
+| Committed init crash survives restart | One law registered as two fixed `it.effect` cases: same and rebuilt Runner. No random data is needed. | The one cut leaves the original saved init observation and no exit yet. Recovery yields exactly one crash exit for A and one successor B. An independent settled load contains exactly the original observation, not a replacement or duplicate. | In scratch only, drop that observation in `internal/supervisor.ts`'s `checkpointed` transition for the saved init crash, leaving the origin and exit/start/checkpoint flow intact. Both cases must reach and pass the lifecycle checks, then fail the settled observation equality. |
+
+Reuse the `RunnerInitTest.ts` world and its existing scoped SQLite driver, allocator, init `throws` flag and alarm
+recorder. Add a test-local one-shot `fault` callback wired to the existing `after_observation` option, and expose a
+`recoveryStore(..., { schema: Supervision, ... }).load` over the same state SQL. Keep all fixture changes in that
+file. No new setting, schema, package or host seam.
+
+1. Give each case a fresh world with no program wake, set `TestClock` to `10000`, and boot A once. With `throws`
+   set, call `open` with a fixed valid client and verify one `after_observation` hit. Reset `throws` for recovery.
+   Before any further Runner call, independently load `writing_exit` and exactly one observation: `process: A`,
+   `letter: <A>/init`, `seq: 1`, `at: 10000`, `phase: saved`, `error: RangeError` (the existing fixture throw).
+   Match the crash origin's saved failure to that identity, including `build-a` on the failure, not on
+   `Observation`. Keep the decoded observation for equality. Check the ledger has no exit or restart yet; a
+   `ProgramDown` alone does not prove the cut.
+2. Retry the exact same `open(client)` without advancing time. Keep the built layer in the same case; in the rebuilt
+   case close its Runner scope, reopen the fixture's stores, and build a distinct Runner in a fresh scope without
+   booting again. Require `ProgramDown(saved_letter)` and a scheduled alarm, advance `TestClock` to its recorded
+   deadline, and call `due` once. Call `open(client)` again and require success.
+3. Read the name's lifecycle stream: require one `exited(A)` with `crashed(saved_letter, RangeError)`, followed by
+   one successor `started(B)` and one `restarted(A → B)` with `saved_letter` and `build-a`. Then independently
+   reload: require `idle(B)` and exact equality of the entire observation array to the singleton saved at the cut.
+   Check lifecycle before settled observation equality so the plant proves restart success is not enough.
+
+| File | Planned change | Product lines expected |
+| --- | --- | ---: |
+| `next/packages/libfabrika/src/runtime/RunnerInitTest.ts` | One law covering both cases, with local fixture wiring. | 0 |
+
+**Size and check:** One slice, one test file, about 60–90 test lines and one agent hour including the plant. In the
+implementation pass, run `nice -n 15 pnpm --filter @kampus/libfabrika exec vitest run src/node/runtime/RunnerInit.integration.test.ts`
+clean, run the candidate with the scratch mutation and record the two targeted assertion failures, then remove
+the scratch mutation and verify green again. No tests ran in this plan pass; no mutation may be committed.
+
+**Hold:** Keep #3136 draft and do not merge it as-is. The law may land on its own only after independent review and
+scope determination. The eight traces need not land with it. Keep [#2994](https://github.com/kamp-us/tea-fabrika/issues/2994)
+open: the law says nothing about the rollback policy, receipt charging, or real storage failures.
