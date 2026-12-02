@@ -5,6 +5,7 @@ import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   failure,
+  checkCallCompletion,
   recordedRun,
   refusedInput,
   reasonHeld,
@@ -449,6 +450,8 @@ it.effect.prop(
         expect(reasonHeld(run.exit)?.reason._tag).toBe(reason);
         if (reason === undefined) expect(run.exit).toEqual(Exit.succeed({ id: result }));
         if (!span) return;
+        // C9: the span keeps the call's status, never its value or failure cause.
+        checkCallCompletion(span, run.exit, "a GraphQL call", "", reason ?? "success");
         if (badName) {
           expect(refusedInput(run.exit, "graphql")).toBe(true);
           expect(span.attributes.get("graphql.operation.name")).toBeUndefined();
