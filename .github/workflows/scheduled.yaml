@@ -104,15 +104,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The test counts, from CI_CONFIG and its defaults in config.mjs, as check.yaml's config job reads them: how many
-      # package test tasks turbo runs at once, and how many Vitest workers each one starts. Left at their defaults, turbo
-      # runs 10 tasks at once and Vitest starts a worker per core but one, so the 4 cores held about 20 workers and 38
+      # The test counts come from the same file and defaults as check.yaml's config job. Without explicit counts, turbo
+      # runs 10 tasks at once and Vitest starts a worker per core but one. That put about 20 workers on 4 cores and 38
       # tests of unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
       - id: config
-        name: resolve CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: node .github/ci/config.mjs
+        name: resolve CI config
+        run: node .github/ci/config.mjs .github/ci/config.json
 
       - uses: ./.github/actions/pnpm
 

@@ -14,8 +14,8 @@
 import { fileURLToPath } from "node:url";
 
 /**
- * The jobs that must be in `needs` and end `success`: config resolves the turbo job's numbers (a bad CI_CONFIG fails
- * it), and turbo runs every package's tasks a change reaches.
+ * The jobs that must be in `needs` and end `success`: config validates the CI config file and resolves the turbo job's
+ * numbers, and turbo runs every package's tasks a change reaches.
  */
 export const required = /** @type {const} */ (["config", "turbo"]);
 

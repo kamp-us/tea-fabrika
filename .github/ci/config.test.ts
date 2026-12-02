@@ -1,17 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it } from "vitest";
 import { resolve as resolveValue } from "./config-value.mjs";
 import { report, resolve } from "./config.mjs";
 
-// Today's CI, serving both versions. Covers config.mjs, check.yaml's `config` job: how it resolves CI_CONFIG and the
-// three texts it writes from that, the job's outputs, the step summary and the log (ticket 2532, laws C1 to C7 of
-// .kalfa/quests/t2532-config-summary-PLAN.md). Plants are in the commit body.
+// Laws C1 to C6, C8 and V2 for the shared resolver and reporting. The file boundary runs in
+// config.integration.test.ts. See .kalfa/quests/t2530-config-unknown-key-PLAN.md and the law commit bodies.
 
 const RUNS = runsFor({ fast: 100, full: 300 });
 const OPTIONS = { seed: 2532, numRuns: RUNS };
@@ -112,15 +106,61 @@ const strings: fc.Arbitrary<Partial<Record<StringKey, string>>> = fc.record(
   { requiredKeys: [] },
 );
 
-// (x) unknown keys, such as today's live ones, with any JSON value.
-const unknownKey = fc.oneof(
-  fc.constantFrom("most_tooling", "select_timeout_minutes", "max_parallel", "limit_integration", "turbo_cache"),
-  fc.stringMatching(/^[a-z][a-z_]{0,14}$/).filter((key) => !(KEYS as readonly string[]).includes(key)),
+// A name the refusal may display, independent of the resolver's implementation.
+const PRINTABLE = /^[a-z][a-z0-9_]{0,63}$/u;
+
+// Four or more digits, or a synthetic marker. Nested values can expose either kind of leaf.
+const unknownLeaf = fc.oneof(
+  fc.integer({ min: 1000, max: 99999 }),
+  fc.integer({ min: -99999, max: -1000 }),
+  fc.double({ min: 1000.01, max: 99999, noNaN: true }),
+  fc.string({ maxLength: 8 }).map((text) => `${text}${MARKER}`),
+);
+const unknownValue = fc.oneof(
+  unknownLeaf,
+  fc.array(unknownLeaf, { minLength: 1, maxLength: 3 }),
+  fc.dictionary(fc.stringMatching(/^[a-z]{1,6}$/), unknownLeaf, { minKeys: 1, maxKeys: 2 }),
 );
 
-const unknowns = fc.dictionary(unknownKey, fc.jsonValue(), { maxKeys: 4 });
+// (x) one to four printable unknowns. Isolate digits so names cannot match the four-digit value probes.
+const unknownKey = fc.oneof(
+  fc.constantFrom("retired_switch", "unused4_toggle", "a", `a${"z".repeat(63)}`),
+  fc
+    .stringMatching(/^[a-z](?:[a-z_]|[0-9][a-z_]){0,31}[0-9]?$/u)
+    .filter((key) => !(KEYS as readonly string[]).includes(key) && key !== "constructor" && !key.includes(MARKER)),
+);
 
-/** A drawn CI_CONFIG and what it set: `set` is the known keys it gives, in key order. */
+const unknownEntries = (key: fc.Arbitrary<string>, minLength: number, maxLength: number) =>
+  fc.uniqueArray(fc.tuple(key, unknownValue), { minLength, maxLength, selector: ([name]) => name });
+
+const unknowns = unknownEntries(unknownKey, 1, 4).map((entries) => Object.fromEntries(entries));
+
+// (p) own entries with prototype names. Object.fromEntries preserves __proto__ as an own property.
+const prototypeNames = unknownEntries(
+  fc.constantFrom("constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "isPrototypeOf"),
+  1,
+  4,
+).map((entries) => Object.fromEntries(entries));
+
+// (q) hidden-only and mixed entries, including more than one hidden name.
+const hiddenKey = fc.constantFrom(
+  "",
+  `Upper${MARKER}`,
+  `1${MARKER}`,
+  `_${MARKER}`,
+  `dash-${MARKER}`,
+  `space ${MARKER}`,
+  `"${MARKER}"`,
+  `${MARKER}|x`,
+  `${MARKER}\n::warning::x`,
+  `https://${MARKER}.example.invalid`,
+  `${MARKER}${"a".repeat(59)}`,
+);
+const hiddenNames = fc
+  .tuple(unknownEntries(hiddenKey, 1, 3), unknownEntries(unknownKey, 0, 2))
+  .map(([hidden, plain]) => Object.fromEntries([...hidden, ...plain]));
+
+/** A drawn config and what it set: `set` is the known keys it gives, in key order. */
 type Drawn = {
   readonly text: string | undefined;
   readonly numbers: Partial<Record<NumberKey, number>>;
@@ -130,12 +170,10 @@ type Drawn = {
 const asText = (...parts: readonly Record<string, unknown>[]) =>
   shuffled(parts.flatMap((part) => Object.entries(part))).map((entries) => JSON.stringify(Object.fromEntries(entries)));
 
-/** (u) (n) (s) (x): every class that resolves. */
+/** (u) (n) (s): every class that resolves. Unknown keys are only drawn for the refusal laws. */
 const resolving: fc.Arbitrary<Drawn> = fc.oneof(
   unset.map((text) => ({ text, numbers: {}, strings: {} })),
-  fc
-    .tuple(numbers, strings, fc.option(unknowns, { nil: {} }))
-    .chain(([n, s, x]) => asText(x, n, s).map((text) => ({ text, numbers: n, strings: s }))),
+  fc.tuple(numbers, strings).chain(([n, s]) => asText(n, s).map((text) => ({ text, numbers: n, strings: s }))),
 );
 
 /** (n) (s): the classes that set known keys. */
@@ -150,11 +188,23 @@ const expected = (drawn: Drawn) => ({
 });
 
 /**
- * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names) and the texts of the
- * values it drew that no text the job writes may hold. Each is distinctive, a number from 1000 or a word no error uses,
- * so it cannot match the error's own words by chance.
+ * A refused config, with the cause its refusal must name (none, or the known keys it names), the unknown keys it
+ * holds, and the texts of the values it drew that no text the job writes may hold. Each is distinctive, a number from
+ * 1000 or a word no error uses, so it cannot match the error's own words by chance.
  */
-type Refused = { readonly text: string; readonly names: readonly Key[]; readonly shown: readonly string[] };
+type Refused = {
+  readonly text: string;
+  readonly names: readonly Key[];
+  readonly unknown: readonly string[];
+  readonly shown: readonly string[];
+};
+
+/** A refused config before it is text: its entries, with what its refusal must name and must not show. */
+type RefusedParts = {
+  readonly given: Record<string, unknown>;
+  readonly names: readonly Key[];
+  readonly shown: readonly string[];
+};
 
 /** The texts a drawn value would print as: itself, and the numbers inside it. */
 const shownOf = (value: unknown): readonly string[] =>
@@ -165,7 +215,7 @@ const shownOf = (value: unknown): readonly string[] =>
 // (j) no JSON object. Each carries the marker where it can.
 const noObject: fc.Arbitrary<Refused> = fc
   .constantFrom(`{"turbo_team":"${MARKER}"`, "null", `["${MARKER}"]`, "42", `"${MARKER}"`, `{${MARKER}}`, "[]")
-  .map((text) => ({ text, names: [], shown: [] }));
+  .map((text) => ({ text, names: [], unknown: [], shown: [] }));
 
 // (f) a bad optional value: a string in the wrong format, each with the marker in it, or no string at all.
 const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
@@ -193,37 +243,60 @@ const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
 
 // (b) a bad number on one key, the rest as (n), the strings valid with the marker or (f) bad: the number check comes
 // first, so the number key is the one named.
-const badNumber: fc.Arbitrary<Refused> = fc
-  .tuple(
-    fc.constantFrom(...NUMBER_KEYS),
-    fc.oneof(
-      fc.constant(0),
-      fc.integer({ min: -99999, max: -1000 }),
-      fc.double({ min: 1000.01, max: 99999, noNaN: true }).filter((value) => !Number.isInteger(value)),
-      fc.constantFrom("5317", null, true, [7319], { n: 7321 }),
-    ),
-    numbers,
-    fc.oneof(
-      fc.constant({ turbo_team: MARKER }),
-      badString.map(({ key, value }) => ({ [key]: value })),
-    ),
-  )
-  .chain(([key, value, n, s]) => {
-    const { [key]: _, ...rest } = n;
+const badNumberParts = (otherStrings: fc.Arbitrary<Partial<Record<StringKey, unknown>>>): fc.Arbitrary<RefusedParts> =>
+  fc
+    .tuple(
+      fc.constantFrom(...NUMBER_KEYS),
+      fc.oneof(
+        fc.constant(0),
+        fc.integer({ min: -99999, max: -1000 }),
+        fc.double({ min: 1000.01, max: 99999, noNaN: true }).filter((value) => !Number.isInteger(value)),
+        fc.constantFrom("5317", null, true, [7319], { n: 7321 }),
+      ),
+      numbers,
+      otherStrings,
+    )
+    .map(([key, value, n, s]) => {
+      const { [key]: _, ...rest } = n;
 
-    return asText(rest, { [key]: value }, s).map((text) => ({ text, names: [key], shown: shownOf(value) }));
-  });
+      return { given: { ...rest, [key]: value, ...s }, names: [key], shown: shownOf(value) };
+    });
 
 // (f) beside valid numbers and the other optional key valid or absent.
-const badOptional: fc.Arbitrary<Refused> = fc.tuple(badString, numbers, strings).chain(([bad, n, s]) => {
+const badOptionalParts: fc.Arbitrary<RefusedParts> = fc.tuple(badString, numbers, strings).map(([bad, n, s]) => {
   const { [bad.key]: _, ...other } = s;
 
-  return asText(n, other, { [bad.key]: bad.value }).map((text) => ({
-    text,
-    names: [bad.key],
-    shown: shownOf(bad.value),
-  }));
+  return { given: { ...n, ...other, [bad.key]: bad.value }, names: [bad.key], shown: shownOf(bad.value) };
 });
+
+/** Known values distinctive enough not to occur in an unknown-key diagnostic by chance. */
+const knownValueProbes = (given: Record<string, unknown>) => [
+  ...(typeof given["turbo_api"] === "string" && given["turbo_api"].startsWith("https://") ? [given["turbo_api"]] : []),
+  ...Object.values(given)
+    .filter((value) => typeof value === "number" && Math.abs(value) >= 1000)
+    .flatMap(shownOf),
+];
+
+/** A refused config's parts as text, in a drawn key order, beside the extra entries `more` and their unknown keys. */
+const refusedText = (parts: RefusedParts, more: Record<string, unknown> = {}): fc.Arbitrary<Refused> =>
+  asText(parts.given, more).map((text) => ({
+    text,
+    names: parts.names,
+    unknown: Object.keys(more),
+    shown: [
+      ...parts.shown,
+      ...Object.values(more).flatMap(shownOf),
+      ...(Object.keys(more).length === 0 ? [] : knownValueProbes(parts.given)),
+    ],
+  }));
+
+const badNumber = badNumberParts(
+  fc.oneof(
+    fc.constant({ turbo_team: MARKER }),
+    badString.map(({ key, value }) => ({ [key]: value })),
+  ),
+).chain((parts) => refusedText(parts));
+const badOptional = badOptionalParts.chain((parts) => refusedText(parts));
 
 // (r) valid whole numbers from 1000 that break exactly one relation, with a valid marked team beside them.
 const broken: fc.Arbitrary<Refused> = fc
@@ -249,12 +322,41 @@ const broken: fc.Arbitrary<Refused> = fc
     asText(given, { turbo_team: MARKER }).map((text) => ({
       text,
       names: [...(RELATIONS[relation] ?? [])],
+      unknown: [],
       shown: Object.values(given).map(String),
     })),
   );
 
-/** (j) (b) (f) (r): every class that is refused. */
-const refusing = fc.oneof(noObject, badNumber, badOptional, broken);
+/** Unknown entries beside valid numbers and strings: the refusal names no known key. */
+const besideValid = (extra: fc.Arbitrary<Record<string, unknown>>): fc.Arbitrary<Refused> =>
+  fc.tuple(numbers, strings, extra).chain(([n, s, x]) => {
+    const given = { ...n, ...s };
+    if (n.fast_times_retention_days !== undefined) {
+      given.fast_times_retention_days = n.fast_times_retention_days + 10_000;
+    }
+    if (s.turbo_team !== undefined) {
+      given.turbo_team = `${s.turbo_team}-${MARKER}`;
+    }
+
+    return refusedText({ given, names: [], shown: [] }, x);
+  });
+
+// (x) (p) (q) beside valid numbers and strings.
+const unknownPlain = besideValid(unknowns);
+const unknownPrototype = besideValid(prototypeNames);
+const unknownHidden = besideValid(hiddenNames);
+
+// (xb) (x) beside one bad entry of (b) or (f): the unknown-key check comes first, so no known key is named, and the bad
+// value is still never shown.
+const unknownBeforeBad: fc.Arbitrary<Refused> = fc
+  .tuple(fc.oneof(badNumberParts(strings), badOptionalParts), unknowns)
+  .chain(([parts, x]) => refusedText({ ...parts, names: [] }, x));
+
+/** (x) (p) (q) (xb): every class refused for an unknown key. */
+const unknownRefusing = fc.oneof(unknownPlain, unknownPrototype, unknownHidden, unknownBeforeBad);
+
+/** (j) (b) (f) (r) (x) (p) (q) (xb): every class that is refused. */
+const refusing = fc.oneof(noObject, badNumber, badOptional, broken, unknownRefusing);
 
 /** One summary row's cells, or undefined when the line is no row of exactly three cells. */
 const cells = (row: string) => {
@@ -264,10 +366,9 @@ const cells = (row: string) => {
 };
 
 law(
-  "C1: a resolved config holds every number at its set value or default, the optional strings set, and the known keys set in key order; unknown keys change nothing",
+  "C1: a resolved config holds every number at its set value or default, the optional strings set, and the known keys set in key order",
   resolving,
   (drawn) => {
-    // Ticket 2530 turns class (x), unknown keys, from ignored into a refusal: this law then draws it no more.
     expect(resolve(drawn.text), String(drawn.text)).toEqual({ _tag: "resolved", ...expected(drawn) });
   },
 );
@@ -286,7 +387,7 @@ law(
 );
 
 law(
-  "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from CI_CONFIG exactly for the keys set",
+  "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from the file exactly for the keys set",
   resolving,
   (drawn) => {
     const { values, strings, set } = expected(drawn);
@@ -305,29 +406,15 @@ law(
       ...KEYS.map((key) => [
         key,
         key in values ? String(values[key as NumberKey]) : (strings[key as StringKey] ?? "unset"),
-        set.includes(key) ? "CI_CONFIG" : "default",
+        set.includes(key) ? "file" : "default",
       ]),
     ]);
   },
 );
 
-law(
-  "C4: the log holds one config: line per known key, in key order, with its value and where it came from, or unset",
-  setting,
-  (drawn) => {
-    const { values, strings, set } = expected(drawn);
-
-    expect(report(resolve(drawn.text)).lines).toEqual(
-      KEYS.map((key) => {
-        const value = key in values ? String(values[key as NumberKey]) : strings[key as StringKey];
-
-        return value === undefined
-          ? `config: ${key} unset`
-          : `config: ${key}=${value} (${set.includes(key) ? "CI_CONFIG" : "default"})`;
-      }),
-    );
-  },
-);
+law("C4 format: a resolved config logs only the fixed success line", resolving, (drawn) => {
+  expect(report(resolve(drawn.text)).lines).toEqual(["config: resolved"]);
+});
 
 law(
   "C5: a refused config fails with no outputs, and its summary and one error line hold the error and no value from the input",
@@ -342,8 +429,9 @@ law(
 
     expect(code).toBe(1);
     expect(output).toBe("");
-    expect(lines).toEqual([`::error title=CI_CONFIG::${error}`]);
-    expect(summary).toContain(error);
+    expect(lines).toEqual([`::error title=CI config::${error}`]);
+    expect(lines[0]).not.toMatch(/[\r\n]/u);
+    expect(summary).toBe(`### CI config, refused\n\n${error}\n`);
 
     for (const text of [summary, ...lines]) {
       expect(text.toLowerCase()).not.toContain(MARKER);
@@ -356,94 +444,66 @@ law(
   },
 );
 
-law(
-  "C6: each refusal names its cause: no known key for no JSON object, the number key, the optional key, or the relation's keys",
-  refusing,
-  (refused) => {
-    const resolved = resolve(refused.text);
+const quotedNames = (error: string) => Array.from(error.matchAll(/"([^"\r\n]*)"/gu), ([, name]) => name);
 
-    expect(resolved._tag, refused.text).toBe("refused");
-    expect(named(resolved._tag === "refused" ? resolved.error : ""), refused.text).toEqual(
-      [...refused.names].toSorted(),
+law("C6: each refusal names its cause, and unknown keys take precedence over bad values", refusing, (refused) => {
+  const resolved = resolve(refused.text);
+
+  expect(resolved._tag, refused.text).toBe("refused");
+  const error = resolved._tag === "refused" ? resolved.error : "";
+  const known = refused.unknown.length === 0 ? named(error) : KEYS.filter((key) => quotedNames(error).includes(key));
+
+  expect(known, refused.text).toEqual([...refused.names].toSorted());
+});
+
+law(
+  "C8 format: unknown refusals count all names, show only sorted printable names, and give both repair actions",
+  unknownRefusing,
+  ({ text, unknown }) => {
+    const resolved = resolve(text);
+
+    expect(resolved._tag, text).toBe("refused");
+    const error = resolved._tag === "refused" ? resolved.error : "";
+    const printable = unknown.filter((key) => PRINTABLE.test(key)).toSorted();
+    const hidden = unknown.length - printable.length;
+    const title = `CI config holds ${unknown.length} ${unknown.length === 1 ? "unknown key" : "unknown keys"}`;
+    const names = printable.length === 0 ? "" : `: ${printable.map((key) => JSON.stringify(key)).join(", ")}`;
+    const omission = hidden === 0 ? "" : `; ${hidden} ${hidden === 1 ? "name" : "names"} not shown`;
+
+    expect(error).toBe(
+      `${title}${names}${omission}. Remove unknown keys, or declare a supported key in defaults or optional in .github/ci/config-value.mjs.`,
     );
   },
 );
 
-const SCRIPT = fileURLToPath(new URL("./config.mjs", import.meta.url));
+law("V2: the CLI and shared resolvers agree on known settings", setting, (drawn) => {
+  const shared = resolveValue(drawn.text);
 
-/** Runs config.mjs as check.yaml does, with fresh output and summary files. */
-const runScript = (ciConfig: string | undefined) => {
-  const dir = mkdtempSync(join(tmpdir(), "config-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  expect(shared._tag).toBe("resolved");
+  expect(resolve(drawn.text)).toEqual(shared);
+});
 
-  const output = join(dir, "output");
-  const summary = join(dir, "summary");
-  writeFileSync(output, "");
-  writeFileSync(summary, "");
+law("V2: the CLI and shared resolvers agree when refusing unknown keys", unknownRefusing, ({ text }) => {
+  const shared = resolveValue(text);
 
-  const env: Record<string, string> = {
-    PATH: process.env["PATH"] ?? "",
-    GITHUB_OUTPUT: output,
-    GITHUB_STEP_SUMMARY: summary,
-  };
+  expect(shared._tag).toBe("refused");
+  expect(resolve(text)).toEqual(shared);
+});
 
-  if (ciConfig !== undefined) {
-    env["CI_CONFIG"] = ciConfig;
-  }
+it("V2 scenario: mixed printable and hidden keys show only the safe name, not hidden names or values", () => {
+  const text = JSON.stringify({
+    removed_toggle: 54321,
+    ["__proto__"]: "opaque",
+    "private\nkey": "opaque",
+  });
+  const rejected = resolveValue(text);
 
-  const done = spawnSync(process.execPath, [SCRIPT], { env, encoding: "utf8" });
-
-  return {
-    status: done.status,
-    stdout: done.stdout,
-    stderr: done.stderr,
-    output: readFileSync(output, "utf8"),
-    summary: readFileSync(summary, "utf8"),
-  };
-};
-
-it.each([
-  ["unset", undefined],
-  ["numbers and strings set", '{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika","most_tooling":6}'],
-  ["a refused URL", `{"turbo_api":"https://user:${MARKER}@example.com"}`],
-])(
-  "C7 scenario: run as a program with CI_CONFIG %s, it writes report's output and summary to their files, its lines to the log, and exits with its code",
-  (_name, ciConfig) => {
-    const want = report(resolve(ciConfig));
-    const ran = runScript(ciConfig);
-    const log = `${want.lines.join("\n")}\n`;
-
-    expect(ran.status).toBe(want.code);
-    expect(ran.output).toBe(want.output);
-    expect(ran.summary).toBe(want.summary);
-    // A refusal's error line goes to stderr, as gate.mjs's does; the resolved lines go to stdout.
-    expect(want.code === 0 ? ran.stdout : ran.stderr).toBe(log);
-  },
-);
-
-law(
-  "V2: strict validation reports safe unknown keys and the CLI still accepts the same known settings",
-  setting,
-  (drawn) => {
-    const known = JSON.stringify({ ...drawn.numbers, ...drawn.strings });
-    const strict = resolveValue(known);
-    expect(strict).toEqual(resolve(known));
-
-    const withUnknown = JSON.stringify({
-      ...drawn.numbers,
-      ...drawn.strings,
-      removed_toggle: 5,
-      ["__proto__"]: "opaque",
-      "private\nkey": "opaque",
-    });
-    expect(resolve(withUnknown)).toEqual(strict);
-    expect(resolveValue(withUnknown)).toMatchObject({ _tag: "refused" });
-    const rejected = resolveValue(withUnknown);
-    if (rejected._tag === "refused") {
-      expect(rejected.error).toContain("removed_toggle");
-      expect(rejected.error).not.toContain("__proto__");
-      expect(rejected.error).not.toContain("private");
-      expect(rejected.error).not.toContain("opaque");
-    }
-  },
-);
+  expect(rejected._tag).toBe("refused");
+  expect(resolve(text)).toEqual(rejected);
+  const error = rejected._tag === "refused" ? rejected.error : "";
+  expect(error).toContain('"removed_toggle"');
+  expect(error).not.toContain("__proto__");
+  expect(error).not.toContain("private");
+  expect(error).not.toContain("opaque");
+  expect(error).not.toContain("54321");
+});
