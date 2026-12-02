@@ -9,8 +9,21 @@
  * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
-import type { Duration, Redacted } from "effect";
-import { Cause, Context, Data, Deferred, Effect, Exit, Option, Predicate, Result, Schema, Stream } from "effect";
+import type { Redacted } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -336,16 +349,23 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
  * message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` for a `retry-after` alone or
  * any 429. `until` is, for a primary limit, `x-ratelimit-reset`, else `retry-after`, else one minute from now; for a secondary
  * one, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply, and a header that
- * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is GitHub's
- * time, with no margin. The live client and the fake wait until one second past `until` and send the request again, and fail
- * with the last limit read only when the waiting of that request would pass `github.longest-wait`. The live Layer's login check
- * at build does not wait.
+ * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is a
+ * diagnostic timestamp without a margin, not a deadline for the receiving host. When present, `wait` is a duration to
+ * spend after receipt, including a one-second margin. It uses the later applicable advice from this reply, comparing
+ * absolute timestamps with the reply's `Date`. Without that anchor, the absolute part is best effort: numeric advice
+ * still sets a minimum, and without numeric advice `wait` is absent. The client keeps its legacy wall-clock fallback
+ * for errors without `wait`. Resends fit within `github.longest-wait`; the live Layer's login check at build does not wait.
  *
  * @category errors
  */
 export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {
   operation: Schema.String,
   until: Schema.DateTimeUtc,
+  wait: Schema.optionalKey(
+    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
+      .pipe(Schema.decodeTo(Schema.DurationFromMillis))
+      .check(Schema.makeFilter((value) => Duration.isFinite(value) && !Duration.isNegative(value))),
+  ),
   limit: Schema.Literals(["primary", "secondary"]),
   resource: Schema.optionalKey(Schema.String),
 }) {}
