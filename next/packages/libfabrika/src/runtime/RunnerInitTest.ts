@@ -9,8 +9,7 @@ import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import * as Arr from "effect/Array";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
-import { LedgerError, Mailbox, ProcessEvent, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
-import { valueFor } from "../ledger/Log.ts";
+import { LedgerError, Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
 import { A, B, brain, data, first, from, ids, PIDS, read } from "../processes/Process.test-support.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
@@ -301,12 +300,12 @@ export const suite = (
         const firstScope = yield* Scope.fork(parent);
         const firstContext = yield* Layer.buildWithScope(w.layer(), firstScope);
         const firstRunner = Context.get(firstContext, ProgramRunner);
-        const decodeEvent = Schema.decodeUnknownSync(ProcessEvent);
         const lifecycle = w.lives.pipe(
-          Effect.map((rows) => rows.map((row) => decodeEvent(valueFor(row)))),
-          Effect.map((events) => Arr.filter(events, ProcessEvent.isAnyOf(["started", "exited", "restarted"]))),
+          Effect.map((rows) =>
+            Arr.filter(rows, (row) => row._tag === "started" || row._tag === "exited" || row._tag === "restarted"),
+          ),
         );
-        const firstStart = { _tag: "started", process: A, hash: BUILD };
+        const firstStart = { _tag: "started", body: { process: A, hash: BUILD } };
 
         w.controls.throws = true;
         expect(yield* Effect.flip(firstRunner.open(client))).toMatchObject({ _tag: "ProgramDown", reason: "load" });
@@ -342,9 +341,12 @@ export const suite = (
 
         expect(yield* lifecycle).toMatchObject([
           firstStart,
-          { _tag: "exited", process: A, reason: { _tag: "crashed", phase: "saved_letter", error: "RangeError" } },
-          { _tag: "started", process: B, hash: BUILD },
-          { _tag: "restarted", after: A, process: B, reason: "saved_letter", build: BUILD },
+          {
+            _tag: "exited",
+            body: { process: A, reason: { _tag: "crashed", phase: "saved_letter", error: "RangeError" } },
+          },
+          { _tag: "started", body: { process: B, hash: BUILD } },
+          { _tag: "restarted", body: { after: A, process: B, reason: "saved_letter", build: BUILD } },
         ]);
         const settled = yield* w.loadRecovery;
         expect(settled?.journal).toEqual({ _tag: "idle", process: B });

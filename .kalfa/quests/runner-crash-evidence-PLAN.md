@@ -65,19 +65,19 @@ No random inputs: the paths differ only in whether Runner memory survives, and b
 
 The law is already on the branch. The [independent review](https://github.com/kamp-us/tea-fabrika/pull/3136#issuecomment-7330645948)
 records the red proof in both cases and 5/5 green in the unchanged-runtime offline `src/node/runtime/RunnerInit.integration.test.ts` suite.
-The scratch mutation is not part of the PR. No tests were run in this plan pass.
+The scratch mutation is not part of the PR.
 
 ## Files
 
 | File | PR scope | Product lines expected |
 | --- | --- | ---: |
-| `next/packages/libfabrika/src/runtime/RunnerInitTest.ts` | Existing law and local fixture wiring. The review's narrow `valueFor(row)` cleanup before `ProcessEvent` decoding is permissible, not a law change. | 0 |
+| `next/packages/libfabrika/src/runtime/RunnerInitTest.ts` | Existing law and local fixture wiring. Match ordered lifecycle entries as `read` returns them (`_tag` and `body`), without decoding them again or importing from the ledger layer. | 0 |
 | `.kalfa/quests/runner-crash-evidence-PLAN.md` | Standalone law plan with pointers to the original evidence. | 0 |
 
 ## Size
 
 1. One slice: two files, about 100 existing test lines, no product lines. Allow about half an agent hour for the plan
-   and exact-diff review, excluding check and queue time. This pass edits only the plan.
+   and exact-diff review, excluding check and queue time.
 
 No new glossary words. A rebuilt Runner is a new object, not a new process.
 
