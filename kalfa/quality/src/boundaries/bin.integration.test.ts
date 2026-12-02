@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeAll, expect, it } from "@effect/vitest";
 import { inject } from "vitest";
 import { provided } from "../vitest/RunFolder.ts";
@@ -67,14 +68,14 @@ const diagnosticLines = (text: string) =>
     .toSorted();
 const sorted = (facts: unknown[]) => facts.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
-const run = (folder: string | URL, file: string, argv: string[], env = process.env) => {
-  const result = spawnSync(file, argv, { cwd: folder, env, encoding: "utf8" });
+const run = (folder: string | URL, file: string, argv: string[]) => {
+  const result = spawnSync(file, argv, { cwd: folder, encoding: "utf8" });
   expect(result.error, `${file} ${argv.join(" ")}`).toBeUndefined();
   expect(result.signal).toBeNull();
   return result;
 };
-const must = (folder: string | URL, file: string, argv: string[], env?: NodeJS.ProcessEnv) => {
-  const result = run(folder, file, argv, env);
+const must = (folder: string | URL, file: string, argv: string[]) => {
+  const result = run(folder, file, argv);
   expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
   return result.stdout;
 };
@@ -85,8 +86,11 @@ function prepare() {
   must(repo, "git", ["clone", "--shared", "--quiet", "--", ".", cwd]);
   const head = must(cwd, "git", ["rev-parse", "HEAD"]);
   expect(head).toBe(must(repo, "git", ["rev-parse", "HEAD"]));
-  must(cwd, "pnpm", ["install", "--offline", "--frozen-lockfile"], { ...process.env, CI: "true" });
-  console.log(`frozen offline checkout ${head.trim()}`);
+  // Reuse this checkout's installed tools without touching the store or the test's isolated home.
+  for (const dep of ["node_modules", "kalfa/quality/node_modules"]) {
+    symlinkSync(fileURLToPath(new URL(dep, repo)), join(cwd, dep), "dir");
+  }
+  console.log(`parity checkout ${head.trim()}`);
   const root = JSON.parse(readFileSync(join(cwd, "boundary-rules.json"), "utf8"));
   const expectedRules = {
     ...root,
