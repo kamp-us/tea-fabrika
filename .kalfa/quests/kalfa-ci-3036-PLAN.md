@@ -1,9 +1,8 @@
 # Plan: Read CI while a startup seat waits for the host (3036)
 
 Ticket: [#3036](https://github.com/kamp-us/tea-fabrika/issues/3036). Package: `kalfa/ci` (`@kalfa/ci`), core only.
-Branch: `umut/3036-ci-startup-readiness`. GitHub `main`, local `origin/main` and the branch base were
-`ca33cdb06bb0c47be58363c742c610fa9b6b2888` when checked. [#3022](https://github.com/kamp-us/tea-fabrika/pull/3022)
-merged as `3888baef3e337c937efafe0f55621e891baccd2e`, an ancestor of that base. There is no PR for this plan yet.
+Pull request: [#3110](https://github.com/kamp-us/tea-fabrika/pull/3110). [#3022](https://github.com/kamp-us/tea-fabrika/pull/3022)
+merged as `3888baef3e337c937efafe0f55621e891baccd2e`.
 
 ```ts
 // Whole idea, sketch. Keep the original request boundary. Add one earlier read boundary.
@@ -56,12 +55,10 @@ merged as `3888baef3e337c937efafe0f55621e891baccd2e`, an ancestor of that base. 
 
 ## Call and owner boundary
 
-**Draft only.** Build and review this proposal as a draft. No-list startup currently withholds the service until
-seating rounds finish or the startup pass fails, so no CI read can finish while the first startup `start` is held.
-**Owner question:** May reads become available at the first kept seat, so a later build can read `Waiting` even
-with another slot free while the first startup `start` is held? The first build can read `Running` from its kept
-seat; neither answer implies that startup has finished. The owner must approve that exact change before merge or
-closing #3036. Do not treat the inherited ticket as approval.
+The [owner approved](https://github.com/kamp-us/tea-fabrika/issues/3036#issuecomment-7329623065) reads at the first
+kept startup seat. `Running` describes a slot CI reserved on the Ledger, not host acknowledgment. A later build
+can still read `Waiting` with a free slot while the first `start` is held. Request ordering stays unchanged. This
+adds no state and makes no host-confirmation guarantee.
 
 **Keep separate read and request readiness (95%).** Let the layer return after the first kept startup seat as CI is
 about to send its work to the host. Leave same-layer request work gated until the old point. This costs one local
