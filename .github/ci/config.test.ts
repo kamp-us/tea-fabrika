@@ -1,18 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it, onTestFinished } from "vitest";
 import { resolve as resolveValue } from "./config-value.mjs";
 import { report, resolve } from "./config.mjs";
 
-// Today's CI, serving both versions. Covers config.mjs, check.yaml's `config` job: how it resolves CI_CONFIG and the
-// three texts it writes from that, the job's outputs, the step summary and the log (ticket 2532, laws C1 to C7 of
-// .kalfa/quests/t2532-config-summary-PLAN.md), and how it refuses unknown keys (ticket 2530, C8 and V2 of
-// .kalfa/quests/t2530-config-unknown-key-PLAN.md). Plants are in the commit bodies.
+// Laws C1 to C6, C8 and V2 for the shared resolver and reporting. The file boundary runs in
+// config.integration.test.ts. See .kalfa/quests/t2530-config-unknown-key-PLAN.md and the law commit bodies.
 
 const RUNS = runsFor({ fast: 100, full: 300 });
 const OPTIONS = { seed: 2532, numRuns: RUNS };
@@ -167,7 +160,7 @@ const hiddenNames = fc
   .tuple(unknownEntries(hiddenKey, 1, 3), unknownEntries(unknownKey, 0, 2))
   .map(([hidden, plain]) => Object.fromEntries([...hidden, ...plain]));
 
-/** A drawn CI_CONFIG and what it set: `set` is the known keys it gives, in key order. */
+/** A drawn config and what it set: `set` is the known keys it gives, in key order. */
 type Drawn = {
   readonly text: string | undefined;
   readonly numbers: Partial<Record<NumberKey, number>>;
@@ -195,7 +188,7 @@ const expected = (drawn: Drawn) => ({
 });
 
 /**
- * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names), the unknown keys it
+ * A refused config, with the cause its refusal must name (none, or the known keys it names), the unknown keys it
  * holds, and the texts of the values it drew that no text the job writes may hold. Each is distinctive, a number from
  * 1000 or a word no error uses, so it cannot match the error's own words by chance.
  */
@@ -394,7 +387,7 @@ law(
 );
 
 law(
-  "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from CI_CONFIG exactly for the keys set",
+  "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from the file exactly for the keys set",
   resolving,
   (drawn) => {
     const { values, strings, set } = expected(drawn);
@@ -413,29 +406,15 @@ law(
       ...KEYS.map((key) => [
         key,
         key in values ? String(values[key as NumberKey]) : (strings[key as StringKey] ?? "unset"),
-        set.includes(key) ? "CI_CONFIG" : "default",
+        set.includes(key) ? "file" : "default",
       ]),
     ]);
   },
 );
 
-law(
-  "C4: the log holds one config: line per known key, in key order, with its value and where it came from, or unset",
-  setting,
-  (drawn) => {
-    const { values, strings, set } = expected(drawn);
-
-    expect(report(resolve(drawn.text)).lines).toEqual(
-      KEYS.map((key) => {
-        const value = key in values ? String(values[key as NumberKey]) : strings[key as StringKey];
-
-        return value === undefined
-          ? `config: ${key} unset`
-          : `config: ${key}=${value} (${set.includes(key) ? "CI_CONFIG" : "default"})`;
-      }),
-    );
-  },
-);
+law("C4 format: a resolved config logs only the fixed success line", resolving, (drawn) => {
+  expect(report(resolve(drawn.text)).lines).toEqual(["config: resolved"]);
+});
 
 law(
   "C5: a refused config fails with no outputs, and its summary and one error line hold the error and no value from the input",
@@ -450,10 +429,9 @@ law(
 
     expect(code).toBe(1);
     expect(output).toBe("");
-    expect(lines).toEqual([`::error title=CI_CONFIG::${error}`]);
+    expect(lines).toEqual([`::error title=CI config::${error}`]);
     expect(lines[0]).not.toMatch(/[\r\n]/u);
-    expect(summary).toMatch(/^### CI_CONFIG, refused\n\n/u);
-    expect(summary).toContain(error);
+    expect(summary).toBe(`### CI config, refused\n\n${error}\n`);
 
     for (const text of [summary, ...lines]) {
       expect(text.toLowerCase()).not.toContain(MARKER);
@@ -488,65 +466,13 @@ law(
     const error = resolved._tag === "refused" ? resolved.error : "";
     const printable = unknown.filter((key) => PRINTABLE.test(key)).toSorted();
     const hidden = unknown.length - printable.length;
-    const title = `CI_CONFIG repository variable holds ${unknown.length} ${unknown.length === 1 ? "unknown key" : "unknown keys"}`;
+    const title = `CI config holds ${unknown.length} ${unknown.length === 1 ? "unknown key" : "unknown keys"}`;
     const names = printable.length === 0 ? "" : `: ${printable.map((key) => JSON.stringify(key)).join(", ")}`;
     const omission = hidden === 0 ? "" : `; ${hidden} ${hidden === 1 ? "name" : "names"} not shown`;
 
     expect(error).toBe(
       `${title}${names}${omission}. Remove unknown keys, or declare a supported key in defaults or optional in .github/ci/config-value.mjs.`,
     );
-  },
-);
-
-const SCRIPT = fileURLToPath(new URL("./config.mjs", import.meta.url));
-
-/** Runs config.mjs with explicit environment and, when requested, fresh GitHub files. */
-const runScript = (ciConfig: string | undefined, githubFiles: boolean) => {
-  const env: Record<string, string> = { PATH: process.env["PATH"] ?? "" };
-  if (ciConfig !== undefined) {
-    env["CI_CONFIG"] = ciConfig;
-  }
-
-  const files = githubFiles ? mkdtempSync(join(tmpdir(), "config-")) : undefined;
-  if (files !== undefined) {
-    onTestFinished(() => rmSync(files, { recursive: true, force: true }));
-    env["GITHUB_OUTPUT"] = join(files, "output");
-    env["GITHUB_STEP_SUMMARY"] = join(files, "summary");
-    writeFileSync(env["GITHUB_OUTPUT"], "");
-    writeFileSync(env["GITHUB_STEP_SUMMARY"], "");
-  }
-
-  const done = spawnSync(process.execPath, [SCRIPT], { env, encoding: "utf8" });
-
-  return {
-    status: done.status,
-    stdout: done.stdout,
-    stderr: done.stderr,
-    output: files === undefined ? undefined : readFileSync(join(files, "output"), "utf8"),
-    summary: files === undefined ? undefined : readFileSync(join(files, "summary"), "utf8"),
-  };
-};
-
-it.each([
-  ["unset", undefined, 0, true],
-  ["numbers and strings set", '{"turbo_test_concurrency":1,"turbo_team":"synthetic-team"}', 0, true],
-  ["a refused URL", `{"turbo_api":"https://user:${MARKER}@example.com"}`, 1, true],
-  ["an unknown key", '{"turbo_test_concurrency":1,"retired_switch":54321}', 1, true],
-  ["an empty object without GitHub files", "{}", 0, false],
-] as const)(
-  "C7 scenario: config.mjs routes the files and output streams and exits as expected for %s",
-  (_name, ciConfig, status, githubFiles) => {
-    const want = report(resolve(ciConfig));
-    const ran = runScript(ciConfig, githubFiles);
-    const log = `${want.lines.join("\n")}\n`;
-
-    expect(ran.status).toBe(status);
-    if (githubFiles) {
-      expect(ran.output).toBe(status === 0 ? want.output : "");
-      expect(ran.summary).toBe(want.summary);
-    }
-    expect(ran.stdout).toBe(status === 0 ? log : "");
-    expect(ran.stderr).toBe(status === 1 ? log : "");
   },
 );
 
