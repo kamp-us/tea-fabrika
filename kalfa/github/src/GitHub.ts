@@ -633,18 +633,9 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
 });
 
-const run = Effect.fnUntraced(function* (
-  op: AnyRoute,
-  given: CallInput,
-  options?: { readonly token?: Redacted.Redacted<string> },
-) {
-  const answer = yield* Deferred.make<unknown, GitHubError | RateLimited>();
-  const work = Effect.gen(function* () {
-    yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
-    return (yield* read(op, yield* prepare(op, given, options))).value;
-  });
-
-  // The span reports success or failure without keeping the caller's value or cause.
+// The span reports success or failure without keeping the caller's value, headers or cause.
+const callSpan = Effect.fnUntraced(function* <A, E, R>(work: Effect.Effect<A, E, R>) {
+  const answer = yield* Deferred.make<A, E>();
   yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const exit = yield* Effect.exit(restore(work));
@@ -654,6 +645,14 @@ const run = Effect.fnUntraced(function* (
   );
   return yield* Deferred.await(answer);
 });
+
+const run = (op: AnyRoute, given: CallInput, options?: { readonly token?: Redacted.Redacted<string> }) =>
+  callSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+      return (yield* read(op, yield* prepare(op, given, options))).value;
+    }),
+  );
 
 /**
  * Calls a declared operation: fills its path, encodes its query and payload, sends the request through the `GitHub` service
@@ -713,15 +712,18 @@ export type Pageable<Op extends AnyRoute> = (
   : never;
 
 // One page: its own `github.call` span, with its place in the list.
-const page = Effect.fn("github.call")(function* (op: AnyRoute, request: Request, number: number) {
-  yield* Effect.annotateCurrentSpan({
-    "http.request.method": op.method,
-    "kalfa.github.operation": op.route,
-    "kalfa.github.page": number,
-  });
+const page = (op: AnyRoute, request: Request, number: number) =>
+  callSpan(
+    Effect.gen(function* () {
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+        "kalfa.github.page": number,
+      });
 
-  return yield* read(op, request);
-});
+      return yield* read(op, request);
+    }),
+  );
 
 interface Step {
   readonly request: Request;
@@ -758,6 +760,24 @@ const following = (
     }),
   );
 
+// Keep the caller's cause per traversal, outside the span that closes on the empty failure.
+const pagesSpan =
+  (op: AnyRoute) =>
+  <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+    Stream.suspend(() => {
+      let failure: Cause.Cause<E> | undefined;
+      return stream.pipe(
+        Stream.catchCause((cause) => {
+          failure = cause;
+          return Stream.failCause(Cause.empty);
+        }),
+        Stream.withSpan("github.pages", {
+          attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+        }),
+        Stream.catchCause((cause) => Stream.failCause(failure ?? cause)),
+      );
+    });
+
 // The state of the stream is the next step, or the failure the page just given came with: it is raised on the next pull, so a
 // page whose header cannot be read is still given to the caller before the stream fails.
 const paged = (op: AnyRoute, given: CallInput) =>
@@ -778,11 +798,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
           ),
         ),
       )
-  ).pipe(
-    Stream.withSpan("github.pages", {
-      attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
-    }),
-  );
+  ).pipe(pagesSpan(op));
 
 /**
  * Reads a long list as a Stream, one element per page, following GitHub's next link until the last page.
@@ -801,7 +817,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
  * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
  * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
- * `kalfa.github.page`, its place in the list from 1.
+ * `kalfa.github.page`, its place in the list from 1. Neither span keeps the result or the failure cause.
  *
  * **Example** (Reading the branches of a repository, one per page)
  *

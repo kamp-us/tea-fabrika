@@ -129,8 +129,8 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 - **No cap.** There is no page or item limit and no setting for one: a caller bounds a read with `Stream.take`, and a cap in the
   client would end a long list early and look like its end.
 - **The spans.** The stream runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent
-  is a child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. No link, path or
-  value is put in a span.
+  is a child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. The spans
+  keep success or failure status, not the result, link, path, or failure cause.
 
 Not read: how the compare endpoint pages (GitHub sends no link there, so `pages` reads one page), an empty repository's 409 (it
 fails the stream as a `ClientError`, as `call` does), and endpoints paged by `since`.

@@ -52,6 +52,9 @@ const selectionFor = (
 ): remembered.Selection | undefined => {
   if (request.method !== "GET") return undefined;
 
+  // These Vary fields are covered only while the agent is fixed and Host comes from the URL.
+  if (request.headers["user-agent"] !== USER_AGENT || request.headers.host !== undefined) return undefined;
+
   const target = Url.make(request.url, request.urlParams, Option.getOrUndefined(request.hash));
   const { accept, "x-github-api-version": apiVersion } = request.headers;
   if (Result.isFailure(target) || accept === undefined || apiVersion === undefined) return undefined;
