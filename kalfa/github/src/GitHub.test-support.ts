@@ -1,14 +1,17 @@
 // What the laws of `GitHub.call` share: the recording stand-in for `send`, the recording tracer, the operations the laws
 // call, and the generators. Each law applies, to each value it draws, one made from it for every class of odd value, so
 // every case a law must reach is in every run and no run can pass on less.
+import { expect } from "@effect/vitest";
 import {
   Arbitrary,
   Array as Arr,
   Cause,
   Context,
+  Deferred,
   Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Logger,
   Option,
@@ -19,6 +22,7 @@ import {
   SchemaGetter,
   Tracer,
 } from "effect";
+import { TestClock } from "effect/testing";
 import * as GitHub from "./GitHub.ts";
 import {
   CANCEL,
@@ -92,14 +96,13 @@ export const json = (value: Tree, status = 200): GitHub.Reply => ({
 /** A reply with a body that is already text. */
 export const text = (body: string, status = 200): GitHub.Reply => ({ status, headers: {}, body });
 
-// A tracer that keeps every span it hands out, over the one the test runs under.
-const watching = Effect.gen(function* () {
-  const delegate = yield* Tracer.Tracer;
-  const spans: Array<Tracer.Span> = [];
+// A tracer that keeps each native span, including its ended exit and events.
+const watching = Effect.sync(() => {
+  const spans: Array<Tracer.NativeSpan> = [];
 
   const tracer = Tracer.make({
     span(options) {
-      const span = delegate.span(options);
+      const span = new Tracer.NativeSpan(options);
       spans.push(span);
 
       return span;
@@ -112,7 +115,7 @@ const watching = Effect.gen(function* () {
 /** What a run showed: how it ended, every span it made and every log line it wrote. */
 interface Recorded<A, E> {
   readonly exit: Exit.Exit<A, E>;
-  readonly spans: ReadonlyArray<Tracer.Span>;
+  readonly spans: ReadonlyArray<Tracer.NativeSpan>;
   readonly logs: ReadonlyArray<string>;
 }
 
@@ -140,7 +143,7 @@ export const recordedRun = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
 interface Observed<A, E> {
   readonly exit: Exit.Exit<A, E>;
   readonly requests: ReadonlyArray<GitHub.Request>;
-  readonly spans: ReadonlyArray<Tracer.Span>;
+  readonly spans: ReadonlyArray<Tracer.NativeSpan>;
 }
 
 /**
@@ -178,6 +181,75 @@ export const observed = <A, E, R>(
   reply: (request: GitHub.Request) => GitHub.Reply,
 ): Effect.Effect<Observed<A, E>, never, Exclude<R, GitHub.GitHub | Seen>> =>
   observedWith(program, (request) => Effect.sync(() => reply(request)));
+
+/** C9: the caller's exit is real, while the native span exit keeps only its status. */
+export const checkCallCompletion = (
+  span: Tracer.NativeSpan | undefined,
+  exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>,
+  place: string,
+  marker: string,
+  label: string,
+): void => {
+  expect(span?.status._tag, label).toBe("Ended");
+  if (span?.status._tag === "Ended") {
+    const ended = span.status.exit;
+    expect(ended._tag, label).toBe(exit._tag);
+    expect(span.events, label).toEqual([]);
+    if (Exit.isSuccess(ended)) expect(ended.value, label).toBeUndefined();
+    else expect(ended.cause.reasons, label).toEqual([]);
+  }
+  if (place === "a read answer field") {
+    expect(exit, label).toEqual(
+      Exit.succeed({
+        check_runs: [{ id: 1, name: marker, status: "queued", conclusion: null }],
+      }),
+    );
+  }
+  if (place === "the value that fails to decode") {
+    expect(reasonHeld(exit)?.reason._tag, label).toBe("Undecodable");
+  }
+  if (place === "a 4xx message") {
+    expect(reasonHeld(exit)?.reason, label).toMatchObject({ _tag: "ClientError", status: 422, message: marker });
+  }
+};
+
+/** C9: interrupt a call in synthetic send, letting a non-interruptible plant finish on the test clock. */
+export const interruptedCall = () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const stopped = yield* Deferred.make<void>();
+    const { exit, spans, requests } = yield* observedWith(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }));
+        yield* Deferred.await(started);
+        const interrupt = yield* Effect.forkChild(Fiber.interrupt(fiber));
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(interrupt);
+        expect(yield* Deferred.isDone(stopped)).toBe(true);
+        return yield* Fiber.await(fiber);
+      }),
+      () =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Effect.sleep("1 second")),
+          Effect.as(json({ name: "stand-in" })),
+          Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+        ),
+    );
+    expect(requests).toHaveLength(1);
+    expect(Exit.isSuccess(exit) && Exit.hasInterrupts(exit.value)).toBe(true);
+    expect(spans.map((span) => span.name)).toEqual(["github.call"]);
+    const [span] = spans;
+    expect(span?.status._tag).toBe("Ended");
+    if (span?.status._tag === "Ended") {
+      expect(span.status.exit._tag).toBe("Failure");
+      if (Exit.isFailure(span.status.exit)) expect(span.status.exit.cause.reasons).toEqual([]);
+    }
+    expect(Object.fromEntries(span?.attributes ?? [])).toEqual({
+      "http.request.method": "GET",
+      "kalfa.github.operation": "GET /repos/{owner}/{repo}",
+    });
+    expect(span?.events).toEqual([]);
+  });
 
 // ---- the operations the laws call: each is declared as a caller declares it, in GitHub's own route text
 

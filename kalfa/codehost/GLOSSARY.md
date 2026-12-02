@@ -252,8 +252,22 @@ A limit in a host's rule that these words cannot say. It is shown with its ref r
 _Avoid_: unknown rule, extra, other
 
 **Host setting**:
-Any other value the host keeps for a repository, such as which merge styles it offers.
+A value the host keeps for one repository, separate from Configuration and ref rules. `HostSettings` is the closed view of
+six settings: three merge offers (merge commit, squash and rebase), the default branch, source branch deletion after merge,
+and host auto-merge. The read gives all six valid values or fails. It never guesses a missing value.
 _Avoid_: repo settings, config, option
+
+**Host settings patch**:
+The supplied values to compare with one repository's host settings. Omitted fields ask for nothing. Comparing the patch writes nothing.
+_Avoid_: config overlay, update request, write
+
+**Default branch**:
+The branch name the host designates as default for that repository.
+_Avoid_: main (unless that is its name), target branch, head ref
+
+**Host auto-merge**:
+The repository setting that allows the host itself to merge a change request.
+_Avoid_: Delivery landing, merge queue, armed change request
 
 **Repository variable**:
 A named string that repository workflows can read.

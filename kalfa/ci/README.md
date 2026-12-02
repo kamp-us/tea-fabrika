@@ -69,10 +69,16 @@ round failures still warn and read on. Catch-up still tries each ending append o
 
 Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
 running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
-then seats. With nothing running it asks the host nothing. The layer returns once the first catch-up is about to
-list, has ended, or has failed, so a host that never answers `list` never blocks it. When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass
-again after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the
-next pass, not for a restart.
+then seats. With nothing running it skips `list`, but the seating rounds can still call `start`. Reads and requests
+are available before the first `list`, after the first catch-up and its seating rounds finish, or when the first pass
+fails with a typed error. If a startup round keeps a seat first, the layer also returns for reads just before it
+calls `start`. While that start is outstanding, a read can see the seated build as `Running` and a later queued
+build as `Waiting`, even with a free slot. Reads being available does not mean startup rounds have finished. Without
+`list`, requests still wait for catch-up and its rounds to finish or for a typed pass failure.
+
+When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass again
+after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the next
+pass, not for a restart.
 
 Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
 the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
@@ -160,7 +166,10 @@ build.
   `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
   canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as
   the note `has exceeded the maximum execution time of`. Otherwise it is a cancel, which CI keeps as canceled by a
-  person. CI's branch is deleted at the poll after its ending was reported.
+  person. CI's branch is deleted at the poll after its ending was reported. If the client gives up on a delete and
+  returns a rate limit with a `wait`, the reader sends no more requests in that poll. After the wait and usual poll
+  spacing, the next poll starts with the pending deletes. Ordinary delete failures keep the branch queued but still
+  allow reads.
 - **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
 - **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
   `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
