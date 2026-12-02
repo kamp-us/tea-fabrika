@@ -17,11 +17,22 @@ const env = {
 };
 
 const git = (cwd: string, command: string, ...args: ReadonlyArray<string>): string => {
-  const result = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", command, ...args], {
-    cwd,
-    env,
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.untrackedCache=false",
+      "-c",
+      "core.trustctime=true",
+      "-c",
+      "core.checkStat=default",
+      command,
+      ...args,
+    ],
+    { cwd, env, encoding: "utf8" },
+  );
 
   if (result.error?.code === "ENOENT") throw new Error("CLI build requires Git.");
   if (result.status !== 0) throw new Error(`CLI build could not run Git ${command}.`);
