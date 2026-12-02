@@ -28,7 +28,7 @@ the command reports its owner and leaves the invoking checkout unchanged.
 
 `init` processes branch arguments from bottom to top. Existing branches are adopted. If the first
 branch does not exist, it is created from the trunk; each later new branch is created from the
-branch immediately before it. There is no separate adopt mode — existence decides. `--base`
+branch immediately before it. There is no separate adopt mode - existence decides. `--base`
 selects a non-default trunk.
 
 `init` also enables `git rerere`. Under a TTY the first run in a repo asks for confirmation; set
@@ -41,8 +41,8 @@ selects a non-default trunk.
   first.
 - **Uncommitted changes carry over.** Without `-Am`, `add` does not touch the working tree, so
   staged and unstaged changes follow you onto the new branch. Commit or stash first for a clean start.
-- **`add -Am` commits in place when the current branch has no commits yet** — for example
-  immediately after `init` — instead of creating a branch. This is deliberate: the first layer
+- **`add -Am` commits in place when the current branch has no commits yet** - for example
+  immediately after `init` - instead of creating a branch. This is deliberate: the first layer
   usually needs its content before a second layer exists.
 - `-A` and `-u` are mutually exclusive, and both require `-m`.
 - Existing branches owned by another worktree may be adopted without checkout. Commit/stage
@@ -94,7 +94,7 @@ branches managed by another tool. Worktrees alone do not require `link`: local t
   skipped; arguments belonging to a different stack are rejected.
 - Branch arguments are pushed automatically (non-force, atomic by default). Missing PRs are created with
   auto-generated titles and correctly chained bases; existing PRs with a wrong base are corrected.
-- Stack membership is **additive only** — `link` never removes a PR from a stack.
+- Stack membership is **additive only** - `link` never removes a PR from a stack.
 
 ## sync
 
@@ -110,7 +110,7 @@ The routine command. Steps, in order:
    command exits **3**.
 5. **Push** all active branches, atomically by default.
 6. **Refresh PR state** from GitHub.
-7. **Sync the stack object** — link open PRs into a stack, additively. Only when two or more PRs
+7. **Sync the stack object** - link open PRs into a stack, additively. Only when two or more PRs
    exist. `sync` never opens PRs; that is `submit`.
 8. **Prune** local branches for merged PRs, only when `--prune` is passed in a non-interactive
    environment.
@@ -143,7 +143,7 @@ to rebase only part of the stack.
 - Bare `view` opens a full-screen TUI when stdout is a TTY, and prints static text when piped.
 - `--short` prints a compact one-line-per-branch summary and never opens the TUI, but it is
   formatted for humans; parse `--json` instead.
-- `view` refreshes PR state from GitHub as a side effect, best-effort — it does not fail when the
+- `view` refreshes PR state from GitHub as a side effect, best-effort - it does not fail when the
   API is unreachable.
 
 ## checkout
@@ -164,7 +164,7 @@ Accepts a stack number, PR number, PR URL, or branch name.
 
 Removes the stack **grouping** only. It never deletes pull requests or branches.
 
-- With no argument it targets the active stack — the one containing the current branch — removing
+- With no argument it targets the active stack - the one containing the current branch - removing
   it on GitHub and locally.
 - With a stack number it works from anywhere in the repository, tracked locally or not, via the API.
   Local tracking is also removed when present.

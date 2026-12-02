@@ -56,7 +56,7 @@ Agent harnesses differ, so always pass the flags below instead of relying on tha
 | `gh stack add <branch>` | `gh stack add` | prompts for a name, and fails even when piped |
 | `gh stack checkout <target>` | `gh stack checkout` | opens a selection menu |
 | `gh stack up` / `down` / `top` / `bottom` | `gh stack switch` | `switch` is menu-only |
-| — | `gh stack modify` | TUI-only, no non-interactive path |
+| - | `gh stack modify` | TUI-only, no non-interactive path |
 
 - `view --short` is safe in both modes, but it is formatted for humans. Use `--json` to parse.
 - **`checkout <pr>` when a different local stack already covers those branches** cannot be forced.
@@ -95,7 +95,7 @@ gh stack view --json            # confirm
 ```
 
 Add `--open` to `submit` to create PRs ready for review instead of drafts. Branch names are
-verbatim — `gh stack add refactor/foo` creates `refactor/foo`.
+verbatim - `gh stack add refactor/foo` creates `refactor/foo`.
 
 ## Staying in sync
 
@@ -105,7 +105,7 @@ gh stack sync --prune           # also delete local branches for merged PRs
 ```
 
 Pruning never happens without `--prune` when non-interactive. If the local and remote stacks have
-diverged, `sync` prints both chains, makes no changes, and exits 0 with `Sync aborted` — see
+diverged, `sync` prints both chains, makes no changes, and exits 0 with `Sync aborted` - see
 `references/troubleshooting.md`.
 
 ## Merging
@@ -128,7 +128,7 @@ warning; queued PRs may land in separate groups.
 
 ## Reading state
 
-`gh stack view --json` writes JSON to **stdout**. Status messages go to **stderr** — do not parse
+`gh stack view --json` writes JSON to **stdout**. Status messages go to **stderr** - do not parse
 them, branch on exit codes instead.
 
 ```
@@ -146,7 +146,7 @@ an ancestor of the branch.
 
 | Code | Meaning | Recovery |
 |---|---|---|
-| 0 | Success | — |
+| 0 | Success | - |
 | 1 | Generic error | Read stderr |
 | 2 | Not in a stack | `gh stack init`, or `gh stack checkout <target>` |
 | 3 | Rebase conflict | Follow the Exit 3 recovery below |
@@ -176,19 +176,19 @@ an ancestor of the branch.
   worktrees are preserved. Recovery flags may run from any worktree and use recorded native
   operation owners; never resolve/stage in the caller's tree unless the diagnostic names it.
 - There is no non-interactive reorder or removal. Errors may suggest `gh stack modify`, but it is
-  TUI-only — restructure with `unstack` then `init` instead.
+  TUI-only - restructure with `unstack` then `init` instead.
 - PR titles and bodies are auto-generated. Use `gh pr edit` afterwards to change them.
 
 ## More detail
 
 `gh stack <command> --help` is authoritative for flags and arguments. Note that
-`gh stack help <command>` does **not** work — it prints the top-level help.
+`gh stack help <command>` does **not** work - it prints the top-level help.
 
 Open the reference whose trigger matches the task; no need to preload all three.
 
-- `references/stack-design.md` — read before creating a stack, when deciding how many layers to
+- `references/stack-design.md` - read before creating a stack, when deciding how many layers to
   use, what belongs in each one, or whether work belongs in a new stack.
-- `references/commands.md` — read when a command fails unexpectedly or you need its preconditions,
+- `references/commands.md` - read when a command fails unexpectedly or you need its preconditions,
   side effects, atomicity, or ordering guarantees.
-- `references/troubleshooting.md` — read on a rebase conflict, after a squash-merge, on local and
+- `references/troubleshooting.md` - read on a rebase conflict, after a squash-merge, on local and
   remote divergence, when restructuring a stack, or when driving stacks from another tool.
