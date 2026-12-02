@@ -9,8 +9,21 @@
  * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
-import type { Duration, Redacted } from "effect";
-import { Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+import type { Redacted } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -336,16 +349,23 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
  * message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` for a `retry-after` alone or
  * any 429. `until` is, for a primary limit, `x-ratelimit-reset`, else `retry-after`, else one minute from now; for a secondary
  * one, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply, and a header that
- * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is GitHub's
- * time, with no margin. The live client and the fake wait until one second past `until` and send the request again, and fail
- * with the last limit read only when the waiting of that request would pass `github.longest-wait`. The live Layer's login check
- * at build does not wait.
+ * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is a
+ * diagnostic timestamp without a margin, not a deadline for the receiving host. When present, `wait` is a duration to
+ * spend after receipt, including a one-second margin. It uses the later applicable advice from this reply, comparing
+ * absolute timestamps with the reply's `Date`. Without that anchor, the absolute part is best effort: numeric advice
+ * still sets a minimum, and without numeric advice `wait` is absent. The client keeps its legacy wall-clock fallback
+ * for errors without `wait`. Resends fit within `github.longest-wait`; the live Layer's login check at build does not wait.
  *
  * @category errors
  */
 export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {
   operation: Schema.String,
   until: Schema.DateTimeUtc,
+  wait: Schema.optionalKey(
+    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
+      .pipe(Schema.decodeTo(Schema.DurationFromMillis))
+      .check(Schema.makeFilter((value) => Duration.isFinite(value) && !Duration.isNegative(value))),
+  ),
   limit: Schema.Literals(["primary", "secondary"]),
   resource: Schema.optionalKey(Schema.String),
 }) {}
@@ -607,14 +627,26 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
 });
 
-const run = Effect.fn("github.call")(function* (
+const run = Effect.fnUntraced(function* (
   op: AnyRoute,
   given: CallInput,
   options?: { readonly token?: Redacted.Redacted<string> },
 ) {
-  yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+  const answer = yield* Deferred.make<unknown, GitHubError | RateLimited>();
+  const work = Effect.gen(function* () {
+    yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+    return (yield* read(op, yield* prepare(op, given, options))).value;
+  });
 
-  return (yield* read(op, yield* prepare(op, given, options))).value;
+  // The span reports success or failure without keeping the caller's value or cause.
+  yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const exit = yield* Effect.exit(restore(work));
+      yield* Deferred.done(answer, exit);
+      if (Exit.isFailure(exit)) return yield* Effect.failCause(Cause.empty);
+    }).pipe(Effect.withSpan("github.call"), Effect.exit, Effect.asVoid),
+  );
+  return yield* Deferred.await(answer);
 });
 
 /**
@@ -631,8 +663,8 @@ const run = Effect.fn("github.call")(function* (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
- * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
+ * no value is put in it. The span keeps its success or failure status, not the value or failure cause. On a rate-limited
+ * reply the live client and the fake add its status. On a call that gives up on a limit, the span also keeps `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
  * only when it happened.
  *

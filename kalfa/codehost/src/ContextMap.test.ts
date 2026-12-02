@@ -1,7 +1,7 @@
 // F8: what a write to the context's map reaches on the memory host, and what it cannot. The README's "The context is the program's own"
 // names both halves; this law pins them. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Ref, Result } from "effect";
+import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Result, SubscriptionRef } from "effect";
 import { askOf, granted, grantScene, grantSettings, grantWorld } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
@@ -22,6 +22,7 @@ import { commentHost, contextKeys, forge, seeded } from "./Write.test-support.ts
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+const readSettings = withMost(1000);
 
 /** A host holding these change requests, built through `add`. */
 const holding = (held: ReadonlyArray<ChangeRequest.ChangeRequest>): MemoryHost.Host =>
@@ -34,7 +35,7 @@ const heldCount = (host: MemoryHost.Host): number =>
 /** What a forged value for a key is made of: the memory host's real value, the forger's own cell, and the grant settings. */
 interface ForgeParts {
   readonly own: MemoryHost.MemoryHost["Service"];
-  readonly mine: Ref.Ref<MemoryHost.Host>;
+  readonly mine: SubscriptionRef.SubscriptionRef<MemoryHost.Host>;
   readonly settings: Settings.GrantValues;
 }
 
@@ -74,13 +75,14 @@ const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts
 const nothingHeld: Read.Reads = {
   changeRequest: () => Effect.succeed(Option.none()),
   changeRequests: () => Effect.succeed([]),
+  hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
 };
 
 // (k) The fixed list of read, write and control keys, together with the post check writer tested below.
 const existingKeys: ReadonlyArray<Swapped> = [
-  used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, withMost(1000))),
+  used(CodeHost.CodeHost, () => CodeHost.make(nothingHeld, readSettings)),
   used(CodeHost.CommitWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.CommentWriter, () => ({ write: () => Effect.die("forged") })),
   used(CodeHost.OpenWriter, () => ({ write: () => Effect.die("forged") })),
@@ -91,7 +93,7 @@ const existingKeys: ReadonlyArray<Swapped> = [
     key: MemoryHost.MemoryHost.key,
     found: Effect.serviceOption(MemoryHost.MemoryHost),
     taken: Effect.succeed<Runner>((effect) => effect),
-    forged: ({ own, mine }) => Reflect.construct(own.constructor, [mine]),
+    forged: ({ own, mine }) => Reflect.construct(own.constructor, [{ cell: mine, most: readSettings.most }]),
   },
   used(AccessGrant.AccessGrants, ({ settings }) =>
     AccessGrant.make(
@@ -275,7 +277,7 @@ it.effect.prop(
       const outside = yield* contextKeys;
 
       for (const { label, host, action, landed } of cases) {
-        const layer = Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(host, withMost(1000)));
+        const layer = Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(host, readSettings));
 
         for (const [at, swappedKey] of keys.entries()) {
           const where = `${label}, ${swappedKey.key}`;
@@ -287,8 +289,8 @@ it.effect.prop(
               Effect.provideService(effect, MemoryHost.MemoryHost, own);
             const start = yield* real(MemoryHost.get);
             // The forger's own cell: an empty host one made past the drawn one, so a read, a write or a grant that lands there is seen.
-            const mine = yield* Ref.make<MemoryHost.Host>({ ...MemoryHost.empty, made: host.made + 1 });
-            const mineStart = yield* Ref.get(mine);
+            const mine = yield* SubscriptionRef.make<MemoryHost.Host>({ ...MemoryHost.empty, made: host.made + 1 });
+            const mineStart = yield* SubscriptionRef.get(mine);
             const forged = swappedKey.forged({ own, mine, settings });
             const was = yield* Effect.forEach(keys, (each) => each.found);
             const held = yield* swappedKey.taken;
@@ -309,7 +311,7 @@ it.effect.prop(
               read,
               got,
               end: yield* real(MemoryHost.get),
-              mineEnd: yield* Ref.get(mine),
+              mineEnd: yield* SubscriptionRef.get(mine),
             };
           }).pipe(Effect.provide(layer));
 

@@ -12,7 +12,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse, HttpServerRequest, H
 import { type Seen, seenBy } from "./github-answers.test-support.ts";
 import * as Grant from "./Grant.ts";
 import { Commit } from "./Health.ts";
-import { type Action, type Asker, settingsLayer } from "./laws.test-support.ts";
+import { type Action, type Asker, settingsLayer, windows } from "./laws.test-support.ts";
 import { GrantRecord, type GrantRecord as Kept, STREAM } from "./Record.ts";
 import * as Relationships from "./Relationships.ts";
 import * as Routes from "./Routes.ts";
@@ -169,7 +169,9 @@ export const within = <A>(
     return {
       ...answered,
       entries,
-      records: entries.filter((entry) => entry.stream === STREAM).map((entry) => decodeRecord(entry)),
+      records: entries
+        .filter((entry) => entry.stream === STREAM && entry.type !== "CommentWritten")
+        .map((entry) => decodeRecord(entry)),
       seen: seenBy(github),
       appends: count.n,
       reads: reads.n,
@@ -231,7 +233,7 @@ export const grantDirect = (
       Effect.succeed({
         status: 0,
         headers: [],
-        body: Exit.isSuccess(exit) && exit.value._tag !== "Variable" ? JSON.stringify(exit.value.records) : "",
+        body: Exit.isSuccess(exit) && "records" in exit.value ? JSON.stringify(exit.value.records) : "",
         failures: Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : [],
       }),
   );
@@ -248,6 +250,26 @@ export const spanText = (span: Tracer.Span): string =>
       Predicate.isBigInt(each) ? String(each) : each,
     ),
   ].join("\n");
+
+/** Secret marks found in what the Worker exposed, excluding the stand-in's private wire log. */
+export const leaks = (
+  run: Run,
+  marks: ReadonlyArray<string>,
+  keyWindows?: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+  const shown = [
+    ...run.spans.map(spanText),
+    ...run.logs,
+    ...run.entries.map((entry) => JSON.stringify(entry)),
+    run.body,
+    JSON.stringify(run.headers),
+    ...run.failures,
+  ];
+  const matched = marks.filter((mark) => shown.some((text) => text.includes(mark)));
+  return keyWindows !== undefined && shown.some((text) => windows(text).some((window) => keyWindows.has(window)))
+    ? [...matched, "App key fragment"]
+    : matched;
+};
 
 /** Asks for a grant through the route as `asker`, with a JSON body of `wanted`. */
 export const ask = (
