@@ -1,0 +1,13 @@
+{
+  "overrides": [
+    {
+      "files": ["src/Webhook.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["*", "!effect", "!effect/crypto", "!effect/http"] }] }
+        ]
+      }
+    }
+  ]
+}
