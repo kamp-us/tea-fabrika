@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Filter } from "./ChangeRequest.ts";
 import { failureWord, SEED, withMost } from "./CodeHost.test-support.ts";
@@ -57,7 +56,7 @@ const changeReadFault = (name: "hostSettings" | "changeRequests", error?: ReadEr
     ),
   );
 
-const runs = runsFor({ fast: 20, full: 100 });
+const runs = 100;
 const run = { arbitrary: { runs, seed: SEED } };
 const draws = { drawn: hostSettingsDraw };
 const suiteName = "memory put host settings";
@@ -92,11 +91,21 @@ it.effect.prop(
         expect(yield* read(repository).pipe(Effect.provideContext(second))).toBe(earlier);
         const updated = yield* MemoryHost.get;
         expect(updated.repositories).toBe(original.repositories);
-        for (const patch of [{}, changed]) {
-          expect(yield* subject.put(repository, patch)).toBe(held);
-          expect({ ...(yield* read(repository)) }).toStrictEqual(changed);
-          expect(yield* MemoryHost.get).toBe(updated);
+        for (const patch of [{}, changed, { autoMerge: changed.autoMerge }, { defaultBranch: changed.defaultBranch }]) {
+          expect(yield* subject.put(repository, patch), "no-op reply").toBe(held);
+          expect(yield* read(repository), "no-op public read").toBe(held);
+          expect(yield* MemoryHost.get, "no-op host").toBe(updated);
         }
+        const patch = { autoMerge: current.autoMerge };
+        const expected = { ...changed, ...patch };
+        const singleReply = yield* subject.put(repository, patch);
+        const singleHeld = yield* read(repository);
+        expect({ ...singleReply }).toStrictEqual(expected);
+        expect({ ...singleHeld }).toStrictEqual(expected);
+        expect(Object.isFrozen(singleReply), "one-field reply").toBe(true);
+        expect(Object.isFrozen(singleHeld), "one-field public read").toBe(true);
+        expect(singleHeld).toBe(singleReply);
+        expect({ ...held }).toStrictEqual(changed);
         expect(yield* read(repository).pipe(Effect.provide(layer(original)))).toBe(earlier);
       }).pipe(Effect.provideContext(first));
     }),

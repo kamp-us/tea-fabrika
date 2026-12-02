@@ -39,14 +39,26 @@ export const putHostSettingsSuite = <R>(
         const { repository, twin, neighbor, missing, current, twinSettings, neighborSettings } = seed;
         return Effect.gen(function* () {
           const earlier = yield* read(repository);
+          const checkReads = (
+            expected: typeof current,
+            expectedTwin: typeof current,
+            expectedNeighbor: typeof current,
+          ) =>
+            Effect.gen(function* () {
+              expect({ ...(yield* read(repository)) }, "public read of exact target").toStrictEqual(expected);
+              expect({ ...(yield* read(twin)) }, "public read of case twin").toStrictEqual(expectedTwin);
+              expect({ ...(yield* read(neighbor)) }, "public read of other owner").toStrictEqual(expectedNeighbor);
+              const absent = yield* Effect.result(read(missing));
+              expect(
+                Result.isFailure(absent) ? failureWord(absent.failure) : "held",
+                "public read of unseeded case variant",
+              ).toBe("HostRefused missing");
+              expect({ ...earlier }).toStrictEqual(current);
+            });
           const check = (patch: Patch, expected: typeof current) =>
             Effect.gen(function* () {
               expect({ ...(yield* subject.put(repository, patch)) }, "reply").toStrictEqual(expected);
-              expect({ ...(yield* read(repository)) }, "public read").toStrictEqual(expected);
-              expect({ ...(yield* read(twin)) }).toStrictEqual(twinSettings);
-              expect({ ...(yield* read(neighbor)) }).toStrictEqual(neighborSettings);
-              expect(failureWord(yield* Effect.flip(read(missing)))).toBe("HostRefused missing");
-              expect({ ...earlier }).toStrictEqual(current);
+              yield* checkReads(expected, twinSettings, neighborSettings);
             });
           for (const field of [
             "mergeCommit",
@@ -77,15 +89,11 @@ export const putHostSettingsSuite = <R>(
           const twinPatch = { squash: !twinSettings.squash };
           const expectedTwin = { ...twinSettings, ...twinPatch };
           expect({ ...(yield* subject.put(twin, twinPatch)) }).toStrictEqual(expectedTwin);
-          expect({ ...(yield* read(twin)) }).toStrictEqual(expectedTwin);
-          expect({ ...(yield* read(neighbor)) }).toStrictEqual(neighborSettings);
+          yield* checkReads(expected, expectedTwin, neighborSettings);
           const neighborPatch = { rebase: !neighborSettings.rebase };
           const expectedNeighbor = { ...neighborSettings, ...neighborPatch };
           expect({ ...(yield* subject.put(neighbor, neighborPatch)) }).toStrictEqual(expectedNeighbor);
-          expect({ ...(yield* read(neighbor)) }).toStrictEqual(expectedNeighbor);
-          expect({ ...(yield* read(twin)) }).toStrictEqual(expectedTwin);
-          expect({ ...(yield* read(repository)) }).toStrictEqual(expected);
-          expect({ ...earlier }).toStrictEqual(current);
+          yield* checkReads(expected, expectedTwin, expectedNeighbor);
           yield* done("HP1");
         }).pipe(Effect.provide(subject.host(seed)));
       },
