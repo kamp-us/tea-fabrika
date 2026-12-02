@@ -13,6 +13,7 @@ import { tracker } from "@tea-fabrika/tracker";
 import { TrackerWindow } from "@tea-fabrika/tracker/window";
 import type { ReactNode } from "react";
 import { reader } from "../messages.ts";
+import { fabshWindow } from "./fabsh-c/window.tsx";
 
 // The windows the app knows, by program name: built into its bundle, for now.
 // Each is drawn from its front's data only once
@@ -56,4 +57,6 @@ export const WINDOWS: ReadonlyMap<string, Known> = new Map([
   known(map, MapWindow),
   known(trace, TraceWindow),
   known(markdown, MarkdownWindow),
+  // Design C of the family-language study, a visual tryout: fabsh's scrollback as the view.
+  ["fabsh", fabshWindow],
 ]);

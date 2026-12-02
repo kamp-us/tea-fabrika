@@ -1,0 +1,393 @@
+/*
+ * Design C, "the shell": fabsh's scrollback as the view. A visual tryout on a throwaway branch.
+ * No box of its own: the tile's edge is the box (F1). A unit is spacing, not a card; a selected
+ * unit is a full-row fill. Text sizes come from Manti's Text props (the six text styles); this
+ * file sets only families, the state words' hues and layout.
+ */
+main.program > .fabsh-c {
+  overflow: hidden;
+}
+
+.fabsh-c {
+  --fc-pad: 20px;
+  --fc-indent: 56px;
+  --fc-who: 92px;
+  container: fabsh / inline-size;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.fabsh-c .fc-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--s-3) 64px;
+}
+
+/* As in Warp, the units sit on the prompt: a short log starts at the foot, by the line you type. */
+.fabsh-c .fc-log {
+  flex: none;
+  margin-top: auto;
+  padding-block: var(--s-3) 0;
+  outline: none;
+}
+
+/* The prompt is the last line, and stays at the tile's foot while the log scrolls. */
+.fabsh-c .fc-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+}
+
+.fabsh-c .fc-context .fc-code {
+  white-space: nowrap;
+}
+
+/* A unit: the line, its state word, what was said. Spacing parts units; no line, no card. */
+.fabsh-c .fc-unit {
+  padding: var(--s-2) var(--fc-pad) var(--s-3);
+}
+
+/* A wide tile keeps a unit at a reading width, as Warp's blocks and Linear's lists do. */
+.fabsh-c :is(.fc-head, .fc-said) {
+  max-inline-size: 1040px;
+}
+
+.fabsh-c .fc-unit + .fc-unit {
+  margin-top: var(--s-1);
+}
+
+.fabsh-c .fc-unit[data-selected] {
+  background: var(--surface-hover);
+}
+
+.fabsh-c .fc-log:focus-visible .fc-unit[data-selected] {
+  background: var(--surface-selected);
+}
+
+.fabsh-c .fc-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--s-4);
+  align-items: baseline;
+  min-block-size: 24px;
+}
+
+.fabsh-c .fc-line {
+  all: unset;
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+  min-inline-size: 0;
+  cursor: pointer;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.fabsh-c .fc-ps {
+  flex: none;
+  font-family: var(--mono);
+  color: var(--text-faint);
+}
+
+.fabsh-c .fc-typed {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  color: var(--text-primary);
+}
+
+.fabsh-c .fc-typed .fc-verb {
+  font-weight: 600;
+}
+
+.fabsh-c .fc-typed .fc-key {
+  color: var(--text-faint);
+}
+
+.fabsh-c .fc-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.fabsh-c .fc-glyph {
+  display: inline-block;
+  inline-size: 1em;
+  text-align: center;
+  font-family: var(--font);
+}
+
+/* The state words, F4's tokens: quiet when fine, a hue only beside its word and mark. */
+.fabsh-c [data-state="done"] :is(.fc-glyph, .fc-word),
+.fabsh-c [data-state="skipped"] .fc-glyph,
+.fabsh-c [data-state="started"] :is(.fc-glyph, .fc-word) {
+  color: var(--text-faint);
+}
+
+.fabsh-c [data-state="running"] :is(.fc-glyph, .fc-word) {
+  color: var(--running);
+}
+
+.fabsh-c [data-state="refused"] :is(.fc-glyph, .fc-word) {
+  color: var(--stuck);
+}
+
+/* Unknown has no hue: step 12, its own mark, and a dotted underline, so it reads as neither. */
+.fabsh-c [data-state="unknown"] .fc-glyph {
+  inline-size: 14px;
+  block-size: 14px;
+  line-height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  translate: 0 -1px;
+}
+
+.fabsh-c [data-state="unknown"] :is(.fc-word, .fc-step-name) {
+  text-decoration: underline dotted var(--text-faint);
+  text-underline-offset: 3px;
+}
+
+.fabsh-c [data-state="turn"] .fc-glyph {
+  color: var(--text-primary);
+}
+
+.fabsh-c .fc-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.fabsh-c .fc-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.fabsh-c .fc-meta .m {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.fabsh-c .m.s {
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+/* What the process said: under the line, past the prompt word, so the unit reads as one. */
+.fabsh-c .fc-said {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-inline-start: var(--fc-indent);
+}
+
+.fabsh-c .fc-said:empty {
+  display: none;
+}
+
+.fabsh-c .fc-said-row {
+  display: grid;
+  grid-template-columns: var(--fc-who) minmax(0, 1fr);
+  column-gap: var(--s-3);
+  align-items: baseline;
+}
+
+.fabsh-c .fc-said-row > .fc-sign {
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+}
+
+.fabsh-c .fc-steps-row > .fc-steps {
+  grid-column: 2;
+}
+
+.fabsh-c .fc-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--s-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fabsh-c .fc-steps li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.fabsh-c .fc-code {
+  font-family: var(--mono);
+  color: var(--text-primary);
+}
+
+/* The ask: the one line in the view that waits on the person. No box: its button is the cue. */
+.fabsh-c .fc-ask {
+  grid-template-columns: var(--fc-who) minmax(0, max-content) auto;
+  justify-content: start;
+  align-items: center;
+  padding-block: 6px;
+}
+
+.fabsh-c .fc-ask-picks {
+  margin-inline-start: var(--s-6);
+}
+
+.fabsh-c .fc-ask > .fc-sign {
+  align-self: baseline;
+  margin-top: 1px;
+}
+
+.fabsh-c .fc-ask-words {
+  min-inline-size: 0;
+}
+
+.fabsh-c .fc-question {
+  margin: 0;
+}
+
+.fabsh-c .fc-context {
+  margin: 2px 0 0;
+}
+
+.fabsh-c .fc-ask-picks {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.fabsh-c .fc-yes {
+  background: var(--turn-fill);
+  color: var(--turn-fg);
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .fabsh-c .fc-yes:hover {
+    background: var(--turn-fill-hover);
+  }
+}
+
+/* The record an agent reads, opened in place (P1): the same fields, as a description list. */
+.fabsh-c .fc-record {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px var(--s-4);
+  margin: 6px 0 0;
+  margin-inline-start: calc(var(--fc-who) + var(--s-3));
+}
+
+.fabsh-c .fc-field {
+  display: contents;
+}
+
+.fabsh-c .fc-field dd {
+  margin: 0;
+}
+
+/* Running and waiting units scrolled out of sight, on one quiet line by the prompt (P3). */
+.fabsh-c .fc-away {
+  display: flex;
+  gap: var(--s-5);
+  padding: var(--s-1) var(--fc-pad) 0;
+  overflow: hidden;
+}
+
+.fabsh-c .fc-away-item {
+  all: unset;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fabsh-c .fc-away-item .fc-typed {
+  color: var(--text-faint);
+}
+
+.fabsh-c .fc-away-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* The prompt: the line you type, a real field with no box of its own (F1). */
+.fabsh-c .fc-prompt {
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+  padding: var(--s-2) var(--fc-pad) var(--s-4);
+  cursor: text;
+}
+
+.fabsh-c .fc-input {
+  all: unset;
+  flex: 1;
+  min-inline-size: 0;
+  font-family: var(--mono);
+  color: var(--text-primary);
+  caret-color: var(--text-primary);
+}
+
+.fabsh-c .fc-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Half a window: the state and its time drop under the line, signers sit above what they said. */
+@container fabsh (inline-size < 560px) {
+  /* A container query styles what is inside the container, never the container itself. */
+  .fabsh-c .fc-scroll {
+    --fc-pad: 14px;
+    --fc-indent: 24px;
+  }
+
+  .fabsh-c .fc-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .fabsh-c .fc-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .fabsh-c .fc-said-row,
+  .fabsh-c .fc-ask {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .fabsh-c .fc-steps-row > .fc-steps {
+    grid-column: 1;
+  }
+
+  .fabsh-c .fc-ask-picks {
+    margin-top: 6px;
+    margin-inline-start: 0;
+  }
+
+  .fabsh-c .fc-record {
+    margin-inline-start: 0;
+  }
+}

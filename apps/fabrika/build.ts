@@ -100,7 +100,8 @@ const program = Effect.gen(function* () {
         const tokens = yield* read(TOKENS_CSS);
         const reset = yield* fs.readFileString(at("src/window/manti-reset.css"));
         const own = yield* fs.readFileString(at("src/window/window.css"));
-        yield* fs.writeFileString(at("dist/window.css"), `${manti}\n${flow}\n${tokens}\n${reset}\n${own}`);
+        const fabsh = yield* fs.readFileString(at("src/window/fabsh-c/fabsh.css"));
+        yield* fs.writeFileString(at("dist/window.css"), `${manti}\n${flow}\n${tokens}\n${reset}\n${own}\n${fabsh}`);
       }),
     ],
     { concurrency: "unbounded", discard: true },
