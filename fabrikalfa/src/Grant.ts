@@ -43,6 +43,7 @@ import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Result
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpClient } from "effect/http";
+import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import {
   MayClose,
@@ -236,6 +237,7 @@ export type Outcome = Data.TaggedEnum<{
   Refused: { readonly records: ReadonlyArray<Record> };
   Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
   Variable: { readonly reply: RepositoryVariable.Response };
+  Comment: { readonly reply: Comment.Response };
 }>;
 
 /**
@@ -282,7 +284,7 @@ export type GrantStopped = KeepError | PermissionsUnavailable | SecretsUnavailab
  */
 const run = (
   asker: Settings.AskerName,
-  wanted: Wanted | typeof ConfigVariable.Set.Type,
+  wanted: Wanted | typeof ConfigVariable.Set.Type | typeof Comment.Wanted.Type,
 ): Effect.Effect<
   Outcome,
   GrantStopped,
@@ -296,13 +298,19 @@ const run = (
 > =>
   Effect.gen(function* () {
     const settings = yield* Settings.group;
-    const variable = "_tag" in wanted ? wanted : undefined;
+    const operation = "_tag" in wanted ? Option.some(wanted) : Option.none();
     const ask =
       "_tag" in wanted
-        ? AccessGrant.ask(RepositoryPath.RepositoryPath.make(wanted.repository), ["putRepositoryVariable"], {
-            proof: Checked,
+        ? Match.valueTags(wanted, {
+            CommentOnIssue: ({ on }) => AccessGrant.ask(on.repository, ["comment"], { proof: Checked }),
+            SetRepositoryVariable: ({ repository }) =>
+              AccessGrant.ask(RepositoryPath.RepositoryPath.make(repository), ["putRepositoryVariable"], {
+                proof: Checked,
+              }),
           })
         : AccessGrant.ask(wanted.repository, wanted.actions, { proof: Checked });
+    const exactComment = Option.exists(operation, (value) => value._tag === "CommentOnIssue");
+    const grants = CodeHostGitHub.grants(exactComment ? { ...settings, wider: false } : settings, { exactComment });
     const asking: Asking = {
       asker,
       id: yield* drawId,
@@ -321,7 +329,7 @@ const run = (
     // 1. Every action the host gives, checked and kept, refused ones included. `gives` asks no request.
     const unsentGrants = yield* Effect.provide(
       AccessGrant.AccessGrants,
-      CodeHostGitHub.grants(settings).pipe(Layer.provide(Layer.succeed(GitHub.GitHub, unsent))),
+      grants.pipe(Layer.provide(Layer.succeed(GitHub.GitHub, unsent))),
     );
     const { decided, passed } = yield* Passed.guard(asking, ask, unsentGrants);
 
@@ -353,22 +361,21 @@ const run = (
 
     const login = GitHubLive.layer({
       login: new GitHub.Login.App({ appId: settings.id, key: key.value }),
-      settings:
-        variable === undefined
-          ? settings
-          : {
-              ...settings,
-              longestWait: LongestWait.make("0 seconds"),
-              redirects: Redirects.make(0),
-            },
+      settings: Option.isNone(operation)
+        ? settings
+        : {
+            ...settings,
+            longestWait: LongestWait.make("0 seconds"),
+            redirects: Redirects.make(0),
+          },
     });
     const provision = AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
       Effect.provideService(Checked, passed.value),
-      Effect.provide(CodeHostGitHub.grants(settings)),
+      Effect.provide(grants),
     );
     const use = Effect.gen(function* () {
       const given = yield* (
-        variable === undefined
+        Option.isNone(operation)
           ? provision
           : Effect.acquireRelease(provision, (grant) => Effect.ignore(grant.revoke), { interruptible: true })
       ).pipe(Effect.result);
@@ -380,16 +387,23 @@ const run = (
         new Granted({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, given: given.success.given }),
       );
       const records = [...checks, record];
-      if (variable === undefined) {
+      if (Option.isNone(operation)) {
         return Outcome.Granted({ records });
       }
 
-      const result = yield* RepositoryVariable.set(
-        variable,
-        { asker, ask: asking.id, repository: ask.repository },
-        records,
-      ).pipe(Effect.provide(CodeHostGitHub.repositoryVariables(given.success)));
-      return Outcome.Variable({ reply: result });
+      const fields = { asker, ask: asking.id };
+      return yield* Match.valueTags(operation.value, {
+        SetRepositoryVariable: (variable) =>
+          RepositoryVariable.set(variable, { ...fields, repository: ask.repository }, records).pipe(
+            Effect.provide(CodeHostGitHub.repositoryVariables(given.success)),
+            Effect.map((reply) => Outcome.Variable({ reply })),
+          ),
+        CommentOnIssue: (comment) =>
+          Comment.post(comment, fields, records).pipe(
+            Effect.provide(CodeHostGitHub.granted(given.success, settings)),
+            Effect.map((reply) => Outcome.Comment({ reply })),
+          ),
+      });
     });
 
     const result = yield* use.pipe(Effect.scoped, Effect.provide(login), Effect.result);
@@ -406,3 +420,5 @@ export const grant = (asker: Settings.AskerName, wanted: Wanted) => run(asker, w
 
 export const setRepositoryVariable = (asker: Settings.AskerName, wanted: typeof ConfigVariable.Set.Type) =>
   run(asker, wanted);
+
+export const commentOnIssue = (asker: Settings.AskerName, wanted: typeof Comment.Wanted.Type) => run(asker, wanted);

@@ -226,11 +226,10 @@ export const refuse = (
  * **Details**
  *
  * The answer is found in the list, in order, never by a record lookup. A request no answer covers dies, naming the route.
- * A reply that GitHub would mark as a rate limit is waited out on the Clock by the live client's own rule, one second past
- * GitHub's time, and the answer asked again; the call fails as `RateLimited` only when its waiting would pass `longestWait`
- * (15 minutes by default, `github.longest-wait`'s; `"0 seconds"` fails at once). A test whose answer limits waits on
- * `TestClock`, so it moves the clock or gives `longestWait: "0 seconds"`. `poll` is how often a watch asks again: 30 seconds by
- * default.
+ * A limited reply follows the live client's {@link GitHub.RateLimited} `wait` contract, including the best-effort fallback.
+ * The fake asks again only if the delay fits the remaining `longestWait` budget (15 minutes by default, like
+ * `github.longest-wait`; `"0 seconds"` fails at once). A test whose answer limits waits on `TestClock`, so it moves the
+ * clock or gives `longestWait: "0 seconds"`. `poll` is how often a watch asks again: 30 seconds by default.
  *
  * @category layers
  */

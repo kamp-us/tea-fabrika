@@ -3,7 +3,7 @@
 Read a change request from a code host, make a commit on a branch through it, comment on a change request or an issue, and ask it for an
 access grant. The package also opens and closes change requests. It has a reading service, a writer for each kind of write, an access
 grant service, a host held in memory, a host over GitHub, and the laws every host adapter passes.
-It also reads reviews and checks. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+It also reads reviews, checks and host settings. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`), `@kalfa/config` (for its
 settings) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
@@ -88,6 +88,18 @@ clear a request for changes.
 `checks.checks` holds the newest check of each exact name on the asked repository commit, sorted by name without locale rules. `tally`
 partitions only the names asked for, keeping their order and repeats in each bucket: `passed`, `failed`, `pending`, `none` and `missing`.
 A check the host gave up on is `None`; a missing name has no check. Callers decide which names or reviews count for their policy.
+
+### Host settings
+
+```ts
+const current = yield* host.get(Read.Read.hostSettings(repository));
+const drift = current.differences({ autoMerge: false }); // ["autoMerge"] if the host said true
+```
+
+The read gives one complete six-field `HostSettings`, without a list limit. `differences(patch)` lists unequal supplied
+fields in declaration order. An omitted field asks for nothing, `false` is a value, and comparing a patch writes nothing.
+Decoding either schema drops unrecognized settings. The `codehost.get` span keeps only the read name and exact repository
+path, not the answer, error or status of this read.
 
 ## Post a check
 
@@ -358,6 +370,7 @@ const reads: Read.Reads = {
   changeRequests: (repository, filter, most) => /* Effect<ReadonlyArray<ChangeRequest>, ReadError> */,
   reviews: (id, most) => /* Effect<ReadonlyArray<Review>, ReadError> */,
   checks: (repository, commit, most) => /* Effect<ReadonlyArray<Check>, ReadError> */,
+  hostSettings: (repository) => /* Effect<HostSettings, ReadError> */,
 };
 
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
@@ -407,6 +420,17 @@ For reviews, `addReview` appends an answer on a held change request and `dismiss
 position. A reviewed commit can be from a fork or earlier in the request. For checks, `setCheck` replaces only the exact name on the held
 repository commit. These steps use `update`, and a bad target or dismissal position leaves the host unchanged. Both reads give an empty
 list for a held target without entries, or fail with `HostRefused` (`missing`) for an unheld target.
+
+For host settings, `setHostSettings(host, repository, value)` seeds a complete copy for the exact repository path. Publish that
+fixture with `update`. Both `get(Read.Read.hostSettings(repository))` and the direct synthetic `MemoryHost.hostSettings(repository)`
+read the current value, or fail `HostRefused` (`missing`) when no settings are held. A failure set for `"hostSettings"` with `fail`
+takes precedence in both reads.
+
+For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
+then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
+and `ReadError` as `CodeHost.get`. A host settings watch keeps the answer and failure out of its `codehost.watch` span. This is a memory-only
+proof, not a watch on the root `CodeHost` service or the GitHub adapter. The `/test` entry point gives `watches` and `WATCH_LAWS` for runners that
+can supply a watch and deterministic host changes.
 
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
@@ -480,6 +504,10 @@ The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to 
 `CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
 injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
 
+`CodeHostTest.hostSettings(name, { host, set, fail }, options)` checks exact repository reads and replacement, injected
+failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
+`CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
+
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
@@ -509,6 +537,12 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   completion time, or an unfinished run's start time. If the newest could have different states, because times are missing or tied,
   the read fails `HostUnreadable`. Equal states among all possible newest candidates still give a known answer. GitHub can cap the
   suites it exposes even with `filter=all`; separate pages and routes are not an atomic view.
+- **Host settings** use one `GET /repos/{owner}/{repo}` with the existing login or the supplied grant that opens `read`
+  on that exact path. GitHub [lists Metadata (read) for the endpoint](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#get-a-repository)
+  and separately says that viewing merge-related settings requires `contents:read` and `contents:write`. The response schema
+  requires the default branch but does not promise the five booleans. A 200 with any missing or invalid field is `HostUnreadable`,
+  not a permission refusal or a partial answer. The adapter does not infer why a field was missing, fill defaults or ask for more access.
+  Other failures use the usual read errors.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts
@@ -552,8 +586,7 @@ kind it names: `GET /repos/{owner}/{repo}/pulls/{pull_number}` for a change requ
 an issue. An issue answer with `pull_request` is `HostRefused` `kind`, and an answer of another number (a transfer GitHub followed) is
 `HostRefused` `moved`; nothing is posted. The pulls route answers 404 for an issue's number as for nothing at all, so after that 404 the
 check reads the issues route: an issue of the same number there is `kind`, anything else `missing`, each holding the 404 as its cause. The
-check costs one more request (two on that refusal), and the access grant must open the read as well as the comment. The answer's `id` and `html_url`
-are the comment's id and link; the rest is dropped.
+check costs one more request (two on that refusal). The answer's `id` and `html_url` are the comment's id and link.
 
 | Step | Client answer | Code hosting |
 |---|---|---|
@@ -634,6 +667,18 @@ its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render show
 the process. A guard of the core (another id, a filter it fails, a check's first answer of another number or kind) has no failure under it and
 no cause.
 
+### Open, close and post checks on GitHub
+
+The default and granted layers both supply the change request and check writers. An `open` grant can look up
+live pull requests for one exact source, not read the repository broadly. Closing an already closed request
+can still post a note. A failed note after updating the pull returns `WriteMayHaveApplied`.
+
+Posting a check finds the exact name on the exact commit and updates that run, or creates it if absent. A
+writer runs one lookup and write at a time. If the answer is uncertain, read the check before trying again.
+Separate writer layers do not share that ordering. A confirmed post answers with the run GitHub returned.
+A separate combined read can still return `HostUnreadable` if an untimed run and a legacy status share a
+name, disagree, and GitHub cannot establish which is newer.
+
 ### Access grants on GitHub
 
 `grants` needs a `GitHub` service logged in as the App (`GitHub.Login.App` or `GitHub.Login.Installation`): a plain token cannot sign as the
@@ -693,9 +738,13 @@ is always read; an interrupt during the installation step stops it at once, and 
 revokes the token.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
-repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
-`read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+repository and a host commit needs `push` (GitHub's `contents: write`). An issue comment needs `comment`, which covers the
+issue lookup for that write. A change request comment needs both `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it fails `HostRefused` `grant`, one that has expired `HostRefused` `expired` (whatever was asked), and nothing is sent. A list read checks once, before its first page.
+
+For a spent issue comment grant, `grants(settings, { exactComment: true })` takes only a single-action `comment` ask.
+GitHub must return a 201 for the selected repository with `issues: write` and optional `metadata: read` as the complete
+permission map. A token that fails this check is revoked before the caller receives a grant.
 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7 and N9, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above. P6 holds the fourth request: sent with the very token, once, on a refusal and on each

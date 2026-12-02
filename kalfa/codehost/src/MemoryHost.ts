@@ -25,10 +25,11 @@ import {
   Option,
   Random,
   Redacted,
-  Ref,
   Result,
   Schema,
+  type Stream,
 } from "effect";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -49,6 +50,8 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
+import { HostSettings } from "./HostSettings.ts";
+import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
@@ -153,6 +156,7 @@ export interface Host {
   readonly access: Access;
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
+  readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
   readonly failing: ReadonlyMap<Read.Name, ReadError>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
@@ -178,6 +182,7 @@ export const empty: Host = {
   },
   changeRequests: HashMap.empty(),
   reviews: HashMap.empty(),
+  hostSettings: HashMap.empty(),
   failing: new Map(),
   repositories: HashMap.empty(),
   troubles: new Map(),
@@ -194,6 +199,12 @@ export const empty: Host = {
 export class BadHost extends Schema.TaggedError<BadHost, { readonly brand: unique symbol }>()("BadHost", {
   reason: Schema.Literals(["held", "not held", "ended"]),
 }) {}
+
+/** Holds a complete copy of one repository's settings for tests. */
+export const setHostSettings = (host: Host, repository: RepositoryPath, value: HostSettings): Host => ({
+  ...host,
+  hostSettings: HashMap.set(host.hostSettings, repository, Object.freeze(new HostSettings(value))),
+});
 
 /**
  * Holds a change request. It fails `BadHost` with `held` when its id is already held.
@@ -656,24 +667,24 @@ const step =
     });
   };
 
-// The reader of a value's cell. `Controls`'s static block sets it when the class is defined, before any value exists; the file never exports it.
-let open: (controls: Controls) => Ref.Ref<Host>;
+// Only this file can recover the cell and the read limit from the controls.
+let open: (controls: Controls) => HeldHost<Host>;
 
-/** The memory host's cell, in a `#` field: no reflection reaches it, and no object made by hand is one. Only `get` and `update` open it. */
+/** The memory host's state, in a `#` field: no reflection reaches it, and no object made by hand is one. */
 class Controls {
-  readonly #cell: Ref.Ref<Host>;
+  readonly #held: HeldHost<Host>;
 
-  constructor(cell: Ref.Ref<Host>) {
-    this.#cell = cell;
+  constructor(held: HeldHost<Host>) {
+    this.#held = held;
   }
 
   static {
-    open = (controls) => controls.#cell;
+    open = (controls) => controls.#held;
   }
 }
 
 /**
- * The memory host's controls, as a service. Its value holds nothing a program can call: only `get` and `update` of `/memory` open it.
+ * The memory host's controls, as a service. Its value holds nothing a program can call.
  *
  * @category services
  */
@@ -684,7 +695,15 @@ export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/
  *
  * @category controls
  */
-export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
+export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) =>
+  SubscriptionRef.get(open(controls).cell),
+);
+
+const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
+
+/** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
+export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
+  traceSettings(Effect.flatMap(get, readSettings(repository)), repository);
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
@@ -693,7 +712,7 @@ export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((contr
  */
 export const update = (step: (host: Host) => Result.Result<Host, BadHost>): Effect.Effect<void, BadHost, MemoryHost> =>
   MemoryHost.use((controls) =>
-    Ref.modify(open(controls), (now): [Result.Result<void, BadHost>, Host] => {
+    SubscriptionRef.modify(open(controls).cell, (now): [Result.Result<void, BadHost>, Host] => {
       const next = step(now);
 
       return Result.isSuccess(next) ? [Result.succeed(undefined), next.success] : [Result.fail(next.failure), now];
@@ -717,6 +736,44 @@ export const markMerged = (
       : Result.fail(new BadHost({ reason: "ended" }));
   });
 
+const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
+  // A read the host was made to fail fails with its error, whatever it holds.
+  const answering = <A>(name: Read.Name, held: (now: Host) => A): Effect.Effect<A, ReadError> =>
+    Effect.flatMap(host, (now) =>
+      Option.match(Option.fromNullishOr(now.failing.get(name)), {
+        onNone: () => Effect.succeed(held(now)),
+        onSome: Effect.fail,
+      }),
+    );
+
+  return {
+    hostSettings: (repository) => Effect.flatMap(host, readSettings(repository)),
+    changeRequest: (id) => answering("changeRequest", (now) => HashMap.get(now.changeRequests, id)),
+    changeRequests: (repository, filter) =>
+      answering("changeRequests", (now) =>
+        HashMap.toValues(now.changeRequests).filter(
+          (each) => each.id.repository === repository && filter.matches(each),
+        ),
+      ),
+    reviews: (id) =>
+      answering("reviews", (now) =>
+        HashMap.has(now.changeRequests, id) ? Option.some(reviewsAt(now, id)) : Option.none(),
+      ).pipe(Effect.flatMap(requireHeld)),
+    checks: (repository, commit) =>
+      answering("checks", (now) => {
+        const store = storeOf(now, repository);
+        if (!HashMap.has(store.commits, commit)) return Option.none();
+
+        const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
+        return Option.some([...(checks?.values() ?? [])]);
+      }).pipe(Effect.flatMap(requireHeld)),
+  };
+};
+
+/** Watches a read on the test host. Each consumption starts with the current answer, then gives distinct changes until it closes or the read fails. */
+export const watch = <A>(read: Read.Read<A>): Stream.Stream<A, ReadError, MemoryHost> =>
+  watchRead(read, Effect.map(MemoryHost, open), readsFrom);
+
 const denied = ({ cause }: HostUnreadable): HostRefused => new HostRefused({ reason: "denied", cause });
 
 /**
@@ -738,43 +795,10 @@ export const layer = (
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const cell = yield* Ref.make(host);
-
-      // A read the host was made to fail fails with its error, whatever it holds.
-      const answering = <A>(name: Read.Name, held: (now: Host) => A): Effect.Effect<A, ReadError> =>
-        Effect.flatMap(Ref.get(cell), (now) =>
-          Option.match(Option.fromNullishOr(now.failing.get(name)), {
-            onNone: () => Effect.succeed(held(now)),
-            onSome: Effect.fail,
-          }),
-        );
-
-      const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" }));
-
-      const reads: Read.Reads = {
-        changeRequest: (id) => answering("changeRequest", (now) => HashMap.get(now.changeRequests, id)),
-        changeRequests: (repository, filter) =>
-          answering("changeRequests", (now) =>
-            HashMap.toValues(now.changeRequests).filter(
-              (each) => each.id.repository === repository && filter.matches(each),
-            ),
-          ),
-        reviews: (id) =>
-          answering("reviews", (now) =>
-            HashMap.has(now.changeRequests, id) ? Option.some(reviewsAt(now, id)) : Option.none(),
-          ).pipe(Effect.flatMap(requireHeld)),
-        checks: (repository, commit) =>
-          answering("checks", (now) => {
-            const store = storeOf(now, repository);
-            if (!HashMap.has(store.commits, commit)) return Option.none();
-
-            const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
-            return Option.some([...(checks?.values() ?? [])]);
-          }).pipe(Effect.flatMap(requireHeld)),
-      };
+      const cell = yield* SubscriptionRef.make(host);
 
       const commits = writerOf("commit", (ask) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "commit",
@@ -785,7 +809,7 @@ export const layer = (
       );
 
       const comments = writerOf("comment", ({ on, text }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "comment",
@@ -796,21 +820,21 @@ export const layer = (
       );
 
       const opens = writerOf("open", ({ repository, ask }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step("open", (now) => openRequest(now, repository, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
       const closes = writerOf("close", (ask) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step("close", (now) => closeRequest(now, ask), denied),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
       const postChecks = writerOf("postCheck", ({ repository, commit, post }) =>
-        Ref.modify(
+        SubscriptionRef.modify(
           cell,
           step(
             "postCheck",
@@ -827,13 +851,13 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
-      return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
+      return Context.make(CodeHost.CodeHost, CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings)).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
         Context.add(CodeHost.PostCheckWriter, postChecks),
-        Context.add(MemoryHost, new Controls(cell)),
+        Context.add(MemoryHost, new Controls({ cell, most: settings.most })),
       );
     }),
   );
