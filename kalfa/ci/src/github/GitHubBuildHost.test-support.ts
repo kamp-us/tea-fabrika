@@ -12,6 +12,7 @@ import {
   Arbitrary,
   type Array as Arr,
   Cause,
+  Clock,
   Context,
   DateTime,
   type Duration,
@@ -42,8 +43,11 @@ import {
 } from "../BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import * as Branch from "./Branch.ts";
+import { reply, scriptedReply, type Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Settings from "./Settings.ts";
+
+export type { Trouble } from "./GitHubBuildHost.reply.test-support.ts";
 
 // ---- the stand-in GitHub: refs, commits, runs, jobs and notes held in memory, answering in GitHub's own JSON so the host's real decoding runs
 
@@ -107,17 +111,6 @@ interface StandRun {
   notes: ReadonlyMap<number, ReadonlyArray<string>>;
 }
 
-/**
- * How one request to the stand-in fails: an answer with this status, an answer that does not decode, a rate limit until a time (GitHub's 403 with its
- * headers, which the client waits out or gives up on), a dropped connection, or a login that failed over an outage or a refused key.
- */
-export type Trouble =
-  | { readonly kind: "status"; readonly status: number; readonly message?: string }
-  | { readonly kind: "garbled" }
-  | { readonly kind: "limit"; readonly until: number }
-  | { readonly kind: "drop" }
-  | { readonly kind: "login"; readonly over: "ServerError" | "Unavailable" | "KeyRefused" };
-
 /** One request the stand-in was sent: its route, the values of its path, its query and body, and the time on the test's clock. */
 interface Sent {
   readonly route: string;
@@ -178,7 +171,7 @@ export class StandIn extends Context.Service<
       branch: string,
       ending: { readonly conclusion: string; readonly jobs: ReadonlyArray<StandJob> },
     ) => Effect.Effect<void>;
-    /** The next `times` requests of a route fail as told. */
+    /** The next `times` matching requests of a route fail as told. */
     readonly fail: (route: string, trouble: Trouble, times?: number) => Effect.Effect<void>;
     /** Every run is sent with its `run_started_at` from now on, or with none, whatever the world's `sendsStart` said. */
     readonly startTimes: (send: boolean) => Effect.Effect<void>;
@@ -186,6 +179,8 @@ export class StandIn extends Context.Service<
     readonly refuseRefs: (refuse: boolean) => Effect.Effect<void>;
     /** Every request sent, in order. */
     readonly sent: Effect.Effect<ReadonlyArray<Sent>>;
+    /** Requests at the fake reply handler, including any client resends. */
+    readonly attempts: Effect.Effect<ReadonlyArray<Sent>>;
     /** The refs, by full name, with their commits. */
     readonly refs: Effect.Effect<ReadonlyMap<string, string>>;
     /** Every run, the oldest first. */
@@ -193,24 +188,12 @@ export class StandIn extends Context.Service<
   }
 >()("@kalfa/ci/github/test/StandIn") {}
 
-const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
-
 /** What a branch push sends: the ref and its commit. */
 const decodeRefBody = Schema.decodeUnknownSync(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
 
 /** A time as GitHub writes it: to the whole second, as every vector holds it (`2026-11-29T02:27:50Z`). The clock the app reads keeps its milliseconds. */
 export const isoText = (millis: number): string =>
   new Date(Math.floor(millis / 1000) * 1000).toISOString().replace(".000Z", "Z");
-
-const reply = (
-  status: number,
-  body: Schema.Json | undefined,
-  headers: Readonly<Record<string, string>> = {},
-): GitHub.Reply => ({
-  status,
-  headers: { ...JSON_HEADERS, ...headers },
-  body: body === undefined ? "" : JSON.stringify(body),
-});
 
 const toWire = (run: StandRun, sendsStart: boolean) => ({
   id: run.id,
@@ -253,6 +236,8 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     const runs: Array<StandRun> = [];
     const troubles = new Map<string, Array<Trouble>>();
     const sent: Array<Sent> = [];
+    const attempts: Array<Sent> = [];
+    const clock = yield* Clock.Clock;
     let refused = false;
     let sendsStart = options.sendsStart ?? true;
     let candidates = 0;
@@ -318,29 +303,16 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       run.notes = notesFrom(run.id, ending.jobs);
     };
 
-    /** The next trouble of a route that a reply says, taken off its queue: a status, an answer that does not decode, or a rate limit. */
-    const replied = (route: string): GitHub.Reply | undefined => {
-      const queued = troubles.get(route) ?? [];
-      const head = queued[0];
+    /** Take the next scripted reply off its route's queue only if it matches the request. */
+    const replied = (request: GitHub.Request): GitHub.Reply | undefined => {
+      const queued = troubles.get(request.route);
+      const answer = scriptedReply(queued?.[0], request.params["ref"]);
 
-      if (head === undefined || head.kind === "drop" || head.kind === "login") {
-        return undefined;
+      if (answer !== undefined) {
+        queued?.shift();
       }
 
-      queued.shift();
-
-      switch (head.kind) {
-        case "status":
-          return reply(head.status, { message: head.message ?? "trouble" });
-        case "garbled":
-          return { status: 200, headers: JSON_HEADERS, body: "{ not json" };
-        case "limit":
-          return reply(
-            403,
-            { message: "API rate limit exceeded" },
-            { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(head.until / 1000)) },
-          );
-      }
+      return answer;
     };
 
     const number = (value: GitHub.QueryValue | undefined): number => Number(value);
@@ -488,7 +460,17 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         GitHubTest.layer(
           Struct.keys(ROUTES).map((key) => ({
             route: ROUTES[key],
-            reply: (request: GitHub.Request) => replied(ROUTES[key]) ?? answers[key](request),
+            reply: (request: GitHub.Request) => {
+              attempts.push({
+                route: request.route,
+                params: request.params,
+                query: request.query,
+                body: request.body,
+                at: clock.currentTimeMillisUnsafe(),
+              });
+
+              return replied(request) ?? answers[key](request);
+            },
           })),
           { poll: options.poll ?? "30 seconds", longestWait: `${LONGEST_WAIT_MILLIS} millis` },
         ),
@@ -520,6 +502,12 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
           // What no reply can say: a connection that dropped, or a login that failed. Any other trouble is the fake's reply.
           const head = troubles.get(request.route)?.[0];
+
+          if (head?.kind === "legacy-limit") {
+            troubles.get(request.route)?.shift();
+
+            return yield* head.error;
+          }
 
           if (head?.kind === "drop" || head?.kind === "login") {
             troubles.get(request.route)?.shift();
@@ -618,6 +606,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           refused = refuse;
         }),
       sent: Effect.sync(() => [...sent]),
+      attempts: Effect.sync(() => [...attempts]),
       refs: Effect.sync(() => new Map(refs)),
       runs: Effect.sync(() => runs.map((run) => ({ ...run }))),
     });

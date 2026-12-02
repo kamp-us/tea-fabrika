@@ -29,21 +29,13 @@ import {
   ZenAsLogin,
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import {
-  API_VERSION,
-  repoPath,
-  resetBoundedRun,
-  type Run,
-  type Script,
-  through,
-  validators,
-} from "./GitHubLive.fetch.test-support.ts";
 import { githubGroupSettings, REPO_ANSWER, reply, showsAny } from "./GitHubLive.test-support.ts";
+import { resetBounded, type Run, type Script, through, validators } from "./GitHubLive.wire.test-support.ts";
 import { app, drawn, keyAt, readJwt } from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
-beforeEach(resetBoundedRun);
+beforeEach(resetBounded);
 
 const conditionalDraw = Arbitrary.all({
   marker: word,
@@ -223,7 +215,7 @@ it.effect.prop(
         expect(
           run.seen.map((each) => each.headers["x-github-api-version"]),
           name,
-        ).toEqual(Array(3).fill(API_VERSION));
+        ).toEqual(Array(3).fill("2022-11-28"));
         const parts = run.seen.map((each) => [each.url, each.headers.accept]);
         expect(JSON.stringify(parts[0]) === JSON.stringify(parts[1]), name).toBe(equal);
       }
@@ -686,7 +678,7 @@ it.effect.prop(
       expect(readValues(writeRedirect)).toEqual(["warm", undefined, "warm"]);
 
       const repo = GitHub.route(GetRepo.route, { body: "text", success: Schema.String });
-      const destination = `https://api.github.com${repoPath(draw.marker, "r")}`;
+      const destination = `https://api.github.com/repos/${encodeURIComponent(draw.marker)}/r`;
       const away = "https://elsewhere.test/hop";
       const other = GitHub.call(repo, { params });
       for (const offOrigin of [false, true]) {

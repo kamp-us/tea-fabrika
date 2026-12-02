@@ -1,14 +1,14 @@
 /**
- * fabrikalfa's records: one fact kept on the ledger for each thing asked of it, a permission decision or a grant, allowed and refused alike.
+ * fabrikalfa's records: ledger facts about a permission decision, a grant or a write.
  *
  * **Details**
  *
  * Every record says who asked, which ask it belongs to and when, on the app's clock. Who asked is a field of the fact, not the entry's
- * writer: the app writes every record. Decisions and grants have a shared stream. Variable writes have their own stream.
+ * writer: the app writes every record. Decisions, grants and issue comments share a stream. Variable writes have their own stream.
  * Each entry has a child of the ask ID, its record tag and its JSON body. Grants keep only `Given`.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant records reuse codehost's Schemas `Actions` and `Given`; this file asks for no grant (X1)
-import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
+import { AccessGrant, Comment, Errors, Issue, RepositoryPath } from "@kalfa/codehost";
 import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger, type Revision } from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -97,6 +97,22 @@ export class GrantFailed extends Schema.TaggedClass<GrantFailed, { readonly bran
   why: Why,
 }) {}
 
+const CommentFailure = Schema.Union([
+  Schema.Struct({ reason: Schema.Literals(["host_unavailable", "host_unreadable", "write_may_have_applied"]) }),
+  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+]);
+
+const CommentResult = Schema.TaggedUnion({
+  Posted: { link: Comment.Link },
+  Failed: { why: CommentFailure },
+});
+
+/** The result of one attempt to post an issue comment. */
+export class CommentWritten extends Schema.TaggedClass<CommentWritten, { readonly brand: unique symbol }>()(
+  "CommentWritten",
+  { ...fields, for: Issue.IssueId, result: CommentResult },
+) {}
+
 const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(Schema.brand("fabrikalfa/Sha256"));
 export const hash = Schema.decodeSync(Sha256);
 
@@ -139,12 +155,18 @@ export const GrantRecord = Schema.Union([Decided, Granted, GrantFailed]);
 
 export type GrantRecord = typeof GrantRecord.Type;
 
-export const Record = Schema.Union([GrantRecord, VariableWriteStarted, VariableWriteFinished, VariableWriteResolved]);
+export const Record = Schema.Union([
+  GrantRecord,
+  CommentWritten,
+  VariableWriteStarted,
+  VariableWriteFinished,
+  VariableWriteResolved,
+]);
 
 export type Record = typeof Record.Type;
 
 /**
- * The stream for permission decisions and grants.
+ * The shared stream for permission decisions, grants and issue comments.
  *
  * @category records
  */
@@ -161,13 +183,14 @@ const encode = Schema.encodeSync(RecordJson);
 
 const entryName = Schema.decodeSync(EntryName);
 
-/** The name of a record's entry id: `decided-<n>` for the n-th decision of an ask, `granted` and `grant-failed`. */
+/** The name of a record's entry id: `decided-<n>` for the n-th decision of an ask, or a fixed name for the grant or write. */
 const nameOf = (record: Record, n: number): EntryName =>
   entryName(
     Match.valueTags(record, {
       Decided: () => `decided-${n}`,
       Granted: () => "granted",
       GrantFailed: () => "grant-failed",
+      CommentWritten: () => "comment-written",
       VariableWriteStarted: () => "variable-write-started",
       VariableWriteFinished: () => "variable-write-finished",
       VariableWriteResolved: () => "variable-write-resolved",
@@ -181,7 +204,7 @@ const nameOf = (record: Record, n: number): EntryName =>
  * @category records
  */
 export const keep = (
-  record: Decided | Granted | GrantFailed,
+  record: GrantRecord | CommentWritten,
   n: number,
 ): Effect.Effect<void, Exclude<Refusal, { readonly _tag: "BadEntry" | "RevisionConflict" }> | Failure, RemoteLedger> =>
   RemoteLedger.use((ledger) =>

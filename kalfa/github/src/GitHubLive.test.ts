@@ -1,5 +1,5 @@
 // The live Layer of ticket 1945's second slice, `GitHubLive.layer`, over the real `FetchHttpClient.layer` with a stand-in for
-// `fetch` (GitHubLive.test-support.ts): H1 to H10, and F3; H11, the App and installation logins of ticket 2661; and H12 to H15,
+// `fetch` (GitHubLive.wire.test-support.ts): H1 to H10, and F3; H11, the App and installation logins of ticket 2661; and H12 to H15,
 // the rate limits of ticket 2677, on `TestClock`; and W1 to W7, ticket 1949's wait for a rate limit, on `TestClock`. Everything
 // runs in memory: the stand-in makes a real `Request` and answers a real `Response`, so no socket opens and no law needs the
 // network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
@@ -8,8 +8,8 @@ import { assert, beforeEach, describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
   Cause,
-  Clock,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -17,13 +17,11 @@ import {
   Inspectable,
   Option,
   Predicate,
-  Queue,
   Redacted,
   Schema,
   Stream,
   Tracer,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   between,
@@ -40,19 +38,6 @@ import {
   Zen,
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import {
-  API_VERSION,
-  bounded,
-  liveLayer,
-  type Options,
-  repoPath,
-  resetBoundedRun,
-  type Script,
-  type Seen,
-  standIn,
-  through,
-  validators,
-} from "./GitHubLive.fetch.test-support.ts";
 import {
   addresses,
   atTheEdge,
@@ -93,6 +78,17 @@ import {
   withResource,
 } from "./GitHubLive.test-support.ts";
 import {
+  resetBounded,
+  type Seen,
+  stepAnswer,
+  stepped,
+  stepWallAfterSample,
+  through,
+  validators,
+  waitedFake,
+  waitedLive,
+} from "./GitHubLive.wire.test-support.ts";
+import {
   app,
   atStart,
   bothTo,
@@ -109,11 +105,17 @@ import {
 import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
-beforeEach(resetBoundedRun);
+beforeEach(resetBounded);
+
+const API_VERSION = "2022-11-28";
 
 const REPO_JSON = { id: 1296269, full_name: "o/r", private: false };
 
 const ZEN_TEXT = "Approachable is better than simple.";
+
+/** A path as `call` writes it: a filled `{owner}` and `{repo}`, each percent-encoded. */
+const repoPath = (owner: string, repo: string): string =>
+  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
 const originFrom = (url: string): string => new URL(url).origin;
 
@@ -1471,171 +1473,6 @@ describe("H15, a limit at the login's check", () => {
 
 // ---- 1949: a rate limit is waited out, then the request is sent again
 
-/** A recording tracer over the current one, and the spans it made. */
-const recording = Effect.map(Tracer.Tracer, (delegate) => {
-  const spans: Array<Tracer.Span> = [];
-
-  const tracer = Tracer.make({
-    span(spanOptions) {
-      const span = delegate.span(spanOptions);
-      spans.push(span);
-
-      return span;
-    },
-  });
-
-  return { tracer, spans };
-});
-
-/** How a driven run ended, and how long each wait it started was, in ms, in order. */
-interface Driven<A, E> {
-  readonly exit: Exit.Exit<A, E>;
-  readonly slept: ReadonlyArray<number>;
-}
-
-/** The most waits a driven run may start before it is stopped: no case of these laws waits more than four times. */
-const MOST_WAITS = 10;
-
-/**
- * Runs `program` in a fiber of its own, on a Clock that tells each wait as it starts, and moves `TestClock` by each wait, so the
- * fiber wakes exactly when its wait ends, until the program ends. A wait is told only once the program has reached it, so a reply
- * read from a Promise (the stand-in's) is read at the time it was sent. `moved` runs before each move, with its length.
- */
-const drive = <A, E>(
-  program: Effect.Effect<A, E>,
-  moved: (millis: number) => Effect.Effect<void> = () => Effect.void,
-): Effect.Effect<Driven<A, E>> =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
-    const asleep = yield* Queue.unbounded<number>();
-
-    const telling: Clock.Clock = {
-      ...clock,
-      sleep: (duration) => Queue.offer(asleep, Duration.toMillis(duration)).pipe(Effect.andThen(clock.sleep(duration))),
-    };
-
-    const fiber = yield* Effect.forkChild(program.pipe(Effect.provideService(Clock.Clock, telling)));
-    const slept: Array<number> = [];
-
-    for (;;) {
-      const next = yield* Effect.raceFirst(
-        Queue.take(asleep).pipe(Effect.asSome),
-        Fiber.await(fiber).pipe(Effect.as(Option.none())),
-      );
-
-      if (Option.isNone(next)) {
-        break;
-      }
-
-      slept.push(next.value);
-
-      if (slept.length > MOST_WAITS) {
-        yield* Fiber.interrupt(fiber);
-
-        return { exit: Exit.die(`still waiting after ${MOST_WAITS} waits`), slept };
-      }
-
-      // Anything else that keeps time (auth-app's `Date`, in a law that fakes it) moves first, while the program sleeps.
-      yield* moved(next.value);
-      yield* TestClock.adjust(next.value);
-    }
-
-    return { exit: yield* Fiber.await(fiber), slept };
-  }).pipe(bounded);
-
-/** What one waited run did: how it ended, its waits, when each request was sent (ms on the Clock) and what it was, and its spans. */
-interface Waited<A, E> extends Driven<A, E> {
-  readonly sent: ReadonlyArray<{ readonly at: number; readonly request: unknown }>;
-  readonly spans: ReadonlyArray<Tracer.Span>;
-}
-
-/** The stand-in's answer to request `index` of a script: the step's reply, or `fetch`'s rejection. Past the script, a rejection. */
-const stepAnswer = (steps: ReadonlyArray<Step>) => (_seen: Seen, index: number) => {
-  const step = steps[index];
-
-  return step === undefined || step === "fails"
-    ? Promise.reject(new TypeError(step === undefined ? "the script has no step here" : "fetch failed"))
-    : reply(step.body === "" ? null : step.body, step.status, step.headers);
-};
-
-/** A fake answer for `route` that gives the script's replies in order; past the script, or at a failed exchange, it dies. */
-const stepped = (route: GitHub.RouteName, steps: ReadonlyArray<Step>): GitHubTest.Answer => {
-  let index = 0;
-
-  return {
-    route,
-    reply: () => {
-      const step = steps[index];
-      index += 1;
-
-      if (step === undefined || step === "fails") {
-        throw new Error("the fake cannot give this step");
-      }
-
-      return { status: step.status, headers: step.headers, body: step.body };
-    },
-  };
-};
-
-/** Runs `program` over the live Layer on the stand-in `fetch`, driven, with when each request was sent and what the stand-in saw. */
-const waitedLive = <A, E>(
-  program: Effect.Effect<A, E, GitHub.GitHub>,
-  options: Options,
-  script: Script,
-  moved?: (millis: number) => Effect.Effect<void>,
-): Effect.Effect<Waited<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
-    const { tracer, spans } = yield* recording;
-    const stand = standIn(script);
-    const times: Array<number> = [];
-
-    const fetch: typeof globalThis.fetch = (input, init) => {
-      times.push(clock.currentTimeMillisUnsafe());
-
-      return stand.fetch(input, init);
-    };
-
-    const run = yield* drive(
-      program.pipe(
-        Effect.provide(liveLayer(options)),
-        Effect.provideService(FetchHttpClient.Fetch, fetch),
-        Effect.withTracer(tracer),
-      ),
-      moved,
-    );
-
-    return { ...run, sent: stand.seen.map((request, index) => ({ at: times[index] ?? -1, request })), spans };
-  });
-
-/** Runs `program` over the fake of these answers, driven, with when each request was asked and what it was. */
-const waitedFake = <A, E>(
-  program: Effect.Effect<A, E, GitHub.GitHub>,
-  answers: ReadonlyArray<GitHubTest.Answer>,
-  longestWait: Duration.Input | undefined,
-): Effect.Effect<Waited<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
-    const { tracer, spans } = yield* recording;
-    const sent: Array<{ readonly at: number; readonly request: unknown }> = [];
-
-    const recorded = answers.map((each): GitHubTest.Answer => ({
-      route: each.route,
-      reply: (request) => {
-        sent.push({ at: clock.currentTimeMillisUnsafe(), request });
-
-        return each.reply(request);
-      },
-    }));
-
-    // The setting's default when no longest wait is given: the fake is built as a caller builds it.
-    const layer = longestWait === undefined ? GitHubTest.layer(recorded) : GitHubTest.layer(recorded, { longestWait });
-
-    const run = yield* drive(program.pipe(Effect.provide(layer), Effect.withTracer(tracer)));
-
-    return { ...run, sent, spans };
-  });
-
 /** A failure as plain data, so two runs' failures compare. */
 const plainOf = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
   if (Exit.isSuccess(exit)) {
@@ -1743,6 +1580,311 @@ const holds = (each: WaitCase, now: number) =>
       );
     }
   });
+
+// 3006: the same reply supplies the evidence, regardless of the receiving clock.
+const serverNow = 1_767_225_600_000; // Thu, 01 Jan 2026 00:00:00 GMT
+const received = serverNow + 400;
+const httpDate = "Thu, 01 Jan 2026 00:00:00 GMT";
+const future = "Thu, 01 Jan 2026 00:00:12 GMT";
+const spent = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String((serverNow + 12_000) / 1000) };
+const anchors = [{}, { date: "" }, { date: "Thu, 31 Feb 2026 00:00:00 GMT" }, { date: "2026-01-01T00:00:00Z" }];
+const badTiming = ["", "junk", "-1", "1.5", "0x10", "9".repeat(50)];
+
+const clockReply = (headers: GitHub.Reply["headers"], status = 403, message = "API rate limit exceeded"): Limited => ({
+  name: `${status} ${message}: ${JSON.stringify(headers)}`,
+  status,
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify({ message }),
+});
+const secondary = (headers: GitHub.Reply["headers"]) => clockReply(headers, 403, "secondary rate limit exceeded");
+const repoReply = { ...clockReply({}, 200), body: JSON.stringify(REPO_ANSWER) };
+
+const clockRuns = <A>(
+  steps: ReadonlyArray<Step>,
+  budget: number,
+  wallOffset: (at: number) => number,
+  program: Effect.Effect<A, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>,
+) =>
+  Effect.gen(function* () {
+    const longestWait = longestText(budget);
+    yield* TestClock.setTime(received);
+    const live = yield* waitedLive(
+      program,
+      { login: "ghp_login", longestWait },
+      stepAnswer(steps),
+      undefined,
+      wallOffset,
+    );
+    yield* TestClock.setTime(received);
+    const fake = yield* waitedFake(program, [stepped(GetRepo.route, steps)], longestWait, wallOffset);
+
+    return [live, fake];
+  });
+
+const clockRead = GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } });
+
+it.effect("vector: typed rate-limit timing uses matching clock evidence and preserves the old error shape", () =>
+  Effect.gen(function* () {
+    const old = new GitHub.RateLimited({
+      operation: GetRepo.route,
+      until: DateTime.makeUnsafe(serverNow),
+      limit: "primary",
+    });
+    const encode = Schema.encodeSync(GitHub.RateLimited);
+    const decode = Schema.decodeUnknownSync(GitHub.RateLimited);
+    const legacy = encode(old);
+    expect(Object.hasOwn(old, "wait")).toBe(false);
+    expect(Object.hasOwn(legacy, "wait")).toBe(false);
+    expect(Object.hasOwn(decode(legacy), "wait")).toBe(false);
+    expect(encode(decode(legacy))).toStrictEqual(legacy);
+    const withWait = decode({ ...legacy, wait: 13_000 });
+    expect.soft(withWait).toMatchObject({ wait: Duration.seconds(13) });
+    expect.soft(encode(withWait)).toStrictEqual({ ...legacy, wait: 13_000 });
+    for (const wait of [-1, Infinity, NaN]) {
+      expect
+        .soft(
+          Option.isNone(Schema.decodeUnknownOption(GitHub.RateLimited)({ ...legacy, wait })),
+          `${wait} is not a wait`,
+        )
+        .toBe(true);
+    }
+
+    const cases: Array<
+      readonly [Limited, number | undefined | ((skew: number) => number), GitHub.RateLimited["limit"]]
+    > = [
+      ...[httpDate, "Thursday, 01-Jan-26 00:00:00 GMT", "Thu Jan  1 00:00:00 2026"].map(
+        (date) => [clockReply({ ...spent, date }), 13_000, "primary"] as const,
+      ),
+      [secondary({ ...spent, date: httpDate }), 13_000, "secondary"],
+      ...[future, "Thursday, 01-Jan-26 00:00:12 GMT", "Thu Jan  1 00:00:12 2026"].map(
+        (time) => [clockReply({ date: httpDate, "retry-after": time }), 13_000, "secondary"] as const,
+      ),
+      [clockReply({ ...spent, date: future }), 1_000, "primary"],
+      [clockReply({ ...spent, date: "Thu, 01 Jan 2026 00:00:13 GMT" }), 1_000, "primary"],
+      [clockReply({ date: future, "retry-after": httpDate }), 1_000, "secondary"],
+      [clockReply({ date: httpDate, "retry-after": httpDate }), 1_000, "secondary"],
+      [clockReply({}, 429), 61_000, "secondary"],
+      ...[{}, { "x-ratelimit-remaining": "1" }, { "x-ratelimit-remaining": "00" }].map(
+        (remaining) =>
+          [secondary({ "x-ratelimit-reset": spent["x-ratelimit-reset"], ...remaining }), 61_000, "secondary"] as const,
+      ),
+      [
+        secondary({
+          "x-ratelimit-remaining": "1",
+          "x-ratelimit-reset": spent["x-ratelimit-reset"],
+          "retry-after": "5",
+        }),
+        6_000,
+        "secondary",
+      ],
+      ...badTiming.flatMap((value) => [
+        [secondary({ "retry-after": value }), 61_000, "secondary"] as const,
+        [clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": "3" }), 4_000, "primary"] as const,
+        [clockReply({ ...spent, "x-ratelimit-reset": value, "retry-after": value }), 61_000, "primary"] as const,
+      ]),
+    ];
+    for (const date of anchors) {
+      cases.push(
+        [clockReply({ ...spent, ...date }), undefined, "primary"],
+        [clockReply({ ...date, "retry-after": future }), undefined, "secondary"],
+      );
+    }
+    for (const date of [anchors[0], anchors[2], { date: httpDate }]) {
+      cases.push(
+        [clockReply({ ...date, "retry-after": "0" }), 1_000, "secondary"],
+        [clockReply({ ...date, "retry-after": "5" }), 6_000, "secondary"],
+      );
+    }
+    for (const [answer, kind] of [
+      [clockReply, "primary"],
+      [secondary, "secondary"],
+    ] as const) {
+      cases.push(
+        [answer({ ...spent, date: httpDate, "retry-after": "8" }), 13_000, kind],
+        [answer({ ...spent, date: httpDate, "retry-after": "15" }), 16_000, kind],
+        [answer({ ...spent, date: httpDate, "retry-after": "Thu, 01 Jan 2026 00:00:15 GMT" }), 16_000, kind],
+      );
+    }
+    // Without Date, primary's legacy delay wins behind the server, numeric advice wins ahead.
+    cases.push(
+      [
+        clockReply({ ...spent, "retry-after": "5" }),
+        (skew) => (skew > 0 ? 6_000 : skew < 0 ? 192_600 : 12_600),
+        "primary",
+      ],
+      [secondary({ ...spent, "retry-after": "5" }), 6_000, "secondary"],
+    );
+
+    for (const offset of [0, 180_000, -180_000]) {
+      for (const [step, measured, kind] of cases) {
+        const wait = typeof measured === "function" ? measured(offset) : measured;
+        for (const { exit, sent, slept } of yield* clockRuns([step], 0, () => offset, clockRead)) {
+          const label = `${offset}ms host skew, ${step.name}`;
+          const held = failure(exit);
+          expect(held?._tag, label).toBe("RateLimited");
+          if (Predicate.isTagged(held, "RateLimited")) {
+            expect(held.limit, label).toBe(kind);
+            const wire = encode(held);
+            if (wait === undefined) {
+              expect.soft(wire, label).not.toHaveProperty("wait");
+            } else {
+              expect.soft(wire, label).toHaveProperty("wait", wait);
+            }
+          }
+          expect(
+            sent.map(({ at }) => at - received),
+            label,
+          ).toStrictEqual([0]);
+          expect(slept, label).toStrictEqual([]);
+        }
+      }
+    }
+  }),
+);
+
+it.effect("vector: the client waits after the reply and hands off the last limit without sleeping out of budget", () =>
+  Effect.gen(function* () {
+    const absolute = clockReply({ ...spent, date: httpDate });
+    const limitedAgain = clockReply({ "retry-after": "4", "x-ratelimit-resource": "search" });
+    const unanchored = [clockReply({ ...spent, date: "invalid" }), clockReply({ "retry-after": future })];
+    const observe = (
+      steps: ReadonlyArray<Step>,
+      budget: number,
+      offset: (at: number) => number,
+      slept: ReadonlyArray<number>,
+      end: string,
+    ) =>
+      Effect.gen(function* () {
+        for (const run of yield* clockRuns(steps, budget, offset, clockRead)) {
+          const label = `${steps[0] === "fails" ? "drop" : steps[0]?.name}; budget ${budget}; host offset ${offset(received)}`;
+          const sends = slept.reduce<Array<number>>((times, delay) => [...times, (times.at(-1) ?? 0) + delay], [0]);
+          expect
+            .soft(
+              run.sent.map(({ at }) => at - received),
+              label,
+            )
+            .toStrictEqual(sends);
+          expect.soft(run.slept, label).toStrictEqual(slept);
+          const error = failure(run.exit);
+          const outcome = Predicate.isTagged(error, "GitHubError") ? error.reason._tag : error?._tag;
+          expect.soft(Exit.isSuccess(run.exit) ? "Repo" : outcome, label).toBe(end);
+          if (Predicate.isTagged(error, "RateLimited") && steps[1] === limitedAgain) {
+            expect.soft(error.resource, label).toBe("search");
+            expect.soft(Schema.encodeSync(GitHub.RateLimited)(error), label).toHaveProperty("wait", 5_000);
+          }
+        }
+      });
+
+    for (const offset of [0, 180_000, -180_000]) {
+      for (const budget of [0, 12_999, 13_000, 13_001]) {
+        yield* observe(
+          [absolute, repoReply],
+          budget,
+          () => offset,
+          budget < 13_000 ? [] : [13_000],
+          budget < 13_000 ? "RateLimited" : "Repo",
+        );
+      }
+      for (const reply of [
+        secondary({ ...spent, date: httpDate }),
+        clockReply({ date: httpDate, "retry-after": future }),
+      ]) {
+        yield* observe([reply, repoReply], 13_000, () => offset, [13_000], "Repo");
+      }
+      const legacy = offset === 180_000 ? 1_000 : offset === 0 ? 12_600 : 192_600;
+      for (const reply of unanchored) {
+        yield* observe([reply, repoReply], legacy, () => offset, [legacy], "Repo");
+      }
+      // A wall-only step back would make Schedule's elapsed time negative and grant the second retry.
+      yield* observe(
+        [absolute, limitedAgain, repoReply],
+        17_999,
+        (at) => offset - (at > received ? 180_000 : 0),
+        [13_000],
+        "RateLimited",
+      );
+    }
+    for (const refused of [
+      clockReply({}),
+      clockReply({ "x-ratelimit-reset": spent["x-ratelimit-reset"] }),
+      ...badTiming.map((value) => clockReply({ "retry-after": value })),
+      clockReply({ "retry-after": "1" }, 503),
+    ]) {
+      yield* observe(
+        [refused, repoReply],
+        60_000,
+        () => 180_000,
+        [],
+        refused.status === 503 ? "ServerError" : "ClientError",
+      );
+    }
+
+    const twice = GitHub.GitHub.use((github) => {
+      const ask = github.send(makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() }));
+
+      return Effect.andThen(ask, ask);
+    });
+    for (const run of yield* clockRuns([absolute, repoReply, absolute, repoReply], 13_000, () => 180_000, twice)) {
+      expect.soft(Exit.isSuccess(run.exit)).toBe(true);
+      expect.soft(run.slept).toStrictEqual([13_000, 13_000]);
+      expect.soft(run.sent.map(({ at }) => at - received)).toStrictEqual([0, 13_000, 13_000, 26_000]);
+    }
+  }),
+);
+
+it.effect("vector: zero budget refuses an unanchored limit even after its legacy delay reaches zero", () =>
+  Effect.gen(function* () {
+    const steps = [clockReply({ ...spent, "x-ratelimit-resource": "core" }), repoReply];
+    const options = { login: "ghp_login", longestWait: "0 seconds" };
+    // Past the reset plus margin, without advancing monotonic time.
+    const wallStep = () => stepWallAfterSample(20_000);
+    yield* TestClock.setTime(received);
+    const live = yield* waitedLive(clockRead, options, stepAnswer(steps), undefined, wallStep());
+    yield* TestClock.setTime(received);
+    const fake = yield* waitedFake(clockRead, [stepped(GetRepo.route, steps)], "0 seconds", wallStep());
+
+    for (const { sent, slept, exit } of [live, fake]) {
+      expect(sent.map(({ at }) => at - received)).toStrictEqual([0]);
+      expect(slept).toStrictEqual([]);
+      expect(failure(exit)).toStrictEqual(
+        new GitHub.RateLimited({
+          operation: GetRepo.route,
+          limit: "primary",
+          until: DateTime.makeUnsafe(serverNow + 12_000),
+          resource: "core",
+        }),
+      );
+    }
+  }),
+);
+
+it.effect("vector: the first reply's transit does not spend an exactly fitting retry budget", () =>
+  Effect.gen(function* () {
+    const sentFirst = yield* Deferred.make<void>();
+    const releaseFirst = yield* Deferred.make<void>();
+    const answer = stepAnswer([clockReply({ ...spent, date: httpDate }), repoReply]);
+    yield* TestClock.setTime(serverNow);
+    const run = yield* Effect.forkChild(
+      waitedLive(clockRead, { login: "ghp_login", longestWait: "13 seconds" }, async (seen, index) => {
+        if (index === 0) {
+          Deferred.doneUnsafe(sentFirst, Effect.void);
+          await Effect.runPromise(Deferred.await(releaseFirst));
+        }
+
+        return answer(seen, index);
+      }),
+    );
+
+    yield* Deferred.await(sentFirst);
+    yield* TestClock.adjust("400 millis");
+    yield* Deferred.succeed(releaseFirst, undefined);
+    const { sent, slept, exit } = yield* Fiber.join(run);
+
+    expect(sent.map(({ at }) => at - serverNow)).toStrictEqual([0, 13_400]);
+    expect(slept).toStrictEqual([13_000]);
+    expect(exit).toStrictEqual(Exit.succeed(REPO_ANSWER));
+  }),
+);
 
 // W1. Plant: no margin (each resend comes at GitHub's time, a second early); wait `retry-after` from the header and not `until`
 // (the past reset resends at once); the wait only in GitHubLive.ts (the fake gives RateLimited); `Date.now()` for the delay (the
@@ -2231,6 +2373,10 @@ describe("W8, an installation's call waits above its login", () => {
             '"installation"',
             undefined,
           ]);
+          expect(
+            expiring.slept.filter((millis) => millis > 0),
+            "C3 waits exactly once with the existing margin",
+          ).toEqual([12 * MINUTE + 1000]);
 
           // (b) An hour on, the cached token is gone, and the token ask the call needs is limited: one wait, in the call's span.
           yield* bothTo(0);

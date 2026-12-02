@@ -5,6 +5,7 @@ import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
+import type { HostSettings } from "./HostSettings.ts";
 import * as Read from "./Read.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Review from "./Review.ts";
@@ -42,4 +43,28 @@ const reviewCheckTypes = (
 
 it("type: reviews and checks dispatch with their exact targets, slots and distinct answers", () => {
   expectTypeOf(reviewCheckTypes).toBeFunction();
+});
+
+const hostSettingsTypes = (
+  repository: RepositoryPath.RepositoryPath,
+  reads: Read.Reads,
+  most: Parameters<Read.Read<HostSettings>["from"]>[1],
+) => {
+  const read = Read.Read.hostSettings(repository);
+  expectTypeOf(reads.hostSettings(repository)).toEqualTypeOf<Effect.Effect<HostSettings, Errors.ReadError>>();
+  expectTypeOf(read.from(reads, most)).toEqualTypeOf<Effect.Effect<HostSettings, Errors.ReadError>>();
+  const { hostSettings, ...legacy } = reads;
+  return [
+    hostSettings,
+    // @ts-expect-error all adapters must provide the settings slot
+    legacy satisfies Read.Reads,
+    // @ts-expect-error settings never use a paged/list slot
+    { ...reads, hostSettings: () => Effect.succeed([]) } satisfies Read.Reads,
+    // @ts-expect-error the settings read cannot be made by hand
+    { name: read.name, attributes: read.attributes, from: read.from } satisfies Read.Read<HostSettings>,
+  ];
+};
+
+it("HS7 type: host settings is a required named adapter slot with one sealed answer", () => {
+  expectTypeOf(hostSettingsTypes).toBeFunction();
 });

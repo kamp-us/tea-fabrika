@@ -8,8 +8,8 @@
  * (a token a header cannot carry) sends nothing. No client span is made, so no span holds a path or a query, and no trace header
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
- * span, no log line and no error. A rate limit is waited out on the Clock, one second past GitHub's time, and the request sent
- * again through the login, while all of one request's waiting stays within `github.longest-wait`. A query list goes out as its
+ * span, no log line and no error. The client waits out a rate limit using {@link GitHub.RateLimited}'s `wait` contract and
+ * resends through the login only within `github.longest-wait`. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
 import { Effect, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
@@ -76,10 +76,10 @@ const stopOn304 = (response: HttpClientResponse.HttpClientResponse) =>
  * A request that got no answer fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP client's error,
  * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token fails
  * with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
- * the App id is refused, and with `RateLimited` at once when GitHub says to wait: the check at build does not wait. Each
- * request a call sends that GitHub rate-limits, an installation's token ask included, is sent again one second past the time
- * GitHub gave, with the login's current token, and the call fails with `RateLimited` only when its waiting would pass
- * `github.longest-wait`.
+ * the App id is refused, and with `RateLimited` at once when GitHub says to wait: the check at build does not wait. For a
+ * rate limit during a call, including an installation's token ask, the client spends the reply's `wait` or uses the
+ * best-effort fallback described by {@link GitHub.RateLimited}. It resends with the login's current token if the delay
+ * fits the budget remaining under `github.longest-wait`. Otherwise it returns the last `RateLimited` without sleeping.
  *
  * @category layers
  */

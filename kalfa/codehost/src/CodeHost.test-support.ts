@@ -711,6 +711,7 @@ export interface Handed {
 /** An honest adapter over a plain list: every answer is about what was asked. */
 export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>): Read.Reads => ({
   changeRequest: (id) => Effect.succeed(Option.fromNullishOr(held.find((each) => sameId(each.id, id)))),
+  hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
   changeRequests: (repository, filter) => Effect.succeed(modelList(held, repository, filter)),
