@@ -57,14 +57,33 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **Product code,** `next/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in its own pull request and merges on green.
-- **Skill prose or Markdown no program reads:** run `pnpm lint` locally and admin merge on zero findings.
+- **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally and admin merge on zero findings.
+- **A pull request body** is written with [the pr skill](../pr/SKILL.md). It ends with the Claude Code credit line and
+  carries no session link.
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
   request, and no agent answers a question the machine put to a person.
 
 Before you ask the owner, search `.kalfa/decisions/` and the glossaries, and read the code. Then ask in plain words:
 what breaks, each option with its cost, and your lean with how sure you are.
 
+## Briefs and the machine
+
+- Put the ticket's real title in a brief (`gh issue view <n> --json title`), never one from memory.
+- Helpers share one scratch folder, so a brief says to name scratch files with the ticket number (`t2014-pr-body.md`).
+- A helper's brief ends at "pushed, draft, checks green; do not mark ready, queue or merge". If CI is red on code
+  outside the change, the helper stops and reports.
+- Pull request CI never runs `.integration.` files. Only main's full run does, or one you start on a branch with
+  `gh workflow run scheduled.yaml --ref <branch>`. A brief never asks a builder to wait for an integration law in CI.
+- Before a test runs on a person's own machine (launchd, the real Electron app, real processes), read every line that
+  can send a signal or a launchd command (`kill`, `pkill`, `process.kill`, `launchctl bootout`), with the worst argument
+  it could get. A kill of 0, 1 or -1, or a bootout of a whole domain, is impossible in code, not just unlikely.
+- Clean up only what our own tools made: a lane's boxes and worktrees, our own Docker images and builders, processes
+  a lane started. Check each process's command line and age first. Everything else on the machine is the owner's.
+- Today's app host runs its built `dist/`: build it before a restart, or the old code keeps running.
+
 ## Cloud sessions
+
+A cloud lane reads only GitHub: push the plans and briefs it needs to a branch first.
 
 A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
 workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.

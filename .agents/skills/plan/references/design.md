@@ -8,6 +8,16 @@ is linked; the others have no other home yet.
 - **Lead with the known way.** Look up how the makers and the industry do it, and cite it, before
   you give a lean; a guess comes after, marked as a guess. If the plain way clashes with a stated
   goal, say so in one line, and let the owner pick. Never hide it behind a custom design.
+- **Our base first.** When tea, the ledger, a lease or a grant already solves a problem, open with "here is how we do
+  this". Caution borrowed from another system comes with a concrete failure you checked in ours.
+- **Fast by default.** Every default is the fast path; a slower path is a named fallback. CI runners are the scarce
+  thing kalfa manages, so a design that costs an extra or repeated build says so and fixes it.
+- **Every limit is a setting.** A limit a script or check enforces is a flag or a config value read through
+  `@kalfa/config`, with a default. A limit only a code change can lift is a bug. When a plan names a number (a timeout,
+  a window, a cap, a count), check that it is a setting. "It depends" is a setting with a default, not a fixed rule.
+- **A code name is not a domain word.** Agents wrote most field names. Before a field's name reaches a glossary or a
+  protocol, say what it means in plain words and check the glossaries' _Avoid_ lines. Name who it is (`approver`,
+  `sender`), never a bare `by` or `for`, and name a function with a verb (`classify`, not `classOf`).
 - **Name the Elm answer first.** `@demlik/tea` is the Elm architecture in TypeScript. Parents are
   written by hand and step their children. The one exception so far is tsh lines. The same
   goes for coordination (registry, mailbox, links, monitors, supervisors): do what Erlang/OTP does
@@ -124,6 +134,7 @@ what a person sees.
 ## Writing a design document
 
 - **Show it in code.** A design or direction document carries code blocks: the types, the state, the
-  step function, one example call with its answers. A reader should be able to see the machine from
-  the code blocks alone. Mark a sketch as a sketch. Open with one small block that shows the whole
-  idea.
+  step function, one example call with its answers. An API sketch shows its error schema and the full
+  `Effect<A, E, R>` type, built from the repo's real shapes; a change shows before and after at a real call site.
+  A reader should be able to see the machine from the code blocks alone. Mark a sketch as a sketch. Open with one
+  small block that shows the whole idea.
