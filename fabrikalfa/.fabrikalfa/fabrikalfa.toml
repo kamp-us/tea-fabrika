@@ -27,6 +27,16 @@ subject = "asker:owner"
 relation = "commenter"
 object = "repository:kamp-us/tea-fabrika"
 
+[[relationships]]
+subject = "asker:owner"
+relation = "opener"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
+relation = "closer"
+object = "repository:kamp-us/tea-fabrika"
+
 # The app may fetch its own key.
 [[relationships]]
 subject = "app:fabrikalfa"

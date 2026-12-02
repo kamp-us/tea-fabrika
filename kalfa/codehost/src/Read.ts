@@ -10,6 +10,7 @@ import { Effect, Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import * as Check from "./Check.ts";
 import { HostUnreadable, TooMany, type ReadError } from "./Errors.ts";
+import type { HostSettings } from "./HostSettings.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import * as Review from "./Review.ts";
 import type * as Settings from "./Settings.ts";
@@ -19,7 +20,7 @@ import type * as Settings from "./Settings.ts";
  *
  * @category models
  */
-export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks";
+export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings";
 
 /**
  * What an adapter fills: one typed function for each kind of read. `most` lets a list read stop paging past `most` and one.
@@ -27,6 +28,7 @@ export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks";
  * @category models
  */
 export interface Reads {
+  readonly hostSettings: (repository: RepositoryPath) => Effect.Effect<HostSettings, ReadError>;
   readonly changeRequest: (
     id: ChangeRequest.ChangeRequestId,
   ) => Effect.Effect<Option.Option<ChangeRequest.ChangeRequest>, ReadError>;
@@ -83,6 +85,13 @@ export class Read<out A> {
   /** Asks an adapter's `Reads` with the settings' limit, and checks the answer is about what was asked. */
   from(reads: Reads, most: Settings.Most): Effect.Effect<A, ReadError> {
     return this.#from(reads, most);
+  }
+
+  /** Reads the complete settings for one repository. */
+  static hostSettings(repository: RepositoryPath): Read<HostSettings> {
+    return new Read("hostSettings", { "kalfa.codehost.repository": repository }, (reads) =>
+      reads.hostSettings(repository),
+    );
   }
 
   /** Reads one change request: none when the host has none. An answer for another id fails `HostUnreadable`. */

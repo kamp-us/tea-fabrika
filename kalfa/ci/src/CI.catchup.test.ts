@@ -2,15 +2,16 @@
 // starts each seat the host never got, and reads the host again after its changes or its list failed. Each draws its whole class, the plan's (au) to (ay),
 // (bb), (bc) and (bd), through the scenes of `CI.catchup.test-support.ts`. They run in memory on every pull request, on the test's own clock.
 import { expect, it } from "@effect/vitest";
-import { StorageFailed } from "@kalfa/ledger";
-import { Array as Arr, Context, DateTime, Effect, Option, Redacted } from "effect";
+import { RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { Array as Arr, Context, DateTime, Effect, Option, Redacted, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { asBuildId, commitsFrom } from "./BuildHost.test-support.ts";
+import { asBuildId, buildText, commitsFrom, toCommit } from "./BuildHost.test-support.ts";
+import { BuildHost } from "./BuildHost.ts";
 import {
   catchUpSettings,
   catchUpTexture,
-  counted,
   copyOf,
+  counted,
   downRun,
   downScenes,
   endingsIn,
@@ -20,17 +21,18 @@ import {
   healRun,
   healScenes,
   jobsOf,
-  reportOf,
   quiet,
+  reportOf,
   sharedWorld,
-  STUCK,
-  stuckRun,
 } from "./CI.catchup.test-support.ts";
+import { answered, hold, startupScene, storageFailure, STUCK, stuckRun } from "./CI.startup.test-support.ts";
 import { entriesIn, foldEntries, recording, Watched } from "./CI.test-support.ts";
-import { RUNS, STREAM, ask, get, request } from "./CI.world.test-support.ts";
+import { ask, get, request, RUNS, STREAM } from "./CI.world.test-support.ts";
 import { HostError } from "./Errors.ts";
+import { Ended, Seated, toEntry } from "./Fact.ts";
 import { MemoryBuildHost } from "./MemoryBuildHost.ts";
-import { startedValues } from "./Settings.test-support.ts";
+import { startedValues, type RawSettings } from "./Settings.test-support.ts";
+import { requestFact } from "./Slots.test-support.ts";
 
 // C12. Plant: (1) no catch-up, today's code: (au) red. (2) `since` is the newest `arrivedAt` on record: (ay) red. (3) `since` with no floor to the second:
 // (ax) red. (4) keep a listed ending without the `Running` check: (aw) red. (5) list from the layer's start time: (au) red. (6) list even when nothing
@@ -267,11 +269,264 @@ it.effect.prop(
         if (!seen.built || seen.requested !== seen.asked || !["Running", "Waiting"].includes(seen.read)) {
           problems.push(`${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`);
         }
+
+        if (!seen.reached || seen.warned !== (stuck === "list hangs" ? 0 : 1) || seen.passes !== 1) {
+          problems.push(
+            `${stuck}: reached ${seen.reached}, ${seen.warned} warnings, ${seen.passes} passes before retry`,
+          );
+        }
       }
 
       expect(problems.join("\n")).toBe("");
     }),
   RUNS,
+);
+
+const startupSettings: RawSettings = {
+  classes: ["urgent", "ordinary"],
+  slots: 2,
+  jobs: [
+    { name: "test", counts: true },
+    { name: "lint", counts: false },
+  ],
+  conflicts: 1,
+};
+const startupCommit = toCommit("a".repeat(40));
+const waitingFact = (id: string) => requestFact(id, startupCommit, "ordinary", startupSettings.jobs);
+const seed = (watched: Watched["Service"], id: string) => {
+  const kept = toEntry(waitingFact(id));
+
+  return Effect.orDie(watched.inner.append(STREAM, kept.id, kept.entry));
+};
+
+it.effect("C16 scenario: a kept startup seat opens reads, but requests wait for all startup rounds", () =>
+  startupScene((drain) =>
+    Effect.gen(function* () {
+      const values = yield* startedValues(startupSettings);
+      const shared = yield* sharedWorld(values, [startupCommit]);
+      const watched = Context.get(shared, Watched);
+      const controls = Context.get(shared, MemoryBuildHost);
+      const ledger = Context.get(shared, RemoteLedger);
+      const host = Context.get(shared, BuildHost);
+      const first = asBuildId(buildText("first"));
+      const second = asBuildId(buildText("second"));
+      const late = buildText("late");
+      const firstSeat = Seated.make({ build: first });
+      const secondSeat = Seated.make({ build: second });
+      const appendHold = yield* hold;
+      const startFirst = yield* hold;
+      const startSecond = yield* hold;
+      const idleRead = yield* hold;
+      const readsWhileHeld = yield* Ref.make<number | undefined>(undefined);
+      const starts = yield* Ref.make<ReadonlyArray<Parameters<BuildHost["Service"]["start"]>>>([]);
+      const facts = entriesIn(watched.inner, STREAM).pipe(Effect.map((rows) => factsIn(rows).map(({ fact }) => fact)));
+      const withoutReader = Effect.map(controls.calls, (calls) => calls.filter((each) => each.call !== "changes"));
+
+      yield* seed(watched, "first");
+      yield* seed(watched, "second");
+
+      const scene = shared.pipe(
+        Context.add(
+          RemoteLedger,
+          RemoteLedger.of({
+            ...ledger,
+            append: (...args) =>
+              (args[1] === toEntry(firstSeat).id ? appendHold.wait : Effect.void).pipe(
+                Effect.andThen(ledger.append(...args)),
+              ),
+            read: (...args) =>
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  const count = yield* Ref.getAndUpdate(readsWhileHeld, (count) =>
+                    count === undefined ? undefined : count + 1,
+                  );
+                  if (count !== undefined) {
+                    yield* idleRead.wait;
+                  }
+
+                  return ledger.read(...args);
+                }),
+              ),
+          }),
+        ),
+        Context.add(
+          BuildHost,
+          BuildHost.of({
+            ...host,
+            start: (...args) =>
+              Ref.update(starts, (seen) => [...seen, args]).pipe(
+                Effect.andThen(
+                  args[0] === first ? startFirst.wait : args[0] === second ? startSecond.wait : Effect.void,
+                ),
+                Effect.andThen(host.start(...args)),
+              ),
+          }),
+        ),
+      );
+      const building = yield* Effect.forkScoped(copyOf(values, scene));
+      yield* drain;
+      const requested = [waitingFact("first"), waitingFact("second")];
+      const jobs = jobsOf(startupSettings);
+      expect(yield* appendHold.entered).toBe(true);
+      expect(building.pollUnsafe(), "layer before append success").toBeUndefined();
+      expect(yield* facts).toEqual(requested);
+      expect(yield* Ref.get(starts)).toEqual([]);
+      expect(yield* withoutReader).toEqual([]);
+
+      yield* appendHold.release;
+      yield* drain;
+      expect(yield* startFirst.entered).toBe(true);
+      const ci = yield* answered(building, "layer while first start is held");
+      const beforeRequest = yield* watched.log;
+      const asking = yield* Effect.forkScoped(request(ask(startupCommit, "urgent"), "late").pipe(Effect.provide(ci)));
+      yield* drain;
+      expect(asking.pollUnsafe(), "request while first start is held").toBeUndefined();
+      expect(yield* watched.log, "request has not touched the Ledger").toEqual(beforeRequest);
+      expect(yield* facts, "only the first seat is kept while its start is held").toEqual([...requested, firstSeat]);
+      expect(yield* Ref.get(starts)).toEqual([[first, startupCommit, jobs]]);
+      expect(yield* withoutReader, "no host calls before the first start answers").toEqual([]);
+      const reading = yield* Effect.forkScoped(Effect.all([get(first), get(second)]).pipe(Effect.provide(ci)));
+      yield* drain;
+      expect(yield* answered(reading, "reads while first start is held")).toMatchObject([
+        { _tag: "Running", build: first, commit: startupCommit },
+        { _tag: "Waiting", build: second, commit: startupCommit },
+      ]);
+
+      yield* startFirst.release;
+      yield* drain;
+      expect(yield* startSecond.entered).toBe(true);
+      expect(asking.pollUnsafe(), "request while second start is held").toBeUndefined();
+      expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
+      expect(yield* Ref.get(starts)).toEqual([
+        [first, startupCommit, jobs],
+        [second, startupCommit, jobs],
+      ]);
+      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start"]);
+
+      const beforeIdleRound = yield* watched.log;
+      yield* Ref.set(readsWhileHeld, 0);
+      yield* startSecond.release;
+      yield* drain;
+      expect(yield* idleRead.entered).toBe(true);
+      expect(asking.pollUnsafe(), "request while the trailing startup fold is held").toBeUndefined();
+      expect(yield* Ref.get(readsWhileHeld), "only the trailing startup fold entered the Ledger").toBe(1);
+      expect(yield* watched.log).toEqual(beforeIdleRound);
+      expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
+      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start"]);
+
+      yield* Ref.set(readsWhileHeld, undefined);
+      yield* idleRead.release;
+      yield* drain;
+      expect(yield* answered(asking, "request after the startup rounds")).toBe(late);
+      const readingLate = yield* Effect.forkScoped(get(late).pipe(Effect.provide(ci)));
+      yield* drain;
+      expect(yield* answered(readingLate, "late build read")).toMatchObject({ _tag: "Waiting", build: late });
+      expect(yield* facts).toEqual([
+        ...requested,
+        firstSeat,
+        secondSeat,
+        requestFact("late", startupCommit, "urgent", startupSettings.jobs),
+      ]);
+      expect((yield* watched.log).filter((call) => call.kind === "append" && call.type === "Seated")).toMatchObject([
+        { id: toEntry(firstSeat).id, head: 2, expected: 2, outcome: "kept" },
+        { id: toEntry(secondSeat).id, head: 3, expected: 3, outcome: "kept" },
+      ]);
+      expect(yield* Ref.get(starts)).toEqual([
+        [first, startupCommit, jobs],
+        [second, startupCommit, jobs],
+      ]);
+      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start", "holds"]);
+    }),
+  ),
+);
+
+it.effect("C16 scenario: typed seating failure opens both gates without a pass retry", () =>
+  startupScene((drain) =>
+    Effect.gen(function* () {
+      const values = yield* startedValues(startupSettings);
+      const shared = yield* sharedWorld(values, [startupCommit]);
+      const watched = Context.get(shared, Watched);
+      const controls = Context.get(shared, MemoryBuildHost);
+      const logs = recording();
+      yield* seed(watched, "unseated");
+      yield* watched.trouble({ append: { type: "Seated", error: storageFailure() } });
+
+      const building = yield* Effect.forkScoped(copyOf(values, shared).pipe(Effect.provide(logs.layer)));
+      yield* drain;
+      expect((yield* watched.log).filter((call) => call.kind === "append")).toMatchObject([
+        { type: "Seated", outcome: "StorageFailed" },
+      ]);
+      expect(logs.lines.filter((line) => line.level === "Warn")).toHaveLength(1);
+      expect((yield* controls.calls).map((each) => each.call)).toEqual(["changes"]);
+      const ci = yield* answered(building, "layer after seating failure");
+      const reading = yield* Effect.forkScoped(get(buildText("unseated")).pipe(Effect.provide(ci)));
+      yield* drain;
+      expect(yield* answered(reading, "unseated build read")).toMatchObject({ _tag: "Waiting" });
+      expect(factsIn(yield* entriesIn(watched.inner, STREAM)).map(({ fact }) => fact)).toEqual([
+        waitingFact("unseated"),
+      ]);
+
+      yield* watched.trouble({});
+      const asking = yield* Effect.forkScoped(
+        request(ask(startupCommit, "ordinary"), "fresh").pipe(Effect.provide(ci)),
+      );
+      yield* drain;
+      const fresh = yield* answered(asking, "request after clearing seating failure");
+      expect(fresh).toBe(buildText("fresh"));
+      expect((yield* controls.calls).filter((each) => each.call === "changes")).toHaveLength(1);
+
+      const jobs = reportOf(startupSettings, fresh);
+      yield* controls.end(fresh, jobs);
+      yield* drain;
+      const kept = factsIn(yield* entriesIn(watched.inner, STREAM)).map(({ fact }) => fact);
+      expect(kept, "the original changes reader keeps an ending without a retry").toContainEqual(
+        Ended.make({ build: fresh, jobs }),
+      );
+      expect((yield* controls.calls).filter((each) => each.call === "changes")).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("C16 scenario: empty startup waits for the idle round before opening both gates", () =>
+  startupScene((drain) =>
+    Effect.gen(function* () {
+      const values = yield* startedValues(startupSettings);
+      const shared = yield* sharedWorld(values, [startupCommit]);
+      const ledger = Context.get(shared, RemoteLedger);
+      const idleRead = yield* hold;
+      const reads = yield* Ref.make(0);
+      const scene = Context.add(
+        shared,
+        RemoteLedger,
+        RemoteLedger.of({
+          ...ledger,
+          read: (...args) =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                if ((yield* Ref.updateAndGet(reads, (count) => count + 1)) === 2) {
+                  yield* idleRead.wait;
+                }
+
+                return ledger.read(...args);
+              }),
+            ),
+        }),
+      );
+      const building = yield* Effect.forkScoped(copyOf(values, scene));
+      yield* drain;
+      expect(yield* idleRead.entered).toBe(true);
+      expect(building.pollUnsafe(), "layer while the idle round is reading").toBeUndefined();
+
+      yield* idleRead.release;
+      yield* drain;
+      const ci = yield* answered(building, "layer after the idle round");
+      const asking = yield* Effect.forkScoped(
+        request(ask(startupCommit, "ordinary"), "first").pipe(Effect.provide(ci)),
+      );
+      yield* drain;
+      expect(yield* answered(asking, "request after the idle round")).toBe(buildText("first"));
+    }),
+  ),
 );
 
 it.effect.prop(

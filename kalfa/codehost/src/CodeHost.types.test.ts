@@ -170,6 +170,7 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
   // An object of the typed functions is `Reads`, with no cast.
   const reads = {
     changeRequest: (_id: ChangeRequest.ChangeRequestId) => Effect.succeed(Option.none<ChangeRequest.ChangeRequest>()),
+    hostSettings: () => Effect.die("settings read not set up"),
     reviews: () => Effect.succeed<ReadonlyArray<Review.Review>>([]),
     checks: () => Effect.succeed<ReadonlyArray<Check.Check>>([]),
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>

@@ -2,7 +2,7 @@
 // scenes, a host that gives every time in whole seconds, the world every layer of a scene shares (`CI.copies.test-support.ts` builds on it too), and the
 // runs that play each scene through real CI layers over one memory ledger and one memory host. A run answers what it saw; each law checks it.
 import type { CommitId } from "@kalfa/git/CommitId";
-import { type Entry, type RemoteLedger, StorageFailed } from "@kalfa/ledger";
+import { type Entry, type RemoteLedger } from "@kalfa/ledger";
 import {
   Arbitrary,
   Array as Arr,
@@ -10,13 +10,11 @@ import {
   DateTime,
   Effect,
   Exit,
-  type Fiber,
   Layer,
   Match,
   Option,
   Predicate,
   Queue,
-  Redacted,
   Result,
   Schema,
   Stream,
@@ -27,7 +25,7 @@ import { HEX, ID_CHARS, asBuildId, between, buildText, text } from "./BuildHost.
 import { BuildHost, HostCanceled, HostEnded, type HostBuild, HostRunning } from "./BuildHost.ts";
 import { entriesIn, follow, recording, settled, Watched, watchedLedger } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
-import { REPOSITORY, STREAM, ask, endingsOf, get, hostCalls, request, said, tagSaid } from "./CI.world.test-support.ts";
+import { REPOSITORY, STREAM, ask, endingsOf, get, hostCalls, request, tagSaid } from "./CI.world.test-support.ts";
 import { HostError } from "./Errors.ts";
 import { type Fact, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
@@ -510,85 +508,6 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
         numbers: reader.items.map((each) => each.number),
         since,
         listed,
-      };
-
-      return seen;
-    }),
-  );
-
-// ---- a new layer whose first catch-up cannot end: the host's list fails or never answers, or the Ledger's read fails
-
-/** How a new layer's first catch-up is stuck. */
-type Stuck = "list fails" | "list hangs" | "read fails";
-
-export const STUCK: ReadonlyArray<Stuck> = ["list fails", "list hangs", "read fails"];
-
-/** What a new layer did while its first catch-up was stuck: whether the layer was built, and how a request and a get went once the Ledger answered. */
-interface StuckSeen {
-  readonly built: boolean;
-  readonly requested: string;
-  readonly read: string;
-  readonly asked: string;
-}
-
-/** Waits for a fiber to end, at most a few hundred yields; answers its exit, or none while it still runs. */
-const ended = <A, E>(fiber: Fiber.Fiber<A, E>) =>
-  Effect.gen(function* () {
-    yield* quiet(Effect.sync(() => fiber.pollUnsafe() !== undefined));
-
-    return Option.fromUndefinedOr(fiber.pollUnsafe());
-  });
-
-/** Plays a stuck start: an old layer seats a build and closes, then a new layer starts while its catch-up is stuck, and is asked a request and a get. */
-export const stuckRun = (stuck: Stuck, raw: RawSettings, values: Settings.Values, commit: CommitId, name: string) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const shared = yield* sharedWorld(values, [commit]);
-      const host = Context.get(shared, BuildHost);
-      const watched = Context.get(shared, Watched);
-      const klass = Arr.getUnsafe(raw.classes, 0);
-
-      yield* Effect.scoped(
-        Effect.flatMap(copyOf(values, shared), (old) =>
-          Effect.exit(Effect.provide(request(ask(commit, klass), `${name}.old`), old)),
-        ),
-      );
-
-      const list: BuildHost["Service"]["list"] =
-        stuck === "list hangs"
-          ? () => Effect.never
-          : stuck === "list fails"
-            ? () => Effect.fail(new HostError({}))
-            : host.list;
-
-      if (stuck === "read fails") {
-        yield* watched.trouble({ read: new StorageFailed({ cause: Redacted.make(new Error("disk")) }) });
-      }
-
-      const building = yield* Effect.forkScoped(
-        copyOf(values, Context.add(shared, BuildHost, BuildHost.of({ ...host, list }))),
-      );
-      const built = yield* ended(building);
-      yield* watched.trouble({});
-
-      if (Option.isNone(built) || !Exit.isSuccess(built.value)) {
-        return { built: false, requested: "not asked", read: "not asked", asked: "" } satisfies StuckSeen;
-      }
-
-      const context = built.value.value;
-      const asked = buildText(`${name}.new`);
-      const requesting = yield* Effect.forkScoped(Effect.provide(request(ask(commit, klass), `${name}.new`), context));
-      const requested = yield* ended(requesting);
-      const read = yield* Effect.exit(Effect.provide(get(asked), context));
-
-      const seen: StuckSeen = {
-        built: true,
-        requested: Option.match(requested, {
-          onNone: () => "still asking",
-          onSome: (exit) => (Exit.isSuccess(exit) ? exit.value : said(exit)),
-        }),
-        read: tagSaid(read),
-        asked,
       };
 
       return seen;
