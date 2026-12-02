@@ -18,6 +18,7 @@
     "@kalfa/ledger": "workspace:*",
     "@kalfa/permissions": "workspace:*",
     "@kalfa/secrets": "workspace:*",
+    "@modelcontextprotocol/server": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },
@@ -25,6 +26,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
+    "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

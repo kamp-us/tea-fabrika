@@ -60,11 +60,11 @@ export const RecordsLive = Records.make(
 );
 
 /**
- * The Worker's Init over the HTTP client GitHub is reached with: the real Worker's is `fetch`, and a test Worker's is a stand-in.
+ * The Worker's Init. The ordinary entry uses `fetch` for GitHub and has no Feed handler.
  *
  * @category resources
  */
-export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
+export const program = (http: Layer.Layer<HttpClient.HttpClient>, feed?: Parameters<typeof Routes.serve>[1]) =>
   Effect.gen(function* () {
     const commit = yield* Config.schema(Commit, "FABRIKALFA_COMMIT");
     const snapshot = yield* Config.String("FABRIKALFA_SETTINGS");
@@ -93,7 +93,7 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
           Layer.provide([SecretsLedger.layer, worker]),
         );
 
-        return yield* Routes.serve(commit).pipe(
+        return yield* Routes.serve(commit, feed).pipe(
           Effect.provide(Layer.merge(secrets, worker)),
           Effect.provide(started),
           // A route that fails or dies is the Worker's own fault: it answers 500 and holds nothing of the request.
@@ -101,10 +101,10 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
         );
       }),
     };
-  }).pipe(Effect.provide(Layer.mergeAll(RecordsLive, Cloudflare.Workers.VersionMetadataBinding)));
+  }).pipe(Effect.provide(Cloudflare.Workers.VersionMetadataBinding));
 
 // oxlint-disable-next-line import/no-default-export -- edge: Alchemy's generated Worker entry imports `main`'s default export (makeEffectVirtualEntry in @alchemy.run/cloudflare's Workers/Sources/Rolldown.ts)
 export default Fabrikalfa.make(
   { name: "fabrikalfa", main: import.meta.url, compatibility: { date: "2026-10-12" } },
-  program(FetchHttpClient.layer),
+  program(FetchHttpClient.layer).pipe(Effect.provide(RecordsLive)),
 );

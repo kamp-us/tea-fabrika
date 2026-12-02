@@ -3,21 +3,20 @@ import { Effect, Option } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Ask from "./Ask.ts";
 import { type Commit, serve as health } from "./Health.ts";
-import * as ReadRecords from "./ReadRecords.ts";
 
 /**
  * The Worker's fetch handler for a Worker running `commit`.
  *
  * @category server
  */
-export const serve = (commit: Commit) =>
+export const serve = (commit: Commit, feed?: typeof Ask.serve) =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+    if (feed !== undefined && URL.parse(request.originalUrl)?.pathname === "/mcp") return feed;
+
     const path = Option.getOrUndefined(Option.map(HttpServerRequest.toURL(request), (url) => url.pathname));
     switch (path) {
       case "/grants":
         return Ask.serve;
-      case "/records":
-        return ReadRecords.serve;
       default:
         return health(commit);
     }
