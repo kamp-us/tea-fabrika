@@ -167,6 +167,21 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     yield* refused("tracked deletion");
     yield* git("restore", "--", tracked);
 
+    yield* git("config", "core.trustctime", "false");
+    yield* git("config", "core.checkStat", "minimal");
+    const timestamp = new Date("2000-01-01T00:00:00Z");
+    yield* fs.utimes(absolute, timestamp, timestamp);
+    yield* git("update-index", "--refresh");
+    const sameSize = text.replace("ES2023", "ES2022");
+    expect(sameSize).not.toBe(text);
+    yield* fs.writeFileString(absolute, sameSize);
+    yield* fs.utimes(absolute, timestamp, timestamp);
+    expect(yield* git("status", "--porcelain=v1", "--untracked-files=all")).toBe("");
+    yield* refused("same-size edit hidden by local Git stat configuration");
+    yield* git("config", "--unset", "core.trustctime");
+    yield* git("config", "--unset", "core.checkStat");
+    yield* git("restore", "--", tracked);
+
     for (const mark of ["assume-unchanged", "skip-worktree"]) {
       yield* git("update-index", `--${mark}`, "--", tracked);
       yield* fs.writeFileString(absolute, `${text}\n`);
