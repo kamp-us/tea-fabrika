@@ -258,7 +258,7 @@ and host auto-merge. The read gives all six valid values or fails. It never gues
 _Avoid_: repo settings, config, option
 
 **Host settings patch**:
-The supplied values to compare with one repository's host settings. Omitted fields ask for nothing. Comparing the patch writes nothing.
+The supplied values to compare with or apply to one repository's held host settings. Omitted fields ask for nothing. Comparing the patch writes nothing.
 _Avoid_: config overlay, update request, write
 
 **Default branch**:

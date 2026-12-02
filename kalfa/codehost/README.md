@@ -426,6 +426,12 @@ fixture with `update`. Both `get(Read.Read.hostSettings(repository))` and the di
 read the current value, or fail `HostRefused` (`missing`) when no settings are held. A failure set for `"hostSettings"` with `fail`
 takes precedence in both reads.
 
+`MemoryHost.putHostSettings(repository, patch)` applies only the supplied values and returns the full, frozen settings from the same step.
+An empty or equal patch returns the held value unchanged. An unseeded path fails with `HostRefused` (`missing`); a put-only refusal set on the
+memory host does not affect reads. The `codehost.putHostSettings` span records only the repository path. This control changes only the
+synthetic fixture. It does not write to a real host or perform a merge. The `/test` entry point gives `putHostSettings` and
+`PUT_HOST_SETTINGS_LAWS` for synthetic hosts.
+
 For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
 then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
 and `ReadError` as `CodeHost.get`. A host settings watch keeps the answer and failure out of its `codehost.watch` span. This is a memory-only

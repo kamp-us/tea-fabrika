@@ -50,7 +50,8 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
-import { HostSettings } from "./HostSettings.ts";
+import type { HostSettings } from "./HostSettings.ts";
+import { putSettings, seedSettings } from "./internal/memoryHostSettings.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -157,6 +158,7 @@ export interface Host {
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly reviews: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Review.Review>>;
   readonly hostSettings: HashMap.HashMap<RepositoryPath, HostSettings>;
+  readonly hostSettingsRefusal: Option.Option<HostRefused>;
   readonly failing: ReadonlyMap<Read.Name, ReadError>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
@@ -183,6 +185,7 @@ export const empty: Host = {
   changeRequests: HashMap.empty(),
   reviews: HashMap.empty(),
   hostSettings: HashMap.empty(),
+  hostSettingsRefusal: Option.none(),
   failing: new Map(),
   repositories: HashMap.empty(),
   troubles: new Map(),
@@ -201,10 +204,7 @@ export class BadHost extends Schema.TaggedError<BadHost, { readonly brand: uniqu
 }) {}
 
 /** Holds a complete copy of one repository's settings for tests. */
-export const setHostSettings = (host: Host, repository: RepositoryPath, value: HostSettings): Host => ({
-  ...host,
-  hostSettings: HashMap.set(host.hostSettings, repository, Object.freeze(new HostSettings(value))),
-});
+export const setHostSettings: (host: Host, repository: RepositoryPath, value: HostSettings) => Host = seedSettings;
 
 /**
  * Holds a change request. It fails `BadHost` with `held` when its id is already held.
@@ -704,6 +704,8 @@ const requireHeld = Effect.fromOption(() => new HostRefused({ reason: "missing" 
 /** Reads the exact repository's synthetic settings. The span ends without the read's payload. */
 export const hostSettings = (repository: RepositoryPath): Effect.Effect<HostSettings, ReadError, MemoryHost> =>
   traceSettings(Effect.flatMap(get, readSettings(repository)), repository);
+/** Applies a patch to one held repository in this synthetic host only. */
+export const putHostSettings = putSettings(Effect.map(MemoryHost, (controls) => open(controls).cell));
 
 /**
  * Takes one step on the host. A step that fails changes nothing.
