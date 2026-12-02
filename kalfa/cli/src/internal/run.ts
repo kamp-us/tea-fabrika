@@ -7,6 +7,7 @@
  */
 import { Cause, Console, Effect, Exit, Option, Order, Path, Predicate, Ref, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
+import { build } from "../Build.ts";
 import type { Platform, Subcommand } from "../Subcommand.ts";
 import type { Refused } from "./failure.ts";
 import { find, list, type Listed } from "./find.ts";
@@ -15,8 +16,7 @@ import { Packages } from "./packages.ts";
 import * as Print from "./print.ts";
 import * as Store from "./store.ts";
 
-/** `kalfa`'s own version, shown by `--version` and kept on `cli.run`. */
-const VERSION = "0.0.0";
+const { version } = build;
 
 /** How a run ended: with no error reported, with errors reported, or without finishing. */
 const Outcome = Schema.Union([
@@ -80,7 +80,7 @@ const command = Effect.fn("cli.command")(function* (
     yield* Effect.annotateCurrentSpan("kalfa.cli.root", asked.name);
   }
 
-  yield* Command.runWith(tree(subcommands), { version: VERSION, renderErrors: false })(args).pipe(
+  yield* Command.runWith(tree(subcommands), { version, renderErrors: false })(args).pipe(
     Effect.provide([Print.diagnostics(counts), Print.presenter]),
     Effect.provideService(Path.Path, rooted(path, packages.folder)),
   );
@@ -102,7 +102,7 @@ const run = Effect.fn("cli.run")(function* (
   args: ReadonlyArray<string>,
   listed: Exit.Exit<ReadonlyArray<Listed>, Refused>,
 ) {
-  yield* Effect.annotateCurrentSpan("kalfa.cli.version", VERSION);
+  yield* Effect.annotateCurrentSpan("kalfa.cli.version", version);
 
   const counts = yield* Ref.make<Print.Counts>({ errors: 0, warnings: 0 });
 
