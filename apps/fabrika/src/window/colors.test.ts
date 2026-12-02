@@ -765,6 +765,7 @@ describe("A3: the accent fill says your turn and nothing else", () => {
     ".trace-view .tv-bar.waiting": "a lane's wait on a person, not yet answered: a bar that waits on you",
     ".udot": "the top bar's dot for an ask you have not seen: it waits on you",
     ".view .dot.you": "the map's ring on the spot that waits on you",
+    ".now-mark.turn": "design D's tryout: the now tile's ring on the row that waits on you",
   };
 
   it("finds the accent's names, --key among them", () => {

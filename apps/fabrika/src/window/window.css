@@ -4723,3 +4723,254 @@ main.program:has(> .view) {
   flex: 1;
   border-top: none;
 }
+
+/*
+ * Design D's tryout, the `now` tile (now.tsx): a dark cockpit. Layout and marks only: every size,
+ * weight and text color comes from a text style on Manti's Text. A picked row is a full-row fill,
+ * never a bar on one side; no box around a group, spacing and a label carry it.
+ */
+.now-view {
+  container-type: inline-size;
+  padding-block-end: var(--s-4);
+}
+
+.now-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-5) var(--s-2);
+}
+
+.now-head .now-title {
+  margin: 0;
+}
+
+.now-keys {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  white-space: nowrap;
+}
+
+.now-list,
+.now-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.now-list {
+  padding-inline: var(--s-2);
+}
+
+.now-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark line age"
+    ". sub sub";
+  column-gap: var(--s-3);
+  row-gap: 3px;
+  padding: 10px var(--s-3);
+  border-radius: var(--r);
+  cursor: default;
+  outline: none;
+}
+
+.now-row:hover {
+  background: var(--surface-hover);
+}
+
+.now-row[aria-selected="true"] {
+  background: var(--surface-selected);
+}
+
+.now-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.now-line {
+  grid-area: line;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.now-word,
+.now-by,
+.now-ref {
+  flex: none;
+  white-space: nowrap;
+}
+
+.now-what,
+.now-where {
+  min-width: 0;
+}
+
+.now-age {
+  grid-area: age;
+  align-self: baseline;
+  white-space: nowrap;
+}
+
+.now-sub {
+  grid-area: sub;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.now-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The marks: each kind's own shape, so no state is told by hue alone (1.4.1). */
+.now-mark {
+  grid-area: mark;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 14px;
+  font: 700 var(--fs-micro) / 1 var(--font);
+}
+
+.now-row .now-mark {
+  align-self: start;
+  margin-block-start: 3px;
+}
+
+/* Your turn: the accent, as a ring. The one accent in this view. */
+.now-mark.turn {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2.5px var(--turn-fill);
+}
+
+.now-mark.started {
+  color: var(--running);
+  font-size: var(--fs-body);
+}
+
+/* Unknown: a dashed ring and a question mark, in neither done's green nor refused's red. */
+.now-mark.unknown {
+  border-radius: 50%;
+  border: 1.5px dashed var(--text-faint);
+  color: var(--text-primary);
+  font-size: var(--fs-micro);
+}
+
+.now-mark.running {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--running);
+}
+
+.now-mark.done {
+  color: var(--done);
+}
+
+.now-mark.calm {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-faint);
+}
+
+.now-calm {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--s-3);
+  padding: 10px var(--s-5);
+}
+
+.now-calm .now-mark {
+  grid-area: auto;
+  align-self: start;
+  margin-block-start: 3px;
+}
+
+/* In a wide tile the rows stop at a reading width, as Linear's lists do in a wide window. */
+.now-view > * {
+  max-inline-size: 920px;
+}
+
+.now-calm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.now-quiet {
+  margin-block-start: var(--s-5);
+  padding-inline: var(--s-5);
+}
+
+.now-quiet .now-h2 {
+  margin: 0 0 var(--s-1);
+}
+
+.now-quiet + .now-quiet {
+  margin-block-start: var(--s-4);
+}
+
+.now-n {
+  margin-inline-start: var(--s-2);
+}
+
+/* A quiet row: mark, word, what, who, when. One line, and what gives way first. */
+.now-run {
+  display: grid;
+  grid-template-columns: 16px 56px minmax(0, 1fr) minmax(0, 104px) 44px;
+  align-items: center;
+  column-gap: var(--s-3);
+  min-height: 28px;
+  margin: 0;
+}
+
+.now-run .now-mark {
+  grid-area: auto;
+}
+
+.now-run-age {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.now-run-word {
+  white-space: nowrap;
+}
+
+.now-code svg {
+  inline-size: 11px;
+  block-size: 11px;
+}
+
+/* Narrow: the quiet rows let go of their shared columns, so the build stamp is never cut. */
+@container (width < 560px) {
+  .now-run {
+    grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+    column-gap: var(--s-2);
+  }
+}
+
+@container (width < 380px) {
+  .now-keys {
+    display: none;
+  }
+
+  .now-head,
+  .now-quiet,
+  .now-calm {
+    padding-inline: var(--s-3);
+  }
+
+  .now-list {
+    padding-inline: 0;
+  }
+}

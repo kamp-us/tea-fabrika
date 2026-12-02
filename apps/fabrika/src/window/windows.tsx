@@ -13,6 +13,8 @@ import { tracker } from "@tea-fabrika/tracker";
 import { TrackerWindow } from "@tea-fabrika/tracker/window";
 import type { ReactNode } from "react";
 import { reader } from "../messages.ts";
+import { type NowMsg, NowShown } from "./now-data.ts";
+import { NowWindow } from "./now.tsx";
 
 // The windows the app knows, by program name: built into its bundle, for now.
 // Each is drawn from its front's data only once
@@ -49,6 +51,8 @@ const known = <P extends Windowed>(
   ];
 };
 
+const readNow = reader(NowShown);
+
 export const WINDOWS: ReadonlyMap<string, Known> = new Map([
   known(counter, CounterWindow),
   known(tracker, TrackerWindow),
@@ -56,4 +60,18 @@ export const WINDOWS: ReadonlyMap<string, Known> = new Map([
   known(map, MapWindow),
   known(trace, TraceWindow),
   known(markdown, MarkdownWindow),
+  // Design D's tryout (guidelines study): a window with no program behind it yet.
+  [
+    "now",
+    {
+      draw: (data, send) => {
+        const got = readNow(data);
+        return got.kind === "read" ? (
+          <NowWindow view={got.msg} send={(msg: NowMsg) => send(msg)} />
+        ) : (
+          <p role="alert">refused what now sent its window: {got.why}</p>
+        );
+      },
+    },
+  ],
 ]);
