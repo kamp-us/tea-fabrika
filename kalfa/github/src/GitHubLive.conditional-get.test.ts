@@ -20,6 +20,7 @@ import {
   failure,
   GetRepo,
   LooseQuery,
+  reachable,
   SEED,
   spanText,
   untyped,
@@ -828,16 +829,46 @@ it.effect.prop(
         [200, undefined],
         [304, true],
       ]);
+      const strictBranches = GitHub.route(ListBranches.route, {
+        query: { per_page: Schema.Int },
+        success: Schema.Array(
+          Schema.Struct({ name: Schema.String.check(Schema.makeFilter((name) => `refused ${name}`)) }),
+        ),
+      });
+      const strict = Stream.runCollect(GitHub.pages(strictBranches, { params: input.params, query: { per_page: 1 } }));
+      const freshFailure = yield* through(strict, conditionalLogin, () => saved(JSON.stringify([branch])));
+      const refusedPages = yield* through(
+        Effect.andThen(traversal, strict),
+        conditionalLogin,
+        scriptedReplies(saved(JSON.stringify([branch]), tag), unchanged()),
+      );
+      expect(validators(refusedPages.seen)).toEqual([undefined, tag]);
+      const refusal = reason(refusedPages.exit);
+      expect(refusal).toMatchObject({ _tag: "Undecodable", side: "answer" });
+      expect(refusal).toEqual(reason(freshFailure.exit));
+      expect(showsAny(reachable(refusal ?? {}), [marker("payload")])).toEqual([marker("payload")]);
+      const failedSpans = refusedPages.spans.slice(-2);
+      expect(failedSpans.map((span) => span.name)).toEqual(["github.pages", "github.call"]);
+      expect(
+        failedSpans.map((span) =>
+          span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? span.status.exit.cause.reasons : undefined,
+        ),
+        "failed page spans keep failure status, not the caller's cause",
+      ).toEqual([[], []]);
+      expect(failedSpans[1]?.attributes.get(status)).toBe(304);
+      expect(failedSpans[1]?.attributes.has(hit)).toBe(false);
+
       const sought = Object.keys(draw).map((name) => `private-${name}-`);
       expect(
         showsAny(
           [
-            ...[...run.spans, ...pages.spans].flatMap((span) => [
+            ...[...run.spans, ...pages.spans, ...refusedPages.spans].flatMap((span) => [
               spanText(span),
               Inspectable.toStringUnknown(span.status),
             ]),
             ...run.logs,
             ...pages.logs,
+            ...refusedPages.logs,
             Inspectable.toStringUnknown(reason(refused)),
           ],
           sought,
