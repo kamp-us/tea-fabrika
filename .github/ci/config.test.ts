@@ -1,6 +1,6 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it } from "vitest";
 import { resolve as resolveValue } from "./config-value.mjs";
 import { report, resolve } from "./config.mjs";
 

@@ -1,5 +1,5 @@
 /**
- * Each number the turbo job reads, with the value it takes when CI_CONFIG leaves the key out. M1's first measures: the
+ * Each number the turbo job reads, with the value it takes when the config leaves the key out. M1's first measures: the
  * whole-repo measure's 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the
  * runner's 4 cores.
  */
@@ -59,8 +59,8 @@ export const relations = [
 /** @typedef {keyof typeof optional} StringKey */
 
 /**
- * A resolved config: every number, set or default, which feeds the job's outputs; the optional strings CI_CONFIG set,
- * kept apart so none becomes an output; and the known keys CI_CONFIG set, in key order, since once folded together a
+ * A resolved config: every number, set or default, which feeds the job's outputs; the optional strings the input set,
+ * kept apart so none becomes an output; and the known keys the input set, in key order, since once folded together a
  * default and a set value look the same. Or a refusal's error.
  * @typedef {{
  *   _tag: "resolved",
@@ -71,7 +71,7 @@ export const relations = [
  */
 
 /**
- * CI_CONFIG's text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
+ * Config text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
  * 1 (or an optional key in its format), with each missing key at its default, holding every relation. A refusal names
  * the key or the relation, and never prints a value: a URL can carry a user and a password, and the run log is public.
  * @param {string | undefined} text
@@ -90,7 +90,7 @@ export const resolve = (text) => {
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
     return {
       _tag: "refused",
-      error: "CI_CONFIG repository variable is no JSON object; leave it unset or set it to an object",
+      error: "CI config is not a JSON object; use {} for defaults",
     };
   }
 
@@ -110,7 +110,7 @@ export const resolve = (text) => {
 
     return {
       _tag: "refused",
-      error: `CI_CONFIG repository variable holds ${count}${names === "" ? "" : `: ${names}`}${hiddenCount}. ${fix}`,
+      error: `CI config holds ${count}${names === "" ? "" : `: ${names}`}${hiddenCount}. ${fix}`,
     };
   }
 
@@ -121,7 +121,7 @@ export const resolve = (text) => {
   if (wrong !== undefined) {
     return {
       _tag: "refused",
-      error: `CI_CONFIG repository variable holds "${wrong}" that is no whole number from 1; leave it out for its default`,
+      error: `CI config holds "${wrong}" that is no whole number from 1; leave it out for its default`,
     };
   }
 
@@ -134,7 +134,7 @@ export const resolve = (text) => {
     const kind =
       bad[1] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
 
-    return { _tag: "refused", error: `CI_CONFIG repository variable holds "${bad[0]}" that is not ${kind}` };
+    return { _tag: "refused", error: `CI config holds "${bad[0]}" that is not ${kind}` };
   }
 
   const values = /** @type {Record<NumberKey, number>} */ (
@@ -149,7 +149,7 @@ export const resolve = (text) => {
   const broken = relations.find((relation) => !relation.holds(values));
 
   if (broken !== undefined) {
-    return { _tag: "refused", error: `CI_CONFIG repository variable breaks ${broken.name}` };
+    return { _tag: "refused", error: `CI config breaks ${broken.name}` };
   }
 
   /** @type {Partial<Record<StringKey, string>>} */
