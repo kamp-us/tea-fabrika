@@ -184,6 +184,12 @@ it.effect("C1 scenario: only the configured clean checkout can mint a packaged p
     yield* fs.writeFileString(resolve(root, "another-folder/file"), "untracked");
     yield* refused("untracked new folder");
     yield* fs.remove(resolve(root, "another-folder"), { recursive: true });
+    const hiddenSource = resolve(pkg, "src/dist");
+    yield* fs.makeDirectory(hiddenSource);
+    yield* fs.writeFileString(resolve(hiddenSource, "extra.ts"), "export const extra = true;\n");
+    expect(yield* git("status", "--porcelain=v1", "--untracked-files=all")).toBe("");
+    yield* refused("ignored source matched by the build glob");
+    yield* fs.remove(hiddenSource, { recursive: true });
     yield* checkClean({});
     const unavailable = yield* refused("git executable missing", { PATH: "" });
     yield* fs.rename(resolve(root, ".git"), resolve(temp, "unavailable-git"));
