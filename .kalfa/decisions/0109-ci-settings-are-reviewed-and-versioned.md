@@ -1,0 +1,7 @@
+# CI settings are reviewed and versioned
+
+In [the decision for #2816](https://github.com/kamp-us/tea-fabrika/issues/2816#issuecomment-7331207660), we chose a
+reviewed, non-secret settings file in version control instead of the `CI_CONFIG` repository variable: CI uses a shared
+schema and accepts only reviewed defaults or documented non-sensitive inputs. The file lets us review changes and
+repair bad settings in the repo instead of asking someone to set an arbitrary variable outside that review.
+Fixed presets would also avoid that handoff, but would take away the ability to tune individual settings.
