@@ -4,7 +4,7 @@ The repo's CI picks what to run with its own code (change classifiers, shard tab
 
 We use no Vercel service, only Vercel's open-source tools: the remote cache is self-hosted on Cloudflare (R2 behind Turborepo's remote cache API), where the repo already deploys, and it is attached by a URL and a token from the environment, so running with no remote cache is a change of environment, not of code.
 
-[ADR 0108](./0108-ci-settings-are-reviewed-and-versioned.md) replaces the decision to use the `CI_CONFIG` repository variable with a reviewed, versioned CI settings file. Turborepo's own settings are environment variables by design. A dependency pin (the Node version, an action's version) and a `cron:` line stay in the repo.
+Settings that vary between the laptop, an agent box and CI, or get tuned, come from the environment. The exception to this rule is the reviewed, versioned CI settings file that [ADR 0108](./0108-ci-settings-are-reviewed-and-versioned.md) chose in place of the `CI_CONFIG` repository variable. Turborepo's own settings are environment variables by design. A dependency pin (the Node version, an action's version) and a `cron:` line stay in the repo.
 
 ## Considered Options
 
