@@ -104,15 +104,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The test counts, from CI_CONFIG and its defaults in config.mjs, as check.yaml's config job reads them: how many
-      # package test tasks turbo runs at once, and how many Vitest workers each one starts. Left at their defaults, turbo
-      # runs 10 tasks at once and Vitest starts a worker per core but one, so the 4 cores held about 20 workers and 38
+      # The test counts come from the same file and defaults as check.yaml's config job. Without explicit counts, turbo
+      # runs 10 tasks at once and Vitest starts a worker per core but one. That put about 20 workers on 4 cores and 38
       # tests of unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
       - id: config
-        name: resolve CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: node .github/ci/config.mjs
+        name: resolve CI config
+        run: node .github/ci/config.mjs .github/ci/config.json
 
       - uses: ./.github/actions/pnpm
 
@@ -164,6 +161,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The dead exports check, after merge rather than in the merge queue: whether an export is used is a whole-repo
+  # question, so any code change reruns it whole (1 to 2 minutes), and a dead export breaks nothing. Turbo's cache
+  # (`//#lint:dead`) replays it on a head with no code change. Then the ledger: `lint:dead` prunes its entries whose
+  # finding is gone, and the step fails when a pruned ledger was not committed, so it only shrinks. A red step makes
+  # the run red and the report opens or comments on the `ci-scheduled` issue. kamp-us/demlik#1058 asks code-graph to
+  # redo only changed files.
+  dead-exports:
+    needs: [gate]
+    if: needs.gate.outputs.start == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: dead exports
+        timeout-minutes: 10
+        run: pnpm exec turbo run lint:dead --filter=//
+      - name: dead exports ledger committed
+        run: git diff --exit-code -- unreachable-ledger.json
+
   # The verdict. On main: red opens one `ci-scheduled` issue naming the commits since the last
   # green full run, the legs that made it red and the failing tests, or comments on the open
   # one; a leg that ran into its time limit is red, named as a time-out; green closes it; a run
@@ -180,7 +205,7 @@ jobs:
       group: scheduled-control
       queue: max
       cancel-in-progress: false
-    needs: [gate, tests]
+    needs: [gate, tests, dead-exports]
     if: always() && needs.gate.outputs.start != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5

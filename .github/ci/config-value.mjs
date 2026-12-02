@@ -1,5 +1,5 @@
 /**
- * Each number the turbo job reads, with the value it takes when CI_CONFIG leaves the key out. M1's first measures: the
+ * Each number the turbo job reads, with the value it takes when the config leaves the key out. M1's first measures: the
  * whole-repo measure's 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the
  * runner's 4 cores.
  */
@@ -59,8 +59,8 @@ export const relations = [
 /** @typedef {keyof typeof optional} StringKey */
 
 /**
- * A resolved config: every number, set or default, which feeds the job's outputs; the optional strings CI_CONFIG set,
- * kept apart so none becomes an output; and the known keys CI_CONFIG set, in key order, since once folded together a
+ * A resolved config: every number, set or default, which feeds the job's outputs; the optional strings the input set,
+ * kept apart so none becomes an output; and the known keys the input set, in key order, since once folded together a
  * default and a set value look the same. Or a refusal's error.
  * @typedef {{
  *   _tag: "resolved",
@@ -71,14 +71,13 @@ export const relations = [
  */
 
 /**
- * CI_CONFIG's text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
+ * Config text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
  * 1 (or an optional key in its format), with each missing key at its default, holding every relation. A refusal names
  * the key or the relation, and never prints a value: a URL can carry a user and a password, and the run log is public.
  * @param {string | undefined} text
- * @param {{ allowUnknownKeys?: boolean }} [options]
  * @returns {Resolved}
  */
-export const resolve = (text, { allowUnknownKeys = false } = {}) => {
+export const resolve = (text) => {
   /** @type {unknown} */
   let config;
 
@@ -91,7 +90,7 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
     return {
       _tag: "refused",
-      error: "CI_CONFIG repository variable is no JSON object; leave it unset or set it to an object",
+      error: "CI config is not a JSON object; use {} for defaults",
     };
   }
 
@@ -100,11 +99,19 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
 
   const unknown = Object.keys(given).filter((key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key));
 
-  if (!allowUnknownKeys && unknown.length > 0) {
+  if (unknown.length > 0) {
     const safe = unknown.filter((key) => /^[a-z][a-z0-9_]{0,63}$/u.test(key)).sort();
     const hidden = unknown.length - safe.length;
-    const names = [...safe.map((key) => `"${key}"`), ...(hidden === 0 ? [] : ["<unprintable key>"])];
-    return { _tag: "refused", error: `CI_CONFIG repository variable holds unknown keys: ${names.join(", ")}` };
+    const names = safe.map((key) => `"${key}"`).join(", ");
+    const count = `${unknown.length} unknown key${unknown.length === 1 ? "" : "s"}`;
+    const hiddenCount = hidden === 0 ? "" : `; ${hidden} name${hidden === 1 ? "" : "s"} not shown`;
+    const fix =
+      "Remove unknown keys, or declare a supported key in defaults or optional in .github/ci/config-value.mjs.";
+
+    return {
+      _tag: "refused",
+      error: `CI config holds ${count}${names === "" ? "" : `: ${names}`}${hiddenCount}. ${fix}`,
+    };
   }
 
   const wrong = Object.keys(defaults).find(
@@ -114,7 +121,7 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
   if (wrong !== undefined) {
     return {
       _tag: "refused",
-      error: `CI_CONFIG repository variable holds "${wrong}" that is no whole number from 1; leave it out for its default`,
+      error: `CI config holds "${wrong}" that is no whole number from 1; leave it out for its default`,
     };
   }
 
@@ -127,7 +134,7 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
     const kind =
       bad[1] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
 
-    return { _tag: "refused", error: `CI_CONFIG repository variable holds "${bad[0]}" that is not ${kind}` };
+    return { _tag: "refused", error: `CI config holds "${bad[0]}" that is not ${kind}` };
   }
 
   const values = /** @type {Record<NumberKey, number>} */ (
@@ -142,7 +149,7 @@ export const resolve = (text, { allowUnknownKeys = false } = {}) => {
   const broken = relations.find((relation) => !relation.holds(values));
 
   if (broken !== undefined) {
-    return { _tag: "refused", error: `CI_CONFIG repository variable breaks ${broken.name}` };
+    return { _tag: "refused", error: `CI config breaks ${broken.name}` };
   }
 
   /** @type {Partial<Record<StringKey, string>>} */
