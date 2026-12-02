@@ -16,7 +16,7 @@
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import type { NoSuchCommit } from "@kalfa/git/Repository";
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as Check from "../Check.ts";
 import * as Comment from "../Comment.ts";
@@ -26,9 +26,11 @@ import type {
   HostUnreadable,
   NoSuchBranch,
   NoSuchChangeRequest,
+  SettingRefused,
   WriteError,
 } from "../Errors.ts";
 import * as HostCommit from "../HostCommit.ts";
+import * as HostSettings from "../HostSettings.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 
 /**
@@ -67,6 +69,11 @@ interface Kinds {
     readonly ask: { readonly repository: RepositoryPath; readonly commit: CommitId; readonly post: Check.CheckPost };
     readonly answer: Check.Check;
     readonly failure: NoSuchCommit;
+  };
+  readonly putHostSettings: {
+    readonly ask: { readonly repository: RepositoryPath; readonly patch: HostSettings.Patch };
+    readonly answer: HostSettings.HostSettings;
+    readonly failure: SettingRefused;
   };
 }
 
@@ -137,6 +144,7 @@ let commentAskOf: (write: CommentWrite) => CommentAsk;
 let openAskOf: (write: OpenWrite) => Ask<"open">;
 let closeAskOf: (write: CloseWrite) => Ask<"close">;
 let postCheckAskOf: (write: PostCheckWrite) => Ask<"postCheck">;
+let putHostSettingsAskOf: (write: PutHostSettingsWrite) => Ask<"putHostSettings">;
 
 /**
  * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, and it is frozen when made, so a record
@@ -310,6 +318,28 @@ export class PostCheckWrite {
   }
 }
 
+/** A frozen write that applies the supplied settings to one exact repository. */
+export class PutHostSettingsWrite {
+  readonly #ask: Ask<"putHostSettings">;
+  readonly name = "putHostSettings" as const;
+  readonly attributes: Attributes;
+  readonly answered = (_settings: HostSettings.HostSettings): Attributes => ({});
+
+  constructor(repository: RepositoryPath, patch: HostSettings.Patch) {
+    const target = Schema.decodeUnknownSync(RepositoryPath)(repository);
+    const owned = Schema.decodeUnknownSync(HostSettings.Patch)(patch);
+    this.#ask = Object.freeze({ repository: target, patch: Object.freeze(owned) });
+    this.attributes = Object.freeze({ "kalfa.codehost.repository": target });
+    Object.freeze(this);
+  }
+
+  static {
+    putHostSettingsAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
+  }
+}
+
 /** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
 interface Classes {
   readonly commit: CommitWrite;
@@ -317,6 +347,7 @@ interface Classes {
   readonly open: OpenWrite;
   readonly close: CloseWrite;
   readonly postCheck: PostCheckWrite;
+  readonly putHostSettings: PutHostSettingsWrite;
 }
 
 /**
@@ -333,6 +364,7 @@ const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
   open: (write) => openAskOf(write),
   close: (write) => closeAskOf(write),
   postCheck: (write) => postCheckAskOf(write),
+  putHostSettings: (write) => putHostSettingsAskOf(write),
 };
 
 const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
@@ -341,10 +373,11 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
   open: (write, answer) => write.answered(answer),
   close: (write, answer) => write.answered(answer),
   postCheck: (write, answer) => write.answered(answer),
+  putHostSettings: (write, answer) => write.answered(answer),
 };
 
 /**
- * The constructors of a write: a host commit, a comment, opening or closing a change request, or posting a check. Frozen, so no program can re-point them for the
+ * The constructors of a write: a host commit, a comment, opening or closing a change request, posting a check, or applying a settings patch. Frozen, so no program can re-point them for the
  * code that runs after it.
  *
  * @category constructors
@@ -361,6 +394,9 @@ export const Write = Object.freeze({
   /** Posts a check on a commit and answers the check just put there. */
   postCheck: (repository: RepositoryPath, commit: CommitId, post: Check.CheckPost): Write<"postCheck"> =>
     new PostCheckWrite(repository, commit, post),
+  /** Applies the supplied settings and answers the full settings value. */
+  putHostSettings: (repository: RepositoryPath, patch: HostSettings.Patch): Write<"putHostSettings"> =>
+    new PutHostSettingsWrite(repository, patch),
 });
 
 /**
@@ -370,16 +406,29 @@ export const Write = Object.freeze({
  *
  * The adapter is held only here, so a writer taken from one layer writes only to that layer's host, wherever it runs. No entry point exports this, so a program writes only through the writers its context holds. The writer is frozen when made, so no program re-points its `write` for the code after it.
  *
- * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name or file content is ever an attribute.
+ * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text, check name or file content is ever an attribute. The settings span keeps only the repository and never the exit payload.
  *
  * @category constructors
  */
 export const writerOf = <K extends Name>(kind: K, adapter: Adapter<K>): Writer<K> =>
   Object.freeze({
-    write: (write: Write<K>) =>
+    write: (write: Write<K>) => {
       // A write of another class fails `askOf`'s `#` read, so it dies here and the host is asked nothing.
-      Effect.suspend(() => adapter(askOf[kind](write))).pipe(
+      const work = Effect.suspend(() => adapter(askOf[kind](write)));
+      const span = `codehost.${write.name}`;
+      const options = { attributes: write.attributes };
+      if (kind === "putHostSettings") {
+        return Effect.gen(function* () {
+          const answer = yield* Deferred.make<Answer<K>, Failure<K> | WriteError>();
+          yield* Effect.uninterruptibleMask((restore) =>
+            Effect.withSpan(Effect.asVoid(Deferred.into(restore(work), answer)), span, options),
+          );
+          return yield* Deferred.await(answer);
+        });
+      }
+      return work.pipe(
         Effect.tap((answer) => Effect.annotateCurrentSpan(answeredOf[kind](write, answer))),
-        Effect.withSpan(`codehost.${write.name}`, { attributes: write.attributes }),
-      ),
+        Effect.withSpan(span, options),
+      );
+    },
   });

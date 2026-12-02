@@ -89,6 +89,11 @@ export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writ
   "@kalfa/codehost/PostCheckWriter",
 ) {}
 
+/** Applies a host settings patch. A host that cannot write settings supplies no writer. */
+export class HostSettingsWriter extends Context.Service<HostSettingsWriter, Write.Writer<"putHostSettings">>()(
+  "@kalfa/codehost/HostSettingsWriter",
+) {}
+
 /** Reads and writes repository variables through a grant for that repository. */
 export class RepositoryVariables extends Context.Service<
   RepositoryVariables,

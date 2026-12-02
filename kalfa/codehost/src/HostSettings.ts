@@ -1,6 +1,11 @@
 /** The six settings Code hosting names on one repository. */
 import * as Ref from "@kalfa/git/Ref";
+import type { Effect } from "effect";
 import { Predicate, Schema, SchemaParser } from "effect";
+import { HostSettingsWriter } from "./CodeHost.ts";
+import type { SettingRefused, WriteError } from "./Errors.ts";
+import type { RepositoryPath } from "./RepositoryPath.ts";
+import { Write } from "./Write.ts";
 
 const fields = {
   mergeCommit: Schema.Boolean,
@@ -59,3 +64,12 @@ export class HostSettings extends Schema.Class<HostSettings, { readonly brand: u
     return orderedFields.filter((field) => Object.hasOwn(patch, field) && patch[field] !== this[field]);
   }
 }
+
+/** Applies the supplied fields through the host's dedicated writer and returns its full settings answer. */
+export const putHostSettings = (
+  repository: RepositoryPath,
+  patch: Patch,
+): Effect.Effect<HostSettings, WriteError | SettingRefused, HostSettingsWriter> => {
+  const write = Write.putHostSettings(repository, patch);
+  return HostSettingsWriter.use((writer) => writer.write(write));
+};

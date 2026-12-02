@@ -51,7 +51,7 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import type { HostSettings } from "./HostSettings.ts";
-import { putSettings, seedSettings } from "./internal/memoryHostSettings.ts";
+import { putSettings, seedSettings, settingsWriter } from "./internal/memoryHostSettings.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -793,12 +793,12 @@ export const layer = (
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
   | CodeHost.PostCheckWriter
+  | CodeHost.HostSettingsWriter
   | MemoryHost
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
       const cell = yield* SubscriptionRef.make(host);
-
       const commits = writerOf("commit", (ask) =>
         SubscriptionRef.modify(
           cell,
@@ -852,13 +852,13 @@ export const layer = (
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
-
       return Context.make(CodeHost.CodeHost, CodeHost.make(readsFrom(SubscriptionRef.get(cell)), settings)).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
         Context.add(CodeHost.OpenWriter, opens),
         Context.add(CodeHost.CloseWriter, closes),
         Context.add(CodeHost.PostCheckWriter, postChecks),
+        Context.add(CodeHost.HostSettingsWriter, settingsWriter(cell)),
         Context.add(MemoryHost, new Controls({ cell, most: settings.most })),
       );
     }),

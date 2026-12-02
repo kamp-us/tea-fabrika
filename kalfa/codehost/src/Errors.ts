@@ -91,6 +91,12 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
  */
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
 
+/** The host settings patch was refused and none of its changes were applied. */
+export class SettingRefused extends Schema.TaggedError<SettingRefused, { readonly brand: unique symbol }>()(
+  "SettingRefused",
+  {},
+) {}
+
 /** A live change request already has these source and target branches. */
 export class AlreadyOpen extends Schema.TaggedError<AlreadyOpen, { readonly brand: unique symbol }>()(
   "AlreadyOpen",

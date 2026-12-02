@@ -261,6 +261,14 @@ _Avoid_: repo settings, config, option
 The supplied values to compare with or apply to one repository's held host settings. Omitted fields ask for nothing. Comparing the patch writes nothing.
 _Avoid_: config overlay, update request, write
 
+**Host settings writer**:
+The service that applies a host settings patch on one host. A host that cannot write settings supplies no writer.
+_Avoid_: generic writer, settings setter, admin grant
+
+**Setting refused**:
+A host settings patch the host refused without applying any of its changes. It says nothing about why.
+_Avoid_: invalid field, permissions denied, may have applied
+
 **Default branch**:
 The branch name the host designates as default for that repository.
 _Avoid_: main (unless that is its name), target branch, head ref

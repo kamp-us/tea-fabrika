@@ -101,6 +101,20 @@ fields in declaration order. An omitted field asks for nothing, `false` is a val
 Decoding either schema drops unrecognized settings. The `codehost.get` span keeps only the read name and exact repository
 path, not the answer, error or status of this read.
 
+To write settings on a host with that capability:
+
+```ts
+import { HostSettings } from "@kalfa/codehost";
+
+const updated = yield* HostSettings.putHostSettings(repository, { autoMerge: false });
+```
+
+The helper needs only `CodeHost.HostSettingsWriter`. It sends the supplied values for the exact repository and returns
+all six settings. `SettingRefused` means the patch was refused and none of it was applied. It carries no details.
+`WriteMayHaveApplied` instead leaves the outcome open. The writer does not read back or retry. Its span and write record
+keep only the repository path, not the patch or outcome. `/memory` provides the writer. Neither GitHub Layer provides it;
+their settings read is unchanged.
+
 ## Post a check
 
 ```ts
@@ -426,11 +440,12 @@ fixture with `update`. Both `get(Read.Read.hostSettings(repository))` and the di
 read the current value, or fail `HostRefused` (`missing`) when no settings are held. A failure set for `"hostSettings"` with `fail`
 takes precedence in both reads.
 
-`MemoryHost.putHostSettings(repository, patch)` applies only the supplied values and returns the full, frozen settings from the same step.
+The settings writer applies only the supplied values and returns the full, frozen settings from the same state change.
+The direct synthetic control, `MemoryHost.putHostSettings(repository, patch)`, uses the same step.
 An empty or equal patch returns the held value unchanged. An unseeded path fails with `HostRefused` (`missing`); a put-only refusal set on the
-memory host does not affect reads. The `codehost.putHostSettings` span records only the repository path. This control changes only the
-synthetic fixture. It does not write to a real host or perform a merge. The `/test` entry point gives `putHostSettings` and
-`PUT_HOST_SETTINGS_LAWS` for synthetic hosts.
+memory host does not affect reads. The public writer reports this explicit refusal as `SettingRefused`; the direct control still returns
+its original injected `HostRefused`. Both paths change only the synthetic fixture and never perform a merge. The `/test` entry point
+provides `putHostSettings` and `PUT_HOST_SETTINGS_LAWS` for testing the writer on a synthetic host.
 
 For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
 then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
