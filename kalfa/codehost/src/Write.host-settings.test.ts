@@ -1,5 +1,4 @@
 import { expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Redacted, type Tracer } from "effect";
 import { SEED, traced } from "./CodeHost.test-support.ts";
 import { HostSettingsWriter } from "./CodeHost.ts";
@@ -12,7 +11,7 @@ import { postCheckScene, row } from "./PostCheck.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { Write } from "./Write.ts";
 
-const run = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), seed: SEED } };
+const run = { arbitrary: { runs: 100, seed: SEED } };
 
 const counted = (work: Effect.Effect<HostSettings, WriteError | SettingRefused>) => {
   let calls = 0;

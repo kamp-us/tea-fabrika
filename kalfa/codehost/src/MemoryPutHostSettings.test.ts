@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
-import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Filter } from "./ChangeRequest.ts";
 import { failureWord, SEED, traced, withMost } from "./CodeHost.test-support.ts";
@@ -58,7 +57,7 @@ const changeReadFault = (name: "hostSettings" | "changeRequests", error?: ReadEr
     ),
   );
 
-const runs = runsFor({ fast: 25, full: 100 });
+const runs = 100;
 const run = { arbitrary: { runs, seed: SEED } };
 const draws = { drawn: hostSettingsDraw };
 const suiteName = "memory put host settings";
