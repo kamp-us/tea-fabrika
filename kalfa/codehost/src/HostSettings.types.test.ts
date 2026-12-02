@@ -1,8 +1,9 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { BranchName } from "@kalfa/git/Ref";
 import { Effect } from "effect";
-import type { HostRefused, ReadError } from "./Errors.ts";
-import { CodeHost, HostSettings, Read, type RepositoryPath, type Write } from "./index.ts";
+import type { HostRefused, ReadError, SettingRefused, WriteError } from "./Errors.ts";
+import { CodeHost, HostSettings, Read, type RepositoryPath, Write } from "./index.ts";
+import { writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 
 type Value = {
@@ -47,7 +48,7 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
   expectTypeOf<Exclude<keyof typeof Read.Read, "prototype">>().toEqualTypeOf<ReadName>();
   expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get">();
   expectTypeOf<Exclude<keyof typeof Write.Write, "prototype">>().toEqualTypeOf<
-    "commit" | "comment" | "open" | "close" | "postCheck"
+    "commit" | "comment" | "open" | "close" | "postCheck" | "putHostSettings"
   >();
   return [
     // @ts-expect-error the repository must be a branded path
@@ -73,4 +74,36 @@ it("HP5 type: the synthetic put has the exact path, patch, answer, refusal and s
       patch: Patch,
     ) => Effect.Effect<HostSettings.HostSettings, HostRefused, MemoryHost.MemoryHost>
   >();
+});
+
+const putTypes = (repository: RepositoryPath.RepositoryPath, patch: Patch, read: CodeHost.CodeHost["Service"]) => {
+  type Put = Effect.Effect<HostSettings.HostSettings, WriteError | SettingRefused, CodeHost.HostSettingsWriter>;
+  expectTypeOf(HostSettings.putHostSettings).toEqualTypeOf<
+    (repository: RepositoryPath.RepositoryPath, patch: Patch) => Put
+  >();
+  expectTypeOf(writerOf<"putHostSettings">).returns.toEqualTypeOf<CodeHost.HostSettingsWriter["Service"]>();
+  expectTypeOf<CodeHost.HostSettingsWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"putHostSettings">,
+    ) => Effect.Effect<HostSettings.HostSettings, WriteError | SettingRefused>;
+  }>();
+  const write = Write.Write.putHostSettings(repository, patch);
+  expectTypeOf(write).toEqualTypeOf<Write.Write<"putHostSettings">>();
+  expectTypeOf<keyof typeof write>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf<keyof (typeof SettingRefused)["Encoded"]>().toEqualTypeOf<"_tag">();
+  expectTypeOf(
+    HostSettings.putHostSettings(repository, patch).pipe(Effect.provideService(CodeHost.CodeHost, read)),
+  ).toEqualTypeOf<Put>();
+  return [
+    // @ts-expect-error the reader cannot write
+    read.write(write),
+    // @ts-expect-error the comment writer cannot write settings
+    CodeHost.CommentWriter.use((writer) => writer.write(write)),
+    // @ts-expect-error a structural copy is not a settings write
+    CodeHost.HostSettingsWriter.use((writer) => writer.write({ ...write })),
+  ];
+};
+
+it("HP5 type: a public put needs only its dedicated writer and returns the exact settings and failure types", () => {
+  expectTypeOf(putTypes).toBeFunction();
 });

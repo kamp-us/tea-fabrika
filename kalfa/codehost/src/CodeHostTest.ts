@@ -138,7 +138,7 @@ export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, o
 
 export { PUT_HOST_SETTINGS_LAWS, type PutHostSettingsSubject } from "./PutHostSettingsTest.ts";
 export type { HostSettingsPutSeed } from "./HostSettings.test-support.ts";
-/** Runs the synthetic settings put laws and records their completion. */
+/** Runs the settings writer laws and records their completion. */
 export const putHostSettings = <R>(name: string, subject: PutHostSettingsSubject<R>, options: SuiteOptions): void =>
   putHostSettingsSuite(name, subject, options, recordLaw(name));
 

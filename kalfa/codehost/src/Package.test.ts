@@ -271,6 +271,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       "CodeHost",
       "CommentWriter",
       "CommitWriter",
+      "HostSettingsWriter",
       "OpenWriter",
       "PostCheckWriter",
       "RepositoryVariables",
@@ -279,7 +280,16 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   );
   expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
   expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["CloseWrite", "CommentWrite", "CommitWrite", "OpenWrite", "PostCheckWrite", "Write", "writerOf"].toSorted(),
+    [
+      "CloseWrite",
+      "CommentWrite",
+      "CommitWrite",
+      "OpenWrite",
+      "PostCheckWrite",
+      "PutHostSettingsWrite",
+      "Write",
+      "writerOf",
+    ].toSorted(),
   );
 });
 
@@ -299,9 +309,19 @@ it("PC8 scenario: the Check namespace exposes the post schema and helper but no 
   ]);
 });
 
-it("HS8 scenario: the root exposes the host settings value and patch, without settings controls or a vendor route", () => {
-  expect(Object.keys(Codehost.HostSettings).toSorted()).toEqual(["HostSettings", "Patch"]);
+it("HS8 scenario: the root exposes the settings value, patch, writer and bare refusal without settings controls or a vendor route", () => {
+  expect(Object.keys(Codehost.HostSettings).toSorted()).toEqual(["HostSettings", "Patch", "putHostSettings"]);
   expect(Object.keys(Codehost.Read)).toEqual(["Read"]);
+  expect(Object.keys(Codehost.Write.Write).toSorted()).toEqual([
+    "close",
+    "comment",
+    "commit",
+    "open",
+    "postCheck",
+    "putHostSettings",
+  ]);
+  expect(Codehost.Errors.SettingRefused).toBeTypeOf("function");
+  expect(Object.keys(Codehost.Errors.SettingRefused.fields)).toEqual(["_tag"]);
 });
 
 it("CW7 scenario: the mock watch is exposed only on the memory entry point", () => {

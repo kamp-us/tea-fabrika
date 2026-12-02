@@ -1,22 +1,25 @@
 import { expect, it } from "@effect/vitest";
 import { CommitId } from "@kalfa/git/CommitId";
+import { runsFor } from "@kalfa/quality/vitest";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Filter } from "./ChangeRequest.ts";
-import { failureWord, SEED, withMost } from "./CodeHost.test-support.ts";
-import { CodeHost } from "./CodeHost.ts";
+import { failureWord, SEED, traced, withMost } from "./CodeHost.test-support.ts";
+import { CodeHost, HostSettingsWriter } from "./CodeHost.ts";
 import {
   type HostSettingsPutSeed,
   lawsRun,
   PUT_HOST_SETTINGS_LAWS,
-  putHostSettings,
+  putHostSettings as putHostSettingsLaws,
   type PutHostSettingsSubject,
 } from "./CodeHostTest.ts";
-import { HostRefused, TooMany, type ReadError } from "./Errors.ts";
+import { HostRefused, SettingRefused, TooMany, type ReadError } from "./Errors.ts";
 import { hostSettingsDraw, hostSettingsPutWorld, hostSettingsWorld } from "./HostSettings.test-support.ts";
-import { HostSettings } from "./HostSettings.ts";
+import { HostSettings, putHostSettings } from "./HostSettings.ts";
+import { checkSettingsSpan } from "./HostSettingsTest.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { Read } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
+import { Write } from "./Write.ts";
 
 const seeded = ({
   repository,
@@ -45,7 +48,6 @@ const seeded = ({
 const layer = (seed: MemoryHost.Host) => MemoryHost.layer(seed, withMost(10));
 const subject: PutHostSettingsSubject<MemoryHost.MemoryHost> = {
   host: (seed) => layer(seeded(seed)),
-  put: (repository, patch) => MemoryHost.putHostSettings(repository, patch),
   refuse: (error) => Effect.orDie(MemoryHost.update((host) => Result.succeed({ ...host, hostSettingsRefusal: error }))),
 };
 const read = (repository: RepositoryPath) => CodeHost.use((host) => host.get(Read.hostSettings(repository)));
@@ -56,11 +58,11 @@ const changeReadFault = (name: "hostSettings" | "changeRequests", error?: ReadEr
     ),
   );
 
-const runs = 100;
+const runs = runsFor({ fast: 25, full: 100 });
 const run = { arbitrary: { runs, seed: SEED } };
 const draws = { drawn: hostSettingsDraw };
 const suiteName = "memory put host settings";
-putHostSettings(suiteName, subject, { runs, timeout: 5000 });
+putHostSettingsLaws(suiteName, subject, { runs, timeout: 5000 });
 
 it("HP5 scenario: the memory host completes each shared put host settings law", () => {
   expect(PUT_HOST_SETTINGS_LAWS).toEqual(["HP1", "HP2", "HP4"]);
@@ -80,7 +82,11 @@ it.effect.prop(
       const second = yield* Layer.build(fromSeed);
       yield* Effect.gen(function* () {
         const earlier = yield* read(repository);
-        const answer = yield* subject.put(repository, changed);
+        const borrowed = yield* HostSettingsWriter;
+        const answer = yield* putHostSettings(repository, changed).pipe(
+          Effect.provideService(HostSettingsWriter, borrowed),
+          Effect.provideContext(second),
+        );
         const held = yield* read(repository);
         expect(held).toBe(answer);
         expect(Object.isFrozen(answer)).toBe(true);
@@ -92,13 +98,13 @@ it.effect.prop(
         const updated = yield* MemoryHost.get;
         expect(updated.repositories).toBe(original.repositories);
         for (const patch of [{}, changed, { autoMerge: changed.autoMerge }, { defaultBranch: changed.defaultBranch }]) {
-          expect(yield* subject.put(repository, patch), "no-op reply").toBe(held);
+          expect(yield* putHostSettings(repository, patch), "no-op reply").toBe(held);
           expect(yield* read(repository), "no-op public read").toBe(held);
           expect(yield* MemoryHost.get, "no-op host").toBe(updated);
         }
         const patch = { autoMerge: current.autoMerge };
         const expected = { ...changed, ...patch };
-        const singleReply = yield* subject.put(repository, patch);
+        const singleReply = yield* putHostSettings(repository, patch);
         const singleHeld = yield* read(repository);
         expect({ ...singleReply }).toStrictEqual(expected);
         expect({ ...singleHeld }).toStrictEqual(expected);
@@ -113,18 +119,33 @@ it.effect.prop(
 );
 
 it.effect.prop(
-  "HP2 memory retains the exact host on either put failure",
+  "HP2 memory retains the exact host on either put failure and the control keeps its original refusal and private trace",
   draws,
   ({ drawn }) => {
-    const { seed, changed } = hostSettingsPutWorld(drawn);
+    const { seed, changed, branchMarker, causeMarker } = hostSettingsPutWorld(drawn);
     return Effect.gen(function* () {
-      const error = new HostRefused({ reason: "denied" });
+      const marker = Redacted.make(causeMarker);
+      const error = new HostRefused({ reason: "denied", cause: marker });
       yield* subject.refuse(Option.some(error));
       const prior = yield* MemoryHost.get;
-      expect(failureWord(yield* Effect.flip(subject.put(seed.missing, changed)))).toBe("HostRefused missing");
+      expect(failureWord(yield* Effect.flip(putHostSettings(seed.missing, changed)))).toBe("HostRefused missing");
       expect(yield* MemoryHost.get).toBe(prior);
-      expect(yield* Effect.flip(subject.put(seed.repository, changed))).toBe(error);
-      expect(yield* MemoryHost.get).toBe(prior);
+      for (const patch of [changed, {}, seed.current]) {
+        expect(Schema.is(SettingRefused)(yield* Effect.flip(putHostSettings(seed.repository, patch)))).toBe(true);
+        const { answer, spans } = yield* traced(Effect.flip(MemoryHost.putHostSettings(seed.repository, patch)));
+        expect(answer).toBe(error);
+        expect(answer.cause).toBe(marker);
+        expect(spans.map((span) => span.name)).toEqual(["codehost.putHostSettings"]);
+        for (const span of spans) {
+          checkSettingsSpan(
+            span,
+            { "kalfa.codehost.repository": seed.repository },
+            [branchMarker, causeMarker],
+            "Success",
+          );
+        }
+        expect(yield* MemoryHost.get).toBe(prior);
+      }
     }).pipe(Effect.provide(subject.host(seed)));
   },
   run,
@@ -138,27 +159,31 @@ it.effect.prop(
     const { repository, twin, neighbor, missing, current, twinSettings, neighborSettings } = seed;
     return Effect.gen(function* () {
       const prior = yield* MemoryHost.get;
-      for (const invalid of [
-        { ...changed, autoMerge: undefined },
-        { ...changed, autoMerge: String(changed.autoMerge) },
-        { ...changed, defaultBranch: causeMarker },
-      ]) {
-        expect(() => Reflect.apply(MemoryHost.putHostSettings, undefined, [repository, invalid])).toThrow(
-          Schema.SchemaError,
-        );
+      for (const field of Object.keys(changed)) {
+        for (const invalid of [undefined, causeMarker]) {
+          const malformed = { ...changed, [field]: invalid };
+          for (const construct of [Write.putHostSettings, putHostSettings, MemoryHost.putHostSettings]) {
+            expect(() => Reflect.apply(construct, undefined, [repository, malformed])).toThrow(Schema.SchemaError);
+          }
+        }
         expect(yield* MemoryHost.get).toBe(prior);
         expect({ ...(yield* read(repository)) }).toStrictEqual(current);
         expect({ ...(yield* read(twin)) }).toStrictEqual(twinSettings);
         expect({ ...(yield* read(neighbor)) }).toStrictEqual(neighborSettings);
         expect(failureWord(yield* Effect.flip(read(missing)))).toBe("HostRefused missing");
       }
+      expect(() => Reflect.apply(Write.putHostSettings, undefined, [causeMarker, changed])).toThrow(Schema.SchemaError);
       const patch = { autoMerge: changed.autoMerge };
       const expected = { ...current, ...patch };
-      const put = subject.put(repository, patch);
+      const put = putHostSettings(repository, patch);
       patch.autoMerge = current.autoMerge;
       expect(yield* MemoryHost.get).toBe(prior);
       expect({ ...(yield* put) }).toStrictEqual(expected);
       expect({ ...(yield* read(repository)) }).toStrictEqual(expected);
+      const legacy = MemoryHost.putHostSettings(repository, patch);
+      patch.autoMerge = changed.autoMerge;
+      expect({ ...(yield* legacy) }).toStrictEqual(current);
+      expect({ ...(yield* read(repository)) }).toStrictEqual(current);
     }).pipe(Effect.provide(subject.host(seed)));
   },
   run,
@@ -192,7 +217,7 @@ it.effect.prop(
         yield* checkFault;
         autoMerge = !autoMerge;
         const expected = { ...current, autoMerge };
-        expect({ ...(yield* subject.put(repository, { autoMerge })) }).toStrictEqual(expected);
+        expect({ ...(yield* putHostSettings(repository, { autoMerge })) }).toStrictEqual(expected);
         yield* checkFault;
         yield* changeReadFault("hostSettings");
         expect({ ...(yield* read(repository)) }).toStrictEqual(expected);

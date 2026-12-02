@@ -47,6 +47,7 @@ type Needs =
   | CodeHost.OpenWriter
   | CodeHost.CloseWriter
   | CodeHost.PostCheckWriter
+  | CodeHost.HostSettingsWriter
   | AccessGrant.AccessGrants;
 
 /** How the case's action runs once the key is swapped: given what the context gave before the write. */
@@ -151,7 +152,12 @@ it.effect.prop(
   ({ drawn, commits, comments, grants, requests, checks }) =>
     Effect.gen(function* () {
       expect(CodeHost.PostCheckWriter).toBeTypeOf("function");
-      const keys = [...existingKeys, used(CodeHost.PostCheckWriter, () => ({ write: () => Effect.die("forged") }))];
+      expect(CodeHost.HostSettingsWriter).toBeTypeOf("function");
+      const keys = [
+        ...existingKeys,
+        used(CodeHost.PostCheckWriter, () => ({ write: () => Effect.die("forged") })),
+        used(CodeHost.HostSettingsWriter, () => ({ write: () => Effect.die("forged") })),
+      ];
       const changes = worldFrom(drawn);
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);

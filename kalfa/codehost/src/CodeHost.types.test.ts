@@ -248,6 +248,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
       | CodeHost.OpenWriter
       | CodeHost.CloseWriter
       | CodeHost.PostCheckWriter
+      | CodeHost.HostSettingsWriter
       | MemoryHost.MemoryHost
     >
   >();
@@ -385,6 +386,7 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
     | "OpenWriter"
     | "CloseWriter"
     | "PostCheckWriter"
+    | "HostSettingsWriter"
     | "RepositoryVariables"
     | "make"
   >();

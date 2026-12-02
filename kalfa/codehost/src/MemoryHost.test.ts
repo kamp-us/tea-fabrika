@@ -725,6 +725,7 @@ it.effect.prop(
             CodeHost.OpenWriter.key,
             CodeHost.CloseWriter.key,
             CodeHost.PostCheckWriter.key,
+            CodeHost.HostSettingsWriter.key,
             MemoryHost.MemoryHost.key,
           ].toSorted(),
         );
@@ -742,6 +743,7 @@ it.effect.prop(
           CodeHost.OpenWriter.key,
           CodeHost.CloseWriter.key,
           CodeHost.PostCheckWriter.key,
+          CodeHost.HostSettingsWriter.key,
         ]);
         for (const [key, value] of seen.found.added.filter(([each]) => writerKeys.has(each))) {
           expect(labels(value), `${label}: ${key} holds write and nothing else`).toEqual(["write"]);

@@ -1,19 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, type Layer, Option, Redacted, Result } from "effect";
+import { Effect, type Layer, Option, Redacted, Result, Schema } from "effect";
 import { failureWord, SEED, traced } from "./CodeHost.test-support.ts";
-import { CodeHost } from "./CodeHost.ts";
+import { CodeHost, type HostSettingsWriter } from "./CodeHost.ts";
 import type { SuiteOptions } from "./CodeHostTest.ts";
-import { HostRefused } from "./Errors.ts";
+import { HostRefused, SettingRefused } from "./Errors.ts";
 import { hostSettingsDraw, hostSettingsPutWorld, type HostSettingsPutSeed } from "./HostSettings.test-support.ts";
-import type { HostSettings, Patch } from "./HostSettings.ts";
+import { putHostSettings, type Patch } from "./HostSettings.ts";
 import { checkSettingsSpan } from "./HostSettingsTest.ts";
 import { Read } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 
-/** A fresh synthetic host with seeded settings, a put control and a definite refusal fixture. */
+/** A fresh synthetic host with seeded settings, the settings writer and a definite refusal fixture. */
 export interface PutHostSettingsSubject<R> {
-  readonly host: (seed: HostSettingsPutSeed) => Layer.Layer<CodeHost | R>;
-  readonly put: (repository: RepositoryPath, patch: Patch) => Effect.Effect<HostSettings, HostRefused, R>;
+  readonly host: (seed: HostSettingsPutSeed) => Layer.Layer<CodeHost | HostSettingsWriter | R>;
   readonly refuse: (error: Option.Option<HostRefused>) => Effect.Effect<void, never, R>;
 }
 
@@ -57,7 +56,7 @@ export const putHostSettingsSuite = <R>(
             });
           const check = (patch: Patch, expected: typeof current) =>
             Effect.gen(function* () {
-              expect({ ...(yield* subject.put(repository, patch)) }, "reply").toStrictEqual(expected);
+              expect({ ...(yield* putHostSettings(repository, patch)) }, "reply").toStrictEqual(expected);
               yield* checkReads(expected, twinSettings, neighborSettings);
             });
           for (const field of [
@@ -88,11 +87,11 @@ export const putHostSettingsSuite = <R>(
           yield* check(own, expected);
           const twinPatch = { squash: !twinSettings.squash };
           const expectedTwin = { ...twinSettings, ...twinPatch };
-          expect({ ...(yield* subject.put(twin, twinPatch)) }).toStrictEqual(expectedTwin);
+          expect({ ...(yield* putHostSettings(twin, twinPatch)) }).toStrictEqual(expectedTwin);
           yield* checkReads(expected, expectedTwin, neighborSettings);
           const neighborPatch = { rebase: !neighborSettings.rebase };
           const expectedNeighbor = { ...neighborSettings, ...neighborPatch };
-          expect({ ...(yield* subject.put(neighbor, neighborPatch)) }).toStrictEqual(expectedNeighbor);
+          expect({ ...(yield* putHostSettings(neighbor, neighborPatch)) }).toStrictEqual(expectedNeighbor);
           yield* checkReads(expected, expectedTwin, expectedNeighbor);
           yield* done("HP1");
         }).pipe(Effect.provide(subject.host(seed)));
@@ -116,9 +115,9 @@ export const putHostSettingsSuite = <R>(
               expect(failureWord(yield* Effect.flip(read(missing)))).toBe("HostRefused missing");
             });
           const absent = Effect.gen(function* () {
-            const error = yield* Effect.flip(subject.put(missing, patch));
+            const error = yield* Effect.flip(putHostSettings(missing, patch));
             expect(failureWord(error)).toBe("HostRefused missing");
-            expect(error.cause).toBeUndefined();
+            expect(error).not.toHaveProperty("cause");
             yield* checkReads(current);
           });
           yield* absent;
@@ -127,15 +126,16 @@ export const putHostSettingsSuite = <R>(
             yield* subject.refuse(Option.some(error));
             yield* absent;
             for (const ask of [patch, {}, current, patch]) {
-              const refused = yield* Effect.flip(subject.put(repository, ask));
-              expect(refused).toBe(error);
-              expect(refused.cause).toBe(cause);
+              const refused = yield* Effect.flip(putHostSettings(repository, ask));
+              expect(Schema.is(SettingRefused)(refused)).toBe(true);
+              expect({ ...refused }).toStrictEqual({ _tag: "SettingRefused" });
+              expect(refused).not.toHaveProperty("cause");
               yield* checkReads(current);
             }
             yield* subject.refuse(Option.none());
           }
           const expected = { ...current, ...patch };
-          expect({ ...(yield* subject.put(repository, patch)) }).toStrictEqual(expected);
+          expect({ ...(yield* putHostSettings(repository, patch)) }).toStrictEqual(expected);
           yield* checkReads(expected);
           yield* done("HP2");
         }).pipe(Effect.provide(subject.host(seed)));
@@ -151,7 +151,7 @@ export const putHostSettingsSuite = <R>(
         return Effect.gen(function* () {
           const observe = (repository: RepositoryPath, patch: Patch, outcome: string) =>
             Effect.gen(function* () {
-              const { answer, spans } = yield* traced(Effect.result(subject.put(repository, patch)));
+              const { answer, spans } = yield* traced(Effect.result(putHostSettings(repository, patch)));
               expect(Result.isSuccess(answer) ? "held" : failureWord(answer.failure)).toBe(outcome);
               expect(
                 spans.map((span) => span.name),
@@ -175,7 +175,7 @@ export const putHostSettingsSuite = <R>(
           yield* observe(seed.missing, patch, "HostRefused missing");
           expect(failureWord(yield* Effect.flip(read(seed.missing)))).toBe("HostRefused missing");
           yield* subject.refuse(Option.some(new HostRefused({ reason: "denied", cause: Redacted.make(causeMarker) })));
-          yield* observe(seed.repository, { defaultBranch: seed.current.defaultBranch }, "HostRefused denied");
+          yield* observe(seed.repository, { defaultBranch: seed.current.defaultBranch }, "SettingRefused");
           expect({ ...(yield* read(seed.repository)) }).toStrictEqual(expected);
           yield* done("HP4");
         }).pipe(Effect.provide(subject.host(seed)));
