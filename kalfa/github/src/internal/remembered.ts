@@ -65,7 +65,10 @@ export const make = (capacity: typeof RememberedAnswers.Type) => {
         return reply;
 
       const headers = { ...current.reply.headers, ...reply.headers };
-      if (!canRemember(headers)) return reply;
+      if (!canRemember(headers)) {
+        MutableHashMap.remove(answers, selection);
+        return reply;
+      }
 
       const updated = { ...current.reply, headers };
       MutableHashMap.set(answers, selection, {

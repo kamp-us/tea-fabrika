@@ -1,36 +1,22 @@
 // Conditional GET laws for the live GitHub Layer, through a scripted fetch with no network.
-import { assert, beforeEach, expect, it } from "@effect/vitest";
-import {
-  Arbitrary,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Inspectable,
-  Layer,
-  Redacted,
-  Schema,
-  SchemaGetter,
-  Stream,
-} from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import {
-  between,
-  failure,
-  GetRepo,
-  LooseQuery,
-  reachable,
-  SEED,
-  spanText,
-  untyped,
-  word,
-  Zen,
-  ZenAsLogin,
-} from "./GitHub.test-support.ts";
+import { beforeEach, expect, it } from "@effect/vitest";
+import { Arbitrary, Deferred, Effect, Exit, Fiber, Inspectable, Schema, SchemaGetter, Stream } from "effect";
+import { between, GetRepo, LooseQuery, reachable, spanText, untyped, word, Zen } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
+import {
+  conditionalLogin,
+  conditionalRuns,
+  readValues,
+  readZen,
+  reason,
+  rewriteMiddleRequests,
+  saved,
+  scriptedReplies,
+  unchanged,
+  unpaired,
+} from "./GitHubLive.conditional-get.test-support.ts";
 import { githubGroupSettings, REPO_ANSWER, reply, showsAny } from "./GitHubLive.test-support.ts";
-import { resetBounded, type Run, type Script, through, validators } from "./GitHubLive.wire.test-support.ts";
+import { resetBounded, through, validators } from "./GitHubLive.wire.test-support.ts";
 import { app, drawn, keyAt, readJwt } from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import type * as Settings from "./Settings.ts";
@@ -43,179 +29,6 @@ const conditionalDraw = Arbitrary.all({
   pages: between(2, 4),
   size: between(1, 5),
 });
-const conditionalRuns = { arbitrary: { seed: SEED, runs: 30 } };
-const saved = (text: string, etag?: string, headers: Record<string, string> = {}, status = 200) =>
-  reply(text, status, { ...headers, ...(etag === undefined ? {} : { etag }) });
-const unchanged = (headers: HeadersInit = {}) => reply(null, 304, headers);
-const readZen = (token?: string) =>
-  GitHub.call(ZenAsLogin, {}, token === undefined ? undefined : { token: Redacted.make(token) });
-const conditionalLogin = { login: "ghp_mock" };
-
-const rewriteMiddleRequests = (name: string, value: string) => {
-  let exchanges = 0;
-  return Layer.effect(
-    HttpClient.HttpClient,
-    Effect.map(
-      HttpClient.HttpClient,
-      HttpClient.mapRequest((request) => {
-        const exchange = exchanges++;
-        return exchange === 1 || exchange === 2 ? HttpClientRequest.setHeader(request, name, value) : request;
-      }),
-    ),
-  ).pipe(Layer.provide(FetchHttpClient.layer));
-};
-
-const suppliedClient = (wrap: (client: HttpClient.HttpClient) => HttpClient.HttpClient) =>
-  Layer.effect(HttpClient.HttpClient, Effect.map(HttpClient.HttpClient, wrap)).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  );
-
-const rewriteSecondSend = (
-  rewrite: (request: HttpClientRequest.HttpClientRequest) => HttpClientRequest.HttpClientRequest,
-) =>
-  suppliedClient((client) => {
-    let exchanges = 0;
-    return HttpClient.makeWith(
-      (outgoing) =>
-        client.postprocess(Effect.map(outgoing, (request) => (exchanges++ === 1 ? rewrite(request) : request))),
-      client.preprocess,
-    );
-  });
-
-const scriptedReplies =
-  (...answers: ReadonlyArray<Response | "fails">): Script =>
-  (_seen, index) => {
-    const answer = answers[index];
-    if (answer === undefined || answer === "fails") throw new Error("the stand-in did not answer");
-    return answer;
-  };
-
-const readValues = <A, E>(run: Run<A, E>): A => {
-  assert.isTrue(Exit.isSuccess(run.exit), Exit.isFailure(run.exit) ? Cause.pretty(run.exit.cause) : undefined);
-  if (Exit.isSuccess(run.exit)) return run.exit.value;
-  throw new Error("expected the program to return its reads");
-};
-
-const reason = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
-  const error = failure(exit);
-  return error?._tag === "GitHubError" ? error.reason : error;
-};
-
-const unpaired = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
-  expect(failure(exit)?._tag).toBe("GitHubError");
-  expect(reason(exit)).toMatchObject({
-    _tag: "Undecodable",
-    side: "answer",
-    message: "GitHub answered 304, which this client does not read",
-  });
-};
-
-it.effect.prop(
-  "C1 a retried direct GET keeps its validator across sends",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const read = readZen();
-      const run = yield* through(
-        Effect.all([read, Effect.exit(read)]),
-        {
-          ...conditionalLogin,
-          client: suppliedClient(HttpClient.retryTransient({ retryOn: "response-only", times: 1 })),
-        },
-        scriptedReplies(saved(marker, tag), reply("transient", 503), unchanged()),
-      );
-      expect(validators(run.seen)).toEqual([undefined, tag, tag]);
-      expect(readValues(run)).toEqual([marker, Exit.succeed(marker)]);
-    }),
-  conditionalRuns,
-);
-
-it.effect.prop(
-  "C3 and C5 a late header rewrite cannot confirm a different request",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const read = readZen();
-      const bearer = `Bearer ghp_other_${encodeURIComponent(marker).replaceAll("%", "_")}`;
-      for (const [header, value] of [
-        ["if-none-match", undefined],
-        ["authorization", bearer],
-        ["accept", "application/vnd.github.raw+json"],
-      ] as const) {
-        const client = rewriteSecondSend((outgoing) =>
-          value === undefined
-            ? HttpClientRequest.removeHeader(outgoing, header)
-            : HttpClientRequest.setHeader(outgoing, header, value),
-        );
-        const run = yield* through(
-          Effect.all([read, Effect.exit(read), read]),
-          { ...conditionalLogin, client },
-          scriptedReplies(saved(marker, tag), unchanged(), unchanged()),
-        );
-        expect(run.seen[1]?.headers[header], header).toBe(value);
-        expect(validators(run.seen), header).toEqual([undefined, value === undefined ? undefined : tag, tag]);
-        const [first, refused, last] = readValues(run);
-        expect([first, last], header).toEqual([marker, marker]);
-        unpaired(refused);
-      }
-    }),
-  conditionalRuns,
-);
-
-it.effect.prop(
-  "C3 a fresh answer under a late bearer rewrite cannot replace the login's answer",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const otherTag = `"other-${encodeURIComponent(marker)}"`;
-      const bearer = `Bearer ghp_other_${encodeURIComponent(marker).replaceAll("%", "_")}`;
-      const read = readZen();
-      const client = rewriteSecondSend(HttpClientRequest.setHeader("authorization", bearer));
-      const run = yield* through(
-        Effect.all([read, read, read]),
-        { ...conditionalLogin, client },
-        scriptedReplies(saved(marker, tag), saved(`other-${marker}`, otherTag), unchanged()),
-      );
-      expect(run.seen.map((sent) => sent.headers.authorization)).toEqual([
-        "Bearer ghp_mock",
-        bearer,
-        "Bearer ghp_mock",
-      ]);
-      expect(validators(run.seen)).toEqual([undefined, tag, tag]);
-      expect(readValues(run)).toEqual([marker, `other-${marker}`, marker]);
-    }),
-  conditionalRuns,
-);
-
-it.effect.prop(
-  "C2 and C4 range GETs bypass a warm full answer and do not replace it",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const range = "bytes=0-1";
-      const read = readZen();
-      const run = yield* through(
-        Effect.all([read, read, read, read]),
-        { ...conditionalLogin, client: rewriteMiddleRequests("range", range) },
-        (seen, index) => {
-          if (index === 0) return saved(marker, tag);
-          if (seen.headers["if-none-match"] === tag) return unchanged();
-          if (index === 1) return saved("pa", '"partial"', { "content-range": "bytes 0-1/7" }, 206);
-          if (index === 2) return saved("full anyway", '"other"');
-          return unchanged();
-        },
-      );
-      expect(run.seen.map((sent) => sent.headers.range)).toEqual([undefined, range, range, undefined]);
-      expect(validators(run.seen)).toEqual([undefined, undefined, undefined, tag]);
-      expect(readValues(run)).toEqual([marker, "pa", "full anyway", marker]);
-    }),
-  conditionalRuns,
-);
-
 it.effect.prop(
   "C1 repeat GETs send exactly the usable last validator",
   { draw: conditionalDraw },
@@ -698,33 +511,6 @@ it.effect.prop(
   conditionalRuns,
 );
 
-it.effect.prop(
-  "C5 matched ineligible metadata retires the validator, but contradictory tags do not",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const read = readZen();
-      for (const [headers, confirmed] of [
-        [{ etag: '"different"', vary: "*" }, false],
-        [{ vary: "Accept, X-Unknown" }, true],
-        [{ "cache-control": "no-store" }, true],
-      ] as const) {
-        const run = yield* through(
-          Effect.all([read, Effect.exit(read), Effect.exit(read)]),
-          conditionalLogin,
-          scriptedReplies(saved(marker, tag), unchanged(headers), unchanged()),
-        );
-        expect(validators(run.seen), JSON.stringify(headers)).toEqual([undefined, tag, confirmed ? undefined : tag]);
-        const [, refused, next] = readValues(run);
-        unpaired(refused);
-        if (confirmed) unpaired(next);
-        else expect(next).toEqual(Exit.succeed(marker));
-      }
-    }),
-  conditionalRuns,
-);
-
 const checkCapacity = (capacity: number, settings: Settings.Values, prefix: string, replace: boolean) =>
   Effect.gen(function* () {
     const get = (index: number) => readZen(`ghp_${prefix}${index}`);
@@ -906,42 +692,6 @@ it.effect.prop(
       );
       expect(validators(direct.seen)).toEqual([undefined, tag]);
       expect(readValues(direct)).toEqual(["original", "original"]);
-    }),
-  conditionalRuns,
-);
-
-it.effect.prop(
-  "C8 a consumer failure keeps the caller's error but not its content in the pages span",
-  { marker: word },
-  ({ marker }) =>
-    Effect.gen(function* () {
-      const tag = `"${encodeURIComponent(marker)}"`;
-      const branch = { name: `private-payload-${marker}` };
-      const stream = GitHub.pages(ListBranches, { params: { owner: "o", repo: "r" }, query: { per_page: 1 } });
-      let consumerError: Error | undefined;
-      const failed = Stream.runForEach(stream, ([first]) => {
-        consumerError = new Error(first?.name);
-        return Effect.fail(consumerError);
-      });
-      const run = yield* through(
-        Effect.andThen(Stream.runDrain(stream), failed),
-        conditionalLogin,
-        scriptedReplies(saved(JSON.stringify([branch]), tag), unchanged()),
-      );
-      expect(validators(run.seen)).toEqual([undefined, tag]);
-      expect(consumerError?.message).toBe(branch.name);
-      expect(failure(run.exit)).toBe(consumerError);
-      const span = run.spans.filter((span) => span.name === "github.pages").at(-1);
-      expect(span?.status._tag).toBe("Ended");
-      expect(
-        Inspectable.toStringUnknown(span?.status),
-        "consumer detail must not be kept in the pages span",
-      ).not.toContain(branch.name);
-      if (span?.status._tag === "Ended" && Exit.isFailure(span.status.exit)) {
-        expect(span.status.exit.cause.reasons).toEqual([]);
-      } else {
-        assert.fail("the pages span must record a content-free failure");
-      }
     }),
   conditionalRuns,
 );

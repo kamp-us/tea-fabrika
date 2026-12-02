@@ -12,7 +12,7 @@
  * resends through the login only within `github.longest-wait`. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
-import { Effect, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
+import { Effect, Equal, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClientError,
@@ -50,7 +50,7 @@ const selectionFor = (
   request: HttpClientRequest.HttpClientRequest,
   bearer: Redacted.Redacted<string> | undefined,
 ): remembered.Selection | undefined => {
-  if (request.method !== "GET") return undefined;
+  if (request.method !== "GET" || request.headers.range !== undefined) return undefined;
 
   // These Vary fields are covered only while the agent is fixed and Host comes from the URL.
   if (request.headers["user-agent"] !== USER_AGENT || request.headers.host !== undefined) return undefined;
@@ -141,35 +141,30 @@ export const layer = <L extends Login.Login>(options: {
             }),
           });
 
-        let firstHop = true;
-        let selection: remembered.Selection | undefined;
-        let sent: ReturnType<typeof answers.validator>;
+        // The selection can only use the redacted bearer supplied by login, not a middleware replacement.
+        const select = (outgoing: HttpClientRequest.HttpClientRequest) =>
+          request.method === "GET" && outgoing.headers.authorization === built.headers.authorization
+            ? selectionFor(outgoing, token)
+            : undefined;
 
-        // The redirect helper calls postprocess for each hop. Only the first can name a remembered answer.
+        let firstHop = true;
+        let pairing: { selection: remembered.Selection; sent: ReturnType<typeof answers.validator> } | undefined;
+
+        // Resolve each redirect hop before handing it to a supplied client that can retry the same request effect.
         const redirecting = HttpClient.makeWith(
           (hop: ReturnType<typeof client.preprocess>) =>
-            client
-              .postprocess(
-                Effect.map(hop, (outgoing) => {
-                  if (firstHop) {
-                    firstHop = false;
-                    return outgoing;
-                  }
-                  selection = undefined;
-                  return HttpClientRequest.removeHeader(outgoing, "if-none-match");
-                }),
-              )
-              .pipe(Effect.flatMap(stopOn304)),
-          (outgoing) =>
-            Effect.map(client.preprocess(outgoing), (prepared) => {
-              // The selection can only use the redacted bearer supplied by login, not a middleware replacement.
-              const sameBearer = prepared.headers.authorization === built.headers.authorization;
-              selection = request.method === "GET" && sameBearer ? selectionFor(prepared, token) : undefined;
-              sent = selection === undefined ? undefined : answers.validator(selection);
-              return sent === undefined
-                ? HttpClientRequest.removeHeader(prepared, "if-none-match")
-                : HttpClientRequest.setHeader(prepared, "if-none-match", sent.etag);
+            Effect.flatMap(hop, (outgoing) => {
+              const selection = firstHop ? select(outgoing) : undefined;
+              firstHop = false;
+              const sent = selection === undefined ? undefined : answers.validator(selection);
+              pairing = selection === undefined ? undefined : { selection, sent };
+              const prepared =
+                sent === undefined
+                  ? HttpClientRequest.removeHeader(outgoing, "if-none-match")
+                  : HttpClientRequest.setHeader(outgoing, "if-none-match", sent.etag);
+              return client.postprocess(Effect.succeed(prepared)).pipe(Effect.flatMap(stopOn304));
             }),
+          client.preprocess,
         ).pipe(HttpClient.followRedirects(options.settings.redirects));
         const response = yield* exchange(redirecting.execute(built)).pipe(
           Effect.catch((error) =>
@@ -179,7 +174,15 @@ export const layer = <L extends Login.Login>(options: {
         const body = response.status === 304 ? "" : yield* response.text.pipe(Effect.mapError(unavailable));
         const reply = { status: response.status, headers: response.headers, body };
 
-        return yield* limit.pass(request.route, selection === undefined ? reply : answers.read(selection, sent, reply));
+        // Late middleware can still change the request. Neither replay nor storage may use an unconfirmed pairing.
+        const proposed = pairing;
+        const answer =
+          proposed !== undefined &&
+          response.request.headers["if-none-match"] === proposed.sent?.etag &&
+          Equal.equals(select(response.request), proposed.selection)
+            ? answers.read(proposed.selection, proposed.sent, reply)
+            : reply;
+        return yield* limit.pass(request.route, answer);
       });
 
       const service = yield* logIn(options.login, {

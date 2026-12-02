@@ -12,6 +12,7 @@
 import type { Redacted } from "effect";
 import {
   Cause,
+  Channel,
   Context,
   Data,
   Deferred,
@@ -22,6 +23,7 @@ import {
   Predicate,
   Result,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import type * as Check from "./internal/Check.ts";
@@ -760,23 +762,34 @@ const following = (
     }),
   );
 
-// Keep the caller's cause per traversal, outside the span that closes on the empty failure.
 const pagesSpan =
   (op: AnyRoute) =>
   <A, E, R>(stream: Stream.Stream<A, E, R>) =>
-    Stream.suspend(() => {
-      let failure: Cause.Cause<E> | undefined;
-      return stream.pipe(
-        Stream.catchCause((cause) => {
-          failure = cause;
-          return Stream.failCause(Cause.empty);
+    Stream.fromChannel(
+      Channel.fromTransform(
+        Effect.fnUntraced(function* (_, consumerScope) {
+          // A consumer can close the traversal with a value or an error that contains the page.
+          const spanScope = yield* Scope.make();
+          yield* Scope.addFinalizerExit(consumerScope, (exit) =>
+            Scope.close(spanScope, Exit.isSuccess(exit) ? Exit.void : Exit.failCause(Cause.empty)),
+          );
+
+          // Also keep failures of the stream itself out of the span, without changing them for the caller.
+          let failure: Cause.Cause<E> | undefined;
+          const traced = stream.pipe(
+            Stream.catchCause((cause) => {
+              failure = cause;
+              return Stream.failCause(Cause.empty);
+            }),
+            Stream.withSpan("github.pages", {
+              attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+            }),
+            Stream.catchCause((cause) => Stream.failCause(failure ?? cause)),
+          );
+          return yield* Channel.toPullScoped(Stream.toChannel(traced), spanScope);
         }),
-        Stream.withSpan("github.pages", {
-          attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
-        }),
-        Stream.catchCause((cause) => Stream.failCause(failure ?? cause)),
-      );
-    });
+      ),
+    );
 
 // The state of the stream is the next step, or the failure the page just given came with: it is raised on the next pull, so a
 // page whose header cannot be read is still given to the caller before the stream fails.
