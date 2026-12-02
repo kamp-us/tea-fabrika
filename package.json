@@ -15,7 +15,7 @@
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
     "lint:format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore --check",
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
-    "lint:boundaries": "code-graph . --boundaries --ci --boundary-rules boundary-rules.json",
+    "lint:boundaries": "node kalfa/quality/src/boundaries/bin.ts",
     "lint:browser": "node packages/fabrika/browser-check.ts",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
     "lint:compiler": "node next/apps/fabrika/src/exam/compiler.ts",
