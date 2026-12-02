@@ -17,7 +17,7 @@ import {
 } from "./GitHubLive.conditional-get.test-support.ts";
 import { githubGroupSettings, REPO_ANSWER, reply, showsAny } from "./GitHubLive.test-support.ts";
 import { resetBounded, through, validators } from "./GitHubLive.wire.test-support.ts";
-import { app, drawn, keyAt, readJwt } from "./Login.test-support.ts";
+import { app, atStart, drawn, keyAt, readJwt } from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
@@ -283,14 +283,17 @@ it.effect.prop(
         unpaired(again);
       }
       const pair = keyAt(login.key);
-      const asApp = yield* through(
-        Effect.all([readZen(), readZen(second), readZen()]),
-        { login: "", as: app(login, pair.privatePem) },
-        scriptedReplies(
-          reply(JSON.stringify({ id: login.appId })),
-          saved("app", tag),
-          saved("override", tag),
-          unchanged(),
+      // App JWTs are signed per call. Hold the signing second fixed so both App reads use the same bearer.
+      const asApp = yield* atStart(
+        through(
+          Effect.all([readZen(), readZen(second), readZen()]),
+          { login: "", as: app(login, pair.privatePem) },
+          scriptedReplies(
+            reply(JSON.stringify({ id: login.appId })),
+            saved("app", tag),
+            saved("override", tag),
+            unchanged(),
+          ),
         ),
       );
       const auth = asApp.seen.map((each) => each.headers.authorization);
