@@ -2368,15 +2368,8 @@ describe("W8, an installation's call waits above its login", () => {
             "(a) the resend carries the new token",
           ).toStrictEqual([`Bearer ${first}`, `Bearer ${first}`, `Bearer ${second}`]);
 
-          expect(validators(repoReads), "C3 renewal selects anew after the ordinary rate-limit wait").toEqual([
-            undefined,
-            '"installation"',
-            undefined,
-          ]);
-          expect(
-            expiring.slept.filter((millis) => millis > 0),
-            "C3 waits exactly once with the existing margin",
-          ).toEqual([12 * MINUTE + 1000]);
+          expect(validators(repoReads)).toEqual([undefined, '"installation"', undefined]);
+          expect(expiring.slept.filter((millis) => millis > 0)).toEqual([12 * MINUTE + 1000]);
 
           // (b) An hour on, the cached token is gone, and the token ask the call needs is limited: one wait, in the call's span.
           yield* bothTo(0);

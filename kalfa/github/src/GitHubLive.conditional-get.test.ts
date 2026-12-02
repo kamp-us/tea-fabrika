@@ -1,6 +1,5 @@
 // Conditional GET laws for the live GitHub Layer, through a scripted fetch with no network.
 import { assert, beforeEach, expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -43,13 +42,27 @@ const conditionalDraw = Arbitrary.all({
   pages: between(2, 4),
   size: between(1, 5),
 });
-const conditionalRuns = { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 30 }) } };
+const conditionalRuns = { arbitrary: { seed: SEED, runs: 30 } };
 const saved = (text: string, etag?: string, headers: Record<string, string> = {}, status = 200) =>
   reply(text, status, { ...headers, ...(etag === undefined ? {} : { etag }) });
 const unchanged = (headers: HeadersInit = {}) => reply(null, 304, headers);
 const readZen = (token?: string) =>
   GitHub.call(ZenAsLogin, {}, token === undefined ? undefined : { token: Redacted.make(token) });
 const conditionalLogin = { login: "ghp_mock" };
+
+const rewriteMiddleRequests = (name: string, value: string) => {
+  let exchanges = 0;
+  return Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(
+      HttpClient.HttpClient,
+      HttpClient.mapRequest((request) => {
+        const exchange = exchanges++;
+        return exchange === 1 || exchange === 2 ? HttpClientRequest.setHeader(request, name, value) : request;
+      }),
+    ),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
+};
 
 const scriptedReplies =
   (...answers: ReadonlyArray<Response | "fails">): Script =>
@@ -229,6 +242,26 @@ it.effect.prop(
         expect(validators(run.seen)).toEqual([undefined, tag]);
         expect(readValues(run)).toEqual([apiUrl, apiUrl]);
       }
+      for (const [field, usual, rewritten] of [
+        ["user-agent", "kalfa-github", `stand-in-${encodeURIComponent(draw.marker)}`],
+        ["host", undefined, "alternate.test"],
+      ] as const) {
+        const read = readZen();
+        const varied = { vary: field };
+        const run = yield* through(
+          Effect.all([read, read, Effect.exit(read), read]),
+          { ...conditionalLogin, client: rewriteMiddleRequests(field, rewritten) },
+          scriptedReplies(saved("usual", tag, varied), saved("rewritten", tag, varied), unchanged(), unchanged()),
+        );
+        expect(
+          run.seen.map((each) => each.headers[field]),
+          field,
+        ).toEqual([usual, rewritten, rewritten, usual]);
+        expect(validators(run.seen), field).toEqual([undefined, undefined, undefined, tag]);
+        const [first, second, refused, again] = readValues(run);
+        expect([first, second, again], field).toEqual(["usual", "rewritten", "usual"]);
+        unpaired(refused);
+      }
     }),
   conditionalRuns,
 );
@@ -292,20 +325,8 @@ it.effect.prop(
         [readZen(first), `Bearer ${first}`],
         [anonymous, undefined],
       ] as const) {
-        let exchanges = 0;
         const middlewareBearer = `Bearer ${second}`;
-        const client = Layer.effect(
-          HttpClient.HttpClient,
-          Effect.map(
-            HttpClient.HttpClient,
-            HttpClient.mapRequest((request) => {
-              const exchange = exchanges++;
-              return exchange === 1 || exchange === 2
-                ? HttpClientRequest.setHeader(request, "authorization", middlewareBearer)
-                : request;
-            }),
-          ),
-        ).pipe(Layer.provide(FetchHttpClient.layer));
+        const client = rewriteMiddleRequests("authorization", middlewareBearer);
         const run = yield* through(
           Effect.all([read, read, Effect.exit(read), read]),
           { ...conditionalLogin, client },
@@ -787,9 +808,41 @@ it.effect.prop(
       const [first, second, , refused] = readValues(run);
       expect([first, second]).toEqual([marker("payload"), marker("payload")]);
       unpaired(refused);
+      const branch = { name: marker("payload") };
+      const traversal = Stream.runCollect(GitHub.pages(ListBranches, { params: input.params, query: { per_page: 1 } }));
+      const pages = yield* through(
+        Effect.all([traversal, traversal]),
+        conditionalLogin,
+        scriptedReplies(
+          saved(JSON.stringify([branch]), tag, { link: `<https://api.github.com/${marker("link")}>; rel="prev"` }),
+          unchanged(),
+        ),
+      );
+      expect(readValues(pages)).toEqual([[[branch]], [[branch]]]);
+      expect(validators(pages.seen)).toEqual([undefined, tag]);
+      expect(
+        pages.spans
+          .filter((span) => span.name === "github.call")
+          .map((span) => [span.attributes.get(status), span.attributes.get(hit)]),
+      ).toEqual([
+        [200, undefined],
+        [304, true],
+      ]);
       const sought = Object.keys(draw).map((name) => `private-${name}-`);
       expect(
-        showsAny([...run.spans.map(spanText), ...run.logs, Inspectable.toStringUnknown(reason(refused))], sought),
+        showsAny(
+          [
+            ...[...run.spans, ...pages.spans].flatMap((span) => [
+              spanText(span),
+              Inspectable.toStringUnknown(span.status),
+            ]),
+            ...run.logs,
+            ...pages.logs,
+            Inspectable.toStringUnknown(reason(refused)),
+          ],
+          sought,
+        ),
+        "span attributes, events and completion, logs, and the unmatched reply reason",
       ).toEqual([]);
     }),
   conditionalRuns,

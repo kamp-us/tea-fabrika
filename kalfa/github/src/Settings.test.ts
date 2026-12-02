@@ -4,7 +4,6 @@
 // pattern with an exact JSON Schema form. Nothing reads a disk.
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Setting, SettingGroup } from "@kalfa/config";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -650,5 +649,5 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 30 }) } },
+  { arbitrary: { seed: SEED, runs: 30 } },
 );
