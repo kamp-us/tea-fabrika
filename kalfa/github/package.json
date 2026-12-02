@@ -37,6 +37,7 @@
     ".": "./src/GitHub.ts",
     "./AccessToken": "./src/AccessToken.ts",
     "./Settings": "./src/Settings.ts",
+    "./Webhook": "./src/Webhook.ts",
     "./live": "./src/GitHubLive.ts",
     "./test": "./src/TestGitHub.ts",
     "./package.json": "./package.json"
@@ -54,6 +55,10 @@
       "./Settings": {
         "types": "./dist/Settings.d.ts",
         "default": "./dist/Settings.js"
+      },
+      "./Webhook": {
+        "types": "./dist/Webhook.d.ts",
+        "default": "./dist/Webhook.js"
       },
       "./live": {
         "types": "./dist/GitHubLive.d.ts",
