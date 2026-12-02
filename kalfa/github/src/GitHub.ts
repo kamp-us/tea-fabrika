@@ -9,20 +9,7 @@
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
 import type { Redacted } from "effect";
-import {
-  Cause,
-  Context,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Option,
-  Predicate,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
 import { inCallSpan } from "./internal/span.ts";
