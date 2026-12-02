@@ -305,6 +305,31 @@ it.effect.prop(
         expect(run.entries).toEqual([]);
         expect(run.seen).toEqual([]);
       }
+
+      // A malformed typed ask must stop even if the bare grant would be allowed.
+      const { world: readerWorld } = setupFor(draw, {
+        rows: [
+          Law.holds(draw.asker.name, "push", draw.repository),
+          Law.holds(draw.asker.name, "read", draw.repository),
+          Law.FETCHER,
+        ],
+        tokenFields: {
+          permissions: {
+            contents: "read",
+            pull_requests: "read",
+            issues: "read",
+            checks: "read",
+            statuses: "read",
+            metadata: "read",
+          },
+        },
+      });
+      const surplus = yield* World.send(readerWorld, request(draw, { ...draw.input, actions: ["read"] }));
+      expect(surplus.status).toBe(400);
+      expect(surplus.reads).toBe(0);
+      expect(surplus.appends).toBe(0);
+      expect(surplus.entries).toEqual([]);
+      expect(surplus.seen).toEqual([]);
     }),
   runs,
 );
