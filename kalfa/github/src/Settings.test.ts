@@ -619,6 +619,10 @@ it.effect.prop(
       expect(remembered(yield* started({}, {}))).toBe(500);
       expect(remembered(yield* started(file(String(draw.positive)), {}))).toBe(draw.positive);
       expect(remembered(yield* started(file(String(draw.positive)), { DEMO_GITHUB_REMEMBERED_ANSWERS: "0" }))).toBe(0);
+      const malformed = yield* started(file("}"), {});
+      expect(
+        Exit.isFailure(malformed) ? Option.getOrUndefined(Cause.findErrorOption(malformed.cause)) : undefined,
+      ).toMatchObject({ reason: "syntax", place: { _tag: "repo", path: ".demo/demo.toml", line: draw.pad + 2 } });
       const editors = (["repo", "user"] as const).map((kind) => editorFor(SettingGroup.jsonSchema(group, kind)));
       for (const [value, accepted] of [
         [0, true],

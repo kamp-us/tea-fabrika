@@ -9,11 +9,13 @@ import {
   Exit,
   Fiber,
   Inspectable,
+  Layer,
   Redacted,
   Schema,
   SchemaGetter,
   Stream,
 } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import {
   between,
   failure,
@@ -37,7 +39,7 @@ import {
   validators,
 } from "./GitHubLive.fetch.test-support.ts";
 import { githubGroupSettings, REPO_ANSWER, reply, showsAny } from "./GitHubLive.test-support.ts";
-import { app, drawn, keyAt } from "./Login.test-support.ts";
+import { app, drawn, keyAt, readJwt } from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
@@ -117,7 +119,7 @@ it.effect.prop(
         saved(text, `${tag}, "other"`),
         saved(text, "unquoted"),
         saved(text, '"with space"'),
-        saved(text, '"bad\"quote"'),
+        saved(text, '"bad"quote"'),
         saved(text, tag, {}, 206),
         saved(text, tag, { "cache-control": "private, NO-STORE" }),
         saved(text, tag, { vary: "*" }),
@@ -148,7 +150,10 @@ it.effect.prop(
           Effect.all([read, Effect.exit(read), read]),
           conditionalLogin,
           scriptedReplies(
-            saved(text, tag, { vary: " Accept, ACCEPT-ENCODING, Authorization, User-Agent, X-GitHub-Api-Version " }),
+            saved(text, tag, {
+              "cache-control": 'private="name, no-store, other"',
+              vary: " Accept, ACCEPT-ENCODING, Authorization, User-Agent, X-GitHub-Api-Version ",
+            }),
             failed,
             unchanged(),
           ),
@@ -291,6 +296,40 @@ it.effect.prop(
       );
       expect(validators(overrides.seen)).toEqual([undefined, undefined, tag]);
       expect(readValues(overrides)).toEqual(["one", "two", "one"]);
+      for (const [read, usualBearer] of [
+        [readZen(first), `Bearer ${first}`],
+        [anonymous, undefined],
+      ] as const) {
+        let exchanges = 0;
+        const middlewareBearer = `Bearer ${second}`;
+        const client = Layer.effect(
+          HttpClient.HttpClient,
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.mapRequest((request) => {
+              const exchange = exchanges++;
+              return exchange === 1 || exchange === 2
+                ? HttpClientRequest.setHeader(request, "authorization", middlewareBearer)
+                : request;
+            }),
+          ),
+        ).pipe(Layer.provide(FetchHttpClient.layer));
+        const run = yield* through(
+          Effect.all([read, read, Effect.exit(read), read]),
+          { ...conditionalLogin, client },
+          scriptedReplies(saved("usual", tag), saved("middleware", tag), unchanged(), unchanged()),
+        );
+        expect(run.seen.map((each) => each.headers.authorization)).toEqual([
+          usualBearer,
+          middlewareBearer,
+          middlewareBearer,
+          usualBearer,
+        ]);
+        expect(validators(run.seen)).toEqual([undefined, undefined, undefined, tag]);
+        const [usual, middleware, notPaired, again] = readValues(run);
+        expect([usual, middleware, again]).toEqual(["usual", "middleware", "usual"]);
+        unpaired(notPaired);
+      }
       const pair = keyAt(login.key);
       const asApp = yield* through(
         Effect.all([readZen(), readZen(second), readZen()]),
@@ -345,7 +384,11 @@ it.effect.prop(
       const fresh = yield* through(program, conditionalLogin, () => saved(body));
       decodes = 0;
       const confirmed = yield* through(program, conditionalLogin, (_seen, index) =>
-        index === 0 ? saved(body, tag) : unchanged(),
+        index === 0
+          ? saved(body, tag)
+          : Object.assign(unchanged(), {
+              arrayBuffer: () => Promise.reject(new Error("the stand-in 304 body was read")),
+            }),
       );
       expect(validators(confirmed.seen)).toEqual([undefined, tag, tag, tag, tag]);
       const results = (run: typeof fresh) => {
@@ -398,6 +441,7 @@ it.effect.prop(
       });
 
       const { pages, size } = draw;
+      const newTail = pages + 1;
       const link = (page: number) =>
         `<https://api.github.com/repositories/42/branches?per_page=${size}&page=${page}>; rel="next"`;
       const tags = (page: number, revision = 0) => `W/"${page}-${revision}"`;
@@ -406,7 +450,7 @@ it.effect.prop(
         saved(
           JSON.stringify([{ name: pageText(page, revision) }]),
           tags(page, revision),
-          page === pages ? {} : { link: link(page + 1) },
+          page >= pages ? {} : { link: link(page + 1) },
         );
       const traversal = Stream.runCollect(GitHub.pages(ListBranches, { ...input, query: { per_page: size } }));
       const sequence = Array.from({ length: pages }, (_, n) => n + 1);
@@ -417,8 +461,8 @@ it.effect.prop(
           ...sequence.map((n) => answerPage(n)),
           ...sequence.map((n) => (n === 2 ? answerPage(n, 1) : unchanged())),
           ...sequence.map(() => unchanged()),
-          unchanged({ link: link(pages) }),
-          unchanged(),
+          unchanged({ link: link(newTail) }),
+          answerPage(newTail),
           unchanged(),
           unchanged(),
         ),
@@ -428,17 +472,17 @@ it.effect.prop(
         ...sequence.map((n) => tags(n)),
         ...sequence.map((n) => tags(n, n === 2 ? 1 : 0)),
         tags(1),
-        tags(pages, pages === 2 ? 1 : 0),
+        undefined,
         tags(1),
-        tags(pages, pages === 2 ? 1 : 0),
+        tags(newTail),
       ]);
       expect(pageRun.seen.map(({ url }) => new URL(url).search)).toEqual(
-        [...sequence, ...sequence, ...sequence, 1, pages, 1, pages].map(
+        [...sequence, ...sequence, ...sequence, 1, newTail, 1, newTail].map(
           (n) => `?per_page=${size}${n === 1 ? "" : `&page=${n}`}`,
         ),
       );
       expect(readValues(pageRun)).toEqual(
-        [sequence, sequence, sequence, [1, pages], [1, pages]].map((list, index) =>
+        [sequence, sequence, sequence, [1, newTail], [1, newTail]].map((list, index) =>
           list.map((n) => [{ name: pageText(n, index > 0 && n === 2 ? 1 : 0) }]),
         ),
       );
@@ -479,13 +523,14 @@ it.effect.prop(
           name,
         ).toBe(false);
       }
-      for (const displaced of ["evicted", "replaced"] as const) {
+      for (const changed of ["sent no validator", "evicted", "replaced"] as const) {
         const settings = yield* githubGroupSettings({ DEMO_GITHUB_REMEMBERED_ANSWERS: "1" });
         const waiting = yield* Deferred.make<void>();
         const complete = yield* Deferred.make<Response>();
-        const replacing = displaced === "evicted" ? readZen("ghp_other") : read;
+        const wasWarm = changed !== "sent no validator";
+        const replacing = changed === "evicted" ? readZen("ghp_other") : read;
         const program = Effect.gen(function* () {
-          yield* read;
+          if (wasWarm) yield* read;
           const pending = yield* Effect.forkChild(Effect.exit(read));
           yield* Deferred.await(waiting);
           yield* replacing;
@@ -493,14 +538,16 @@ it.effect.prop(
           return yield* Fiber.join(pending);
         });
         const run = yield* through(program, { ...conditionalLogin, settings }, (_seen, index) => {
-          if (index === 1) {
+          if (index === (wasWarm ? 1 : 0)) {
             return Effect.runPromise(
               Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Deferred.await(complete))),
             );
           }
           return saved(index === 0 ? "old" : "new", etag);
         });
-        expect(validators(run.seen), displaced).toEqual([undefined, etag, displaced === "evicted" ? undefined : etag]);
+        expect(validators(run.seen), changed).toEqual(
+          wasWarm ? [undefined, etag, changed === "evicted" ? undefined : etag] : [undefined, undefined],
+        );
         unpaired(readValues(run));
       }
       const confirms = yield* through(
@@ -724,7 +771,7 @@ it.effect.prop(
       const tag = `"${marker("etag")}"`;
       const run = yield* through(
         Effect.all([go, go, write, Effect.exit(go)]),
-        { login: marker("token").replaceAll("%", "_") },
+        { login: marker("token").replace(/[^A-Za-z0-9._~+/-]/gu, "_") },
         scriptedReplies(
           saved(marker("payload"), tag, { link: `<https://api.github.com/${marker("link")}>; rel="next"` }),
           unchanged(),

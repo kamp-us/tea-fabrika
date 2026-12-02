@@ -12,11 +12,20 @@
  * again through the login, while all of one request's waiting stays within `github.longest-wait`. A query list goes out as its
  * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
-import { Effect, Layer, Predicate, Schema } from "effect";
-import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
+import { Effect, Layer, Option, Predicate, type Redacted, Result, Schema } from "effect";
+import {
+  FetchHttpClient,
+  HttpClientError,
+  HttpClient,
+  HttpClientRequest,
+  type HttpClientResponse,
+  Url,
+  UrlParams,
+} from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import * as limit from "./internal/limit.ts";
 import { type Failure, logIn, type Sent } from "./internal/login.ts";
+import * as remembered from "./internal/remembered.ts";
 import * as wire from "./internal/wire.ts";
 import type * as Login from "./Login.ts";
 import type * as Settings from "./Settings.ts";
@@ -36,6 +45,24 @@ const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
   );
+
+const selectionFor = (
+  request: HttpClientRequest.HttpClientRequest,
+  bearer: Redacted.Redacted<string> | undefined,
+): remembered.Selection | undefined => {
+  if (request.method !== "GET") return undefined;
+
+  const target = Url.make(request.url, request.urlParams, Option.getOrUndefined(request.hash));
+  const { accept, "x-github-api-version": apiVersion } = request.headers;
+  if (Result.isFailure(target) || accept === undefined || apiVersion === undefined) return undefined;
+
+  target.success.hash = "";
+  return [target.success.href, accept, apiVersion, bearer];
+};
+
+// A 304 can carry Location as metadata, not as a redirect to follow.
+const stopOn304 = (response: HttpClientResponse.HttpClientResponse) =>
+  response.status === 304 && response.headers.location ? Effect.fail(response) : Effect.succeed(response);
 
 /**
  * The live `GitHub` service, for a login and the app's settings.
@@ -65,9 +92,8 @@ export const layer = <L extends Login.Login>(options: {
     Effect.gen(function* () {
       const client = (yield* HttpClient.HttpClient).pipe(
         HttpClient.mapRequest(HttpClientRequest.prependUrl(options.settings.apiUrl)),
-        HttpClient.followRedirects(options.settings.redirects),
       );
-
+      const answers = remembered.make(options.settings.rememberedAnswers);
       const longest = Schema.decodeSync(Schema.DurationFromString)(options.settings.longestWait);
 
       const send = Effect.fnUntraced(function* (request: Sent) {
@@ -112,10 +138,45 @@ export const layer = <L extends Login.Login>(options: {
             }),
           });
 
-        const response = yield* exchange(client.execute(built)).pipe(Effect.mapError(unavailable));
-        const body = yield* response.text.pipe(Effect.mapError(unavailable));
+        let firstHop = true;
+        let selection: remembered.Selection | undefined;
+        let sent: ReturnType<typeof answers.validator>;
 
-        return yield* limit.pass(request.route, { status: response.status, headers: response.headers, body });
+        // The redirect helper calls postprocess for each hop. Only the first can name a remembered answer.
+        const redirecting = HttpClient.makeWith(
+          (hop: ReturnType<typeof client.preprocess>) =>
+            client
+              .postprocess(
+                Effect.map(hop, (outgoing) => {
+                  if (firstHop) {
+                    firstHop = false;
+                    return outgoing;
+                  }
+                  selection = undefined;
+                  return HttpClientRequest.removeHeader(outgoing, "if-none-match");
+                }),
+              )
+              .pipe(Effect.flatMap(stopOn304)),
+          (outgoing) =>
+            Effect.map(client.preprocess(outgoing), (prepared) => {
+              // The selection can only use the redacted bearer supplied by login, not a middleware replacement.
+              const sameBearer = prepared.headers.authorization === built.headers.authorization;
+              selection = request.method === "GET" && sameBearer ? selectionFor(prepared, token) : undefined;
+              sent = selection === undefined ? undefined : answers.validator(selection);
+              return sent === undefined
+                ? HttpClientRequest.removeHeader(prepared, "if-none-match")
+                : HttpClientRequest.setHeader(prepared, "if-none-match", sent.etag);
+            }),
+        ).pipe(HttpClient.followRedirects(options.settings.redirects));
+        const response = yield* exchange(redirecting.execute(built)).pipe(
+          Effect.catch((error) =>
+            HttpClientError.isHttpClientError(error) ? Effect.fail(unavailable(error)) : Effect.succeed(error),
+          ),
+        );
+        const body = response.status === 304 ? "" : yield* response.text.pipe(Effect.mapError(unavailable));
+        const reply = { status: response.status, headers: response.headers, body };
+
+        return yield* limit.pass(request.route, selection === undefined ? reply : answers.read(selection, sent, reply));
       });
 
       const service = yield* logIn(options.login, {

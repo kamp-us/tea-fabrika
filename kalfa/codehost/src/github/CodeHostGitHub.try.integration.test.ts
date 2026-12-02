@@ -193,6 +193,7 @@ describe.skipIf(MISSING)(
           redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
           // Well inside the 5 minute cut: a rate limit longer than this fails the step, and the branch is still deleted.
           longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("1 minute"),
+          rememberedAnswers: Option.getOrThrow(Settings.rememberedAnswers.default),
         };
         const live = GitHubLive.layer({
           login: new GitHub.Login.App({ appId: Number(APP_ID), key }),

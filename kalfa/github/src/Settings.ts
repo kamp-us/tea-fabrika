@@ -1,6 +1,6 @@
 /**
  * The settings `@kalfa/github` reads: where GitHub's API answers, how often a watch asks again, how many redirects one call
- * follows, and how long one request may wait out GitHub's rate limits.
+ * follows, how long one request may wait out GitHub's rate limits, and how many GET answers the live client remembers.
  *
  * **Details**
  *
@@ -140,11 +140,28 @@ export const longestWait = Setting.make("github.longest-wait", LongestWait).pipe
 );
 
 /**
+ * How many GET answers one live client can remember: a nonnegative safe integer.
+ *
+ * @category models
+ */
+export const RememberedAnswers = Schema.Natural.pipe(Schema.brand("@kalfa/github/RememberedAnswers"));
+
+/**
+ * `github.remembered-answers`, how many GET answers one live client can remember, 500 unless set.
+ *
+ * @category settings
+ */
+export const rememberedAnswers = Setting.make("github.remembered-answers", RememberedAnswers).pipe(
+  Setting.withDefault(RememberedAnswers.make(500)),
+  Setting.withDescription("How many GET answers the live client can keep for revalidation. Zero keeps none."),
+);
+
+/**
  * Every setting of the package, to join into an app's own group.
  *
  * @category settings
  */
-export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
+export const all = [apiUrl, pollInterval, redirects, longestWait, rememberedAnswers] as const;
 
 /**
  * What the live Layer reads: the app's own values, or any record with these fields. A plain text or number does not compile, so
@@ -152,4 +169,7 @@ export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "apiUrl" | "pollInterval" | "redirects" | "longestWait">;
+export type Values = Pick<
+  SettingGroup.Values<typeof all>,
+  "apiUrl" | "pollInterval" | "redirects" | "longestWait" | "rememberedAnswers"
+>;

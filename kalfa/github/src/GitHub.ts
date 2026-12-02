@@ -12,6 +12,7 @@
 import type { Duration, Redacted } from "effect";
 import { Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import type * as Check from "./internal/Check.ts";
+import { Confirmed } from "./internal/remembered.ts";
 import * as wire from "./internal/wire.ts";
 
 /**
@@ -556,9 +557,14 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   const github = yield* GitHub;
   const reply = yield* github.send(request);
 
-  yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
+  const confirmed = Confirmed in reply;
+  yield* Effect.annotateCurrentSpan({ "http.response.status_code": confirmed ? 304 : reply.status });
 
   if (reply.status >= 200 && reply.status < 300) {
+    const answered = (value: unknown) =>
+      (confirmed ? Effect.annotateCurrentSpan({ "kalfa.github.remembered_answer": true }) : Effect.void).pipe(
+        Effect.as({ value, headers: reply.headers }),
+      );
     if (op.successStatus !== undefined && reply.status !== op.successStatus) {
       return yield* refuse(op, "answer", "unexpected GitHub success status");
     }
@@ -568,11 +574,11 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
         return yield* refuse(op, "answer", "unexpected GitHub success body");
       }
 
-      return { value: undefined, headers: reply.headers };
+      return yield* answered(undefined);
     }
 
     if (op.bodiless?.includes(reply.status) === true) {
-      return { value: Option.none(), headers: reply.headers };
+      return yield* answered(Option.none());
     }
 
     // A text answer is read as the text it is, with no JSON step: a text that is also JSON stays a text.
@@ -580,7 +586,7 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
       op.body === "text" ? op.success : Schema.fromJsonString(op.success),
     )(reply.body).pipe(Effect.mapError(refusedBy(op, "answer")));
 
-    return { value: op.bodiless === undefined ? decoded : Option.some(decoded), headers: reply.headers };
+    return yield* answered(op.bodiless === undefined ? decoded : Option.some(decoded));
   }
 
   if (reply.status >= 400 && reply.status < 500) {
@@ -631,7 +637,8 @@ const run = Effect.fn("github.call")(function* (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
+ * no value is put in it. The status is `304` on a revalidated answer; only a successfully read remembered answer adds
+ * `kalfa.github.remembered_answer: true`. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
  * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
  * only when it happened.

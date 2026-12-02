@@ -5,7 +5,6 @@
 // network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
 // GitHubLive.types.test.ts.
 import { assert, beforeEach, describe, expect, it } from "@effect/vitest";
-import { runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Cause,
@@ -32,7 +31,6 @@ import {
   failure,
   GetRepo,
   ListCheckRuns,
-  LooseQuery,
   reachable,
   reasonHeld,
   SEED,
@@ -40,7 +38,6 @@ import {
   tokenForms,
   word,
   Zen,
-  ZenAsLogin,
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import {

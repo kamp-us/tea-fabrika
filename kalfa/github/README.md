@@ -185,7 +185,8 @@ was sent again; each is there only when it happened. A rate-limited reply adds i
 adds `kalfa.github.limit`, `kalfa.github.until` (GitHub's time, as ISO text) and `kalfa.github.resource` when GitHub sent
 one, all of the last limit; a request that waited
 adds `kalfa.github.waits`, how many times, and `kalfa.github.waited`, the ms from its first limit to its last resend. No
-path, query, header or value is put in it. The package never logs and never prints.
+path, query, header or value is put in it. The status is `304` for a revalidated answer. Only a successfully read remembered
+answer adds `kalfa.github.remembered_answer: true`. The package never logs and never prints.
 
 ## Call the real GitHub
 
@@ -201,8 +202,8 @@ import { SettingGroup } from "@kalfa/config";
 import { FetchHttpClient } from "effect/http";
 import { Effect, Layer, Redacted } from "effect";
 
-// The app joins GitHub's settings into its own group: github.api-url, github.poll-interval, github.redirects and
-// github.longest-wait.
+// The app joins github.api-url, github.poll-interval, github.redirects, github.longest-wait and
+// github.remembered-answers into its own group.
 const group = SettingGroup.make("demo", ...GitHubSettings.all);
 
 const live = Layer.unwrap(
@@ -221,8 +222,8 @@ const live = Layer.unwrap(
   redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
   out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is
   `0 seconds` (a whole zero with any unit) or a length above zero in duration text, so a negative one, `Infinity` and a zero
-  written any other way, as `0.4 nanos` or `-0 seconds`, stop the start. The Layer takes only a value that passed, so a
-  plain text does not compile.
+  written any other way, as `0.4 nanos` or `-0 seconds`, stop the start. `github.remembered-answers` is a nonnegative safe
+  integer (default `500`; zero keeps none). The Layer takes only values that passed these checks.
 - **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
   `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
   built, below.
@@ -230,6 +231,13 @@ const live = Layer.unwrap(
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
   body with its content type when it has one. A query list is sent as its key with `[]` after it, once per item
   (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
+- **A remembered answer** is a direct GET reply kept in memory by one live Layer. Every read still sends a request. On the
+  same URL, media type, API version and bearer, the client sends the saved ETag on the first hop. A matching `304`
+  confirms the saved wire body for the caller's reader; an unpaired `304` fails as an `Undecodable` answer. Writes and
+  redirected answers are not remembered. At the bound, the oldest stored answer leaves; a `304` does not renew its age.
+  [GitHub says](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)
+  a correctly authorized `304` does not count against the primary rate limit. This does not cover anonymous reads,
+  secondary limits or ordinary `200` replies.
 - **A token a header cannot carry** (not RFC 6750's `token68`) fails the call as `Undecodable` input, naming no part of it, before
   anything is sent: Node's `fetch` would put the token in its own error message.
 - **A redirect** is followed by the client, never by `fetch`. Once a hop leaves the address's origin (another host, scheme or

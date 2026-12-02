@@ -1,5 +1,5 @@
 import { Duration, Effect, type Exit, Layer, Logger, Redacted, References, Tracer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
@@ -71,6 +71,7 @@ export interface Run<A, E> {
 export interface Options {
   readonly login: string;
   readonly settings?: Settings.Values;
+  readonly client?: Layer.Layer<HttpClient.HttpClient>;
   readonly as?: GitHub.Login.App | GitHub.Login.Installation;
   readonly apiUrl?: string;
   /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
@@ -121,7 +122,7 @@ export const liveLayer = (options: Options) =>
       (options.unchecked === undefined
         ? liveSettings(options)
         : { ...liveSettings(options), apiUrl: untyped(options.unchecked) }),
-  }).pipe(Layer.provide(FetchHttpClient.layer));
+  }).pipe(Layer.provide(options.client ?? FetchHttpClient.layer));
 
 /** Runs `program` over the live Layer on the stand-in `fetch`, under a recording tracer and a recording logger at every level. */
 export const through = <A, E>(

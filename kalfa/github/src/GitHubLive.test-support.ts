@@ -31,6 +31,7 @@ export const liveSettings = (options: {
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(options.redirects ?? 20),
   longestWait: Schema.decodeUnknownSync(Settings.LongestWait)(options.longestWait ?? "0 seconds"),
+  rememberedAnswers: Option.getOrThrow(Settings.rememberedAnswers.default),
 });
 
 /** Start the real settings group with an in-memory environment and no settings files. */

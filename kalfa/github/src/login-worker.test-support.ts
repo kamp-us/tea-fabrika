@@ -87,6 +87,7 @@ const settings: Settings.Values = {
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
   longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("0 seconds"),
+  rememberedAnswers: Option.getOrThrow(Settings.rememberedAnswers.default),
 };
 
 /** W8: logs in as asked with the live Layer over the stand-in HTTP client, which checks each JWT, and calls the login route. */
