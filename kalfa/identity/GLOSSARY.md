@@ -160,7 +160,7 @@ A human getting back in after losing every device: by the printed sheet, by emai
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
-A browser's own key of kind `passkey`, unlocked by the human each time it is used. It gives a passkey proof and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs an approval from a passkey they hold, or the recovery sheet.
+A browser's own key of kind `passkey`, unlocked by the human each time it is used. It gives a passkey proof and does nothing else: it never signs a client in, grants or revokes. A synced passkey counts, and its grant records whether it is backed up. A human's first passkey ever is granted by one of their keys of kind `human`; every later one needs a passkey proof from a passkey they hold, or the recovery sheet.
 _Avoid_: WebAuthn key, security key
 
 **Recovery sheet**:
