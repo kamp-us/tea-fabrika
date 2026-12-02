@@ -149,10 +149,13 @@ the `GitHub` service gives.
   for a `retry-after` alone or any 429. `until` is, for primary, `x-ratelimit-reset`, else `retry-after`, else one minute from
   now; for secondary, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply.
   `resource` is `x-ratelimit-resource`, there only when GitHub sent one. A 403 that only says "API rate limit exceeded" in its
-  message, with no header, stays a `ClientError`. `until` is GitHub's time, with no margin. The live client and the fake wait
-  until one second past `until` (Octokit's margin, for GitHub's rounding) and send the same request again, as many times as
-  GitHub limits it, and fail with the last `RateLimited` only when the waiting of that one request, in all, would pass
-  `github.longest-wait`. A wait that would pass it fails at once, with no sleep. Only the limited request is sent again: a page
+  message, with no header, stays a `ClientError`. `until` is a diagnostic timestamp, not a deadline on the receiving host.
+  The optional `wait` is a duration from the limited reply, including a one-second margin. It takes the later applicable
+  advice, using the reply's own `Date` to measure absolute advice. With no valid `Date`, an absolute hint keeps the old
+  best-effort wall-clock delay, with a numeric `retry-after` as a minimum when given. Without such a numeric hint, `wait`
+  is absent. The live client and the fake send the same request again only if the elapsed time since the first limit,
+  measured on the monotonic clock, plus the next delay fits `github.longest-wait`. A wait that would pass it fails at once
+  with the last `RateLimited`, with no sleep. Only the limited request is sent again: a page
   of `pages`, never the pages before it. The live client waits above the login, so each resend goes with the login's current
   token (a new one when the old expired while it waited), and a limited token ask during a call is waited out once, as part of
   that call. An App or installation login's own check, when the Layer is built, does not wait: a limit there fails the Layer
@@ -182,7 +185,7 @@ Each call runs in one span, `github.call`, with `http.request.method`, `kalfa.gi
 reply came, `http.response.status_code`. A logged-in call that was sent again also has `kalfa.github.skew`, the whole
 seconds GitHub's clock is ahead of ours that the JWT was signed again with, or `kalfa.github.retries`, how many times a 401
 was sent again; each is there only when it happened. A rate-limited reply adds its status; a call that gave up on a limit
-adds `kalfa.github.limit`, `kalfa.github.until` (GitHub's time, as ISO text) and `kalfa.github.resource` when GitHub sent
+adds `kalfa.github.limit`, `kalfa.github.until` (the diagnostic timestamp, as ISO text) and `kalfa.github.resource` when GitHub sent
 one, all of the last limit; a request that waited
 adds `kalfa.github.waits`, how many times, and `kalfa.github.waited`, the ms from its first limit to its last resend. No
 path, query, header or value is put in it. The package never logs and never prints.

@@ -9,7 +9,7 @@
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
  * kept. The layer owns one fiber that reads the host's changes and keeps each ending and each cancel of a running build. Beside the reader it catches
  * up: it lists what changed since the oldest running build was seated, starts each running build the host does not have, and keeps each ending it
- * missed. After any failure it runs the whole pass again on a capped, jittered wait.
+ * missed. If the changes stream or catch-up fails, it runs the whole pass again on a capped, jittered wait.
  *
  * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
  * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
@@ -145,6 +145,12 @@ const retrySchedule = Schedule.min([Schedule.exponential("1 second", 2), Schedul
   Schedule.jittered,
 );
 
+const endingResendDeadline = "1 second";
+
+type EndingFact = typeof Ended.Type | typeof CanceledFact.Type;
+
+type EndingWriter = (fact: EndingFact) => Effect.Effect<boolean, CiRefused | CiUnavailable>;
+
 const badRow = (cause: unknown) => new CiUnavailable({ reason: new BadRow({ cause: Redacted.make(cause) }) });
 
 /** A Ledger error as CI's own: a failure is `CiUnavailable`, a refusal `CiRefused`, a conflict stays itself for the round, a bad entry is CI's own bug. */
@@ -189,6 +195,10 @@ export const layer = (
       const host = yield* BuildHost;
       const scope = yield* Effect.scope;
       const stream = `ci/${repository}`;
+      const readsReady = yield* Deferred.make<void>();
+      const requestsReady = yield* Deferred.make<void>();
+      const openReads = Deferred.succeed(readsReady, undefined).pipe(Effect.asVoid);
+      const openRequestsAndReads = Deferred.succeed(requestsReady, undefined).pipe(Effect.andThen(openReads));
 
       const apply = (folded: Folded, fact: Fact, at: number): Result.Result<Folded, unknown> =>
         Result.map(folded.slots.apply(fact), (applied) => ({
@@ -246,13 +256,10 @@ export const layer = (
         }).pipe(Effect.map((folded) => [folded, Option.some(folded)] as const)),
       );
 
-      const append = (id: Parameters<typeof ledger.append>[1], fact: Fact, expectedRevision?: Revision) => {
-        const { entry } = toEntry(fact);
-
-        return ledger
+      const append = ({ id, entry }: ReturnType<typeof toEntry>, expectedRevision?: Revision) =>
+        ledger
           .append(stream, id, entry, expectedRevision === undefined ? undefined : { expectedRevision })
           .pipe(Effect.catch(fromLedger));
-      };
 
       const holds = Effect.fn("ci.holds")(function* (commit: CommitId) {
         yield* Effect.annotateCurrentSpan("vcs.ref.head.revision", commit);
@@ -276,7 +283,7 @@ export const layer = (
           "kalfa.ci.expected_revision": folded.head,
         });
 
-        return yield* tagged(append(toEntry(seated).id, seated, folded.head));
+        return yield* tagged(append(toEntry(seated), folded.head));
       });
 
       const unavailableHost = (error: HostError) => new CiUnavailable({ reason: error });
@@ -298,43 +305,45 @@ export const layer = (
         );
 
       // Seating rounds: read, fold, seat one, start it; until nothing is seated. A conflict reads again, at most `ci.conflicts` in a row.
-      const rounds: Effect.Effect<void, CiRefused | CiUnavailable> = Effect.gen(function* () {
-        let conflicts = 0;
+      const rounds = (beforeStart: Effect.Effect<void> = Effect.void) =>
+        Effect.gen(function* () {
+          let conflicts = 0;
 
-        while (true) {
-          const folded = yield* fold;
-          const next = folded.slots.seat();
+          while (true) {
+            const folded = yield* fold;
+            const next = folded.slots.seat();
 
-          if (Option.isNone(next)) {
-            return;
-          }
-
-          const landed = yield* Effect.result(seat(next.value, folded));
-
-          if (Result.isFailure(landed)) {
-            const error = landed.failure;
-
-            if (Predicate.isTagged(error, "RevisionConflict")) {
-              conflicts += 1;
-
-              if (conflicts >= values.conflicts) {
-                return yield* new CiUnavailable({ reason: error });
-              }
-
-              continue;
+            if (Option.isNone(next)) {
+              return;
             }
 
-            return yield* error;
-          }
+            const landed = yield* Effect.result(seat(next.value, folded));
 
-          conflicts = 0;
-          const applied = Result.getOrThrow(folded.slots.apply(next.value));
+            if (Result.isFailure(landed)) {
+              const error = landed.failure;
 
-          for (const work of applied.work) {
-            yield* startSeated(work);
+              if (Predicate.isTagged(error, "RevisionConflict")) {
+                conflicts += 1;
+
+                if (conflicts >= values.conflicts) {
+                  return yield* new CiUnavailable({ reason: error });
+                }
+
+                continue;
+              }
+
+              return yield* error;
+            }
+
+            conflicts = 0;
+            const applied = Result.getOrThrow(folded.slots.apply(next.value));
+
+            for (const work of applied.work) {
+              yield* beforeStart;
+              yield* startSeated(work);
+            }
           }
-        }
-      });
+        });
 
       const resolve = (
         ask: BuildRequest,
@@ -360,6 +369,7 @@ export const layer = (
       };
 
       const request = Effect.fn("ci.request")(function* (ask: BuildRequest, id: RequestId) {
+        yield* Deferred.await(requestsReady);
         const build = buildFor(id);
 
         yield* Effect.annotateCurrentSpan({
@@ -391,8 +401,8 @@ export const layer = (
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(id, requested).pipe(Effect.catchTag("RevisionConflict", Effect.die));
-            yield* rounds;
+            yield* append(toEntry(requested)).pipe(Effect.catchTag("RevisionConflict", Effect.die));
+            yield* rounds();
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
             return build;
@@ -442,9 +452,35 @@ export const layer = (
           }),
         );
 
-      // Keeps an ending or a cancel of a build CI holds as running, once, and answers whether it appended. A host's cancel is a person's: CI sends no
-      // cancel of its own yet.
-      const keep = (change: HostEnded | HostCanceled): Effect.Effect<boolean, CiRefused | CiUnavailable> =>
+      const appendEnding = (fact: EndingFact) =>
+        append(toEntry(fact)).pipe(Effect.catchTag("RevisionConflict", Effect.die));
+
+      const keepEnding: EndingWriter = (fact) => appendEnding(fact).pipe(Effect.as(true));
+
+      const warnEnding = (error: CiRefused | CiUnavailable) =>
+        Effect.logWarning("ci: an ending could not be kept", error);
+
+      const keepLiveEnding: EndingWriter = (fact) => {
+        const send = appendEnding(fact);
+
+        return send.pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            error._tag === "CiUnavailable" &&
+            (error.reason._tag === "Unreachable" || error.reason._tag === "StorageFailed")
+              ? warnEnding(error).pipe(
+                  Effect.andThen(send.pipe(Effect.timeoutOption(endingResendDeadline))),
+                  Effect.map(Option.isSome),
+                  Effect.catch(() => Effect.succeed(false)),
+                )
+              : Effect.fail(error),
+          ),
+        );
+      };
+
+      // Keeps an ending or a cancel of a build CI holds as running and answers whether the write was acknowledged.
+      // A host's cancel is a person's: CI sends no cancel of its own yet.
+      const keep = (change: HostEnded | HostCanceled, write: EndingWriter) =>
         Effect.gen(function* () {
           const folded = yield* fold;
           const now = folded.slots.build(change.build);
@@ -453,20 +489,18 @@ export const layer = (
             return false;
           }
 
-          const fact: Fact = Predicate.isTagged(change, "HostEnded")
+          const fact = Predicate.isTagged(change, "HostEnded")
             ? Ended.make({ build: change.build, jobs: change.jobs })
             : CanceledFact.make({ build: change.build, canceler: "person" });
 
-          yield* append(toEntry(fact).id, fact).pipe(Effect.catchTag("RevisionConflict", Effect.die));
-
-          return true;
+          return yield* write(fact);
         });
 
       const warnRound = (error: CiRefused | CiUnavailable) => Effect.logWarning("ci: a seating round failed", error);
 
       // The catch-up: list what changed since the oldest running build was seated, start each running build the host does not have, keep each
-      // ending missed, then seat. With nothing running it asks the host nothing.
-      const catchUp = Effect.fn("ci.catchUp")(function* (ready: Deferred.Deferred<void>) {
+      // ending missed, then seat. With nothing running it skips list, but its seating rounds can still ask the host to start.
+      const catchUp = Effect.fn("ci.catchUp")(function* () {
         return yield* tagged(
           Effect.gen(function* () {
             const folded = yield* fold;
@@ -475,8 +509,7 @@ export const layer = (
 
             if (Option.isSome(from)) {
               yield* Effect.annotateCurrentSpan("kalfa.ci.since", DateTime.formatIso(from.value));
-              // The host may be slow or never answer: the layer is ready before CI asks it anything.
-              yield* Deferred.succeed(ready, undefined);
+              yield* openRequestsAndReads;
             }
 
             const listed = Option.isSome(from)
@@ -495,12 +528,12 @@ export const layer = (
             let facts = 0;
 
             for (const change of listed) {
-              if (!Predicate.isTagged(change, "HostRunning") && (yield* keep(change))) {
+              if (!Predicate.isTagged(change, "HostRunning") && (yield* keep(change, keepEnding))) {
                 facts += 1;
               }
             }
 
-            yield* rounds.pipe(Effect.catch(warnRound));
+            yield* rounds(openReads).pipe(Effect.catch(warnRound));
             yield* Effect.annotateCurrentSpan({
               "kalfa.ci.facts": facts,
               "kalfa.ci.started": missing.length,
@@ -510,46 +543,43 @@ export const layer = (
         );
       });
 
-      // Each change the host gives: an ending or a cancel is kept, then the seating rounds run. A failed keep or round is a warning, and the reading
-      // goes on (C10): the next pass heals it.
+      // Acknowledging an ending or cancel runs the seating rounds. A failed keep or round is a warning, and the reader goes on (C10).
       const onChange = (change: HostBuild): Effect.Effect<void> =>
         Predicate.isTagged(change, "HostRunning")
           ? Effect.void
-          : keep(change).pipe(
-              Effect.flatMap((kept) => (kept ? rounds : Effect.void)),
-              Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error)),
+          : keep(change, keepLiveEnding).pipe(
+              Effect.flatMap((kept) => (kept ? rounds() : Effect.void)),
+              Effect.catch(warnEnding),
             );
 
       // One pass: read the host's changes, and catch up beside the reader once it joined, so no change falls between the list and the reader. A
       // change the reader keeps while the catch-up runs is kept once: each keep checks the build is still running. Either failing fails the pass.
-      const pass = (ready: Deferred.Deferred<void>) =>
-        Effect.all(
-          [
-            host.changes.pipe(Stream.runForEach(onChange)),
-            Effect.yieldNow.pipe(
-              Effect.andThen(catchUp(ready)),
-              Effect.andThen(Deferred.succeed(ready, undefined)),
-              Effect.andThen(Effect.never),
-            ),
-          ],
-          { concurrency: 2, discard: true },
-        );
+      const pass = Effect.all(
+        [
+          host.changes.pipe(Stream.runForEach(onChange)),
+          Effect.yieldNow.pipe(
+            Effect.andThen(catchUp()),
+            Effect.andThen(openRequestsAndReads),
+            Effect.andThen(Effect.never),
+          ),
+        ],
+        { concurrency: 2, discard: true },
+      );
 
       // The fiber runs a pass, and after any failure runs one again on the retry's wait, so a change the host gave while CI did not read is kept at
-      // the next pass, not at a restart. The layer is ready once the first catch-up ended or failed, or is about to ask the host to list: so a request never
-      // races a catch-up over an empty stream, and a host that never answers never blocks the layer.
-      const ready = yield* Deferred.make<void>();
-      yield* pass(ready).pipe(
+      // the next pass, not at a restart. Reads and requests open before list, after catch-up (including its rounds), or when a pass fails with a typed
+      // error. If a startup round keeps a seat first, reads open just before start, but requests still wait so they cannot race those rounds.
+      yield* pass.pipe(
         Effect.tapError((error) =>
           Effect.andThen(
-            Deferred.succeed(ready, undefined),
+            openRequestsAndReads,
             Effect.logWarning("ci: the catch-up or the host's changes failed; trying again", error),
           ),
         ),
         Effect.retry(retrySchedule),
         Effect.forkScoped,
       );
-      yield* Deferred.await(ready);
+      yield* Deferred.await(readsReady);
 
       return CI.of({ request, get, watch, endings });
     }),
