@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
-import { devNull } from "node:os";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { defineConfig } from "@rslib/core";
 
@@ -16,27 +16,43 @@ const env = {
   GIT_NO_REPLACE_OBJECTS: "1",
 };
 
-const git = (cwd: string, command: string, ...args: ReadonlyArray<string>): string => {
-  const result = spawnSync(
-    "git",
-    [
-      "-c",
-      "core.fsmonitor=false",
-      "-c",
-      "core.untrackedCache=false",
-      "-c",
-      "core.trustctime=true",
-      "-c",
-      "core.checkStat=default",
-      command,
-      ...args,
-    ],
-    { cwd, env, encoding: "utf8" },
-  );
+const gitWithEnv =
+  (env: NodeJS.ProcessEnv) =>
+  (cwd: string, command: string, ...args: ReadonlyArray<string>): string => {
+    const result = spawnSync(
+      "git",
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=false",
+        "-c",
+        "core.trustctime=true",
+        "-c",
+        "core.checkStat=default",
+        command,
+        ...args,
+      ],
+      { cwd, env, encoding: "utf8" },
+    );
 
-  if (result.error?.code === "ENOENT") throw new Error("CLI build requires Git.");
-  if (result.status !== 0) throw new Error(`CLI build could not run Git ${command}.`);
-  return result.stdout;
+    if (result.error?.code === "ENOENT") throw new Error("CLI build requires Git.");
+    if (result.status !== 0) throw new Error(`CLI build could not run Git ${command}.`);
+    return result.stdout;
+  };
+
+const git = gitWithEnv(env);
+
+const checkTracked = (revision: string): void => {
+  // Start with no cached stat data so matching timestamps cannot hide a tracked edit.
+  const folder = mkdtempSync(join(tmpdir(), "kalfa-cli-index-"));
+  try {
+    const coldGit = gitWithEnv({ ...env, GIT_INDEX_FILE: join(folder, "index") });
+    coldGit(root, "read-tree", revision);
+    coldGit(root, "update-index", "--really-refresh");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 };
 
 const readVersion = (read: () => string): string => {
@@ -68,6 +84,7 @@ const capture = () => {
   if (/(?:^|\0)120000 /.test(git(pkg, "ls-files", "--stage", "-z", "--", "src"))) {
     throw new Error("CLI build cannot use symlinks under src.");
   }
+  checkTracked(revision);
   const version = readVersion(() => readFileSync(manifest, "utf8"));
   const committed = git(root, "show", `${revision}:${relative(root, manifest).replaceAll("\\", "/")}`);
   if (readVersion(() => committed) !== version) throw new Error("CLI package version differs from its Git commit.");
