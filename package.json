@@ -13,6 +13,7 @@
     "lint:records": "node kalfa/records/src/bin.ts check",
     "lint:runbooks": "node kalfa/records/src/bin.ts check runbook",
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
+    "lint:telemetry": "pnpm --filter @kalfa/telemetry lint",
     "lint:format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore --check",
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "code-graph . --boundaries --ci --boundary-rules boundary-rules.json",
