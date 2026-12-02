@@ -1,6 +1,6 @@
 // Regression laws for the reviewed conditional GET boundaries, using only synthetic responses.
 import { assert, beforeEach, expect, it } from "@effect/vitest";
-import { Effect, Exit, Inspectable, Layer, Stream } from "effect";
+import { Context, Effect, Exit, Inspectable, Layer, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { failure, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
@@ -26,41 +26,48 @@ const suppliedClient = (wrap: (client: HttpClient.HttpClient) => HttpClient.Http
     Layer.provide(FetchHttpClient.layer),
   );
 
-const rewriteSecondSend = (
+const rewriteMiddleSends = (
   rewrite: (request: HttpClientRequest.HttpClientRequest) => HttpClientRequest.HttpClientRequest,
 ) =>
   suppliedClient((client) => {
     let exchanges = 0;
     return HttpClient.makeWith(
       (outgoing) =>
-        client.postprocess(Effect.map(outgoing, (request) => (exchanges++ === 1 ? rewrite(request) : request))),
+        client.postprocess(
+          Effect.map(outgoing, (request) => {
+            const index = exchanges++;
+            return index === 1 || index === 2 ? rewrite(request) : request;
+          }),
+        ),
       client.preprocess,
     );
   });
 
 it.effect.prop(
-  "C1 a retried direct GET keeps its validator across sends",
+  "C1 an opaque retry reads a fresh success and never sends a remembered validator",
   { marker: word },
   ({ marker }) =>
     Effect.gen(function* () {
       const tag = `"${encodeURIComponent(marker)}"`;
       const read = readZen();
       const run = yield* through(
-        Effect.all([read, Effect.exit(read)]),
+        Effect.all([read, read, Effect.exit(read)]),
         {
           ...conditionalLogin,
           client: suppliedClient(HttpClient.retryTransient({ retryOn: "response-only", times: 1 })),
         },
-        scriptedReplies(saved(marker, tag), reply("transient", 503), unchanged()),
+        scriptedReplies(saved(marker, tag), reply("transient", 503), saved(`fresh-${marker}`, tag), unchanged()),
       );
-      expect(validators(run.seen)).toEqual([undefined, tag, tag]);
-      expect(readValues(run)).toEqual([marker, Exit.succeed(marker)]);
+      expect(validators(run.seen)).toEqual([undefined, undefined, undefined, undefined]);
+      const [first, retried, refused] = readValues(run);
+      expect([first, retried]).toEqual([marker, `fresh-${marker}`]);
+      unpaired(refused);
     }),
   conditionalRuns,
 );
 
 it.effect.prop(
-  "C3 and C5 a late header rewrite cannot confirm a different request",
+  "C2, C3 and C5 opaque late rewrites never send an old validator or reuse an answer",
   { marker: word },
   ({ marker }) =>
     Effect.gen(function* () {
@@ -68,32 +75,37 @@ it.effect.prop(
       const read = readZen();
       const bearer = `Bearer ghp_other_${encodeURIComponent(marker).replaceAll("%", "_")}`;
       for (const [header, value] of [
-        ["if-none-match", undefined],
         ["authorization", bearer],
         ["accept", "application/vnd.github.raw+json"],
+        ["range", "bytes=0-1"],
+        ["if-none-match", undefined],
       ] as const) {
-        const client = rewriteSecondSend((outgoing) =>
+        const client = rewriteMiddleSends((outgoing) =>
           value === undefined
             ? HttpClientRequest.removeHeader(outgoing, header)
             : HttpClientRequest.setHeader(outgoing, header, value),
         );
         const run = yield* through(
-          Effect.all([read, Effect.exit(read), read]),
+          Effect.all([read, read, Effect.exit(read), Effect.exit(read)]),
           { ...conditionalLogin, client },
-          scriptedReplies(saved(marker, tag), unchanged(), unchanged()),
+          scriptedReplies(saved(marker, tag), saved(`fresh-${marker}`, tag), unchanged(), unchanged()),
         );
-        expect(run.seen[1]?.headers[header], header).toBe(value);
-        expect(validators(run.seen), header).toEqual([undefined, value === undefined ? undefined : tag, tag]);
-        const [first, refused, last] = readValues(run);
-        expect([first, last], header).toEqual([marker, marker]);
+        expect(
+          run.seen.slice(1, 3).map((sent) => sent.headers[header]),
+          header,
+        ).toEqual([value, value]);
+        expect(validators(run.seen), header).toEqual([undefined, undefined, undefined, undefined]);
+        const [first, fresh, refused, unchangedRequestRefused] = readValues(run);
+        expect([first, fresh], header).toEqual([marker, `fresh-${marker}`]);
         unpaired(refused);
+        unpaired(unchangedRequestRefused);
       }
     }),
   conditionalRuns,
 );
 
 it.effect.prop(
-  "C3 a fresh answer under a late bearer rewrite cannot replace the login's answer",
+  "C3 an opaque client does not keep an answer under a rewritten or original bearer",
   { marker: word },
   ({ marker }) =>
     Effect.gen(function* () {
@@ -101,25 +113,34 @@ it.effect.prop(
       const otherTag = `"other-${encodeURIComponent(marker)}"`;
       const bearer = `Bearer ghp_other_${encodeURIComponent(marker).replaceAll("%", "_")}`;
       const read = readZen();
-      const client = rewriteSecondSend(HttpClientRequest.setHeader("authorization", bearer));
+      const client = rewriteMiddleSends(HttpClientRequest.setHeader("authorization", bearer));
       const run = yield* through(
-        Effect.all([read, read, read]),
+        Effect.all([read, read, Effect.exit(read), Effect.exit(read)]),
         { ...conditionalLogin, client },
-        scriptedReplies(saved(marker, tag), saved(`other-${marker}`, otherTag), unchanged()),
+        scriptedReplies(
+          saved(marker, tag),
+          saved(`other-${marker}`, otherTag),
+          unchanged({ etag: otherTag }),
+          unchanged({ etag: tag }),
+        ),
       );
       expect(run.seen.map((sent) => sent.headers.authorization)).toEqual([
         "Bearer ghp_mock",
         bearer,
+        bearer,
         "Bearer ghp_mock",
       ]);
-      expect(validators(run.seen)).toEqual([undefined, tag, tag]);
-      expect(readValues(run)).toEqual([marker, `other-${marker}`, marker]);
+      expect(validators(run.seen)).toEqual([undefined, undefined, undefined, undefined]);
+      const [first, fresh, otherRefused, originalRefused] = readValues(run);
+      expect([first, fresh]).toEqual([marker, `other-${marker}`]);
+      unpaired(otherRefused);
+      unpaired(originalRefused);
     }),
   conditionalRuns,
 );
 
 it.effect.prop(
-  "C2 and C4 range GETs bypass a warm full answer and do not replace it",
+  "C2 and C4 opaque range GETs read partial and full replies without keeping either",
   { marker: word },
   ({ marker }) =>
     Effect.gen(function* () {
@@ -127,7 +148,7 @@ it.effect.prop(
       const range = "bytes=0-1";
       const read = readZen();
       const run = yield* through(
-        Effect.all([read, read, read, read]),
+        Effect.all([read, read, read, Effect.exit(read)]),
         { ...conditionalLogin, client: rewriteMiddleRequests("range", range) },
         (seen, index) => {
           if (index === 0) return saved(marker, tag);
@@ -138,8 +159,42 @@ it.effect.prop(
         },
       );
       expect(run.seen.map((sent) => sent.headers.range)).toEqual([undefined, range, range, undefined]);
-      expect(validators(run.seen)).toEqual([undefined, undefined, undefined, tag]);
-      expect(readValues(run)).toEqual([marker, "pa", "full anyway", marker]);
+      expect(validators(run.seen)).toEqual([undefined, undefined, undefined, undefined]);
+      const [first, partial, full, refused] = readValues(run);
+      expect([first, partial, full]).toEqual([marker, "pa", "full anyway"]);
+      unpaired(refused);
+    }),
+  conditionalRuns,
+);
+
+it.effect.prop(
+  "C1 and C5 stock Fetch revalidates only when its layer provenance is visible",
+  { marker: word },
+  ({ marker }) =>
+    Effect.gen(function* () {
+      const tag = `"${encodeURIComponent(marker)}"`;
+      const read = readZen();
+      const run = (startClientFirst: boolean, client?: Layer.Layer<HttpClient.HttpClient>) =>
+        through(
+          Effect.all([read, Effect.exit(read)]),
+          { ...conditionalLogin, startClientFirst, ...(client === undefined ? {} : { client }) },
+          scriptedReplies(saved(marker, tag), unchanged()),
+        );
+      for (const startClientFirst of [false, true]) {
+        const stock = yield* run(startClientFirst);
+        expect(validators(stock.seen)).toEqual([undefined, tag]);
+        expect(readValues(stock)).toEqual([marker, Exit.succeed(marker)]);
+      }
+      const isolated = Layer.unwrap(
+        Effect.map(Layer.build(FetchHttpClient.layer), (context) =>
+          Layer.succeed(HttpClient.HttpClient, Context.get(context, HttpClient.HttpClient)),
+        ),
+      );
+      const unproven = yield* run(false, isolated);
+      expect(validators(unproven.seen)).toEqual([undefined, undefined]);
+      const [first, refused] = readValues(unproven);
+      expect(first).toBe(marker);
+      unpaired(refused);
     }),
   conditionalRuns,
 );

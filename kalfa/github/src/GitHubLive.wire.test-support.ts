@@ -87,6 +87,8 @@ interface Options {
   readonly login: string;
   readonly settings?: Settings.Values;
   readonly client?: Layer.Layer<HttpClient.HttpClient>;
+  /** Build the client before the service and provide its Context, as the worker does. */
+  readonly startClientFirst?: boolean;
   readonly as?: GitHub.Login.App | GitHub.Login.Installation;
   readonly apiUrl?: string;
   /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
@@ -129,7 +131,7 @@ const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R
   );
 
 /** The live Layer over a Fetch client by default, for a login's token and the settings. */
-const liveLayer = (options: Options) =>
+const githubLayer = (options: Options) =>
   GitHubLive.layer({
     login: options.as ?? new GitHub.Login.Token({ token: Redacted.make(options.login) }),
     settings:
@@ -137,7 +139,20 @@ const liveLayer = (options: Options) =>
       (options.unchecked === undefined
         ? liveSettings(options)
         : { ...liveSettings(options), apiUrl: untyped(options.unchecked) }),
-  }).pipe(Layer.provide(options.client ?? FetchHttpClient.layer));
+  });
+
+const liveLayer = (options: Options) =>
+  githubLayer(options).pipe(Layer.provide(options.client ?? FetchHttpClient.layer));
+
+const provideLive = <A, E>(program: Effect.Effect<A, E, GitHub.GitHub>, options: Options) =>
+  options.startClientFirst === true
+    ? Effect.scoped(
+        Effect.gen(function* () {
+          const started = yield* Layer.build(options.client ?? FetchHttpClient.layer);
+          return yield* program.pipe(Effect.provide(githubLayer(options)), Effect.provide(started));
+        }),
+      )
+    : program.pipe(Effect.provide(liveLayer(options)));
 
 /** Runs `program` over the live Layer on the stand-in `fetch`, under a recording tracer and a recording logger at every level. */
 export const through = <A, E>(
@@ -165,8 +180,7 @@ export const through = <A, E>(
       logs.push(JSON.stringify(entry));
     });
 
-    const exit = yield* program.pipe(
-      Effect.provide(liveLayer(options)),
+    const exit = yield* provideLive(program, options).pipe(
       Effect.provideService(FetchHttpClient.Fetch, stand.fetch),
       Effect.withTracer(tracer),
       Effect.provide(Logger.layer([logger])),

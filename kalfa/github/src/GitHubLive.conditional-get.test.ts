@@ -186,7 +186,7 @@ it.effect.prop(
         const read = readZen();
         const varied = { vary: field };
         const run = yield* through(
-          Effect.all([read, read, Effect.exit(read), read]),
+          Effect.all([read, read, Effect.exit(read), Effect.exit(read)]),
           { ...conditionalLogin, client: rewriteMiddleRequests(field, rewritten) },
           scriptedReplies(saved("usual", tag, varied), saved("rewritten", tag, varied), unchanged(), unchanged()),
         );
@@ -194,10 +194,11 @@ it.effect.prop(
           run.seen.map((each) => each.headers[field]),
           field,
         ).toEqual([usual, rewritten, rewritten, usual]);
-        expect(validators(run.seen), field).toEqual([undefined, undefined, undefined, tag]);
+        expect(validators(run.seen), field).toEqual([undefined, undefined, undefined, undefined]);
         const [first, second, refused, again] = readValues(run);
-        expect([first, second, again], field).toEqual(["usual", "rewritten", "usual"]);
+        expect([first, second], field).toEqual(["usual", "rewritten"]);
         unpaired(refused);
+        unpaired(again);
       }
     }),
   conditionalRuns,
@@ -265,7 +266,7 @@ it.effect.prop(
         const middlewareBearer = `Bearer ${second}`;
         const client = rewriteMiddleRequests("authorization", middlewareBearer);
         const run = yield* through(
-          Effect.all([read, read, Effect.exit(read), read]),
+          Effect.all([read, read, Effect.exit(read), Effect.exit(read)]),
           { ...conditionalLogin, client },
           scriptedReplies(saved("usual", tag), saved("middleware", tag), unchanged(), unchanged()),
         );
@@ -275,10 +276,11 @@ it.effect.prop(
           middlewareBearer,
           usualBearer,
         ]);
-        expect(validators(run.seen)).toEqual([undefined, undefined, undefined, tag]);
+        expect(validators(run.seen)).toEqual([undefined, undefined, undefined, undefined]);
         const [usual, middleware, notPaired, again] = readValues(run);
-        expect([usual, middleware, again]).toEqual(["usual", "middleware", "usual"]);
+        expect([usual, middleware]).toEqual(["usual", "middleware"]);
         unpaired(notPaired);
+        unpaired(again);
       }
       const pair = keyAt(login.key);
       const asApp = yield* through(
