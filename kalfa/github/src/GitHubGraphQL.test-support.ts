@@ -18,3 +18,24 @@ export const AddStar = GraphQL.mutation("AddStar", {
     addStar: Schema.NullOr(Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) })),
   }),
 });
+
+/** Test-only lease shape. The SDL itself does not require a non-null `beforeOid`. */
+export const UpdateHostCommitRef = GraphQL.mutation("UpdateHostCommitRef", {
+  document: "mutation UpdateHostCommitRef($input: UpdateRefsInput!) { updateRefs(input: $input) { __typename } }",
+  variables: {
+    input: Schema.Struct({
+      repositoryId: Schema.String,
+      refUpdates: Schema.Tuple([
+        Schema.Struct({
+          name: Schema.String,
+          beforeOid: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)),
+          afterOid: Schema.String,
+          force: Schema.Literal(false),
+        }),
+      ]),
+    }),
+  },
+  result: Schema.Struct({
+    updateRefs: Schema.Struct({ __typename: Schema.Literal("UpdateRefsPayload") }),
+  }),
+});
