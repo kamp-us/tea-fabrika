@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { journalOn, memoryLedger, placeOf } from "./JournalLedger.test-support.ts";
+import * as Ledger from "./JournalLedger.ts";
 import { between, tracing } from "./laws/support.ts";
 import { Act, DAY, life, makeLab, timers } from "./laws/timers.ts";
 import * as Program from "./Program.ts";
@@ -70,4 +71,22 @@ it.effect.prop(
       expect(timeout?.links, "its step links to the step that started it").toEqual([step?.spanId]);
     }).pipe(Effect.scoped),
   check(30),
+);
+
+// P6, the ledger entry's half. Plant: export `startTimer` from `JournalLedger.ts`, and the line is red.
+it.effect(
+  "P6 scenario: the ledger entry point exports no timer: it names nothing with timer or timeout in it, at its top or one level down",
+  () =>
+    // scenario: the entry point at head; no generated input says what a file exports.
+    Effect.sync(() => {
+      const names = Object.entries(Ledger).flatMap(([name, value]) => [
+        name,
+        ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
+      ]);
+
+      expect(
+        names.filter((name) => /timer|timeout/iu.test(name)),
+        "the ledger entry exports no timer",
+      ).toEqual([]);
+    }),
 );
