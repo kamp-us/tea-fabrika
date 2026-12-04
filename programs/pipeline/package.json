@@ -8,9 +8,6 @@
     ".": "./src/index.ts",
     "./node": "./src/node.ts"
   },
-  "scripts": {
-    "typecheck": "tsc --noEmit -p ."
-  },
   "dependencies": {
     "@kampus/fabrika-old": "workspace:*",
     "@kampus/pipeline": "workspace:*",

@@ -1,6 +1,6 @@
 // What opens over the desk, as data: a popover's rows and sections, a key as the Mac draws it, and
 // what each key does in a menu. Plain data and plain functions, no React, so each rule is tested
-// (pop.test.ts); pop.tsx draws them. The rule is docs/direction/popovers.md.
+// (pop.test.ts); pop.tsx draws them.
 //
 //   capsOf("<c-b>", "a")                       ["⌃B", "A"]
 //   capsOf("<c-b>", "N")                       ["⌃B", "⇧N"]
@@ -268,7 +268,7 @@ interface Run {
 /** A name in runs: the first place each typed word matches is marked. */
 export const marked = (name: string, query: string): readonly Run[] => {
   const lower = name.toLowerCase();
-  const on = new Array<boolean>(name.length).fill(false);
+  const on = Array.from({ length: name.length }, () => false);
 
   for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
     const at = lower.indexOf(word);

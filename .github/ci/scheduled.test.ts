@@ -17,16 +17,14 @@ const promised = <A>(run: () => PromiseLike<A>) =>
 type Jobs = Parameters<typeof scheduled.verdict>[0]["jobs"];
 
 // Today's CI, serving both versions. Covers scheduled.mjs, the report of the scheduled run of every
-// test (0534): a red run opens one `ci-scheduled` issue or comments on the open one, a green run
+// test (the merge line runs only the tests a change reaches, and a schedule runs every test): a red run opens one `ci-scheduled` issue or comments on the open one, a green run
 // closes it, a run stopped by hand does nothing. GitHub is a fake that records each call. Each plant
 // was run once on scheduled.mjs and restored; each turned its law red.
 const options = { seed: 119120, numRuns: 100 };
 
 const result = fc.constantFrom("success", "failure", "cancelled", "skipped", "", undefined);
 
-// Any job but `select`, whose result and outputs say which jobs a run skips on purpose (0590): the
-// laws on `skippable` below give it its own shapes.
-const jobName = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/).filter((name) => name !== "select");
+const jobName = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/);
 
 const needs = fc.dictionary(
   jobName,
@@ -308,85 +306,6 @@ it("property: when every leg passed or was skipped and every need passed, the ru
   );
 });
 
-// 0590: a branch's proof run starts `select`, then `tests` for the full set or `changed` for a
-// changed set; main's runs skip `select` and run `tests`. `needs` as the report gets it, with the
-// select's outputs, for each shape a run can end in.
-const ended = (select: unknown, tests: string, changed: string) => ({
-  gate: { result: "success", outputs: { start: "true" } },
-  ...(select === undefined ? {} : { select }),
-  tests: { result: tests, outputs: {} },
-  ...(select === undefined ? {} : { changed: { result: changed, outputs: {} } }),
-});
-
-const chose = (scope: string, legs: string) => ({
-  result: "success",
-  outputs: { scope, legs, files: legs === "[]" ? "{}" : '{"1":"a.test.ts"}' },
-});
-
-const SKIPPED = { result: "skipped", outputs: {} };
-
-it("pinned: each way a run with select ends is judged by what select chose, and a zero-file set is green with no leg", () => {
-  // Plants, each run once on scheduled.mjs and restored: `skippable` gives nothing (red: main's run,
-  // a full branch run, a changed run and a zero-file run all read stopped); it lets `tests` skip
-  // whatever select did (red: main with tests skipped reads green); it lets `changed` skip on a
-  // changed set with legs (red: that run reads green).
-  const shapes: [string, ReturnType<typeof ended>, string][] = [
-    ["main: select skipped, every test on tests", ended(SKIPPED, "success", "skipped"), "green"],
-    ["main: select skipped and tests skipped too, so no test ran", ended(SKIPPED, "skipped", "skipped"), "stopped"],
-    ["main: select skipped, a red tests leg", ended(SKIPPED, "failure", "skipped"), "red"],
-    ["branch, a trigger: select said full, tests green", ended(chose("full", "[]"), "success", "skipped"), "green"],
-    ["branch, a trigger: select said full, tests skipped", ended(chose("full", "[]"), "skipped", "skipped"), "stopped"],
-    ["branch: select said changed, its legs green", ended(chose("changed", '["1"]'), "skipped", "success"), "green"],
-    [
-      "branch: select said changed, its legs skipped",
-      ended(chose("changed", '["1"]'), "skipped", "skipped"),
-      "stopped",
-    ],
-    ["branch: select said changed, a red leg", ended(chose("changed", '["1"]'), "skipped", "failure"), "red"],
-    ["branch: select said changed, and tests ran too", ended(chose("changed", '["1"]'), "success", "success"), "green"],
-    ["branch: a changed set of zero files, no leg", ended(chose("changed", "[]"), "skipped", "skipped"), "green"],
-    ["branch: select failed", ended({ result: "failure", outputs: {} }, "skipped", "skipped"), "red"],
-    ["branch: select said nothing", ended({ result: "success", outputs: {} }, "skipped", "skipped"), "stopped"],
-    ["branch: select said another word", ended(chose("some", "[]"), "skipped", "skipped"), "stopped"],
-    ["the shape before 0590: no select, tests green", ended(undefined, "success", ""), "green"],
-    ["the shape before 0590: no select, tests skipped", ended(undefined, "skipped", ""), "stopped"],
-  ];
-
-  for (const [shape, given, expected] of shapes) {
-    expect(scheduled.verdict({ needs: given, jobs: [], failed: [], limits: LIMITS }), shape).toBe(expected);
-  }
-});
-
-it("property: a run is green only when the test job select chose passed, whatever the other jobs did", () => {
-  // The rule at the heart of 0590's report: main's run (select skipped) and a full branch run need
-  // `tests`, a changed run with legs needs `changed`, and only a zero-file set needs neither.
-  // Plant, run once on scheduled.mjs and restored: `skippable` returns every job (red: a run whose
-  // chosen job was skipped reads green).
-  const outcome = fc.constantFrom("success", "skipped", "cancelled", "");
-
-  const select = fc.oneof(
-    fc.constant(SKIPPED),
-    fc
-      .constantFrom("full", "changed")
-      .chain((scope) => fc.constantFrom("[]", '["1"]', '["1","2"]').map((legs) => chose(scope, legs))),
-  );
-
-  fc.assert(
-    fc.property(select, outcome, outcome, (chosen, tests, changed) => {
-      const given = ended(chosen, tests, changed);
-      const scope = "scope" in chosen.outputs ? chosen.outputs.scope : "full";
-      const zero = scope === "changed" && "legs" in chosen.outputs && chosen.outputs.legs === "[]";
-      const needed = zero ? [] : scope === "full" ? [tests] : [changed];
-      const others = zero ? [tests, changed] : scope === "full" ? [changed] : [tests];
-      const green = needed.every((r) => r === "success") && others.every((r) => r === "success" || r === "skipped");
-      expect(scheduled.verdict({ needs: given, jobs: [], failed: [], limits: LIMITS })).toBe(
-        green ? "green" : "stopped",
-      );
-    }),
-    options,
-  );
-});
-
 it("property: a leg canceled at or past its limit is a time-out, named by its leg and its limit in the issue", () => {
   // Plants: the limit read from the wrong suite (red: tooling's 30 minutes judged a next leg); the
   // issue names the leg as failed (red: no "timed out" line); the limit left out of the line.
@@ -585,8 +504,8 @@ it.live(
   () =>
     Effect.gen(function* () {
       // pinned: the run that opened no issue. Plant: the report reads no limit from its env (red: no
-      // issue). Without LIMIT_ the two time-outs read as cancels, which is why workflow-lint.ts's SC5
-      // holds each test job's limit in the report step's env.
+      // issue). Without LIMIT_ the two time-outs read as cancels, which is why each test job's limit sits
+      // in the report step's env.
       const run = fixture("43723335863");
       const { calls, send } = fake(run.jobs, null, null);
 
@@ -788,7 +707,7 @@ type Call = { method: string; url: string; body: unknown; auth: string | undefin
 /** An open issue as the issues list gives it, cut to the fields the report reads. */
 type Listed = { number: number; title: string };
 
-/** The last green run's id in `fake`, and its jobs: a full run's, whose test legs ran (0581). */
+/** The last green run's id in `fake`, and its jobs: a full run's, whose test legs ran (main's full run starts on a push to main and an hourly catch-up). */
 const LAST_GREEN = 41;
 
 const fullJobs = {
@@ -802,7 +721,7 @@ const fullJobs = {
 /**
  * A fake GitHub: the run's jobs as the jobs API answers them, the report's own open issue or none,
  * a last green run or none, a full run, and every call recorded. `others` are open issues with the same label
- * that are not the report's, as the daily speed check's (0541), listed before the report's own.
+ * that are not the report's, as the daily speed check's (CI speed has a goal, and a daily job measures it), listed before the report's own.
  */
 const fake = (
   jobs: unknown,
@@ -1096,8 +1015,7 @@ it.live(
     }),
 );
 
-// The daily speed check's issue carries the same label (0541), with its own title (`TITLE` in
-// `.agents/skills/lead/scripts/ci/Speed.ts`, written here again so this file reads no lead script).
+// Another issue under the same label, as the daily speed check used to open one, has its own title (written here so this file reads no lead script).
 const SPEED = "CI speed: a stage is over its goal";
 
 it("property: the report acts only on the open issue with its own title, never on the speed check's, which it leaves untouched", () =>
@@ -1187,7 +1105,7 @@ it("scenario: with no token, repository, workflow file or run id, no GitHub read
   }
 });
 
-// ---------------------------------------------------------------- L1, full runs (0581)
+// ---------------------------------------------------------------- L1, full runs (main's full run starts on a push to main and an hourly catch-up)
 
 // A run of scheduled.yaml whose gate said `false` ends `success` with its tests skipped, and GitHub
 // lists a skipped matrix as one job named `tests`, with no shard. So a run is full only when a test

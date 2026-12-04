@@ -105,6 +105,5 @@ export const subtle = Effect.fn("transport.crypto")(function* <M extends CryptoM
   const api: CryptoApi = (yield* WebCrypto.WebCrypto).subtle;
   const fail = (cause: unknown) => WebCryptoError.make({ cause });
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
   return yield* Effect.tryPromise({ try: () => api[method](...args), catch: fail });
 });

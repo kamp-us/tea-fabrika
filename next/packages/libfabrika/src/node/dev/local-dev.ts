@@ -366,7 +366,7 @@ export const brainOutbox = Effect.fn("brain.outbox")(function* (home: string) {
         const rows = [...(yield* read)];
         yield* saveLast();
 
-        for (const row of [...rows]) {
+        for (const row of Array.from(rows)) {
           yield* send(row);
           rows.shift();
           yield* write(rows);

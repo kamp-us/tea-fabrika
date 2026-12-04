@@ -300,7 +300,6 @@ const embedded = (brain: string, sources: readonly string[]) => {
   }
 };
 
-// oxlint-disable-next-line fabrika/no-stage-word -- edge: Alchemy binds these two names in the Worker's env
 const workerEnv = { ALCHEMY_STACK_NAME: "fixture", ALCHEMY_STAGE: "test" };
 
 const inert = (file: string) =>
@@ -1294,7 +1293,6 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                   getByName: () => ({ settingsStart: () => Promise.resolve(StartsTest.reply(config)) }),
                 };
 
-                // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node doubles implement only what file routes touch
                 const env = {
                   INSTANCE: JSON.stringify(config),
                   PROJECT: binding,
@@ -1433,7 +1431,7 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
     return id;
   });
 
-  const selections = (picks: ReadonlyArray<Pick>, exported = (_: Pick) => "program") =>
+  const selections = (picks: ReadonlyArray<Pick>, exported = (_arg: Pick) => "program") =>
     Arr.map(picks, (p) => ({ name: p.name, package: `@p40/${p.module}`, export: exported(p) }));
 
   const onDisk = Effect.fnUntraced(function* () {

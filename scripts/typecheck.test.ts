@@ -1,8 +1,7 @@
-// Ticket 766, today's tooling (0113, 0410, following next/'s rules by 0033): `pnpm typecheck`'s
-// program on its test layers. Nothing here starts a process, takes the machine's lock or touches
-// node_modules: LocksTest, CommandsTest, ProcessesTest and NodeModulesTest stand in, and a spawner in
-// memory stands in for pgrep and ps. The laws that start real processes are in
-// typecheck.integration.test.ts and caps.test.ts.
+// Ticket 766, today's tooling (0113, following next/'s rules by 0033): `pnpm typecheck`'s program on
+// its test layers. Nothing here starts a process or touches node_modules: CommandsTest, ProcessesTest
+// and NodeModulesTest stand in, and a spawner in memory stands in for pgrep and ps. The laws that
+// start real processes are in typecheck.integration.test.ts.
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Fiber, Layer, PlatformError, Schema, Sink, Stream } from "effect";
@@ -10,8 +9,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock, TestConsole } from "effect/testing";
 import { Ended } from "./typecheck/Commands.ts";
 import * as CommandsTest from "./typecheck/CommandsTest.ts";
-import * as LocksTest from "./typecheck/LocksTest.ts";
-import { Liveness } from "./typecheck/Look.ts";
 import { Shape } from "./typecheck/NodeModules.ts";
 import * as NodeModulesTest from "./typecheck/NodeModulesTest.ts";
 import { Listing, Processes } from "./typecheck/Processes.ts";
@@ -22,7 +19,6 @@ import * as Typecheck from "./typecheck/Typecheck.ts";
 const INSTALL = "pnpm install --offline --frozen-lockfile";
 const PATCH = "pnpm exec effect-tsgo patch --typescript";
 const CHECK = "pnpm -r typecheck --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo";
-const LOCK = "/tmp/fabrika-typecheck.lock";
 // The signals a command is generated to end on, with their numbers on Linux and macOS alike.
 const SIGNALS = { SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as const;
 
@@ -73,7 +69,6 @@ const Run = Schema.Struct({
   patch: End,
   check: End,
   ci: Schema.Boolean,
-  lock: Schema.UndefinedOr(Schema.Literal("/tmp/tc-law/typecheck.lock")),
   compiler: Schema.UndefinedOr(Schema.Literal("tcwlaw")),
   pgrep: Pgrep,
 });
@@ -86,10 +81,9 @@ const status = (e: Ended) =>
     signaled: ({ signal }) => 128 + SIGNALS[signal as keyof typeof SIGNALS],
   });
 
-/** What today's typecheck.sh does with this run: its log under the lock, its lines and its exit code. */
+/** What today's typecheck.sh does with this run: its log, its lines and its exit code. */
 const expected = (r: Run) => {
-  const lock = r.lock ?? LOCK,
-    compiler = r.compiler ?? "tsgo";
+  const compiler = r.compiler ?? "tsgo";
 
   if (r.shape === "other") {
     return {
@@ -122,7 +116,7 @@ const expected = (r: Run) => {
     });
   }
 
-  const log = [`hold ${lock}`];
+  const log: Array<string> = [];
   const linked = r.shape === "link";
   const commands = linked
     ? ([
@@ -139,12 +133,10 @@ const expected = (r: Run) => {
     log.push("unlink");
   }
 
-  let code = 0,
-    pid = 7000;
+  let code = 0;
 
   for (const [command, end] of commands) {
-    pid += 1;
-    log.push(`run ${command}`, `running ${pid}`, `ended ${command}`, "running none");
+    log.push(`run ${command}`, `ended ${command}`);
     code = status(end);
 
     if (command === INSTALL && code === 0 && !r.install.leavesFolder) {
@@ -162,7 +154,6 @@ const expected = (r: Run) => {
     }
   }
 
-  log.push(`release ${lock}`);
   return { log, lines, code, asked };
 };
 
@@ -170,7 +161,6 @@ const expected = (r: Run) => {
 const actual = (r: Run) => {
   const log: Array<string> = [];
   const folder = NodeModulesTest.folder(r.shape, log);
-  const locks = LocksTest.taken(log);
   const commands = CommandsTest.script(
     {
       install: { ended: r.install.ended, leavesFolder: r.install.leavesFolder },
@@ -191,7 +181,6 @@ const actual = (r: Run) => {
 
   if (Pgrep.guards.listed(r.pgrep)) {
     for (const f of r.pgrep.found) {
-      table.running.set(f.pid, 1_000);
       table.args.set(f.pid, f.args);
     }
   }
@@ -202,18 +191,13 @@ const actual = (r: Run) => {
     env["CI"] = "true";
   }
 
-  if (r.lock !== undefined) {
-    env["FABRIKA_TYPECHECK_LOCK"] = r.lock;
-  }
-
   if (r.compiler !== undefined) {
     env["FABRIKA_TYPECHECK_COMPILER"] = r.compiler;
   }
 
   const layer = Layer.mergeAll(
-    LocksTest.layer(locks),
     CommandsTest.layer(commands),
-    ProcessesTest.layer(table, 4101),
+    ProcessesTest.layer(table),
     NodeModulesTest.layer(folder),
     ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
     TestConsole.layer,
@@ -235,9 +219,9 @@ describe("T766 the typecheck's program on its test layers, today's tooling", () 
       ["a line", "failed", "folder", "link", "missing", "other", "passed", "signaled", "silent"].toSorted(),
     );
   };
-  // N1. Plants: release before the last command; wait on --lsp; hide a refused pgrep; patch before unlink.
+  // N1. Plants: run the check after a failed patch; wait on --lsp; hide a refused pgrep; patch before unlink.
   it.effect.prop(
-    "property: the commands run in order under one lock, with today's lines and exit code",
+    "property: the commands run in order, with today's lines and exit code",
     { run: Run },
     ({ run }, ctx) => {
       if (!coverageRegistered) {
@@ -307,24 +291,19 @@ const spawner = (answer: (cmd: string, args: ReadonlyArray<string>) => Ran) => {
 };
 
 /**
- * Runs `use` on ProcessesPs.layer over a spawner that answers by `answer`, at test-clock time `now`,
- * and hands back its answer and the command lines the spawner was asked.
+ * Runs `use` on ProcessesPs.layer over a spawner that answers by `answer`, and hands back its answer
+ * and the command lines the spawner was asked.
  */
 const onPs = <A>(
   answer: (cmd: string, args: ReadonlyArray<string>) => Ran,
   use: (p: Processes["Service"]) => Effect.Effect<A>,
-  now = 1_800_000_000_000,
 ) => {
   const fake = spawner(answer);
   return Effect.gen(function* () {
-    yield* TestClock.setTime(now);
     const value = yield* use(yield* Processes);
     return { value, calls: fake.calls };
   }).pipe(Effect.provide(Layer.provide(ProcessesPs.layer, fake.layer)));
 };
-
-// A pid no machine here has: Linux's pid_max is at most 2^22, macOS's 99,998, so kill(pid, 0) says ESRCH.
-const NO_PID = 2 ** 22 + 7;
 
 describe("T766 ProcessesPs reads pgrep and ps as they print, today's tooling", () => {
   // N6. Vectors: pgrep -x and ps -o as procps-ng 4.0.4 printed them on Linux, 2026-11-16 (a pid per
@@ -377,48 +356,6 @@ describe("T766 ProcessesPs reads pgrep and ps as they print, today's tooling", (
           ({ value }) => expect(value).toEqual(want),
         ),
       { concurrency: 1, discard: true },
-    ),
-  );
-
-  // Plant: reject etime's zero-minute form, losing the captured Mac child's start time.
-  it.effect(
-    "vector: a running pid's start is now less ps's etime, none where ps cannot read it, and a gone pid asks ps nothing",
-    () => {
-      const now = 1_800_000_000_000;
-      const self = process.pid;
-      const etime =
-        (out: string, code = 0) =>
-        (cmd: string, args: ReadonlyArray<string>) =>
-          cmd === "ps" && args.includes("etime=") && args.includes(String(self))
-            ? { out, code }
-            : { out: "", code: 99 };
-      return Effect.gen(function* () {
-        for (const [out, seconds] of [
-          ["      18:16\n", 18 * 60 + 16],
-          ["   02:03:04\n", 2 * 3600 + 3 * 60 + 4],
-          [" 1-02:03:04\n", 86_400 + 2 * 3600 + 3 * 60 + 4],
-          ["00:01\n", 1],
-        ] as const) {
-          const { value } = yield* onPs(etime(out), (p) => p.liveness(self), now);
-          expect(value).toEqual(Liveness.cases.running.make({ startedAt: now - seconds * 1000 }));
-        }
-
-        const unread = yield* onPs(etime("", 1), (p) => p.liveness(self), now);
-        expect(unread.value).toEqual(Liveness.cases.running.make({}));
-        const gone = yield* onPs(etime("      18:16\n"), (p) => p.liveness(NO_PID), now);
-        expect(gone.value).toEqual(Liveness.cases.gone.make({}));
-        expect(gone.calls).toEqual([]);
-      });
-    },
-  );
-
-  it.effect("vector: self is this process's pid", () =>
-    Effect.map(
-      onPs(
-        () => ({ out: "", code: 99 }),
-        (p) => Effect.succeed(p.self),
-      ),
-      ({ value }) => expect(value).toBe(process.pid),
     ),
   );
 });

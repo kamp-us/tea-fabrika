@@ -469,7 +469,7 @@ export type AnyProgram = Program<any, any, any, any, any, any>;
 
 /**
  * What a program's window is shown, as data: one of its machines' state, picked by a pure
- * function, with a schema for what it picks (docs/direction/tea-program.md, changed 2026-10-22).
+ * function, with a schema for what it picks.
  * Elm's `view`, less the HTML. There is no renderer here and no React: the window is a React
  * component in the program's own package, on `<package>/window`, drawing this data. It reaches
  * the program only through its declared inputs (./view.ts reads what it sends).
@@ -487,6 +487,22 @@ export interface View<S, V> {
   readonly data: Schema.Codec<V, V>;
   /** What the window is shown, from that machine's state alone. Pure: a checker may call it. */
   readonly of: (state: S) => V;
+  /**
+   * The view has caught up with what was told: nothing it shows is still on its way (a write not
+   * on its ledger yet, a read not back yet). A host that tells a value for an agent waits for
+   * this, after the value is handled, before it shows the agent the view. Left out: the view is
+   * always caught up.
+   */
+  readonly settled?: (view: V) => boolean;
+  /**
+   * What a call on an input answers an agent with, from the view once it has caught up, in place of
+   * the whole view: a write that produced one number says the number, not every page the window
+   * shows. Keyed by the input's name, which must be one of the program's inputs. An input left out
+   * answers with the whole view, as a query does.
+   *
+   *   answers: {file: (view) => ({filed: view.filed})}
+   */
+  readonly answers?: { readonly [input: string]: (view: V) => unknown };
 }
 
 /** A program's view, of any machine and any data: what a host holds. */
@@ -494,6 +510,8 @@ export interface AnyView {
   readonly machine: string;
   readonly data: Schema.Top;
   readonly of: (state: any) => unknown;
+  readonly settled?: ((view: any) => boolean) | undefined;
+  readonly answers?: { readonly [input: string]: (view: any) => unknown } | undefined;
 }
 
 /** The view of each program `defineProgram` made with one. */
@@ -503,9 +521,11 @@ const views = new WeakMap<object, AnyView>();
 export const viewOf = (program: AnyProgram): AnyView | undefined => views.get(program);
 
 /** A view of one of the machines `Ks`, typed by that machine's state, its data `V`. */
-export type ViewOf<Ks extends Kinds, V> = {
-  readonly [K in keyof Ks & string]: Omit<View<StateOfKind<Ks[K]>, V>, "machine"> & {
+export type ViewOf<Ks extends Kinds, V, I extends Inputs = Inputs> = {
+  readonly [K in keyof Ks & string]: Omit<View<StateOfKind<Ks[K]>, V>, "machine" | "answers"> & {
     readonly machine: K;
+    /** `View.answers`, keyed by the program's own inputs: a key that is none is a type error. */
+    readonly answers?: { readonly [Name in keyof I & string]?: (view: V) => unknown };
   };
 }[keyof Ks & string];
 
@@ -552,7 +572,8 @@ export function defineProgram<
   R = never,
   V = never,
 >(
-  definition: Definition<F, I, O, Ks, E, R> & NoInfer<Parented<F, O, Ks>> & { readonly view?: ViewOf<NoInfer<Ks>, V> },
+  definition: Definition<F, I, O, Ks, E, R> &
+    NoInfer<Parented<F, O, Ks>> & { readonly view?: ViewOf<NoInfer<Ks>, V, NoInfer<I>> },
 ): Program<F, I, O, Ks, E, R> & Viewed<V> {
   if (definition.name.trim() === "") {
     throw new Error("a program needs a name");
@@ -586,12 +607,19 @@ export function defineProgram<
     throw new Error(`${definition.name}'s view reads ${view.machine}, which is not one of its machines`);
   }
 
+  for (const input of Object.keys(view?.answers ?? {})) {
+    if (!Object.hasOwn(definition.inputs, input)) {
+      throw new Error(`${definition.name}'s view answers ${input}, which is not one of its inputs`);
+    }
+  }
+
   // The mark is in the types only; `made` is what a run checks.
   const program = { ...definition, flags: definition.flags ?? none, machines, capacity } as Program<F, I, O, Ks, E, R>;
   made.add(program);
 
   if (view !== undefined) {
-    views.set(program, view);
+    // Typed by this program's inputs here; a host holds it as any program's, keyed by plain names.
+    views.set(program, view as AnyView);
   }
 
   // The view's data type is in the returned type alone: what its window is typed by.
@@ -809,6 +837,13 @@ export interface Run<F extends Flags, I extends Inputs, O extends Outputs, Ms ex
   mailbox(): Mailbox<I>;
   /** Wait for the run's end. */
   readonly ended: Effect.Effect<Ended<E>>;
+  /**
+   * Done once every value told so far has been handled: the mailbox is empty, no writer waits for
+   * room, and no handler holds a value. A host that tells a value and then reads what it did
+   * waits for this first. Done at once when the run is idle, and when the run ends. A control
+   * input's values are handled beside the order and are not waited for.
+   */
+  readonly idle: Effect.Effect<void>;
 }
 
 export type AnyRun = Run<any, any, any, any, any>;
@@ -1107,6 +1142,10 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     // `CONTROL` tokens, each given back once its handler ends.
     const letters = yield* Queue.unbounded<Letter>();
     let held = 0;
+    /** How many told values a handler holds now: taken from the mailbox, not yet handled. */
+    let busy = 0;
+    /** Those that wait for `idle`. */
+    const idlers = new Set<Deferred.Deferred<void>>();
     const queue: Waiter[] = [];
     const controls = new Map<string, Control>();
 
@@ -1152,8 +1191,28 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
 
     const ended = yield* Deferred.make<Ended<E>>();
     let open = true;
+    /** Nothing told waits for a handler, and no handler holds a value. */
+    const quiet = () => held === 0 && busy === 0 && queue.every((waiter) => waiter.done === undefined);
+    /** Let go those that wait for `idle`: the set is emptied first, as one let go may wait again at once. */
+    const letGo = () => {
+      const waiting = [...idlers];
+      idlers.clear();
+
+      for (const idler of waiting) {
+        Deferred.doneUnsafe(idler, Effect.void);
+      }
+    };
+    /** Let go those that wait for `idle`, if the run is quiet. */
+    const rest = () => {
+      if (quiet()) {
+        letGo();
+      }
+    };
     const finish = () => {
       open = false;
+
+      // Nothing more will be handled: whoever waits for it is let go.
+      letGo();
 
       // Shut: nobody reads after the end, and an offer still waiting for room is let go with `stopped`.
       for (const waiter of queue.splice(0)) {
@@ -1206,7 +1265,7 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     const heard = (name: string, value: unknown): Effect.Effect<void> => {
       mark(`sent ${name}`, { [ATTR.output]: name });
 
-      for (const listener of [...(listeners.get(name) ?? [])]) {
+      for (const listener of Array.from(listeners.get(name) ?? [])) {
         hand(listener, value);
       }
 
@@ -1337,6 +1396,7 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
           }
 
           held -= 1;
+          busy += 1;
           counted(letter.to, -1);
           flush();
         }),
@@ -1535,8 +1595,16 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
             }
 
             const handler = handlers[letter.to] as (value: unknown) => Effect.Effect<unknown>;
+            const handled = yield* Effect.suspend(() => handler(handed(letter.to, letter.told))).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  busy -= 1;
+                  rest();
+                }),
+              ),
+            );
 
-            if ((yield* handler(handed(letter.to, letter.told))) === ending) {
+            if (handled === ending) {
               return;
             }
           }
@@ -1693,6 +1761,15 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
         };
       },
       ended: Deferred.await(ended),
+      idle: Effect.suspend(() => {
+        if (!open || quiet()) {
+          return Effect.void;
+        }
+
+        const idler = Deferred.makeUnsafe<void>();
+        idlers.add(idler);
+        return Deferred.await(idler).pipe(Effect.onInterrupt(() => Effect.sync(() => idlers.delete(idler))));
+      }),
     };
     const shut = (name: string) => {
       if (!Object.hasOwn(program.inputs, name) || closed.has(name)) {

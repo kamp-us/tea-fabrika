@@ -55,7 +55,7 @@ const Save = Schema.TaggedStruct("save", {
   body: Schema.String,
 });
 
-/** The key of each supervisor Msg this walk hands the real schema, made by a schema (0562); the walk
+/** The key of each supervisor Msg this walk hands the real schema, made by a schema; the walk
  *  sets the fields, and `supervisor.msg` judges them. */
 const Step = Schema.TaggedUnion({
   begin: {},

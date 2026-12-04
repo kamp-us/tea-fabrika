@@ -36,7 +36,7 @@ Four places sit next to each other, and material often arrives in the wrong one'
 | Place | Holds |
 |---|---|
 | `.kalfa/patterns/` | how the code is shaped now |
-| `.kalfa/decisions/` and `docs/direction/` | why, and its history |
+| `.kalfa/decisions/` | why, and its history |
 | `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means |
 | `experiments/` and `field/` | what was measured, on a date |
 
@@ -231,6 +231,6 @@ it is the claim you are testing. Authority comes only from what the source does.
 
 ## What this skill does not check
 
-Whether links resolve, whether the doc leaks a machine path, and what CI says are other checks'
-jobs: `pnpm lint`, the leak grep and CI. Write the doc so they pass, and let them answer. Opening the
+Whether links resolve, whether the doc holds a machine path, and what CI says are other checks'
+jobs: `pnpm lint` and CI. Write the doc so they pass, and let them answer. Opening the
 pull request is the caller's job, not this skill's.

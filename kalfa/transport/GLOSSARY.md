@@ -14,8 +14,29 @@ One end of a two-way stream of frames between two places.
 _Avoid_: pipe, port
 
 **Connection**:
-One client's socket, held open at the gateway.
-_Avoid_: link, session, line
+One client's socket, held open at the gateway. A signal names the connection it is for.
+_Avoid_: link, session, line, peer
+
+**Held socket**:
+The platform's own socket that a Durable Object accepted to sleep with; the gateway uses four of its calls (send, close, and reading and writing its attachment) and nothing else.
+_Avoid_: hibernatable socket, raw socket, server socket, WebSocket wrapper
+
+**Tag**:
+A word the app gives a connection when the gateway accepts it, so a push can pick that connection later; set once,
+never changed, at most 9 for one connection.
+_Avoid_: topic, room, channel, group, label
+
+**Push**:
+The gateway sending one value, as one frame, to the open connections a tag or an id picks, from outside any handler.
+_Avoid_: broadcast, publish, notify, fan-out
+
+**Target**:
+Who one push goes to: every open connection that carries a tag, or the one connection with an id.
+_Avoid_: audience, recipients, destination, selector
+
+**Note**:
+The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
+_Avoid_: attachment, session, state, assigns
 
 **Gateway**:
 The front door every client connects to; it admits or refuses each one.
@@ -26,12 +47,60 @@ A client opening a connection to the gateway; the client always connects, and th
 _Avoid_: dial, call, knock, link
 
 **Ping**:
-The check that a connection is still alive; a connection that sends no pong back counts as dead.
+The check that a connection is still alive: the client sends it at the interval the gateway named, and a ping with no pong by the next one stalls the connection.
 _Avoid_: heartbeat, keepalive, beat
+
+**Pong**:
+The gateway's fixed answer to a ping, which the platform sends while the object sleeps; only its exact text counts, and a chain never reads it.
+_Avoid_: ack, echo, heartbeat reply
+
+**Connect wait**:
+How long `connect` waits for the gateway's challenge, and then again for its answer, before it fails as stalled: 10 seconds unless the app provides its own `ConnectWait`. Each wait starts when its read starts, so the app's own `make` never counts against it.
+_Avoid_: connect timeout, handshake timeout, deadline
+
+**Stalled**:
+A connection whose gateway stopped answering: no pong by the next ping, or no challenge or answer within the connect wait. The client closes it with the refusal close code, and never connects again by itself.
+_Avoid_: timeout, dead, hung
 
 **Relay**:
 Passing frames along for two places that cannot reach each other directly.
 _Avoid_: proxy, bounce, tunnel
+
+**Signal**:
+One setup message two connections swap, through the gateway, before a direct socket opens between them.
+_Avoid_: offer, negotiation, handshake
+
+**Hello**:
+The first thing a client sends on a new connection: its versions, its features, and the app's own sign-in proof, which Transport carries and never reads.
+_Avoid_: handshake, initialize, greeting
+
+**Challenge**:
+The gateway's first frame on a new connection, the app's one-time value that the client's hello answers. Transport carries it and never reads it.
+_Avoid_: nonce, greeting, banner
+
+**Answer**:
+What the gateway says back to a hello: the version it picked, the ping interval and the app's own answer (admitted, waiting, refused), which Transport carries whole.
+_Avoid_: welcome, reply, response, result
+
+**Protocol version**:
+A whole number, 1 or more, naming one version of what the two ends speak; the gateway picks the highest one both list.
+_Avoid_: revision, protocol id, level
+
+**Refusal close code**:
+The close code 4000, with which the client closes a connection when Transport itself refuses it, a frame that does not fit or no shared version, or when it stalled; the reason is the error's name. It sits in the range of 3000 to 4999 that a client may send, since a browser's `WebSocket.close` refuses any other code but 1000.
+_Avoid_: 1002, protocol error code
+
+**Close origin**:
+Who started the end of a connection: the app's handler (`close`), a handler that failed or died, the client's own close, or the platform's error event. The `closed` span writes it as `kalfa.transport.close.origin` (`app`, `failure`, `client` or `error`), beside the close code the connection ended with as `kalfa.transport.close.code`. `CloseOrigin` is its type in the gateway.
+_Avoid_: close reason, close cause, close source
+
+**Feature**:
+One optional thing a client says in its hello that it can do.
+_Avoid_: capability, has, extension
+
+**Format**:
+How a value becomes a frame and back; JSON-RPC 2.0 is the one Transport ships.
+_Avoid_: serialization, codec, encoding
 
 **Frame**:
 One piece of text on a socket, holding one JSON-RPC message.

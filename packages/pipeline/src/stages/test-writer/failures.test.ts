@@ -4,7 +4,7 @@ import { failuresOf, NAME_MOST, type Report } from "./results.ts";
 // A failing test's name is the repository's own text: it reaches the ticket and the builder's brief.
 // So it is one line, of a size, before anything else reads it.
 describe("a failing test's name, as the mutation step keeps it", () => {
-  const ROOT = "/home/someone/work/copies/abc";
+  const ROOT = "/srv/work/copies/abc";
   const failing = (ancestorTitles: readonly string[], title: string, message = "boom"): Report => ({
     testResults: [
       {

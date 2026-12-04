@@ -29,17 +29,17 @@
             },
             {
               "createdAt": "2026-10-05T10:08:47Z",
-              "body": "governance: PASS @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 — no contradiction, no weakening",
+              "body": "governance: PASS @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 \u2014 no contradiction, no weakening",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T10:10:49Z",
-              "body": "review-code: FAIL @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 — refused dispatch rewrites the preview comment",
+              "body": "review-code: FAIL @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 \u2014 refused dispatch rewrites the preview comment",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T10:11:18Z",
-              "body": "review-doc: FAIL @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 — doc clean; round owes FAIL for appended criterion 4",
+              "body": "review-doc: FAIL @ 122533139cb89aad3d7b542a65ff652721edd156 content:9f50a363aeb5 \u2014 doc clean; round owes FAIL for appended criterion 4",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
@@ -49,22 +49,22 @@
             },
             {
               "createdAt": "2026-10-05T10:17:30Z",
-              "body": "governance: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 — no contradiction, no weakening",
+              "body": "governance: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 \u2014 no contradiction, no weakening",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T10:19:04Z",
-              "body": "review-code: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 — merge-ready",
+              "body": "review-code: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 \u2014 merge-ready",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T10:19:19Z",
-              "body": "review-doc: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 — merge-ready",
+              "body": "review-doc: PASS @ 7c80607bd0e3131830e7e6afab7844125185e2f6 content:4f2b97284a80 \u2014 merge-ready",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T10:21:17Z",
-              "body": "ship: awaiting control-plane approval — PR #10580 @ 7c80607b → human",
+              "body": "ship: awaiting control-plane approval \u2014 PR #10580 @ 7c80607b → human",
               "author": { "__typename": "User", "login": "repo-owner" }
             }
           ]

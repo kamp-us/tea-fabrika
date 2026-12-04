@@ -14,7 +14,7 @@ import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { killedMoment, killWorkerd } from "./workerd.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   throw: {},
@@ -65,7 +65,7 @@ const world = async (test: (instance: Instance, key: Key, fixture: Fixture) => P
   noTracking();
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -85,7 +85,7 @@ const world = async (test: (instance: Instance, key: Key, fixture: Fixture) => P
       // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
       const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-      const instance = yield* localInstance(
+      const { instance } = yield* SuiteRoot.instance(
         built,
         yield* RecordWireTest.startupFixture({
           home,
@@ -283,7 +283,7 @@ const worldScoped = Effect.gen(function* () {
   yield* Effect.sync(noTracking);
   const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
   const { build } = yield* Effect.promise(() => import("./build.ts"));
-  const { localInstance } = yield* Effect.promise(() => import("./local-instance.ts"));
+  const { SuiteRoot } = yield* Effect.promise(() => import("../e2e/suite-root.test-support.ts"));
   const key = yield* SshsigTest.identity;
   // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
   const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
@@ -300,7 +300,7 @@ const worldScoped = Effect.gen(function* () {
     localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
   );
 
-  const instance: Instance = yield* localInstance(
+  const { instance }: { readonly instance: Instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.startupFixture({
       home,

@@ -47,6 +47,7 @@ import { Monitors, MonitorsError } from "./Monitors.ts";
 import * as MonitorsLedger from "./MonitorsLedger.ts";
 import { Down, NoProc, Owner, ProcessName, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy, RestartRequest } from "./RestartReason.test-support.ts";
 
 /** One real store. */
 export type Store = { readonly sql: Sql };
@@ -273,8 +274,8 @@ const world = Effect.fnUntraced(function* (
             name,
             code: { program: Str.split(name, ":")[0] ?? "program", hash: HASH },
             after,
-            reason: "crashed",
-          }),
+            reason: "restart",
+          } satisfies RestartRequest),
           from(null),
         ),
       ),
@@ -286,7 +287,7 @@ const world = Effect.fnUntraced(function* (
   const down = (process: string) =>
     run(
       ProcessManager.use((p) =>
-        p.down(process, { reason: "intensity", crashes: 6, until: 1_794_099_700_000 }, from(null)),
+        p.down(process, { reason: "step", crashes: 6, until: 1_794_099_700_000 } satisfies DownPolicy, from(null)),
       ),
     ).pipe(Effect.orDie);
 
@@ -355,7 +356,6 @@ const encodeSender = Schema.encodeSync(Sender);
 // Effect Arbitrary has no fast-check adapter: one seed draws one value from the schema's own Arbitrary.
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
   fc.nat().map((seed) => {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's map takes a plain value, so one sample is drawn here
     const [value] = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }));
 
     // SAFETY: the sample is drawn from `Arbitrary.schema(schema)`, so it is a value of the schema's type.
@@ -619,7 +619,6 @@ const prop = <A>(
     () =>
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each case
         const property = fc.asyncProperty(arbitrary, (c) => Effect.runPromiseWith(context)(Effect.scoped(law(c))));
 
         const checks = {
@@ -629,7 +628,6 @@ const prop = <A>(
           examples: [...examples],
         };
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
       }),
     600_000,

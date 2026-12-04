@@ -20,8 +20,8 @@ export const SPACE = "fabrika-client";
 
 export const refused = { reason: "bad_signature" };
 
-// P1's saved vectors (fixtures/next/sshsig/README.md), made once by real `ssh-keygen -Y sign`.
-const VECTORS = resolve(import.meta.dirname, "../../../../../fixtures/next/sshsig");
+// P1's saved vectors (../../fixtures/sshsig/README.md), made once by real `ssh-keygen -Y sign`.
+const VECTORS = resolve(import.meta.dirname, "../../fixtures/sshsig");
 
 export const at = (name: string): string => readFileSync(join(VECTORS, name), "utf8");
 
@@ -159,15 +159,12 @@ export const freshKey = (comment?: string): Effect.Effect<Key> =>
   Effect.gen(function* () {
     const subtle = crypto.subtle;
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto generates the test's Ed25519 key
     const pair = yield* Effect.tryPromise({
       try: () => subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
       catch: fail,
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports the generated public key
     const raw = yield* Effect.tryPromise({ try: () => subtle.exportKey("raw", pair.publicKey), catch: fail });
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports the generated test key's seed
     const pkcs8 = yield* Effect.tryPromise({ try: () => subtle.exportKey("pkcs8", pair.privateKey), catch: fail });
     const publicKey = new Uint8Array(raw);
 
@@ -184,7 +181,6 @@ export const signWith =
   (bytes: Uint8Array): Effect.Effect<Uint8Array> => {
     const sign = () => crypto.subtle.sign("Ed25519", key.privateKey, new Uint8Array(bytes));
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs with the generated test key
     return Effect.tryPromise({ try: sign, catch: fail }).pipe(
       Effect.map((sig) => new Uint8Array(sig)),
       Effect.orDie,
@@ -192,7 +188,6 @@ export const signWith =
   };
 
 export const digest = (name: "SHA-256" | "SHA-384" | "SHA-512", bytes: Uint8Array) =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes the test's bytes
   Effect.tryPromise({ try: () => crypto.subtle.digest(name, new Uint8Array(bytes)), catch: fail }).pipe(
     Effect.map((d) => new Uint8Array(d)),
     Effect.orDie,

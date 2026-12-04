@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. Today's app and next/ both import it (docs/direction/fabrika-design-package.md).",
+  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. Today's app and next/ both import it.",
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
@@ -17,7 +17,9 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "postcss-value-parser": "catalog:",
     "smol-toml": "catalog:",
+    "stylelint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

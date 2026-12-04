@@ -19,7 +19,7 @@ import {
 } from "./settings.ts";
 
 // One repository's .fabrika/fabrika.toml, the load rules, and the review rules
-// read from it (docs/direction/one-fabrika-toml-per-repo.md).
+// read from it.
 
 /** The settings `text` makes, or why it is refused. */
 const read = (text: string): Promise<Settings | string> =>
@@ -375,9 +375,10 @@ describe("fabrika.toml", () => {
 
     it("[format] run is the format half of pnpm lint, and a file it skips is no failure", async () => {
       const run = (await loaded()).format?.run ?? [];
-      expect(run.slice(0, 2)).toEqual(["node", "oxlint-plugins/format.ts"]);
+      // oxfmt itself with the root's settings, as the root package.json's `lint:format` runs it.
+      expect(run.slice(0, 3)).toEqual(["node_modules/.bin/oxfmt", "-c", ".oxfmtrc.json"]);
       expect(run).toContain("--no-error-on-unmatched-pattern");
-      expect(existsSync(new URL(run[1] ?? "", ROOT))).toBe(true);
+      expect(existsSync(new URL(run[0] ?? "", ROOT))).toBe(true);
     });
 
     it("[build] checks_within is 2400 seconds: twice the slowest full test run measured, about 20 minutes", async () => {

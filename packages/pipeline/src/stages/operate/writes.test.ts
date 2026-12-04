@@ -32,7 +32,7 @@ describe("posting a verdict", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     expect(calls[1]?.at(-1)).toMatch(
-			/^body=review-code: PASS @ a{40} — 1 of 1 criteria met\n\nthe review$/,
+			/^body=review-code: PASS @ a{40} \u2014 1 of 1 criteria met\n\nthe review$/,
 		);
   });
 
@@ -40,7 +40,7 @@ describe("posting a verdict", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     const there = JSON.stringify([
-			{body: `review-code: PASS @ ${"a".repeat(40)} — 1 of 1 criteria met\n\nold`},
+			{body: `review-code: PASS @ ${"a".repeat(40)} \u2014 1 of 1 criteria met\n\nold`},
 		]);
     const calls: (readonly string[])[] = [];
     const gh: Gh = (args) => {

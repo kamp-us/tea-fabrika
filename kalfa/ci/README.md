@@ -1,17 +1,334 @@
 # @kalfa/ci
 
-Our CI's shared rules. So far it holds one module, `src/DocsOnly.ts`: the docs-only classifier. It
-says what kind of change each repo-relative path is: `code` when a program or a test reads it,
-`instructions` when an agent reads it as its instructions (skill prose, `AGENTS.md`, `CLAUDE.md`, an
-agent's definition), and `docs` for a field row or for Markdown that nothing reads.
-0180 and 0090 say why.
+Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
+commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-Three users read it, and must agree:
+The package holds three things:
 
-- `.github/ci/changes.mjs`, the changes job's classifier, which skips the heavy jobs on a docs-only
-  change (`check.yaml` links this package before it runs).
-- `.agents/skills/lead/scripts/pr/Arm.ts`, which arms a docs-only pull request on its automatic check.
-- `.agents/skills/lead/scripts/pr/Merge.ts`, the admin merge, which takes only `isAdminDocs`: the `docs` kind in `.kalfa/decisions/`, `docs/`, `field/`, `.kalfa/glossary/` or `.kalfa/runbooks/`.
+- **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
+  `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
+  `@kalfa/ci/memory`, and the laws every build host passes are `@kalfa/ci/test`.
+- **The GitHub host** (`@kalfa/ci/github`): a build host over `@kalfa/github`, described below. It imports the core,
+  the GitHub client, and two of the core's own dependencies (Configuration for its settings, Source control for the
+  commit type); the core imports nothing of it. `@kalfa/github` is an optional peer, so a user of the core alone
+  installs no GitHub client.
+- **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
-The package imports nothing and has no dependencies, so CI can run it before any install. Its laws are
-in `src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.
+The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
+(`@kalfa/config`) and the Ledger (`@kalfa/ledger`).
+
+## Ask for a build and read it
+
+```ts
+import { CI, Read } from "@kalfa/ci"
+import * as MemoryBuildHost from "@kalfa/ci/memory"
+import * as MemoryLedger from "@kalfa/ledger/memory"
+
+const program = Effect.gen(function* () {
+  const ci = yield* CI.CI
+  const build = yield* ci.request({ commit, class: "main" }, requestId) // build:<request id>
+  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed | Canceled
+})
+
+const live = CI.layer(values, repository).pipe(
+  Layer.provide([MemoryBuildHost.layer([commit]), MemoryLedger.layer()]),
+)
+```
+
+`CI.layer(values, repository)` takes checked settings and one repository, and needs a `BuildHost` and a `RemoteLedger`; a layer that gives the Ledger gives it too. It
+keeps every fact on the Ledger stream `ci/<repository>` and folds `Slots` from it on every call, so a new layer over the
+same Ledger answers as the old one did.
+
+`request(ask, id)`, in order:
+
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+   `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
+   for now; the owner may overturn it for "let it run and answer failed".
+2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
+   is `CiRefused` with `IdReused`.
+3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
+   commit: no is `NoSuchCommit`.
+4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
+5. The seating rounds: read, fold, take `slots.seat()`, and append it with the expected revision of the head read. A
+   conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
+   `RevisionConflict`. The host starts a build only after its `Seated` is kept. The rounds end when nothing is
+   seated.
+
+`get(read)` reads, folds and answers the read.
+
+The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
+`Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
+starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
+build that is not running is not written. If the live reader's first ending append gets `Unreachable` or
+`StorageFailed`, it logs the original warning and resends the same append once. Only the resend has a one-second
+deadline, per failed change. The reader runs seating rounds only when the Ledger acknowledges the write. If the
+resend fails or times out, the reader moves on without another warning. A later delivery or catch-up may keep a
+missed ending. If the ending landed without an acknowledgment, seating waits for another round. Other keep and
+round failures still warn and read on. Catch-up still tries each ending append only once per pass.
+
+Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
+running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
+then seats. With nothing running it skips `list`, but the seating rounds can still call `start`. Reads and requests
+are available before the first `list`, after the first catch-up and its seating rounds finish, or when the first pass
+fails with a typed error. If a startup round keeps a seat first, the layer also returns for reads just before it
+calls `start`. While that start is outstanding, a read can see the seated build as `Running` and a later queued
+build as `Waiting`, even with a free slot. Reads being available does not mean startup rounds have finished. Without
+`list`, requests still wait for catch-up and its rounds to finish or for a typed pass failure.
+
+When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass again
+after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the next
+pass, not for a restart.
+
+Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
+the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
+head, the second append is the Ledger's resend of the first, and the host's find-or-start runs the build once.
+
+## Wait for a verdict, watch a read, read the endings
+
+```ts
+// The verdict: ask for a build and wait for it to end. It needs CI, as Effect's Workflow.execute needs its engine.
+const verdict = CI.verdict({ commit, class: "main" }, requestId) // Passed | Failed, or fails BuildCanceled
+
+// A watch: the answer now, then each answer that differs from the last.
+const page = Stream.unwrap(CI.CI.useSync((ci) => ci.watch(Read.slots))) // Stream<Slots, CiUnavailable>
+
+// The endings: each once, numbered 1, 2, 3 ... with no gaps. A reader saves the last number and resumes after it.
+const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))) // Stream<Numbered, CiUnavailable>
+```
+
+- `watch(read)` folds CI's stream, answers the read, then waits with the Ledger's `wait` until the stream grows, reads
+  only what is new, and answers again; an answer equal to the last is dropped. It never ends by itself.
+- `endings(after)` rides the same folds and gives each ending after the number `after`, or every one for none.
+- `CI.verdict(ask, id)` is `request`, then a watch of `Read.build` until it is an ending. A canceled build has no
+  verdict, so it fails `BuildCanceled` with the build and its canceler. Asked again under the same id, it answers the
+  same. It adds no error of its own besides `BuildCanceled`, so `NothingCounts` comes from `request`.
+
+Each reader gets its own reads and waits, and a reader that stops interrupts its wait. Neither stream retries: a failed
+read or wait ends it as `CiUnavailable`. A caller that wants to go on retries with a `Schedule` (`Stream.retry`), and a
+reader of the endings resumes after the last number it saw, so a retry loses nothing. No call has a timeout of its own;
+a caller bounds one with `Effect.timeout`.
+
+An entry on CI's stream of a type CI does not know is skipped. One of CI's own types that does not decode, or that the
+fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
+
+## The build host
+
+`BuildHost` is what CI asks of the system that runs builds. A host serves one repository and one CI: a build id names
+one build only inside that host, so two repositories never share a host.
+
+| Call | What it does |
+|---|---|
+| `holds(commit)` | whether the host holds the commit, so a build of it can run |
+| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id |
+| `cancel(build)` | cancels a build; on the memory host a running one is then `HostCanceled`. The GitHub host fails it until ticket 2165 |
+| `list(since)` | each build whose last change is at or after `since`, once, as it is now |
+| `changes` | every change after the reader joined, in order |
+
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
+
+The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
+`Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
+mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, never on `BuildHost`: `hold` a commit from now on,
+`end` a build it started with a report, `fail` one call with an error (or with none, to answer again), and `calls`, the
+calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
+
+`@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
+host that holds some commits, and how that host holds one more commit, notes progress on a running build and ends a
+build.
+
+## The GitHub host
+
+`@kalfa/ci/github` runs builds on GitHub Actions. `layer({ repository, settings })` is a `BuildHost` that needs any
+`GitHub` service from `@kalfa/github`, and names no login.
+
+- **Start.** `start` looks for a push run of the workflow on CI's branch for the build (`<prefix>/<build id>`, written
+  so git takes it). When there is none, it makes that branch at the commit, and the push starts the run. A repeat finds
+  the run, or the branch at the same commit, and starts nothing; CI's branch at another commit fails `HostError`. A run
+  found puts its id on the start's span as `kalfa.ci.github.run`, the one link from a build to its run until 2165.
+- **Holds.** `holds` reads the commit by its id, so a commit kept only on a candidate ref is held too.
+- **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
+  default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
+  whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
+  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
+  more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
+  GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
+  may also be told the second before its join's. The ticket's `watch` waits on
+  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
+  or a failed login over one of those waits for the next poll. The client waits out a rate limit that fits its budget.
+  If a limited read escapes, the reader sleeps its `wait` once before the usual poll spacing. Without that duration,
+  it keeps the best-effort wall-clock wait until `until`. Any other failure ends the stream with `HostError`. `list(since)` reads
+  the push runs created since `since` minus the look-back.
+- **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
+  creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
+- **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
+  `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
+  canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as
+  the note `has exceeded the maximum execution time of`. Otherwise it is a cancel, which CI keeps as canceled by a
+  person. CI's branch is deleted at the poll after its ending was reported. If the client gives up on a delete and
+  returns a rate limit with a `wait`, the reader sends no more requests in that poll. After the wait and usual poll
+  spacing, the next poll starts with the pending deletes. Ordinary delete failures keep the branch queued but still
+  allow reads.
+- **Cancel.** `cancel` fails `HostError` and sends GitHub nothing: ticket 2165 builds it.
+- **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
+  `http.response.status_code` its status when there is one. Nothing GitHub said goes further.
+
+What the app must give it:
+
+- **A login that may start a run.** A push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app logs in
+  as a person or as an installation, such as `GitHubLive.layer({ login: <an installation login>, settings })`. The
+  login is the app's wiring, never this host's.
+- **These permissions:** contents, to read a commit and make and delete a branch; actions, to read runs and jobs (and,
+  from 2165, to cancel one); checks, to read a job's notes; workflows, when a commit to build changes a workflow file.
+- **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
+  `cancelled`, and only its note tells it from a cancel.
+
+| Setting | Value | Default |
+|---|---|---|
+| `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
+| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
+| `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
+| `ci.github.lookback` | how far before `since` a list reads runs: a length above zero and at most 400 days (the longest GitHub keeps a run), as `6 hours` | `6 hours` |
+
+An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
+
+| Span | Attributes |
+|---|---|
+| `ci.github.holds` | `vcs.ref.head.revision` |
+| `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
+| `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
+
+`@kalfa/github`'s `github.call` and `github.pages` spans are their children.
+
+## The values
+
+- A **request id** is the asker's own Ledger entry id, with no format of its own. A **build id** is
+  `buildFor(request)`, which is the Ledger's `child("build", request)`: `build:<request id>` while that fits in 255
+  characters, and a hash after. A plain entry id is never a build id.
+- A **priority class** is a lowercase letter, then up to 62 lowercase letters, digits or `-`. A **job name** is a
+  letter or digit, then up to 99 letters, digits, `_`, `.` or `-`.
+- A `BuildRequest` is a commit, a class, and the jobs when the asker names them (one at least, or left out).
+- A build is `Waiting`, `Running`, `Passed`, `Failed` or `Canceled`. An ended build keeps the host's whole report in
+  `jobs`. A **report** is each job's name with its verdict, `passed` or `failed`. A canceled build keeps its
+  `canceler`, today only `person`.
+- A `Verdict` is `Passed | Failed`; an `Ending` is `Passed | Failed | Canceled`. An **ending number** counts a
+  repository's endings from 1 with no gaps, and `Numbered` is one ending with its number.
+
+## The facts and their ids
+
+Each fact is one Ledger entry. The entry's `type` is the fact's tag and its body is the rest of the fact as JSON.
+`toEntry` makes the entry and its id, and `fromEntry` reads a fact back; an entry of another type, a body that is not
+the fact's, or a fact under an id that is not its own (the table below), is a `SchemaError`. On CI's stream that is a
+`BadRow`.
+
+| Fact | Entry id | What it holds |
+|---|---|---|
+| `Requested` | the request id | the request id, commit, class, and each job with whether it counts, one at least that counts |
+| `Seated` | `child("seated", build)` | the build |
+| `Ended` | `child("ended", build)` | the build, and the host's verdict for each job |
+| `Canceled` | `child("ended", build)` | the build, and its canceler |
+
+A cancel is kept under the same id as an ending, so the Ledger keeps at most one ending of either kind for a build: a
+second one with another body is `IdReused`, and the first stays.
+
+A request keeps whether each job counts as the settings said when it was asked, so a later change of `ci.jobs` never
+turns an old verdict around.
+
+## Slots
+
+`Slots.empty(values)` starts from the settings, and `slots.apply(fact)` gives a new value and the work the fact asks
+of the host. It never changes the value it was called on, so two folds of the same facts are `Equal`.
+
+- A request of a class `ci.classes` does not list is `UnknownClass`. A request of a build on record changes nothing.
+- A seat of a build that is not waiting, or an ending or a cancel of one that is not running, is `NoSuchBuild`. A
+  cancel frees the build's slot.
+- Only a seat asks for work: one `Start` of its build, commit and job names.
+
+`slots.seat()` is the seat a free slot gives now: the waiting build of the highest class, and the oldest request of
+that class. It is none while the running builds fill `ci.slots`, or while nothing waits. An ended or canceled build
+takes no slot.
+
+`slots.endings(after)` gives each ending kept after the one numbered `after`, or every one for none, numbered on from
+it. The number is counted from the order the endings were kept on CI's stream, and never stored: the stream holds one
+ending for each build, so a number never changes.
+
+## Read
+
+A `Read` is a question answered from a value of `Slots`. `Read.build(id)` answers where a build stands, and
+`NoSuchBuild` when it is not on record. `Read.slots` answers the fold itself and never fails. A canceled build is
+`Canceled`, never passed or failed. A build passes when every job that counts passed; a counting job missing from
+the host's report failed, and a job that does not count changes nothing. `read.answer(slots)` answers a read from any
+fold.
+
+## Errors
+
+| Error | When |
+|---|---|
+| `UnknownClass` | a class `ci.classes` does not list |
+| `UnknownJob` | a job `ci.jobs` does not list |
+| `NothingCounts` | the named jobs hold none that counts: it names them |
+| `NoSuchCommit` | a commit the host does not hold |
+| `NoSuchBuild` | no build of this id where the ask needs it |
+| `HostError` | the host could not do what it was asked |
+| `CiRefused` | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused` |
+| `CiUnavailable` | CI could not answer now: its `reason` is `Unreachable`, `StorageFailed`, `BadRow`, `HostError` or `RevisionConflict` |
+| `BuildCanceled` | `verdict` of a build that was canceled: it names the build and its canceler |
+
+The reason of `CiRefused` and `CiUnavailable` is also their `cause`, so a print names it. A caller that retries reads
+the reason first: a retry never helps after `BadRow`.
+
+## Settings
+
+| Setting | Value | Default |
+|---|---|---|
+| `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
+| `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
+| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
+| `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
+
+```toml
+# The jobs, in the app's settings file: each name once, as a table can only hold it.
+[ci.jobs]
+lint = { counts = true }
+e2e = { counts = false }
+```
+
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
+as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
+takes.
+
+## Spans
+
+Each call and host step is one span. No job list, fact body or setting value is ever an attribute, and a failed span
+also has `error.type`, the failure's tag.
+
+| Span | Attributes |
+|---|---|
+| `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known |
+| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success`, `failure` or `cancellation` |
+| `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` at the end. It is the parent of its `ci.request` and `ci.watch` |
+| `ci.watch` | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a read of one build |
+| `ci.endings` | `kalfa.ci.after`, the number it resumes after, left out for none |
+| `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
+| `ci.holds` | `vcs.ref.head.revision` |
+| `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
+| `ci.catchUp` | `kalfa.ci.facts` (endings and cancels it kept), `kalfa.ci.started` (builds it started), `kalfa.ci.listed` (builds the host listed); `kalfa.ci.since` when something ran. Each `ci.start` of a build it starts is its child |
+
+The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.
+
+## The docs-only classifier
+
+`src/DocsOnly.ts` says what kind of change each repo-relative path is: `code` when a program or a test reads it,
+`instructions` when an agent reads it as its instructions (skill prose, `AGENTS.md`, `CLAUDE.md`, an agent's
+definition), and `docs` for Markdown that nothing reads. Markdown is docs unless a reader is named for it, so a
+`GLOSSARY.md` and every `kalfa/` Markdown file but `kalfa/config/README.md` are docs. Why: an instruction file takes a
+quick edit with no test first.
+
+No program outside this package imports it today: the changes job's classifier that once did was deleted.
+
+`DocsOnly.ts` imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime
+runs it as it is. The layer rules hold it apart from every other module of this repository, and a block in the root
+`.oxlintrc.json` refuses every other import. Its laws are in
+`src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

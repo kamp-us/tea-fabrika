@@ -30,7 +30,7 @@ import {
 } from "./pop.ts";
 
 // What opens over the desk, drawn: one raised box of rows for every popover, in the program
-// windows' own font and sizes (docs/direction/popovers.md). Its rules are pop.ts's; this file
+// windows' own font and sizes. Its rules are pop.ts's; this file
 // lays them out and wires the keys, focus and pointer.
 //
 //   <Menu id="pop-asks" label="Asks" from="top" count={2} sections={...} foot={...} empty={...}
@@ -330,7 +330,6 @@ export function Menu(props: MenuProps): ReactNode {
             aria-label={section.title ?? props.label}
           >
             {section.fold && (
-              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the menu's own box takes the keys (aria-activedescendant); this is its row for the pointer.
               <div
                 id={domId(foldId(section.id))}
                 className={`pop-fold${active?.id === foldId(section.id) ? " on" : ""}`}
@@ -444,7 +443,6 @@ function MenuRow(props: {
 }): ReactNode {
   const { row, on } = props;
   return (
-    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the menu's own box takes the keys (aria-activedescendant); this is its row for the pointer.
     <div
       id={props.id}
       className={`pop-row${row.sub === null ? "" : " two"}${on ? " on" : ""}`}
@@ -612,7 +610,6 @@ export function Palette(props: PaletteProps): ReactNode {
                 i += 1;
                 const n = i;
                 return (
-                  // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the text box takes the keys (aria-activedescendant); this is its option for the pointer.
                   <div
                     key={c.id}
                     id={optionId(n)}

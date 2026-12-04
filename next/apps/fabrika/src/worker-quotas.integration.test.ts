@@ -12,9 +12,9 @@ import { String as Str, ByteSize, Effect, FileSystem, Formatter, Path, Schema } 
 import { SecureRandom } from "effect/crypto";
 
 import { expect } from "vitest";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
@@ -197,7 +197,7 @@ const world = Effect.fnUntraced(function* (mode: "writes" | "storage" | "reserve
         : declaredRecovery,
   };
 
-  const instance = yield* localInstance(
+  const { instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.startupFixture({
       home,

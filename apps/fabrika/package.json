@@ -15,8 +15,7 @@
     "e2e:ruler": "node build.ts && node ruler-e2e.ts",
     "shots": "node build.ts && node shots.ts",
     "table": "node table.ts",
-    "cli": "node src/cli.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "cli": "node src/cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "catalog:",

@@ -52,7 +52,7 @@ class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique sym
   cause: Schema.Defect(),
 }) {}
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   inc: {},
@@ -981,7 +981,6 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
     let armed: number | undefined;
     let fail = true;
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: the fixture supplies only the storage calls configureProcess reads; workerd owns the full context
     const ctx = {
       exports: { IsolateTail: () => ({ fetch: async () => new Response() }) },
       storage: {

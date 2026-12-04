@@ -113,7 +113,6 @@ export const watchPrograms = (options: {
       const failed = () => ControlError.make({ reason: "watch_close" });
 
       const close = (result: Extract<RolldownWatcherEvent, { code: "BUNDLE_END" | "ERROR" }>["result"]) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown result cleanup returns a Promise
         Effect.tryPromise({ try: () => result.close(), catch: failed }).pipe(
           Effect.orDie,
           Effect.tap(() => Effect.sync(() => results.delete(result))),
@@ -167,14 +166,12 @@ export const watchPrograms = (options: {
             ],
           });
 
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Rolldown awaits its listener before END
           watcher.on("event", (event) => Effect.runPromiseWith(context)(received(event)));
 
           return watcher;
         }),
         (watcher) =>
           Effect.gen(function* () {
-            // oxlint-disable-next-line fabrika/no-promises -- edge: closing Rolldown stops its event callbacks
             yield* Effect.tryPromise({ try: () => watcher.close(), catch: failed }).pipe(Effect.orDie);
 
             for (const result of results) {

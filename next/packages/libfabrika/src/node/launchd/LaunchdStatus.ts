@@ -35,9 +35,7 @@ export const decode = Effect.fnUntraced(function* (input: typeof Response.Type) 
     BrainControlError.make({ reason: Unsupported.make({ cause: Redacted.make(cause) }) });
 
   const response = yield* Schema.decodeEffect(Response)(input).pipe(Effect.mapError(failed));
-  // oxlint-disable-next-line fabrika/no-redacted-value -- edge: parse protected native output; return checked job fields and keep failures protected
   const out = Redacted.value(response.stdout);
-  // oxlint-disable-next-line fabrika/no-redacted-value -- edge: compare the exact absence response without exposing native diagnostics
   const err = Redacted.value(response.stderr);
   const [, uid, label] = Str.split(response.target, "/");
 

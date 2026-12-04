@@ -1,5 +1,5 @@
 // Moving a project: a laptop ledger's shared work, copied into a new shared ledger, every row
-// keeping who wrote it and when (docs/direction/the-ledger-goes-to-cloudflare.md, section 6).
+// keeping who wrote it and when.
 // Stop, copy in `pos` order, check by hash, switch.
 //
 //   planOf(rows, "github:7")        on the laptop: each row's writer mapped, or the move stops
@@ -336,7 +336,6 @@ export const importChunk = (
     return refuse(400, "not a chunk of moved events");
   }
 
-  // oxlint-disable-next-line fabrika/no-raw-try-catch -- a throw inside `db.tx` is how SQLite and the Durable Object roll the whole chunk back; it is caught right here and never leaves this function.
   try {
     return db.tx(() => {
       const no = mayImport(db, founder, who);

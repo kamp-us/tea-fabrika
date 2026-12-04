@@ -44,7 +44,7 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   approve: {},
@@ -513,7 +513,6 @@ const world = async (
   // SAFETY: projectRuntime's Project reads `id.name`, `storage` (here the SQL wrapper that counts
   // settings reads) and `exports.IsolateTail` for its tail, and this object has those three; only
   // workerd can build a whole DurableObjectState.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies only the platform handles used by the real Project service
   const ctx = {
     id: { name: "project-test" },
     storage: {
@@ -638,7 +637,6 @@ const world = async (
   // SAFETY: the brain's code calls each namespace's `getByName` and the loader's `get`, the members
   // these doubles define; workerd's namespace and loader types are classes with RPC brands that a
   // Node object literal cannot have.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node namespaces call the real services but do not have workerd's nominal brands
   const env = {
     INSTANCE: JSON.stringify(
       await Effect.runPromise(
@@ -711,7 +709,6 @@ const world = async (
 
           // SAFETY: processLogic in cloudflare/runtime.ts reads the object's `id.name`, its `storage` and,
           // to bind a program's tail, `exports`; those are the three members given here.
-          // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies the SQL, descriptor, alarm and sync handles the real Process reads
           const processCtx = { id: { name }, storage: handles, exports: loopbacks } as unknown as DurableObjectState;
 
           const created: Entry = {
@@ -1126,7 +1123,6 @@ const world = async (
 
       // SAFETY: connection.ts calls four methods on a hibernating socket, deserializeAttachment,
       // serializeAttachment, send and close, and this double defines exactly those.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies only the hibernating socket methods the Connection service calls
       const socket = {
         deserializeAttachment: () => attached,
         serializeAttachment: (next: unknown) => {
@@ -1141,7 +1137,6 @@ const world = async (
       // SAFETY: of the state's members, connection.ts reads `id`, `storage`, `getWebSockets`, `getTags`,
       // the two auto-response members, all given here, and `acceptWebSocket`, which only its fetch
       // upgrade calls; this law hands frames to `door.message` and never sends a fetch.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- Node supplies the storage and socket handles the real Connection service reads
       const doorCtx = {
         id: { name: "gateway-test" },
         storage: handles,

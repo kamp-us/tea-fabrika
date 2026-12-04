@@ -34,17 +34,17 @@
             },
             {
               "createdAt": "2026-10-05T00:05:07Z",
-              "body": "governance: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba — no contradiction, no weakening (round 2, head unchanged)",
+              "body": "governance: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba \u2014 no contradiction, no weakening (round 2, head unchanged)",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T00:11:08Z",
-              "body": "review-code: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba — both evidence gaps closed by the PR Report; all 10 criteria met",
+              "body": "review-code: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba \u2014 both evidence gaps closed by the PR Report; all 10 criteria met",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T00:12:01Z",
-              "body": "review-skill: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba — tutorial and front-door match the six-step command",
+              "body": "review-skill: PASS @ 54be530c5780736291d670523162274e723ec8b6 content:624bdac196ba \u2014 tutorial and front-door match the six-step command",
               "author": { "__typename": "User", "login": "repo-owner" }
             }
           ]

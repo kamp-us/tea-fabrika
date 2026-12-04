@@ -74,7 +74,7 @@ const rulesOf = (css: string): readonly Rule[] => {
         return {
           name: d.slice(0, at).trim(),
           value: raw.replace(/\s*!important$/, "").replace(/\s+/g, " "),
-          important: /!important$/.test(raw),
+          important: raw.endsWith("!important"),
         };
       })
       .filter((d) => d.name !== "" && !d.name.startsWith("--"));

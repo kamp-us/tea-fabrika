@@ -172,7 +172,7 @@ const TimerMsg = Schema.TaggedUnion({
 });
 
 /** The key of each raw letter body a law writes on purpose malformed, or of a kind no program here
- *  takes, made by its schema (0562): a law sets the other fields by hand, valid or not. */
+ *  takes, made by its schema: a law sets the other fields by hand, valid or not. */
 const Raw = Schema.TaggedUnion({ request: {}, unknown: {}, send_ok: {}, send: {}, forged: {} });
 
 /** The event a `note` letter writes to the timer's own stream: a Cmd that is not a host Cmd. */
@@ -267,7 +267,6 @@ const decodeResponder = Schema.decodeUnknownOption(ResponderModel);
 
 // A reader that knows no cases: it reads any letter body's key, as tea writes it (plan, "The
 // readers that know no program").
-// oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases, as the log is
 const Body = Schema.Struct({ _tag: Schema.String, ref: Schema.optionalKey(Schema.String) });
 
 const decodeBody = Schema.decodeUnknownOption(Body);
@@ -412,9 +411,7 @@ type World = {
 };
 
 /** The public JSON a client sends or reads, written out by hand because the shape itself is the law. */
-const wire = (tag: string, fields: object): object =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- format: L13 pins the encoded JSON other clients decode
-  ({ _tag: tag, ...fields });
+const wire = (tag: string, fields: object): object => ({ _tag: tag, ...fields });
 
 const choose = <A>(items: ReadonlyArray<A>, pick: number): A => {
   const item = items[pick % items.length];
@@ -1372,7 +1369,6 @@ const prop = (
           expect(probe.late(), "L12: no alarm task set an alarm after its scope closed").toBe(0);
         });
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(once(tape)));
 
         const options = {
@@ -1382,7 +1378,6 @@ const prop = (
           includeErrorInReport: true,
         };
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, options));
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
@@ -1605,10 +1600,8 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
         });
 
         const scoped = (tape: ReadonlyArray<Cell>) => Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(services)(scoped(tape)));
         const checks = { seed: SEED, numRuns: runsFor({ fast: 20, full: 100 }), includeErrorInReport: true };
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check reports its result as a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
         expect([...visited]).toEqual(
           expect.arrayContaining(
@@ -1761,12 +1754,10 @@ const noteLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         });
 
         const scoped = (tape: ReadonlyArray<Cell>) => Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(services)(scoped(tape)));
         // Each run starts four real runners. Shrinking a failure runs hundreds more, which would hide
         // its failing check behind the test's limit, so the first failing tape is reported as found.
         const options = { seed: SEED, numRuns: 40, includeErrorInReport: true, endOnFailure: true };
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check reports its result as a Promise
         yield* Effect.promise(() => fc.assert(property, options));
         expect([...visited]).toEqual(expect.arrayContaining(["send", "during", "note", "advance", "fire"]));
       }),
@@ -2113,11 +2104,9 @@ const pipeProperty = <A>(
 ) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated walk
     const property = fc.asyncProperty(arbitrary, (value) => Effect.runPromiseWith(context)(Effect.scoped(law(value))));
     // Each run starts two real runners. Shrinking would run hundreds more, so the first failing case is reported.
     const options = { seed: SEED, numRuns: runsFor(runs), includeErrorInReport: true, endOnFailure: true };
-    // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
     yield* Effect.promise(() => fc.assert(property, options));
   });
 
@@ -2766,7 +2755,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         trace ? "T1a: receipt traces join each saved wake" : "T1a [secrets]: records hold no mail",
         () =>
           Effect.gen(function* () {
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
             const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
             const done = new Set<Move>();
             let sends = 0;
@@ -2805,7 +2793,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               sends += Arr.filter(observed.spans, (s) => s.name === "mail_delivery.send").length;
             });
 
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits the state-aware tape
             const property = fc.asyncProperty(Tape, fc.nat(), (tape, seed) => runPromise(once(tape, seed)));
 
             // Each run walks two real runners. Shrinking a failure runs hundreds more of them, so one
@@ -2818,7 +2805,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               endOnFailure: true,
             };
 
-            // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check reports its property result
             yield* Effect.promise(() => fc.assert(property, options));
             expect(sends).toBeGreaterThan(0);
             expect([...done]).toEqual(

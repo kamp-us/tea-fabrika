@@ -43,7 +43,7 @@ const earlierLines = (brief: Brief): readonly string[] =>
 		? ["None."]
 		: brief.context.earlier.map(
 				(e) =>
-					`#${e.number} (${e.state}) ${e.title}${e.reason === null ? "" : ` — closed by sort: ${e.reason}`}`,
+					`#${e.number} (${e.state}) ${e.title}${e.reason === null ? "" : ` \u2014 closed by sort: ${e.reason}`}`,
 			);
 
 const planLines = (brief: Brief): readonly string[] =>

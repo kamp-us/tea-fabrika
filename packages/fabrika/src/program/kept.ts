@@ -174,7 +174,7 @@ export const runKept = <
     const shut = yield* Latch.make(false);
     const given: Readonly<Record<string, (sub: never) => Stream.Stream<unknown, unknown, unknown>>> = {
       timer,
-      ...(options.subscribe ?? {}),
+      ...options.subscribe,
     };
     const held = Object.fromEntries(
       Object.entries(given).map(([type, runner]) => [

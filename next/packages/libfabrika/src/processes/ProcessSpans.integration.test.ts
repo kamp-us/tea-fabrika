@@ -38,8 +38,9 @@ import {
 } from "./Process.test-support.ts";
 import { Down } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy } from "./RestartReason.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   save: {},
@@ -160,7 +161,7 @@ describe("p97, process calls", () => {
         yield* processes.exit(A, CRASHED, from());
         yield* receive(W);
         yield* processes.demonitor(ref, from());
-        yield* processes.down(A, { reason: "intensity", crashes: 3, until: 50_000 }, from());
+        yield* processes.down(A, { reason: "step", crashes: 3, until: 50_000 } satisfies DownPolicy, from());
         expect(trace.ended("process.start")).toHaveLength(3);
 
         for (const name of [

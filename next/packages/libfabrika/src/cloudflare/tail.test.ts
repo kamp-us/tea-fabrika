@@ -72,7 +72,6 @@ it("U4 U5 U6 tail closes words and never reads trace content or sends it to a Pr
               const spans: Array<Tracer.NativeSpan> = [];
 
               // SAFETY: the tail calls only PROCESS's `getByName` and the Promise RPC it answers, both doubled here.
-              // oxlint-disable-next-line fabrika/no-type-assertions -- only the platform namespace and Promise RPC are doubled
               const env = {
                 PROCESS: {
                   getByName: (object: string) => ({
@@ -92,11 +91,9 @@ it("U4 U5 U6 tail closes words and never reads trace content or sends it to a Pr
                 wallTime,
                 // Accessors fail even if the implementation reads content and drops it before sending.
                 get logs() {
-                  // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: a platform getter throws if the tail reads forbidden content
                   throw new Error(content);
                 },
                 get exceptions() {
-                  // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: a platform getter throws if the tail reads forbidden content
                   throw new Error(content);
                 },
               }));
@@ -105,7 +102,6 @@ it("U4 U5 U6 tail closes words and never reads trace content or sends it to a Pr
                 env,
                 { project: "project-test", name: "checklist:1", process: PROCESS },
                 // SAFETY: the tail reads only each item's allowed timing fields, which these partial trace items carry.
-                // oxlint-disable-next-line fabrika/no-type-assertions -- partial platform trace objects expose only the allowed timing fields
                 items as unknown as Parameters<typeof tail>[2],
               ).pipe(
                 Effect.provide(
@@ -163,7 +159,6 @@ it("U8 each load, reload and successor carries exactly its own tail; bootstrap l
               const declaration = { name: "checklist", v: 1, inputs: {}, writes: {}, cmds: [] };
 
               // SAFETY: the loader under test calls only `get` and `describe`, which this recording loader has.
-              // oxlint-disable-next-line fabrika/no-type-assertions -- recording Worker Loader implements only get and describe
               const loader = {
                 get: (key: string, code: () => { tails?: ReadonlyArray<unknown> }) => {
                   seen.push({ key, tails: code().tails });
@@ -192,7 +187,6 @@ it("U8 each load, reload and successor carries exactly its own tail; bootstrap l
                 live.set(name, n);
                 const process = `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`;
                 // SAFETY: the fake loader only stores the bound tail and compares it; it never calls the tail.
-                // oxlint-disable-next-line fabrika/no-type-assertions -- opaque platform tail identity, never invoked by this fake loader
                 const bound = tails.get(n) ?? ({ process, name } as unknown as BoundTail);
                 tails.set(n, bound);
                 // The third argument is the process-bound tail. Bootstrap callers omit it.

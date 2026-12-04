@@ -5,25 +5,27 @@ What a program is, how it runs as processes, and what happens when one fails. On
 ## Language
 
 **Program**:
-A named piece of work, written `Program.make(name)(fn)`.
+A named piece of work, written `Program.make(name)`.
 _Avoid_: Machine, actor
 
 **Process**:
-One running copy of a program, started with its flags, with its own state. One program can have
+One running copy of a program, started with its args, with its own states. One program can have
 many processes.
 _Avoid_: Instance, run
 
-**Flags**:
-The values a process is started with. They stay fixed for the process's whole life.
-_Avoid_: Config, options, params
+**Args**:
+The values a process is started with, declared with a schema. They stay fixed for the process's
+whole life.
+_Avoid_: Flags, config, options, params
 
 **Init**:
-What runs once when a process starts, and makes its first state. If it fails, the process does not
-start.
+What runs once when a process starts, before its first message. It can set states. If it fails, the
+process does not start. A program can have none.
 _Avoid_: Setup, constructor
 
 **State**:
-What a process remembers between messages. It is private to that process.
+One named thing a process remembers between messages, declared once with its schema and its first
+value. Each process has its own value, private to that process.
 _Avoid_: Model, store
 
 **Input**:
@@ -35,26 +37,232 @@ One value that comes from the input stream.
 _Avoid_: Msg, event, command, letter
 
 **Output**:
-What a process shows from its state, declared with `Program.outputs`.
+What a process shows from its states, declared with `Program.outputs`.
 _Avoid_: View, render, result
 
 **Error**:
-A typed failure, sent on the `errors` pipe. The process keeps going.
+A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
+keeps going.
 _Avoid_: Exception
 
 **Defect**:
-A failure no type expects. It stops the process.
+A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.
 _Avoid_: Crash, panic
 
 **Step**:
-Handling one message, from the message to the new state. A confirmed step never runs twice.
+Handling one message. What it writes to states is kept together when it ends well, and dropped when
+it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
+**Confirmed step**:
+A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
+again.
+_Avoid_: Committed, acked, done, settled
+
+**Restart**:
+A supervised process stopped by a defect starting again on its own journal, under the same process
+name, by its restart policy. The step that died runs again first.
+_Avoid_: Retry, respawn, reboot
+
+**Delivery id**:
+The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
+when it arrives. A step that runs again reads the same id. It is unique among one process's messages, not across
+processes.
+_Avoid_: Message id, event id, request id, key (a tool's), delivery number (tea's)
+
+**Delivery**:
+A message handed to a process with its delivery id and metadata, as a runner reads it from an inbox.
+_Avoid_: Envelope, letter, record, Delivery (the context that lands changes)
+
+**Metadata**:
+What came with a message beside its body, in slots that other packages own, such as who sent it. The program carries it
+to the step and reads none of it. A plain stream's message has none.
+_Avoid_: Headers, envelope, context, notes
+
+**Restart policy**:
+How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
+is supervised. It counts again from zero once a restarted process gets past the step it ran again.
+When it runs out, the process stops and waits for a person.
+_Avoid_: Retry policy, backoff
+
+**Supervised program**:
+A program given a restart policy with `Program.supervise`. It runs like its program and takes no
+more combinators.
+_Avoid_: Managed program, guarded program
+
 **Supervisor**:
-The service a stopped process asks: restart, or stop.
+The service that records each restart and each stop of a supervised process. It does not decide
+them; the restart policy does. It records the restart number, the defect's class, the wait and the
+time; never the defect's message. On the ledger its records are on `supervisor/<process name>`.
 _Avoid_: Watchdog, manager
 
 **Recovery**:
-After a crash, a process getting back its saved state and running again only the steps that had
+After a crash, a process getting back its saved states and running again only the steps that had
 not finished. Nothing is replayed from the start.
 _Avoid_: Replay, rebuild, restore
+
+**Journal**:
+Where a process's steps are saved, so a confirmed step never runs twice. Every process has one,
+and the app always picks its backend: memory, which is lost when the app stops, or a ledger, which
+is kept. Nothing is picked by default.
+_Avoid_: Journal driver, journal store, log
+
+**Journal stream**:
+The Ledger stream that holds one process's journal, `journal/<process name>`. The kind comes first,
+so every process's journal is found under `journal/`, and a name with `/` in it lands on no other
+process's stream.
+_Avoid_: Log, history, event stream
+
+**Tool**:
+One named piece of outside work a step can use, such as posting a comment or starting a build,
+declared once with what it takes, what it answers and how it can fail. Its answer is saved, so a
+step that runs again gets the saved answer instead of doing the work again, and it hands the work a
+key, so the outside side can tell a repeat. A tool used outside a step is a defect.
+_Avoid_: Activity, work, side effect, call
+
+**Tool use**:
+One time a step yields a tool. A step's uses are numbered from 1 in the order they start, and a step
+that runs again numbers them the same way.
+_Avoid_: Call, invocation, activity
+
+**Answer**:
+What one tool use ended with, its success or a typed error the tool lists, saved in the journal so a
+step that runs again gets it back. A defect is no answer.
+_Avoid_: Result, response, reply, outcome
+
+**Key** (a tool's):
+The id a tool use hands its outside work, built from the step's delivery id and the use's number, so
+it is the same each time that use runs, and a Ledger entry id as it is.
+_Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
+
+**Deferred tool**:
+A tool whose answer comes later, as a message to the program, such as a build's verdict. Until the
+answer arrives, the hand-off is sent again on each wake. A hand-off failure the tool lists as an
+error is the answer; any other failure is tried again.
+_Avoid_: Ask, owed tool, callback
+
+**Opened input**:
+A kind of message a program lets an agent send as a tool, named when that agent's tools are made.
+Nothing is opened by default, and a message that is not opened is one the agent cannot send.
+_Avoid_: Exposed input, allowed tool, person-only input
+
+**Taken over**:
+How a process ends when the same process is opened again somewhere else. The newest open owns the
+journal, counted by opens and never by clock; the older copy's next save is refused as stale, and it
+stops without a restart.
+_Avoid_: Kicked, evicted
+
+**Process name**:
+The name a process is started under, picked by whoever starts it: one or more parts joined by `/`,
+such as `tracker:1` or `ada/scout`. It says who, not where and not which program, and it stays the
+same across restarts and a takeover.
+_Avoid_: Address, handle, key
+
+**Pid**:
+The id of one life of a process, from its start to its exit. A restart under the same process name
+is a new pid.
+_Avoid_: Process id, instance id, run id
+
+**Exit reason**:
+Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
+names the error's class, never its message. A monitor or a link on a name with no live process is
+answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
+`taken_over` reaches no link and no monitor.
+_Avoid_: Exit code, status, cause
+
+**Exit signal**:
+What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
+_Avoid_: Stop request, cancel
+
+**Monitor**:
+One process's watch on another's pid. When that pid ends, the watcher gets one message with the
+exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
+across the watcher's restarts and ends when that name ends.
+_Avoid_: Watch, subscription, listener
+
+**Down message**:
+The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
+name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
+process. A program gets it by listing `Process.Down` among its inputs.
+_Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
+
+**Ref**:
+The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
+apart and stop one.
+_Avoid_: Monitor id, handle, token
+
+**Link**:
+A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
+unless it traps exits. A program traps exits by listing the exit message among its inputs; `kill`
+cannot be trapped. A link ties two pids: it is gone when either ends, so a restarted process has
+none.
+_Avoid_: Bind, pair
+
+**Exit message**:
+What a process that traps exits reads when a linked pid ends or a signal reaches it,
+`Process.Exit`, tagged `exit`, with the pid it came from and the exit reason. The pid is left out
+when the app sent the signal.
+_Avoid_: EXIT, EXIT tuple, exit event, death notice
+
+**Trap exits**:
+To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
+message it reads, not its end. `kill` is never trapped.
+_Avoid_: Trap flag, catch, handle exits
+
+**Child**:
+A process another process started, or the app. Its parent is known by process name, so a parent
+that restarts still owns it.
+_Avoid_: Subprocess, worker
+
+**Child spec**:
+What a start takes: the process name, the program, its args when it has them, and its shutdown
+time.
+_Avoid_: Options, config, start params
+
+**Shutdown time**:
+How long ending a child waits for it to finish before it is killed. Five seconds unless its child
+spec says.
+_Avoid_: Grace period, timeout, deadline
+
+**Restart owed**:
+A supervised process between lives: its last life ended on a defect and its restart policy has not
+run out. Its name has no live pid.
+_Avoid_: Pending restart, backoff
+
+**Registry**:
+The list of live processes: each process name with its pid, its place and its program, folded from
+the facts streams.
+_Avoid_: Directory, process table, lookup
+
+**Place**:
+Where a process runs, such as one browser tab or one server. The app names its places; a program
+never reads one. Each `started` fact says its place.
+_Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
+
+**Process fact**:
+One of the two entries written about one pid on its facts stream: `started` when the life is ready
+(its pid, process name, program name, parent, place and journal key) and `exited` when it ends (its
+pid and exit reason). Time and sender come from the entry, never from a field.
+_Avoid_: Lifecycle event, history entry, record (the Supervisor's)
+
+**Facts stream**:
+The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
+folded from these streams, so every place reads the same list.
+_Avoid_: Registry stream, process stream, history
+
+**Journal key**:
+What a process's journal is opened under: its process name, `#` and its start's id, the same across
+a supervised child's restarts and new each time the name is started. A raw run's is its program's
+name.
+_Avoid_: Journal id, journal name, stream (the Ledger's)
+
+**Timer**:
+A process's ask to get one message at a set time. It is saved with the process's state and lives as
+long as that state. A process sets only its own.
+_Avoid_: Alarm, wake-up, deadline, schedule
+
+**Timeout**:
+The message a timer sends when its time comes, with the timer's ref and the time it was set for. It
+never comes early. After the process was down it comes late, once.
+_Avoid_: Tick, alarm

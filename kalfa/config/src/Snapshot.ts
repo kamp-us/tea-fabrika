@@ -5,17 +5,16 @@
  *
  * Paths are sorted before hashing, and origins stay out of it, so equal settings have one hash whatever source gave them.
  */
-import * as Digest from "effect/crypto/Digest";
-
+import * as Hidden from "@kalfa/diagnostics/Hidden";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import * as Codec from "./Codec.ts";
+import { hash } from "./internal/snapshot.ts";
 import type * as Setting from "./Setting.ts";
 import { Origin, type Resolved } from "./Sources.ts";
 
@@ -42,7 +41,7 @@ export type Snapshot = typeof Snapshot.Type;
  *
  * **Details**
  *
- * Two cases build it in `read`: the saved input fails the strict decode, re-decode or re-encode, which carries a redacted `cause`, and the saved hash does not match the values, which carries none. The cause is redacted because decoder details can repeat the input.
+ * Two cases build it in `read`: the saved input fails the strict decode, re-decode or re-encode, which carries a hidden `cause`, and the saved hash does not match the values, which carries none. The cause is a `Hidden.Cause` (`@kalfa/diagnostics/Hidden`) because decoder details can repeat the input: no rendering shows it, and every codec writes it as `<redacted>`.
  *
  * @category errors
  */
@@ -50,25 +49,9 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, { readonly 
   "SnapshotError",
   {
     message: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
+    cause: Schema.optional(Hidden.Cause),
   },
 ) {}
-
-const hashValues = Effect.fnUntraced(function* (values: Snapshot["values"]) {
-  const sorted = Rec.toEntries(values).sort(([a], [b]) => (a < b ? -1 : 1));
-
-  // The values are encoded JSON already, so a failure here is a bug, as in `make`'s own encode.
-  const text = yield* Schema.encodeUnknownEffect(
-    Schema.fromJsonString(Schema.Unknown, {
-      replacer: (_key, value: Schema.Json) =>
-        Predicate.isObject(value) ? Rec.fromEntries(Rec.toEntries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
-    }),
-  )(sorted).pipe(Effect.orDie);
-
-  const digest = yield* Digest.Digest;
-
-  return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
-});
 
 const declaredOrigin = (declaration: Setting.Setting<unknown>) =>
   Origin.check(
@@ -125,7 +108,7 @@ export const make = Effect.fnUntraced(function* <A, R extends Record<string, Set
   const snapshot: Snapshot = {
     values,
     origins: Schema.decodeUnknownSync(Schema.Record(Schema.String, Origin))(resolved.origins),
-    hash: yield* hashValues(values),
+    hash: yield* hash(values),
   };
 
   return snapshot;
@@ -175,13 +158,13 @@ export const read = Effect.fnUntraced(function* <A, R extends Record<string, Set
     Rec.toEntries(group.settings).map(([name, d]) => [d.path, Option.getOrThrow(Rec.get(encoded, name))]),
   );
 
-  const hash = yield* hashValues(canonical);
+  const canonicalHash = yield* hash(canonical);
 
-  if (saved.hash !== hash) {
+  if (saved.hash !== canonicalHash) {
     return yield* new SnapshotError({ message: "The saved settings hash does not match their values." });
   }
 
-  const snapshot: Snapshot = { values: canonical, origins: saved.origins, hash };
+  const snapshot: Snapshot = { values: canonical, origins: saved.origins, hash: canonicalHash };
 
   return { values, snapshot };
 });

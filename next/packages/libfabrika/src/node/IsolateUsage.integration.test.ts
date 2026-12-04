@@ -42,6 +42,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import * as Audit from "../runtime/Audit.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
 import { nodeExecution } from "../runtime/Execution.ts";
@@ -57,7 +58,7 @@ import { RecordManager, Written } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { REFUSED, SpanRow } from "../telemetry/Trace.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -122,7 +123,6 @@ const deliver: IsolateUsageTest.Deliver = (props, events, receive) =>
   Effect.acquireUseRelease(
     Effect.sync(() => new AbortController()),
     (controller) => {
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: fake platform namespace routes to the real recorder under the receiving object's tracer
       const env = {
         PROCESS: {
           getByName: (object: string) => ({
@@ -133,7 +133,6 @@ const deliver: IsolateUsageTest.Deliver = (props, events, receive) =>
         },
       } as unknown as Env;
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: only the platform timing fields are needed; no platform type is named outside cloudflare/
       return tail(env, props, events as unknown as Parameters<typeof tail>[2]);
     },
     (controller) => Effect.sync(() => controller.abort()),
@@ -223,7 +222,6 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
       admit: (msg: unknown) => Effect.runPromiseWith(services)(execution.admit(msg)),
     };
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: only the platform loader and opaque tail fetcher are doubled
     const platform = { get: () => ({ getEntrypoint: () => rpc }) } as unknown as Parameters<typeof workerLoader>[0];
     const loader = workerLoader(platform, { "test/usage-fixture": CODE });
 
@@ -232,7 +230,6 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
       (held) => Effect.sync(() => held.abort()),
     );
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: an opaque platform tail represents this runner's independent usage invocation
     const bound = {
       fetch: () =>
         Effect.runPromiseWith(services)(usage.pipe(Effect.as(new Response())), { signal: controller.signal }),
@@ -364,7 +361,6 @@ for (const accepted of [true, false]) {
           const written: Array<SpanRow> = [];
           const saved = { id: PID, name: NAME, program: "test/usage-fixture", build: CODE.hash, owner: OWNER };
 
-          // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: native storage handles only; the Process service and telemetry sink are real
           const ctx = {
             id: { name: Formatter.formatJson(["project-test", NAME]) },
             storage: {
@@ -379,7 +375,6 @@ for (const accepted of [true, false]) {
             },
           } as unknown as Parameters<typeof processRuntime>[0];
 
-          // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: record RPC is captured at the platform edge; program execution must remain unopened
           const env = {
             INSTANCE: Formatter.formatJson(START),
             PROJECT: { getByName: () => ({ settingsStart }) },
@@ -567,7 +562,6 @@ it.effect(
               },
             };
 
-            // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: only native object handles are supplied; processRuntime and its loader are real
             const ctx = {
               id: { name: Formatter.formatJson(["project-test", NAME]) },
               storage: {
@@ -592,7 +586,6 @@ it.effect(
               exports: loopbacks,
             } as unknown as Parameters<typeof processRuntime>[0];
 
-            // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: native RPC handles and loader transport only; ledger, manager, runner and bindings stay real
             const env = {
               INSTANCE: Formatter.formatJson(START),
               PROJECT: { getByName: () => project },
@@ -658,7 +651,6 @@ it.effect(
             const projectStore = yield* open;
             const projectValues = new Map<string, unknown>();
 
-            // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: the Project receives only native SQL, storage and loopback handles
             const projectCtx = {
               id: { name: "project-test" },
               storage: {
@@ -681,7 +673,6 @@ it.effect(
 
             const descriptors = new Map<string, typeof saved>();
 
-            // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: native Process RPC handles only; descriptors come from the processes started below
             const projectEnv = {
               ...env,
               PROCESS: {
@@ -774,7 +765,7 @@ it.effect(
                   after: first.process,
                   reason: "restart",
                   code: { program: "test/usage-fixture", hash: CODE.hash },
-                }),
+                } satisfies RestartRequest),
                 FROM,
               );
 

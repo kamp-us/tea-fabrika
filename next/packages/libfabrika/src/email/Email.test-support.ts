@@ -367,7 +367,6 @@ export const started = (ctx: Skips): void => {
  * the laws declare for it. A missing file or export fails the law that reads it.
  */
 export const product = <A>(source: Source): Effect.Effect<A, unknown> =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest loads the product module by path at the test boundary, so every law registers before the build
   Effect.tryPromise({
     try: () => vi.importActual<A>(pathToFileURL(sourceFile(source)).href),
     catch: (cause) => new PromiseFailed({ cause }),
@@ -463,7 +462,6 @@ export function pureModule<A>(source: Source): () => A {
       return;
     }
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest waits for its setup hook Promise
     return Effect.runPromise(
       product<A>(source).pipe(
         Effect.tap((value) =>
@@ -701,9 +699,7 @@ export const testKey = (seed: ReadonlyArray<number>) =>
 
     const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap((part) => [...part]));
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading or WebCrypto returns a Promise at this test boundary
     const { KeyLine, writeSshsig } = yield* Effect.tryPromise({
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading returns a Promise at this test boundary
       try: () => import("../transport/Sshsig.ts"),
       catch: (cause) => new PromiseFailed({ cause }),
     });
@@ -711,13 +707,11 @@ export const testKey = (seed: ReadonlyArray<number>) =>
     const raw = Uint8Array.from(seed);
     const pkcs8 = join(Uint8Array.from([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]), raw);
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading or WebCrypto returns a Promise at this test boundary
     const key = yield* Effect.tryPromise({
       try: () => crypto.subtle.importKey("pkcs8", pkcs8, "Ed25519", true, ["sign"]),
       catch: (cause) => new PromiseFailed({ cause }),
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading or WebCrypto returns a Promise at this test boundary
     const jwk = yield* Effect.tryPromise({
       try: () => crypto.subtle.exportKey("jwk", key),
       catch: (cause) => new PromiseFailed({ cause }),
@@ -738,7 +732,6 @@ export const testKey = (seed: ReadonlyArray<number>) =>
           space: "fabrika-client",
           line,
           sign: (bytes) =>
-            // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading or WebCrypto returns a Promise at this test boundary
             Effect.tryPromise({
               try: () => crypto.subtle.sign("Ed25519", key, new Uint8Array(bytes)),
               catch: (cause) => new PromiseFailed({ cause }),
@@ -791,10 +784,8 @@ export const harness = (flow: Flow, beforeAppend: IO<void> = Effect.void, afterA
       hash: (value) =>
         fixture.hit("hash").pipe(
           Effect.flatMap(() => {
-            // oxlint-disable-next-line fabrika/no-redacted-value -- edge: hash only a generated test secret
             const bytes = new TextEncoder().encode(Redacted.value(value));
 
-            // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto returns a Promise for its digest
             return Effect.tryPromise({
               try: () => crypto.subtle.digest("SHA-256", bytes),
               catch: (cause) => new PromiseFailed({ cause }),
@@ -877,9 +868,7 @@ export const harness = (flow: Flow, beforeAppend: IO<void> = Effect.void, afterA
 
       for (const row of rows) {
         if (typeof row.fact === "object" && row.fact !== null && "_tag" in row.fact && row.fact._tag === "added") {
-          // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading or WebCrypto returns a Promise at this test boundary
           const { MemberEvent } = yield* Effect.tryPromise({
-            // oxlint-disable-next-line fabrika/no-promises -- edge: Node module loading returns a Promise at this test boundary
             try: () => import("../access/Access.ts"),
             catch: (cause) => new PromiseFailed({ cause }),
           });
@@ -979,12 +968,7 @@ export const setup = (h: Harness) =>
     const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
     const fact = verified(h);
 
-    const answer = yield* h.recovery.verifySetup(
-      challenge.id,
-      // oxlint-disable-next-line fabrika/no-redacted-value -- edge: read only a generated test secret to exercise the real hash or recovery input
-      Redacted.make(Redacted.value(lastMail(h).code)),
-      fact,
-    );
+    const answer = yield* h.recovery.verifySetup(challenge.id, Redacted.make(Redacted.value(lastMail(h).code)), fact);
 
     expect(answer._tag).toBe("applied");
 
@@ -994,7 +978,6 @@ export const setup = (h: Harness) =>
 export const recover = (h: Harness, n = 0) =>
   Effect.gen(function* () {
     const challenge = yield* h.recovery.issueRecovery(binding(n % h.flow.devices));
-    // oxlint-disable-next-line fabrika/no-redacted-value -- edge: read only a generated test secret to exercise the real hash or recovery input
     const value = Redacted.value(lastMail(h).code);
 
     const receipt = yield* h.recovery.redeem(
@@ -1091,7 +1074,6 @@ export const fullFlow = (h: Harness) =>
         yield* capture(
           h.recovery.redeem(
             issued.value.id,
-            // oxlint-disable-next-line fabrika/no-redacted-value -- edge: read only a generated test secret to exercise the real hash or recovery input
             Redacted.make(Redacted.value(lastMail(h).code)),
             added(h.flow),
             signed(binding().person),

@@ -191,7 +191,7 @@ const burst = (type: string, at: number, from: bigint, count: number): ReadonlyA
   Array.from({ length: count }, (_, k) => wire(type, layout(at, from + BigInt(k))));
 
 const timestamp = (id: string): number =>
-  Arr.reduce([...referenceDecode(split(id)[1]).slice(0, 6)], 0, (total, byte) => total * 256 + byte);
+  Arr.reduce(referenceDecode(split(id)[1]).slice(0, 6), 0, (total, byte) => total * 256 + byte);
 
 const increasing = (ids: ReadonlyArray<string>): void => {
   expect(new Set(ids).size).toBe(ids.length);

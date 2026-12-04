@@ -87,14 +87,14 @@
     "./ci/*": "./src/ci/*.ts",
     "./ci/internal/*": null,
     "./node/Chaos.test-support": "./src/node/Chaos.test-support.ts",
-    "./desktop/*": "./src/desktop/*.ts",
-    "./desktop/internal/*": null,
     "./node/launchd/*": "./src/node/launchd/*.ts",
     "./node/launchd/internal/*": null,
     "./node/client/*": "./src/node/client/*.ts",
     "./node/client/internal/*": null
   },
   "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -111,6 +111,7 @@
     "rolldown": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@cloudflare/workers-types": "5.20261027.1",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",

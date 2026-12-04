@@ -1,11 +1,11 @@
-// Today's CI, serving both versions. The full run's report (0534): scheduled.yaml runs all of
+// Today's CI, serving both versions. The full run's report (the merge line runs only the tests a change reaches, and a schedule runs every test): scheduled.yaml runs all of
 // next/ and every tooling test on main, started by a push to main or the hourly catch-up at most
-// once an hour through its gate (0581, gate.mjs), and its report job runs this. A run whose gate
+// once an hour through its gate (main's full run starts on a push to main and an hourly catch-up, gate.mjs), and its report job runs this. A run whose gate
 // said `false` skips the report, so it leaves the issue as it was. A red run opens
 // one GitHub issue labeled `ci-scheduled` naming the commits since the last green scheduled run and
 // the failing tests, or comments on the open one; a green run closes it. Those are the only issues
-// automation opens on this repository (0534's exception to "no GitHub issues here"), with the
-// daily speed check's (0541). That one carries the same label, so the report's own issue is the
+// automation opens on this repository (the changed-tests rule's exception to "no GitHub issues here"), with the
+// daily speed check's (CI speed has a goal, and a daily job measures it). That one carries the same label, so the report's own issue is the
 // open one with the label and its exact `TITLE`.
 //
 //   the run           its own open issue           what happens
@@ -16,7 +16,7 @@
 //   stopped by hand   either                       nothing
 //   on a branch       either                       nothing, whatever the run proved
 //
-// A red run ends `failure` on GitHub: no step cancels the run (workflow-lint.ts's SC4), a failed
+// A red run ends `failure` on GitHub: no step cancels the run, a failed
 // leg is a failed job, and a leg that runs out of time fails its test step, which holds the limit
 // (SC13). The report job fails too unless the run is green, on any branch (`exitCode`), so a red
 // run with no failed job, such as a leg that ended odd, still ends `failure`.
@@ -67,8 +67,8 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
 /**
  * Each suite's test step limit, its `timeout-minutes`, by the suite (`next`, `tooling`, as
  * `suiteOf` reads a leg's). The report step's env holds them as `LIMIT_<SUITE>`, aliases of the
- * test steps' own lines, so each limit stays one line (workflow-lint.ts holds them the same, and
- * the job's own limit a backstop past each).
+ * test steps' own lines, so each limit stays one line (the job's own limit a backstop
+ * past each).
  * @typedef {Readonly<Record<string, number>>} Limits
  */
 
@@ -208,8 +208,7 @@ export const limits = (env) =>
  * result to Succeeded), so a broken time table never turns a run red. With none of those, a leg
  * canceled before its limit means a person or a sev0's freeze stopped the run: `stopped`, which
  * reports nothing, since it proved neither. Green only when no leg was canceled and every job in
- * `needs` passed, or skipped where the run meant it to (`skippable`); `needs` that cannot be read
- * is `stopped` too.
+ * `needs` passed; `needs` that cannot be read is `stopped` too.
  * @param {Outcome} outcome
  * @returns {Verdict}
  */
@@ -221,53 +220,11 @@ export const verdict = ({ needs, jobs, failed, limits: limit }) => {
     return "red";
   }
 
-  const skipped = skippable(needs);
-
-  const passed = entries.every(
-    ([name, job]) => isMap(job) && (job["result"] === "success" || (job["result"] === "skipped" && skipped.has(name))),
-  );
+  const passed = entries.every(([, job]) => isMap(job) && job["result"] === "success");
 
   const canceled = jobs.some((job) => job.status === "completed" && ending(job, limit) === "canceled");
 
   return !canceled && entries.length > 0 && passed ? "green" : "stopped";
-};
-
-/**
- * The jobs a run skips on purpose, by what its `select` job did (0590). `select` runs only on a
- * branch's hand start. Skipped, the run is main's or a hand start on main, which runs the full set,
- * so `changed` skips. Run and passed, it said `full`, so `changed` skips, or `changed`, so `tests`
- * skips, and `changed` too when its set has no file (`legs` is `[]`): that run is green with no test
- * leg. A `needs` with no `select`, the shape before 0590, or a `select` that failed or said anything
- * else, skips nothing: every job must pass.
- * @param {unknown} needs
- * @returns {ReadonlySet<string>}
- */
-export const skippable = (needs) => {
-  const select = isMap(needs) ? needs["select"] : undefined;
-
-  if (!isMap(select)) {
-    return new Set();
-  }
-
-  if (select["result"] === "skipped") {
-    return new Set(["select", "changed"]);
-  }
-
-  const outputs = isMap(select["outputs"]) ? select["outputs"] : {};
-
-  if (select["result"] !== "success") {
-    return new Set();
-  }
-
-  if (outputs["scope"] === "full") {
-    return new Set(["changed"]);
-  }
-
-  if (outputs["scope"] === "changed") {
-    return outputs["legs"] === "[]" ? new Set(["tests", "changed"]) : new Set(["tests"]);
-  }
-
-  return new Set();
 };
 
 /**
@@ -433,7 +390,7 @@ export const body = (run) => {
     ...legs,
     ...tests,
     "",
-    `A green scheduled run closes this issue (decision 0534).`,
+    `A green scheduled run closes this issue (the merge line runs only the tests a change reaches, and a schedule runs every test).`,
   ].join("\n");
 };
 
@@ -542,7 +499,7 @@ export const github = (env, send = globalThis.fetch) => {
     // The latest attempt's jobs, every leg its own; the run has 10, well under one page of 100.
     jobs: async () => jobsOf(await call("GET", `actions/runs/${id}/jobs?filter=latest&per_page=100`)),
     // Main's newest green run whose test legs ran: a run whose gate said `false` ends `success`
-    // too, and names no tested commit (0581). One jobs call per green run stepped over.
+    // too, and names no tested commit (main's full run starts on a push to main and an hourly catch-up). One jobs call per green run stepped over.
     lastGreen: async () => {
       const answer = await call("GET", `actions/workflows/${workflow}/runs?branch=main&status=success&per_page=100`);
       const runs = isMap(answer) && Array.isArray(answer["workflow_runs"]) ? answer["workflow_runs"].filter(isMap) : [];
@@ -559,7 +516,7 @@ export const github = (env, send = globalThis.fetch) => {
       const issues = await call("GET", `issues?labels=${LABEL}&state=open&sort=created&direction=asc&per_page=20`);
 
       // The issues list holds pull requests too; one with the label is not this report's. The daily
-      // speed check keeps an issue with the same label (0541), so the report's own is the one with
+      // speed check keeps an issue with the same label (CI speed has a goal, and a daily job measures it), so the report's own is the one with
       // its own title: taking the first put a red main's report on the speed issue (2026-11-15).
       const issue = (Array.isArray(issues) ? issues : [])
         .filter(isMap)
@@ -572,7 +529,12 @@ export const github = (env, send = globalThis.fetch) => {
       await call(
         "POST",
         "labels",
-        { name: LABEL, color: "b60205", description: "The scheduled run of every test is red (decision 0534)" },
+        {
+          name: LABEL,
+          color: "b60205",
+          description:
+            "The scheduled run of every test is red (the merge line runs only the tests a change reaches, and a schedule runs every test)",
+        },
         [422],
       );
     },

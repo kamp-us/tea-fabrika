@@ -61,7 +61,7 @@ import { assert, describe, expect, expectTypeOf, it, vi } from "vitest";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   check: {},
@@ -249,7 +249,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
 
       const loopbacks = { IsolateTail: () => ({ fetch: async () => new Response() }) };
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies only the platform handles the real Project reads
       const ctx = {
         id: { name: "project-test" },
         storage: storage(db),
@@ -328,7 +327,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
         });
       };
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node namespaces call the real services but lack workerd's nominal brands
       const env = {
         INSTANCE: Formatter.formatJson(
           yield* RecordWireTest.settingsFixture({
@@ -406,7 +404,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
                 }
               });
 
-              // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies the handles the real Process reads
               const processCtx = {
                 id: { name },
                 storage: handles,

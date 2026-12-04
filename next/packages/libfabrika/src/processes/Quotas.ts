@@ -114,11 +114,14 @@ export interface Use {
  *
  * **Details**
  *
- * A store calls `change` with a write's exact row count and byte difference inside the
- * transaction that makes it, and runs that transaction through `protect`. When a recovery charge
- * does not fit, `protect` saves the reserve fault after the rollback and fails with it. `check`
- * fails while a fault is saved, `recordFault` saves one met elsewhere, and `resume` clears it
- * once the pending charge fits.
+ * A store passes the operation's write charge and byte difference to `change`. For the checkpoint
+ * portion of a save, the current charge is one write if any checkpoint row changes and zero if
+ * none changes. Each newly placed letter is charged separately.
+ *
+ * A store charges SQL writes inside the transaction that makes them and runs that transaction
+ * through `protect`. When a recovery charge does not fit, `protect` saves the reserve fault after
+ * the rollback and fails with it. `check` fails while a fault is saved, `recordFault` saves one
+ * met elsewhere, and `resume` clears it once the pending charge fits.
  *
  * @category models
  */

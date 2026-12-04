@@ -46,7 +46,6 @@ export const sha256 = Effect.fn(function* (body: Uint8Array) {
   const bytes = new Uint8Array(body);
   const fail = (cause: unknown) => new SinkError({ reason: "storage", held: 0, cause });
   const crypto = yield* WebCrypto.WebCrypto;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
   const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
   const digest = yield* work;
 
@@ -99,7 +98,6 @@ export class Archive extends Context.Service<
     ): Effect.Effect<Awaited<ReturnType<BucketCalls[M]>>, SinkError> => {
       const fail = (cause: unknown) => new SinkError({ reason: "unreachable", held: 0, cause });
 
-      // oxlint-disable-next-line fabrika/no-promises -- edge: an R2 binding answers with a Promise
       return Effect.tryPromise({ try: () => Reflect.apply(calls[method], calls, args), catch: fail });
     };
 

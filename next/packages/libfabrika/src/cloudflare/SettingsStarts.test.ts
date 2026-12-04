@@ -1,6 +1,7 @@
 // T753, next/. The caller owns the SQLite driver; settings/StartsTest owns the shared laws.
 import { DatabaseSync } from "node:sqlite"; // edge: the ledger's synchronous Sql driver needs node:sqlite
 import { describe, expect } from "@effect/vitest";
+import { runsFor } from "@kampus/vitest";
 import { Context, Effect, Exit, Layer, Option, Schema, Predicate } from "effect";
 import { Digest } from "effect/crypto";
 import * as Formatter from "effect/Formatter";
@@ -72,7 +73,8 @@ const open = Effect.gen(function* () {
   } satisfies StartsTest.Driver;
 }).pipe(Effect.provide(Digest.layerWebCrypto));
 
-StartsTest.suite(open);
+// The walk law took 17.3 s of CI's 60 s limit at 100 runs: it runs as 3 laws of 34 runs (9 fast).
+StartsTest.suite(open, runsFor({ fast: 9, full: 34 }), 3);
 
 for (const kind of StartsTest.originKinds) {
   StartsTest.law(
@@ -192,7 +194,6 @@ StartsTest.law(
       const input = yield* StartsTest.input(recipe);
 
       // SAFETY: the settings-start path reads only the object's name and its SQL handle; every other storage call fails the law through `unexpected`.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: only Alchemy can construct a full object state; these are its SQLite handles
       const ctx = {
         id: { name: input.name },
         storage: {
@@ -215,7 +216,6 @@ StartsTest.law(
       } as unknown as DurableObjectState;
 
       // SAFETY: a settings start reads only INSTANCE from the env; each binding here fails the law through `unexpected` if it is reached.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: namespace doubles count any non-ledger work without workerd's nominal brands
       const env = {
         INSTANCE: Formatter.formatJson(input),
         PROJECT: { getByName: unexpected },

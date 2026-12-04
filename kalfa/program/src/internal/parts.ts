@@ -1,0 +1,72 @@
+import { type Effect, Schema } from "effect";
+import type { Body, Message } from "./step.ts";
+import type { Policy } from "./supervise.ts";
+
+/** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
+export interface Parts {
+  readonly name: string;
+  readonly hasArgs: boolean;
+  /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */
+  readonly input: Schema.Top | undefined;
+  readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
+  readonly step: Body | undefined;
+  readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
+}
+
+const registry = new WeakMap<object, Parts>();
+
+/** Notes what a program is made of, under the program itself. */
+export const register = <P extends object>(program: P, parts: Parts): P => {
+  registry.set(program, parts);
+
+  return program;
+};
+
+/** What a program is made of. Anything not made by `Program.make` is a defect. */
+export const partsOf = (program: object): Parts => {
+  const found = registry.get(program);
+
+  if (found === undefined) {
+    throw new Error("not a program made by Program.make");
+  }
+
+  return found;
+};
+
+/** A program a start can run: its parts, and its restart policy when it is supervised. */
+interface Runnable {
+  readonly parts: Parts;
+  readonly policy: Policy | undefined;
+}
+
+const supervisedRegistry = new WeakMap<object, Runnable>();
+
+/** Notes a supervised program's parts and restart policy, under the supervised program itself. No combinator reads them; a start does. */
+export const registerSupervised = <P extends object>(program: P, parts: Parts, policy: Policy): P => {
+  supervisedRegistry.set(program, { parts, policy });
+
+  return program;
+};
+
+/** What a start runs: a supervised program's parts and policy, or a program's parts with no policy. Anything else is a defect. */
+export const runnableOf = (program: object): Runnable =>
+  supervisedRegistry.get(program) ?? { parts: partsOf(program), policy: undefined };
+
+/** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
+export type Args = unknown;
+
+export const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
+
+/**
+ * The codec of a program's messages for the journal: a message to and from the JSON form the log keeps. A program with no inputs takes no
+ * message, so its codec only checks JSON.
+ */
+export const messagesOf = (parts: Parts) => {
+  const codec = parts.input === undefined ? Schema.Json : Schema.toCodecJson(parts.input);
+
+  return {
+    save: (message: Message): Effect.Effect<Schema.Json, unknown, unknown> =>
+      Schema.encodeUnknownEffect(codec)(message),
+    read: (json: Schema.Json): Effect.Effect<Message, unknown, unknown> => Schema.decodeUnknownEffect(codec)(json),
+  };
+};

@@ -1,9 +1,8 @@
-// Ticket 1074, today's tooling: on the laptop, `pnpm typecheck` waits for the one typecheck lock and
-// for any compiler already running, and says once what it waits on. Every law runs stand-ins: a node
-// script for the compiler and pnpm, and node linked under a name of the law's own for a compiler the
-// lock does not cover or a language server. Each law names a lock file and a compiler name of its
-// own, so a real typecheck on the same machine never holds up a law, and a law never holds up a real
-// one. These laws start processes, so under 0584 they are `.integration.` and run in the full run.
+// Ticket 1074, today's tooling: on the laptop, `pnpm typecheck` waits for any compiler already
+// running, and says once what it waits on. Every law runs stand-ins: a node script for the compiler
+// and pnpm, and node linked under a name of the law's own for a compiler pnpm did not start or a
+// language server. Each law names a compiler of its own, so a real typecheck on the same machine
+// never holds up a law, and a law never holds up a real one. These laws start processes, so under 0584 they are `.integration.` and run in the full run.
 // Ticket 766 ported the script to `scripts/typecheck.ts` (0113); these laws start it with node.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -14,12 +13,11 @@ import { afterEach, describe, expect, it } from "vitest";
 const root = resolve(import.meta.dirname, "..");
 const script = join(root, "scripts/typecheck.ts");
 
-/** One law's folder: stand-in commands on PATH, an events file the stand-in compiler writes, a lock. */
+/** One law's folder: stand-in commands on PATH, and an events file the stand-in compiler writes. */
 type Rig = {
   readonly dir: string;
   readonly bin: string;
   readonly events: string;
-  readonly lock: string;
   /** A compiler name only this law's processes have. */
   readonly compiler: string;
 };
@@ -82,7 +80,7 @@ setTimeout(() => {}, 60_000);
   );
   // pgrep -x reads a process's name, which Linux cuts to 15 characters.
   const compiler = `tcw${Math.random().toString(36).slice(2, 12)}`;
-  return { dir, bin, events, lock: join(dir, "typecheck.lock"), compiler };
+  return { dir, bin, events, compiler };
 };
 
 /** One `pnpm typecheck`, with its stderr kept. */
@@ -95,7 +93,6 @@ const typecheck = (r: Rig, id: string, env: Record<string, string | undefined> =
       ...process.env,
       PATH: `${r.bin}:${process.env.PATH}`,
       CI: undefined,
-      FABRIKA_TYPECHECK_LOCK: r.lock,
       FABRIKA_TYPECHECK_COMPILER: r.compiler,
       TEST_EVENTS: r.events,
       TEST_ID: id,
@@ -125,7 +122,7 @@ const until = async (test: () => boolean, what: string) => {
 };
 
 /**
- * A compiler the lock does not cover, or with `--lsp` a language server: node, linked under the rig's
+ * A compiler pnpm did not start, or with `--lsp` a language server: node, linked under the rig's
  * compiler name. The stand-in prints `ready` once it runs under that name, and only then does pgrep -x
  * look for it, once, so the typecheck after it finds it. The wait is on the child's own event, so no
  * clock bounds it: a stand-in that errors or exits first fails the law at once.
@@ -153,31 +150,9 @@ const release = (r: Rig, id: string) => writeFileSync(join(r.dir, `release-${id}
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ended = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
 
-describe("T1074 a local typecheck waits for the lock and any running compiler, today's tooling", () => {
-  // Plants: take the lock without waiting (two compilers overlap); never write the holder's pid
-  // into the lock file (the line names no pid).
-  it("two typechecks started together run one after the other, and the waiter names the holder", async () => {
-    const r = rig();
-    const a = typecheck(r, "a"),
-      b = typecheck(r, "b");
-    await until(() => events(r) !== "", "neither stand-in compiler started");
-    await pause(400);
-    const [first, second] = events(r) === "start a\n" ? [a, b] : [b, a];
-    expect(events(r), "two stand-in compilers overlapped").toMatch(/^start [ab]\n$/);
-    expect(second.stderr()).toMatch(
-      new RegExp(`^typecheck: waiting for pid ${first.child.pid} \\(.+\\), which holds ${r.lock}\\n$`),
-    );
-
-    release(r, first === a ? "a" : "b");
-    await until(() => events(r).split("\n").length === 3, "the waiter never started after the holder ended");
-    release(r, second === a ? "a" : "b");
-    await until(() => ended(a.child) && ended(b.child), "a typecheck never ended");
-    expect([a.child.exitCode, b.child.exitCode, first.stderr()]).toEqual([0, 0, ""]);
-    expect(second.stderr().split("\n")).toHaveLength(2);
-  });
-
+describe("T1074 a local typecheck waits for any running compiler, today's tooling", () => {
   // Plant: drop the wait for a running compiler.
-  it("waits while a compiler the lock does not cover runs, and names it in one line", async () => {
+  it("waits while a compiler pnpm did not start runs, and names it in one line", async () => {
     const r = rig(),
       other = await named(r);
     const a = typecheck(r, "a");
@@ -194,19 +169,6 @@ describe("T1074 a local typecheck waits for the lock and any running compiler, t
     await until(() => ended(a.child), "the typecheck never ended");
     expect(a.child.exitCode).toBe(0);
     expect(a.stderr().split("\n"), "the wait printed more than one line").toHaveLength(2);
-  });
-
-  // Plant: treat a pid in the lock file as a held lock (a pid-file lock that never checks its owner).
-  it("takes over a stale lock whose owner is gone, at once and in silence", async () => {
-    const r = rig();
-    const gone = spawnSync("sh", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
-    writeFileSync(r.lock, `${gone}\n`);
-    const a = typecheck(r, "a");
-    await until(() => events(r) === "start a\n", "a stale lock held the typecheck up");
-    expect(readFileSync(r.lock, "utf8")).toBe(`${a.child.pid}\n`);
-    release(r, "a");
-    await until(() => ended(a.child), "the typecheck never ended");
-    expect([a.child.exitCode, a.stderr()]).toEqual([0, ""]);
   });
 
   // An editor's language server runs as `tsgo --lsp --stdio` for as long as the editor is open.
@@ -250,11 +212,10 @@ describe("T1074 a local typecheck waits for the lock and any running compiler, t
 
 describe("T766 CommandsProcess runs a command in our process group and reads how it ended, today's tooling", () => {
   // N5. Two real `node -e` children, so this law is `.integration.` (0584): one writes its process
-  // group as ps reads it and exits 3, one stops itself with SIGTERM. A caps law (R4 "recovers a
-  // killed typecheck holder") kills the holder's group and expects its compiler gone with it, which
-  // holds only when the command shares our group. Plant: leave Effect's default `detached` (true on
+  // group as ps reads it and exits 3, one stops itself with SIGTERM. A kill of the typecheck's group
+  // must take its compiler with it, which holds only when the command shares our group. Plant: leave Effect's default `detached` (true on
   // Linux and macOS), so the child's group differs from ours.
-  it("scenario: a command is heard by its pid first, runs in our process group, and comes back as an exit code or a signal", async () => {
+  it("scenario: a command runs in our process group, and comes back as an exit code or a signal", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tc-766-"));
     dirs.push(dir);
     const group = join(dir, "group");
@@ -270,13 +231,12 @@ describe("T766 CommandsProcess runs a command in our process group and reads how
       args: ["-e", `process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 5000);`],
     };
     const { commandsOnNode } = await import("./typecheck/test-helper.ts");
-    const { ended, heard } = await commandsOnNode([exits, stops]);
+    const ended = await commandsOnNode([exits, stops]);
     const ours = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
     expect(ended).toEqual([
       { _tag: "exited", code: 3 },
       { _tag: "signaled", signal: "SIGTERM" },
     ]);
     expect(readFileSync(group, "utf8"), "the command ran in a process group of its own").toBe(ours);
-    expect(heard, "each command's pid is heard first, and none once it has ended").toEqual([true, false, true, false]);
   });
 });

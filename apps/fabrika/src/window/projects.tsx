@@ -5,7 +5,7 @@ import { Caps, Foot, Marked, useOverlay } from "./pop.tsx";
 
 // Where a person picks a project: the welcome page, when a window shows no project yet, and the
 // projects box over a project's desk (Cmd-O, File > Open Project…, the top bar's project button).
-// Today's app, ticket 276, PR 1 (docs/direction/project-window.md). Both list the same rows
+// Today's app, ticket 276, PR 1. Both list the same rows
 // (projects.ts, `rows`): recent projects by name, their place in faint text and when each was last
 // opened, and Open Folder… last, always, which shows the system's folder sheet.
 //
@@ -112,7 +112,6 @@ export function Welcome(props: WelcomeProps): ReactNode {
           }}
         >
           {shown.map((row) => (
-            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the listbox takes the keys (Enter and the arrows); this is its option for the pointer.
             <div
               key={row.id}
               data-row={row.id}
@@ -215,7 +214,6 @@ export function Projects(props: ProjectsProps): ReactNode {
         />
         <div className="list" id={list} role="listbox" aria-label="Projects">
           {props.rows.map((row) => (
-            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the text box takes the keys (aria-activedescendant); this is its option for the pointer.
             <div
               key={row.id}
               id={optionId(row.id)}

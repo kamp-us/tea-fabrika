@@ -3,51 +3,51 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Our testing, linting and formatting tooling, one subpath per tool (decision 0600). So far /stryker: the plant runner, a Stryker-made mutant named by its code shape, with the law that must kill it.",
+  "description": "Our testing, linting and formatting tooling, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
-    "./stryker": "./src/stryker/index.ts",
-    "./stryker/Run": "./src/stryker/Run.ts",
-    "./stryker/Settings": "./src/stryker/Settings.ts",
-    "./stryker/Target": "./src/stryker/Target.ts",
-    "./stryker/Mutants": "./src/stryker/Mutants.ts",
-    "./stryker/Guard": "./src/stryker/Guard.ts",
-    "./stryker/Report": "./src/stryker/Report.ts",
-    "./stryker/node/MutantsStryker": "./src/stryker/node/MutantsStryker.ts",
-    "./cli": "./src/cli.ts",
+    "./vitest": "./src/vitest/index.ts",
+    "./vitest/TestDatabase": "./src/vitest/TestDatabase.ts",
+    "./oxlint": "./src/oxlint/index.ts",
     "./package.json": "./package.json"
   },
-  "kalfa": {
-    "cli": "./cli"
+  "dependencies": {
+    "yaml": "catalog:"
   },
   "peerDependencies": {
-    "@stryker-mutator/core": "catalog:",
-    "@stryker-mutator/instrumenter": "catalog:",
-    "@stryker-mutator/vitest-runner": "catalog:",
-    "effect": "catalog:"
+    "@oxlint/plugins": "catalog:",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "oxlint": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
-    "@stryker-mutator/core": {
+    "@oxlint/plugins": {
       "optional": true
     },
-    "@stryker-mutator/instrumenter": {
+    "fast-check": {
       "optional": true
     },
-    "@stryker-mutator/vitest-runner": {
+    "oxlint": {
+      "optional": true
+    },
+    "vitest": {
       "optional": true
     }
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@stryker-mutator/core": "catalog:",
-    "@stryker-mutator/instrumenter": "catalog:",
-    "@stryker-mutator/vitest-runner": "catalog:",
+    "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "oxlint": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

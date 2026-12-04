@@ -22,8 +22,8 @@ import { sdkEvents } from "./sdk-events.ts";
 //
 // What `agentSpans` would export of the agent's words (the prompt, each turn,
 // each tool's input and result) is replaced before export: spans carry names
-// and ids, not what an agent read or wrote. A lane's runs are the exception
-// (docs/direction/an-agent-run-keeps-its-content.md): they keep their content,
+// and ids, not what an agent read or wrote. A lane's runs are the exception:
+// they keep their content,
 // with any text shaped like a key cut first, and a job's record keeps it apart
 // from the spans, where a person can delete it.
 //
@@ -47,7 +47,7 @@ const START = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`;
 const word = (body: string) => new RegExp(`${START}${body}`, "g");
 
 /**
- * Text shaped like a key, as the makers write theirs: what a leak grep looks for. Each is the
+ * Text shaped like a key, as the makers write theirs: what a secret scanner looks for. Each is the
  * maker's published prefix, where a word starts, and the run of characters after it. A word that
  * starts with a prefix and runs on long enough is still cut. Text fabrika gave an agent as a
  * `Redacted` is not here: the content a lane keeps holds none yet.

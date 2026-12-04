@@ -65,14 +65,14 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { keptEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { machinePaths } from "./port-home.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import { startupFixture } from "./record-wire.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -289,7 +289,10 @@ const open = Effect.fnUntraced(function* <A, E, R>(
   const built = yield* build({ out: dist, ...(programs === undefined ? {} : { programs: modules }) });
   const dists = [dist, yield* fs.realPath(dist)];
   yield* keptEnv(["ALCHEMY_HOME"]);
-  const instance = yield* localInstance(built, yield* startupFixture({ home, name: NAME, ...founding, port: at.port }));
+  const { instance } = yield* SuiteRoot.instance(
+    built,
+    yield* startupFixture({ home, name: NAME, ...founding, port: at.port }),
+  );
 
   return yield* use(instance, dists, built);
 }, Effect.scoped);
@@ -479,7 +482,7 @@ const written = Effect.gen(function* () {
   yield* fs.copy(staging, FIXTURE, { overwrite: true });
 }).pipe(Effect.scoped);
 
-// T833, P15 slice 1's fix round, next/. H6 of docs/direction/hot-reload.md (0293): a step, a Cmd
+// T833, P15 slice 1's fix round, next/. (0293): a step, a Cmd
 // or a job record always says which code made it. The saved home predates the code store, so its
 // descriptors name builds whose code it never kept. This build opens it on its own code for each
 // program, so every record a process writes from then on names that code. The move is one

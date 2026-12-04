@@ -1,4 +1,4 @@
-// The mutation step's ignorer (docs/direction/promises-in-the-pipeline.md):
+// The mutation step's ignorer:
 // kinds of mutant that make no useful test. Google calls them arid nodes
 // (https://arxiv.org/abs/2102.11378). It is one rule, experiment 124's, fixed
 // before any agent ran: ignore every mutant inside the text of an error or a
@@ -37,7 +37,7 @@ export interface Path {
 export const IGNORER = "arid";
 
 const endsError = (node: Node | null | undefined) =>
-  node != null && node.type === "Identifier" && /Error$/.test(node.name ?? "");
+  node != null && node.type === "Identifier" && (node.name ?? "").endsWith("Error");
 
 /** Why a call's arguments are text nobody tests: an error's, a log line's, or neither. */
 function why(call: Path): "error text" | "log text" | undefined {

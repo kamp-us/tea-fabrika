@@ -26,7 +26,7 @@ import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -231,7 +231,7 @@ const world = async (
   noTracking();
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -265,7 +265,7 @@ const world = async (
         // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
         const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-        const instance = yield* localInstance(
+        const { instance } = yield* SuiteRoot.instance(
           built,
           yield* RecordWireTest.startupFixture({
             home,
@@ -684,7 +684,7 @@ const checklistWorld = async (
 ) => {
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
   await Effect.runPromise(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -701,7 +701,7 @@ const checklistWorld = async (
       const key = yield* SshsigTest.identity;
       const held = yield* Effect.acquireRelease(heldPort(), (port) => port.release);
 
-      const instance = yield* localInstance(
+      const { instance } = yield* SuiteRoot.instance(
         built,
         yield* RecordWireTest.startupFixture({
           home,
@@ -855,7 +855,7 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
   noTracking();
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
   const Declarations = await import("@kampus/libfabrika/settings/Declarations");
   const Snapshot = await import("@kalfa/config/Snapshot");
   const Sources = await import("@kampus/libfabrika/settings/Fabrika");
@@ -903,7 +903,7 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
 
       expect(resolved.values.mailUnread, "the repo file's value is read").toBe(2);
 
-      const instance = yield* localInstance(built, {
+      const { instance } = yield* SuiteRoot.instance(built, {
         ...(yield* RecordWireTest.startupFixture({
           home,
           name: PROJECT,

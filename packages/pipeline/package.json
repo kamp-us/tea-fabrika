@@ -34,8 +34,7 @@
   "scripts": {
     "build": "rslib build",
     "prepack": "node ../fabrika/pnpm-only.ts && rslib build",
-    "prepublishOnly": "node ../fabrika/pnpm-only.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "prepublishOnly": "node ../fabrika/pnpm-only.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

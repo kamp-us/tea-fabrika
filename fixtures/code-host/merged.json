@@ -21,7 +21,7 @@
           "nodes": [
             {
               "createdAt": "2026-10-11T01:18:22Z",
-              "body": "review-doc: PASS @ b22ac7cd48f740d4eb54f7c2ec1d4c5e7e85b0bf content:1f4f6c857cb7 — merge-ready\n\n## Acceptance criteria",
+              "body": "review-doc: PASS @ b22ac7cd48f740d4eb54f7c2ec1d4c5e7e85b0bf content:1f4f6c857cb7 \u2014 merge-ready\n\n## Acceptance criteria",
               "author": { "__typename": "User", "login": "repo-owner" }
             }
           ]

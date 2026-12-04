@@ -96,7 +96,6 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
             Stream.decodeText(),
             Stream.runFold(
               () => Redacted.make(""),
-              // oxlint-disable-next-line fabrika/no-redacted-value -- edge: join native output only into another protected value
               (all, chunk) => Redacted.make(Redacted.value(all) + chunk),
             ),
           );
@@ -147,7 +146,6 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
     const response = yield* success("/usr/bin/id", ["-u"]);
 
     const uid = yield* response.stdout.pipe(
-      // oxlint-disable-next-line fabrika/no-redacted-value -- edge: decode only the numeric UID from protected native output
       Redacted.value,
       Schema.decodeEffect(Schema.String.check(Schema.isPattern(/^(?:0|[1-9][0-9]*)\n$/u))),
       Effect.mapError(unsupported),

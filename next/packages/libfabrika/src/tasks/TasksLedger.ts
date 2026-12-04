@@ -2,6 +2,8 @@
  * Tasks on the ledger (0095): each task is its own stream, named from its command id. One call is one
  * transaction: read the stream, fold it through the task machine, step the call, and append it only
  * when the machine accepts it. A repeat answers the first event's receipt; a refusal writes nothing.
+ * The layer keeps each task's fold for its life (ticket 2907), so a read decodes and folds only the
+ * entries past the last one it folded.
  */
 import { applyCell } from "@demlik/tea";
 import * as Arr from "effect/Array";
@@ -18,8 +20,9 @@ import * as Id from "../Id.ts";
 import type { LedgerError } from "../ledger/Ledger.ts";
 import { LedgerStreams } from "../ledger/LedgerStreams.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
-import { lineFor, valueFor } from "../ledger/Log.ts";
+import { type Entry, lineFor, valueFor } from "../ledger/Log.ts";
 import { ProcessId } from "../ProcessId.ts";
+import * as Kept from "./internal/kept.ts";
 import { task, Msg } from "./internal/task.ts";
 import { Collection, Event, Executor, type Task, Recorded, Request, Result } from "./Task.ts";
 import { Tasks, TasksError, targetStream } from "./Tasks.ts";
@@ -106,8 +109,25 @@ type Model = (typeof task)["model"]["Type"];
 
 const step = (model: Model, msg: Msg): Model => applyCell(task, model, msg)[0];
 
-const fold = (events: ReadonlyArray<Stored>): Model =>
-  Arr.reduce(events, task.init(null, undefined)[0], (model, event) => step(model, toMsg(event)));
+/** A task as far as its stream was folded: the machine's model, and each entry's event. */
+type Folded = { readonly model: Model; readonly events: ReadonlyArray<Event> };
+
+/**
+ * How many task folds one service life keeps. A dropped one is folded again from rev 0, so this tunes
+ * speed only. The largest task the laws generate is about 2,300 characters of JSON, so 512 of them,
+ * at two bytes a character, stay near 2.4 MB, under 4 MB with the machine's own copy of the state.
+ */
+const KEPT = 512;
+
+/** One more entry folded on: decoded once, stepped through the task machine, and kept as its event. */
+const forward = (folded: Folded, entry: Entry): Folded => {
+  const stored = decodeStored(valueFor(entry));
+
+  return {
+    model: step(folded.model, toMsg(stored)),
+    events: [...folded.events, decodeEvent({ ...entry, ...stored.recorded, event: entry._tag })],
+  };
+};
 
 /** The tasks a target index names that are still open: requested, assigned or started. */
 const OPEN: ReadonlySet<Task["state"]["_tag"]> = new Set(["requested", "assigned", "started"]);
@@ -115,17 +135,6 @@ const OPEN: ReadonlySet<Task["state"]["_tag"]> = new Set(["requested", "assigned
 /** A ledger failure as the tasks module's: a line the referee refused is the caller's input. */
 const translated = (cause: LedgerError) =>
   TasksError.make({ reason: cause.reason === "refused" ? "bad_input" : "storage", cause });
-
-/** One task as its stream holds it, read inside a turn: its state and its events. */
-const saved = (turn: LedgerTurn, id: string): Task => {
-  const entries = Arr.map([...turn.read(stream(id), 0)], (entry) => ({ entry, stored: decodeStored(valueFor(entry)) }));
-
-  const events = Arr.map(entries, ({ entry, stored }) =>
-    decodeEvent({ ...entry, ...stored.recorded, event: entry._tag }),
-  );
-
-  return { state: fold(Arr.map(entries, ({ stored }) => stored)).state, events };
-};
 
 /**
  * Layer that supplies `Tasks` from the ledger. It needs `LedgerTransaction` and an `Id.Generator`.
@@ -144,6 +153,18 @@ export const layer = Layer.effect(
     const ledger = yield* LedgerTransaction;
     const ids = yield* Id.Generator;
     const streams = yield* LedgerStreams;
+    // The task folds this service life has read, by id. Read and saved only inside a turn, before it appends.
+    const kept = Kept.make<Folded>(KEPT, { model: task.init(null, undefined)[0], events: [] }, forward);
+
+    /** One task as its stream holds it, read inside a turn before it appends: its fold. */
+    const committed = (turn: LedgerTurn, id: string) => kept.committed(turn.read, id, stream(id)).value;
+
+    /** One task as its stream holds it, read inside a turn: its state and its events. */
+    const saved = (turn: LedgerTurn, id: string): Task => {
+      const { model, events } = committed(turn, id);
+
+      return { state: model.state, events };
+    };
 
     const read = Effect.fn("tasks.read")(function* (id: string) {
       const found = yield* ledger.transact((turn) => saved(turn, id)).pipe(Effect.mapError(translated));
@@ -168,20 +189,25 @@ export const layer = Layer.effect(
 
       const answer = yield* ledger
         .transact((turn) => {
-          const model = step(
-            fold(Arr.map([...turn.read(stream(id), 0)], (entry) => decodeStored(valueFor(entry)))),
-            msg,
-          );
+          const before = committed(turn, id);
+          const model = step(before.model, msg);
 
           if (model.answer._tag === "refused") {
             return R.fail(model.answer.reason);
           }
 
+          const answered = (found: { readonly rev: number; readonly arrivedAt: number }) =>
+            R.succeed({ receipt: { rev: found.rev, arrivedAt: found.arrivedAt }, state: model.state });
+
+          // An accepted or repeated call has its event in the stream; a stream without one is a broken store.
+          const storage = () => R.fail("storage" as const);
+
           if (model.answer._tag === "accepted") {
             // JSON preserves the writer's UTF-16 strings, including lone surrogates that SQL text replaces.
             // Older events have no saved record and keep reading their ledger metadata.
             const { connection: _connection, has: _has, ...writer } = recorded;
-            turn.append(stream(id), `${id}/${stored._tag}`, lineFor(writer, encodeStored({ ...stored, recorded })));
+            const entryId = `${id}/${stored._tag}`;
+            turn.append(stream(id), entryId, lineFor(writer, encodeStored({ ...stored, recorded })));
 
             // An accepted request is also indexed under its target, in the same turn: a repeat or a
             // refusal never reaches here, so it writes no second line.
@@ -189,16 +215,16 @@ export const layer = Layer.effect(
               const pointer = encodePointer(Pointer.make({ id, process: msg.request.process }));
               turn.append(targetStream(msg.request.target), id, lineFor(writer, pointer));
             }
+
+            // The entry this turn just wrote, by its id: one index read. Never kept, as the turn may still roll back.
+            return Option.match(turn.get(stream(id), entryId), { onNone: storage, onSome: answered });
           }
 
-          const entry = Arr.findFirst(turn.read(stream(id), 0), (e) => e._tag === stored._tag);
-
-          // An accepted or repeated call has its event in the stream; a stream without one is a broken store.
-          return Option.match(entry, {
-            onNone: () => R.fail("storage" as const),
-            onSome: (found) =>
-              R.succeed({ receipt: { rev: found.rev, arrivedAt: found.arrivedAt }, state: model.state }),
-          });
+          // A repeat: its first event is in the fold this turn just read.
+          return Option.match(
+            Arr.findFirst(before.events, (event) => event.event === stored._tag),
+            { onNone: storage, onSome: answered },
+          );
         })
         .pipe(Effect.mapError(translated));
 

@@ -728,7 +728,6 @@ const PLANTS: Record<string, { readonly kind: Impl["kind"]; readonly make: () =>
     make: () =>
       plant([
         "rules",
-        // oxlint-disable-next-line eslint/no-template-curly-in-string -- the text of a source file; `${name}` is that file's own template, written out as it is
         "const own = stream === name || stream.startsWith(`${name}/`);",
         "const own = stream === name || stream.startsWith(name);",
       ]),
@@ -738,7 +737,6 @@ const PLANTS: Record<string, { readonly kind: Impl["kind"]; readonly make: () =>
     make: () =>
       plant([
         "memory",
-        // oxlint-disable-next-line eslint/no-template-curly-in-string -- the text of a source file; `${name}` is that file's own template, written out as it is
         "return stream === name || stream.startsWith(`${name}/`) || openInbox(stream);",
         "return stream === name || stream.startsWith(name) || openInbox(stream);",
       ]),

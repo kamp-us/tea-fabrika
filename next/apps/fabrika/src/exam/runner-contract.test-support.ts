@@ -1,6 +1,8 @@
-// P8, next/. The world, program and checks runner-contract.test.ts and
-// runner-contract-replay.test.ts share, moved out of runner-contract.test.ts unchanged so each
-// file stays under about 60 s on a CI leg. The tiny program below is exam code, not real notes.
+// P8, next/. The world, program, inputs and checks the four runner contract test files share. The laws
+// run in four files by law group (ticket 2814), so each file stays under the 30 s bar of
+// https://github.com/kamp-us/tea-fabrika/issues/2507: refusals (runner-contract.test.ts), replay
+// (runner-contract-replay.test.ts), crash (runner-contract-crash.test.ts) and delivery
+// (runner-contract-delivery.test.ts). The tiny program below is exam code, not real notes.
 // Source: next/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { DatabaseSync } from "node:sqlite";
 import { Outcome } from "@demlik/tea";
@@ -31,18 +33,32 @@ import { ProcessManager } from "@kampus/libfabrika/processes/ProcessManager";
 import { ProcessStore } from "@kampus/libfabrika/runtime/ProcessStore";
 import { mailChunk } from "@kampus/libfabrika/settings/Declarations";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
-import { String as Str, pipe, Array as Arr, Arbitrary, Effect, Layer, Schema, Stream } from "effect";
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (a tea Msg, Cmd and Sub are keyed on _tag; nothing shows an agent a banned shape, so shape rules cover tests and tooling too).
  *  A law hands over only the fields it reads, so a case holds the key alone. */
-const Tag = Schema.TaggedUnion({
+export const Tag = Schema.TaggedUnion({
+  guard: {},
+  peek: {},
   save: {},
 });
 
 export const opts = { arbitrary: { seed: 119120, runs: 300, size: 4096, concurrency: 1 }, timeout: 60_000 };
 
-export const number = (min: number, max: number) => Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
+const number = (min: number, max: number) => Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
 
 export const text = (max: number) => Schema.String.check(Schema.isMinLength(0), Schema.isMaxLength(max));
 
@@ -144,6 +160,93 @@ export const incoming = (n: number, body: string, base = 0, work = false): Incom
   sentAt: "2030-01-01T00:00:00Z",
   seen: 0,
   span: { traceId: "00000000000000000000000000000001", spanId: "0000000000000001" },
+});
+
+/** The key of an answer named from its Cmd, such as `${cmd._tag}_ok`. */
+const keyed = (name: string) => Schema.TaggedStruct(name, {}).make({});
+
+// Every runner bad_msg path (app/runner.ts accept and receive): no type or an undeclared one, a read port, a
+// person-only port from an agent, an input that carries its own parent, and a declared port whose schema fails.
+export const BAD = ["untyped", "unknown", "read", "person_only", "parent", "admit_wrong", "admit_missing"] as const;
+
+type Bad = (typeof BAD)[number];
+
+const Wrong = Schema.Union([
+  number(-4096, 4096),
+  Schema.Boolean,
+  Schema.Null,
+  text(128),
+  Schema.Array(text(128)).check(Schema.isMaxLength(8)),
+]);
+
+export const BadMsgCases = Arbitrary.schema(
+  Schema.Struct({
+    tag: Schema.Union([
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(96)),
+      Schema.Literals(["__proto__", "constructor", "toString", "hasOwnProperty", "probe_ok"]),
+    ]),
+    body: Body,
+    base: number(0, 64),
+    parent: Wrong,
+    wrong: Wrong,
+    field: Schema.Literals(["body", "base", "work"]),
+    plant: Schema.Literals(["append", "publish", "cmd"]),
+    on: Schema.Literals(BAD),
+  }),
+);
+
+type BadMsgCase = typeof BadMsgCases extends Arbitrary.Arbitrary<infer C> ? C : never;
+
+// A value of the wrong type for the field, whatever Wrong drew.
+const wrongFor = (field: BadMsgCase["field"], wrong: BadMsgCase["wrong"]) =>
+  field === "body"
+    ? Predicate.isString(wrong)
+      ? wrong.length
+      : wrong
+    : field === "base"
+      ? Predicate.isNumber(wrong)
+        ? String(wrong)
+        : wrong
+      : Predicate.isBoolean(wrong)
+        ? Number(wrong)
+        : wrong;
+
+export const badInput = (c: BadMsgCase, kind: Bad): BadMsgCase["wrong"] | object => {
+  // work is true, so a bad input that got through would also run a Cmd.
+  const save = { ...Tag.cases.save.make({}), body: c.body, base: c.base, work: true };
+
+  if (kind === "untyped") {
+    return c.wrong;
+  }
+
+  if (kind === "unknown") {
+    return { ...save, ...keyed(["save", "guard", "peek"].includes(c.tag) ? `${c.tag}.undeclared` : c.tag) };
+  }
+
+  if (kind === "read") {
+    return Tag.cases.peek.make({});
+  }
+
+  if (kind === "person_only") {
+    return { ...Tag.cases.guard.make({}), body: c.body };
+  }
+
+  if (kind === "parent") {
+    return { ...save, parent: c.parent };
+  }
+
+  if (kind === "admit_wrong") {
+    return { ...save, [c.field]: wrongFor(c.field, c.wrong) };
+  }
+
+  const { [c.field]: _gone, ...missing } = save;
+
+  return missing;
+};
+
+export const fresh = (n: number, input: unknown, by: Incoming["envelope"]["by"] = writer): Incoming => ({
+  ...incoming(n, ""),
+  envelope: { ...incoming(n, "").envelope, by, input },
 });
 
 export const world = Effect.fnUntraced(function* (program: ReturnType<typeof makeProgram>) {
@@ -263,7 +366,7 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
 
   return {
     runner,
-    // The Gateway law's door reads these (runner-contract-replay.test.ts).
+    // The Gateway law's door reads these (runner-contract-delivery.test.ts).
     sql,
     ledger,
     store,
@@ -295,3 +398,20 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
 });
 
 export const unchanged = <A>(before: A, after: A) => expect(after).toEqual(before);
+
+export type World = Effect.Success<ReturnType<typeof world>>;
+
+export const patches = (w: World) => Arr.filter(w.updates, (u) => u.type === "patch");
+
+export const replayRefuse = (spy: { calls: number }): never => {
+  spy.calls++;
+  throw new Error("refuse must not run on accepted history");
+};
+
+export const failedAs = (exit: Exit.Exit<unknown, unknown>, reason: string) => {
+  expect(Exit.isFailure(exit)).toBe(true);
+
+  if (Exit.isFailure(exit)) {
+    expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "ProgramDown", reason });
+  }
+};
