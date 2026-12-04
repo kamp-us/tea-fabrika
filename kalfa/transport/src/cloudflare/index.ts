@@ -59,7 +59,7 @@ export type {
 
 export {
   /**
-   * The service that accepts a socket the object may sleep with, and its Cloudflare Layer.
+   * The service that accepts a socket the object may sleep with, and its Cloudflare Layer, made from the object's own `ctx`.
    *
    * @category services
    */
@@ -68,7 +68,7 @@ export {
 
 export type {
   /**
-   * What a gateway needs of a held socket.
+   * What a gateway needs of a held socket: four calls of the platform's own socket, so a class's own `ws` fits every slot.
    *
    * @category models
    */

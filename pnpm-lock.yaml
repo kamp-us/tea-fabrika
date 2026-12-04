@@ -783,6 +783,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      graphql:
+        specifier: 16.15.0
+        version: 16.15.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

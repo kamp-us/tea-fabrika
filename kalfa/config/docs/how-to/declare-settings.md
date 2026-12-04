@@ -102,13 +102,15 @@ says why.
 
 ## Give each setting a command-line flag
 
-`SettingGroup.flags(group)` makes one optional `effect/cli` flag per setting that is not file-only, named as the setting
-is, as `--delivery.approver`. Hand what the command's handler gets to the layer:
+`flags(group)` from `@kalfa/config/Cli` makes one optional `effect/cli` flag per setting that is not file-only, named
+as the setting is, as `--delivery.approver`. It lives there, not on `SettingGroup`, so a Worker that imports the root
+loads no command-line code. Hand what the command's handler gets to the layer:
 
 ```ts
+import { flags } from "@kalfa/config/Cli";
 import { Command } from "effect/cli";
 
-const demo = Command.make("demo", { settings: SettingGroup.flags(Delivery) }, ({ settings }) =>
+const demo = Command.make("demo", { settings: flags(Delivery) }, ({ settings }) =>
   program.pipe(Effect.provide(SettingGroup.layer(Delivery, { version: "1.2.3", flags: settings }))),
 );
 ```

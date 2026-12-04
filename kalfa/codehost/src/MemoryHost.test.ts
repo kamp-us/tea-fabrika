@@ -31,6 +31,7 @@ import {
   type Trouble,
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { openIssue } from "./Issue.test-support.ts";
 import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -542,11 +543,14 @@ CodeHostTest.hostCommits(
 
 /** A host holding a comment seed, built through `add` and `file`. */
 const commentHost = (seed: CommentSeed): MemoryHost.Host =>
-  seed.issues.reduce((host, id) => Result.getOrThrow(MemoryHost.file(host, id)), holding(seed.changeRequests));
+  seed.issues.reduce(
+    (host, id) => Result.getOrThrow(MemoryHost.file(host, openIssue(id))),
+    holding(seed.changeRequests),
+  );
 
 /** What a host holds of issues and comments, as plain data. */
 const shownComments = (host: MemoryHost.Host) => ({
-  issues: [...host.issues].map((id) => `${id.repository}#${id.number}`).toSorted(),
+  issues: [...HashMap.keys(host.issues)].map((id) => `${id.repository}#${id.number}`).toSorted(),
   comments: host.comments.map((each) => ({ id: each.id, on: targetKey(each.on), text: each.text })),
   troubles: [...host.troubles].map(([name, trouble]) => `${name} ${trouble._tag}`),
 });
@@ -568,7 +572,7 @@ it.effect.prop(
         return yield* Effect.die("the seed holds issues");
       }
 
-      const twice = MemoryHost.file(host, issue);
+      const twice = MemoryHost.file(host, openIssue(issue));
       expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id: held").toBe("held");
       expect(shownComments(host), "and the host is what it was").toEqual(view);
 
@@ -613,7 +617,7 @@ it.effect.prop(
       }
 
       const steps: ReadonlyArray<readonly [string, () => unknown]> = [
-        ["file", () => MemoryHost.file(host, issueId(world.here, drawn.base.number + 500))],
+        ["file", () => MemoryHost.file(host, openIssue(issueId(world.here, drawn.base.number + 500)))],
         ["trouble", () => MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" }))],
         [
           "clear",
