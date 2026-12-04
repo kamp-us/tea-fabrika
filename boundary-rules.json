@@ -85,7 +85,7 @@
       "pure": false
     },
     "kalfa-ledger": {
-      "imports": ["kalfa-diagnostics"],
+      "imports": ["kalfa-diagnostics", "kalfa-transport"],
       "pure": false
     },
     "kalfa-permissions": {

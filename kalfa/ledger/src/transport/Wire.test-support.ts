@@ -52,7 +52,7 @@ export const frameOf = (value: Schema.Json): Effect.Effect<string> =>
   );
 
 /** What a raw end read: each value with the `traceparent` its frame carried, or the reason a frame was no value. */
-export interface Received {
+interface Received {
   readonly value: Schema.Json;
   readonly traceparent: string | undefined;
 }
@@ -218,19 +218,19 @@ export const answerTexture = Arbitrary.all({
   lines: between(0, 3),
 });
 
-export type AnswerTexture = typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+type AnswerTexture = typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The parts a `BadEntry` names. */
 const PARTS = ["stream", "id", "entry", "type", "body", "metadata", "expectedRevision"] as const;
 
 /** One answer of a class, by its name. */
-export interface Drawn<A> {
+interface Drawn<A> {
   readonly id: string;
   readonly value: A;
 }
 
 /** Each failure, with a secret as its hidden cause, which must never cross. */
-export const failures = (texture: AnswerTexture): ReadonlyArray<Errors.Failure> => {
+const failures = (texture: AnswerTexture): ReadonlyArray<Errors.Failure> => {
   const cause = Redacted.make(new Error(`storage said ${texture.word}-secret`));
 
   return [new Errors.Unreachable({ cause }), new Errors.BadRow({ cause }), new Errors.StorageFailed({ cause })];
@@ -312,7 +312,7 @@ export const DROP_POINTS = [
   "during a wait",
 ] as const;
 
-export type DropPoint = (typeof DROP_POINTS)[number];
+type DropPoint = (typeof DROP_POINTS)[number];
 
 // ---- (h) calls at once
 
