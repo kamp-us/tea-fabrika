@@ -6,7 +6,9 @@
  *
  * Both of GitHub's lists hold pull request conversation comments too. A row says which by its `html_url`: `/pull/{n}` is dropped here,
  * `/issues/{n}` is a comment on that issue. The repository's list is sorted by update time, so it is read by `Keyset.ts`'s loop. One
- * issue's list takes no sort and is in id order, which an edit does not change, so its pages are read whole and sorted here.
+ * issue's list takes no sort and is in id order, filtered by `since`: an edit moves no comment past another, but one edited past
+ * `since` mid-read joins the list and shifts every later comment down a place, so a page edge can give one twice. Its pages are read
+ * whole, kept one per id, and sorted here.
  */
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Option, Redacted, Schema, Stream } from "effect";
@@ -94,10 +96,21 @@ export const repository = (
     most,
   );
 
+/** One comment per id, the newest form when a comment came twice, the later one seen when two forms share a time. */
+const onePerId = (comments: ReadonlyArray<Comment.Comment>): Iterable<Comment.Comment> => {
+  const kept = new Map<number, Comment.Comment>();
+  for (const each of comments) {
+    const held = kept.get(each.id);
+    if (held === undefined || !DateTime.isGreaterThan(held.updatedAt, each.updatedAt)) kept.set(each.id, each);
+  }
+  return kept.values();
+};
+
 /**
  * One issue's comments the filter passes, oldest update first, at most `most` and one. Every page since a second before the start is
- * read: GitHub lists them in id order, so an edit moves none to another page. GitHub's 404 or 410 is no such issue: no comments. A pull
- * request's number gives only pull request comments, all dropped.
+ * read, in GitHub's id order. A comment edited past `since` while the read runs joins that order and shifts the rest down a place, so
+ * the comment at a page edge can come twice: one per id is kept, the newest form. GitHub's 404 or 410 is no such issue: no comments. A
+ * pull request's number gives only pull request comments, all dropped.
  */
 export const issue = (
   asked: RepositoryPath,
@@ -117,8 +130,7 @@ export const issue = (
     Effect.mapError(readError),
     Effect.flatMap((rows) => Effect.forEach(rows, (row) => comment(asked, row))),
     Effect.map((read) =>
-      read
-        .flatMap((each) => (Option.isSome(each) && filter.matches(each.value) ? [each.value] : []))
+      [...onePerId(read.flatMap((each) => (Option.isSome(each) && filter.matches(each.value) ? [each.value] : [])))]
         .toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt) || a.id - b.id)
         .slice(0, most + 1),
     ),
