@@ -110,7 +110,7 @@ it.effect.prop(
           sends.push({ line: new Headers(init?.headers).get("x-line"), answer }),
         )) as typeof fetch;
       const origin = `http://h2-${runs}`;
-      const objects = [0, 1].map((_) => httpNamespace(origin, "caller", "ledgers", send).getByName("app"));
+      const objects = [0, 1].map(() => httpNamespace(origin, "caller", "ledgers", send).getByName("app"));
       const handed: Array<number> = [];
       // The caller object counts each line on its own: the place of each answer, in the order the calls were made.
       const counts = [0, 0];

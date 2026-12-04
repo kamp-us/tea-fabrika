@@ -25,7 +25,6 @@ import {
   Exit,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Result,
   Schema,
