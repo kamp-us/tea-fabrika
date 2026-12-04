@@ -114,7 +114,7 @@ interface Ran {
 }
 
 /** What the bodies of a law's programs did, kept outside every journal: how often each step's body ran, every run in order, and the hold. */
-export interface World {
+interface World {
   readonly runs: Map<string, number>;
   readonly ran: Array<Ran>;
   /** Told by a waiting step on its first run, so the law knows when to cut. */
@@ -128,7 +128,7 @@ export const makeWorld: Effect.Effect<World> = Effect.map(Deferred.make<void>(),
 }));
 
 /** The key a body run is counted under: the program's name and the message's id. */
-export const keyOf = (program: string, id: number): string => `${program}/${id}`;
+const keyOf = (program: string, id: number): string => `${program}/${id}`;
 
 /** How often a step's body ran. */
 export const runsOf = (world: World, program: string, id: number): number => world.runs.get(keyOf(program, id)) ?? 0;
@@ -301,7 +301,7 @@ const operations = (targets: ReadonlyArray<Op["target"]>): Arbitrary.Arbitrary<R
 const ALL = ["count", "text", "when"] as const;
 
 /** One drawn run. */
-export interface Draw {
+interface Draw {
   /** The steps before the one the law is about: random operations, each ending well or with a typed error. */
   readonly before: ReadonlyArray<{ readonly ops: ReadonlyArray<Op>; readonly ending: "ok" | "fail" }>;
   /** The drawn operations of the step the law is about, beside the ones every law adds. */
@@ -336,7 +336,7 @@ export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
 const op = (target: Op["target"], kind: Op["kind"], value = 0): Op => ({ target, kind, value });
 
 /** A message numbered `id`, its date a second per id after the run's base. */
-export const move = (draw: Draw, id: number, ops: ReadonlyArray<Op>, ending: Ending = "ok"): Move =>
+const move = (draw: Draw, id: number, ops: ReadonlyArray<Op>, ending: Ending = "ok"): Move =>
   Move.make({ id, ops, ending, at: new Date(draw.base + id * 1000) });
 
 /** The drawn steps before the one the law is about, numbered from `from`. */
@@ -389,61 +389,6 @@ export const touching = (draw: Draw, id: number): Move =>
 export const outside = (draw: Draw, id: number): Move =>
   move(draw, id, [op("count", "addRun"), op("text", "add", draw.value), op("count", "read")]);
 
-/** One step alone (i): which states are given and their values, the step's drawn operations, and how it ends. */
-export interface Alone {
-  readonly count: number | undefined;
-  readonly text: number | undefined;
-  /** The date state is always given, so a given value goes through its JSON form (e). */
-  readonly when: number;
-  readonly ops: ReadonlyArray<Op>;
-  readonly ending: "ok" | "fail" | "die";
-  readonly base: number;
-}
-
-const maybe = (arbitrary: Arbitrary.Arbitrary<number>): Arbitrary.Arbitrary<number | undefined> =>
-  Arbitrary.all({ given: pick([true, false]), value: arbitrary }).pipe(
-    Arbitrary.map(({ given, value }) => (given ? value : undefined)),
-  );
-
-export const alones: Arbitrary.Arbitrary<Alone> = Arbitrary.all({
-  count: maybe(between(-999, 999)),
-  text: maybe(between(-999, 999)),
-  when: between(0, 1_000_000_000),
-  ops: operations(ALL),
-  ending: pick(["ok", "fail", "die"] as const),
-  base: between(0, 1_000_000_000),
-});
-
-/** The values a step alone starts from: each given one, else the state's first value. */
-export const givenValues = (alone: Alone): Values => ({
-  count: alone.count ?? FIRST.count,
-  text: alone.text ?? FIRST.text,
-  when: alone.when,
-});
-
-/** The message of a step alone: it reads every state, moves every state, then the drawn operations, and ends as drawn. */
-export const aloneMove = (alone: Alone): Move =>
-  Move.make({
-    id: 0,
-    ops: [
-      op("when", "read"),
-      op("count", "read"),
-      op("text", "read"),
-      op("count", "add", 1),
-      op("when", "add", 1),
-      ...alone.ops,
-    ],
-    ending: alone.ending,
-    at: new Date(alone.base),
-  });
-
-/** The pairs a test names for a step alone: the date always, the others when drawn. */
-export const givens = (alone: Alone) => [
-  [When, new Date(alone.when)] as const,
-  ...(alone.count === undefined ? [] : [[Count, alone.count] as const]),
-  ...(alone.text === undefined ? [] : [[Text, alone.text] as const]),
-];
-
 // ---- running a life
 
 /** A program's run call, applied. */
@@ -454,7 +399,7 @@ const on = (opened: Opened): Layer.Layer<Journal> =>
   Layer.succeed(Journal, Journal.of({ open: Effect.succeed(opened) }));
 
 /** What one life showed, what the reporter heard, and how it ended. */
-export interface Life {
+interface Life {
   readonly outputs: ReadonlyArray<unknown>;
   readonly heard: ReadonlyArray<Cause.Cause<unknown>>;
   readonly exit: Exit.Exit<void, unknown>;
