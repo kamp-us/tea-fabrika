@@ -1,4 +1,4 @@
-// P1 to P4 and L15: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file,
+// P1 to P5, K13 and L15: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file,
 // L15 the ledger entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): it names no other package
 // of this repository. Its dependencies are the engine under it, held at the catalog's version, and the Ledger, which only the ledger entry point
 // imports; each patch of the engine names its upstream issue (decision 0046). The words P2 looks for are written in pieces, so this file does not
@@ -120,7 +120,7 @@ const ENGINE_WORDS = [
   part("Store", "ConflictError"),
 ];
 
-// P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
+// P2. Plant: drop the `init` export from Program; drop `link` from Process; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
 // factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
 // `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name.
@@ -183,8 +183,31 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "startChild",
       "terminateChild",
       "whereis",
+      "Exit",
+      "ExitReason",
+      "ExitSignal",
+      "LinkAnswer",
+      "NoProc",
+      "link",
+      "unlink",
+      "exit",
     ]),
   );
+});
+
+// K13. Plant: add a `trapExits` static to `Process`, and it is red; export a `trap` helper from Program, and it is red.
+it("K13 scenario: there is no trap flag: no name the root exports, and no member of what it exports, names a trap; listing the exit message is the trap", () => {
+  // scenario: the root entry point at head; no generated input says what a file exports.
+  const names = Object.entries(Program).flatMap(([name, value]) => [
+    name,
+    ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
+  ]);
+
+  expect(names, "the root's names and their members").toEqual(expect.arrayContaining(["Process", "Exit", "link"]));
+  expect(
+    names.filter((name) => /trap/iu.test(name)),
+    "none names a trap",
+  ).toEqual([]);
 });
 
 // P5. Plant: move `layerMemory` from `Process` to `./memory`, and the root line is red.

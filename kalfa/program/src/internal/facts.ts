@@ -1,11 +1,16 @@
 import { Effect, Option, Schema } from "effect";
-import { Defect, Killed, Name, Normal, Pid, Place, Shutdown, type Where } from "./schemas.ts";
+import { ExitReason, Name, Pid, Place, type Where } from "./schemas.ts";
 
 /**
  * How a pid ended, as an `exited` fact says it. A takeover keeps the pid, so no pid ends taken over (decision 0065), and `noproc` is an answer
  * about a pid that is gone, never how one ended.
  */
-export const Ended = Schema.Union([Normal, Shutdown, Killed, Defect]);
+export const Ended = Schema.Union([
+  ExitReason.cases.normal,
+  ExitReason.cases.shutdown,
+  ExitReason.cases.killed,
+  ExitReason.cases.defect,
+]);
 
 export type Ended = typeof Ended.Type;
 
