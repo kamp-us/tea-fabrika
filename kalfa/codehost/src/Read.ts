@@ -7,10 +7,11 @@
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Option } from "effect";
-import type * as ChangeRequest from "./ChangeRequest.ts";
+import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Check from "./Check.ts";
 import { HostUnreadable, TooMany, type ReadError } from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
+import type * as Issue from "./Issue.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import * as Review from "./Review.ts";
 import type * as Settings from "./Settings.ts";
@@ -20,7 +21,17 @@ import type * as Settings from "./Settings.ts";
  *
  * @category models
  */
-export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings";
+export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings" | "closingIssues";
+
+/**
+ * One change request of a closing read, as the adapter answers it: the change request the filter saw, and the issues it closes in host order.
+ *
+ * @category models
+ */
+export interface Closing {
+  readonly changeRequest: ChangeRequest.ChangeRequest;
+  readonly issues: ReadonlyArray<Issue.IssueId>;
+}
 
 /**
  * What an adapter fills: one typed function for each kind of read. `most` lets a list read stop paging past `most` and one.
@@ -48,6 +59,12 @@ export interface Reads {
     commit: CommitId,
     most: Settings.Most,
   ) => Effect.Effect<ReadonlyArray<Check.Check>, ReadError>;
+  /** Each change request `filter` passes, with what it closes: at most `most + 1` of them, each list cut at `most + 1`. */
+  readonly closingIssues: (
+    repository: RepositoryPath,
+    filter: ChangeRequest.Filter,
+    most: Settings.Most,
+  ) => Effect.Effect<ReadonlyArray<Closing>, ReadError>;
 }
 
 const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
@@ -178,6 +195,50 @@ export class Read<out A> {
           yield* Effect.annotateCurrentSpan({ "kalfa.codehost.count": checks.checks.length });
           return checks;
         }),
+    );
+  }
+
+  /**
+   * Reads, for each change request of a repository that the filter passes, the issues it closes, ordered by number. More change requests than the
+   * settings' limit, or one closing more issues than it, fails `TooMany`. A change request of another repository, one the filter does not pass, or
+   * one answered twice, fails `HostUnreadable`.
+   */
+  static closingIssues(
+    repository: RepositoryPath,
+    filter: ChangeRequest.Filter,
+  ): Read<ReadonlyArray<ChangeRequest.ClosingIssues>> {
+    return new Read("closingIssues", { "kalfa.codehost.repository": repository }, (reads, most) =>
+      Effect.gen(function* () {
+        const answers = yield* reads.closingIssues(repository, filter, most);
+
+        if (answers.length > most) {
+          return yield* new TooMany({ most });
+        }
+
+        const numbers = new Set(answers.map((each) => each.changeRequest.id.number));
+        if (
+          numbers.size !== answers.length ||
+          answers.some(
+            ({ changeRequest }) => changeRequest.id.repository !== repository || !filter.matches(changeRequest),
+          )
+        ) {
+          return yield* new HostUnreadable({});
+        }
+
+        if (answers.some((each) => each.issues.length > most)) {
+          return yield* new TooMany({ most });
+        }
+
+        const closing = answers
+          .map((each) => ChangeRequest.ClosingIssues.of(each.changeRequest.id, each.issues))
+          .toSorted((a, b) => a.id.number - b.id.number);
+        yield* Effect.annotateCurrentSpan({
+          "kalfa.codehost.count": closing.length,
+          "kalfa.codehost.issue.count": closing.reduce((sum, each) => sum + each.issues.length, 0),
+        });
+
+        return closing;
+      }),
     );
   }
 }

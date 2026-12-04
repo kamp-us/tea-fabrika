@@ -52,6 +52,7 @@ import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
 import { type Access, give, handOut, revoke } from "./internal/memoryAccess.ts";
+import { closingOf, link } from "./internal/memoryClosing.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -119,7 +120,7 @@ export interface HeldComment {
 }
 
 /**
- * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
+ * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds and which ones each change request closes, its comments in the order posted, and how it gives access grants.
  *
  * @category models
  */
@@ -134,6 +135,8 @@ export interface Host {
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
   readonly issues: HashSet.HashSet<Issue.IssueId>;
+  /** What each change request closes, in the order set. A merge closes nothing here: the host keeps the list, not the merge. */
+  readonly closing: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>>;
   readonly comments: ReadonlyArray<HeldComment>;
 }
 
@@ -160,6 +163,7 @@ export const empty: Host = {
   troubles: new Map(),
   made: 0,
   issues: HashSet.empty(),
+  closing: HashMap.empty(),
   comments: [],
 };
 
@@ -240,6 +244,18 @@ export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost
   HashSet.has(host.issues, id)
     ? Result.fail(new BadHost({ reason: "held" }))
     : Result.succeed({ ...host, issues: HashSet.add(host.issues, id) });
+
+/**
+ * Sets what a held change request closes, replacing what it closed before. It fails `BadHost` with `not held` when the change request, or one of
+ * the issues, is not held.
+ *
+ * @category constructors
+ */
+export const closes = (
+  host: Host,
+  id: ChangeRequest.ChangeRequestId,
+  issues: ReadonlyArray<Issue.IssueId>,
+): Result.Result<Host, BadHost> => Result.fromOption(link(host, id, issues), () => new BadHost({ reason: "not held" }));
 
 /**
  * Makes one kind of read fail with an error from now on.
@@ -739,6 +755,7 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
         const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
         return Option.some([...(checks?.values() ?? [])]);
       }).pipe(Effect.flatMap(requireHeld)),
+    closingIssues: (repository, filter) => answering("closingIssues", (now) => closingOf(now, repository, filter)),
   };
 };
 
