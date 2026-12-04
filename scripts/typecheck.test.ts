@@ -273,6 +273,7 @@ const spawner = (answer: (cmd: string, args: ReadonlyArray<string>) => Ran) => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(27000),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(ran.code)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(ran.code) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,

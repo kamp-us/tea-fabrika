@@ -139,7 +139,7 @@ test layer, beside the service, and the Recorder wraps it. A plain function argu
 platform object or a global such as `fetch` or `console` is not a service, so it needs a product
 change to a service first. `Console` is the one service the Recorder cannot watch,
 since its members answer `void`: a law provides Effect's `TestConsole.layer` and reads
-`TestConsole.warnLines` (ours, through `patches/effect@4.1.3.patch`), as L17 does after `bundle.ts` prints through `Console.Console`
+`TestConsole.warnLines` (Effect's own from 4.2.0), as L17 does after `bundle.ts` prints through `Console.Console`
 (`next/apps/fabrika/e2e/reload.visual.test.ts:371`).
 
 ## Why it is not obvious

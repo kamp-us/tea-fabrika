@@ -5,6 +5,9 @@ packages:
   - apps/*
   - packages/*
   - kalfa/*
+  # kalfa/effect-peers/<X.Y.0>: one private package, the low end of the effect range kalfa publishes. Its tests run the
+  # publish-bound kalfa packages' unit tests on that version.
+  - kalfa/effect-peers/*
   - programs/*
   - .github/ci
   # .agents: the skills and the lead's own scripts, type-checked here (ticket 486). Its outside
@@ -39,12 +42,11 @@ catalog:
   # next/ and the root (tooling). 0.28.0 keys a Msg on `_tag` (demlik#966); 0.29.0
   # adds eventSourcedStore; 0.30.0 ships `owed()` and `answerTo`, which a local patch carried before.
   '@demlik/tea': 0.31.0
-  '@effect/opentelemetry': 4.1.3
   # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
-  '@effect/platform-browser': 4.1.3
-  '@effect/platform-node': 4.1.3
+  '@effect/platform-browser': 4.2.0
+  '@effect/platform-node': 4.2.0
   '@effect/tsgo': 0.63.0
-  '@effect/vitest': 4.1.3
+  '@effect/vitest': 4.2.0
   # MCP's official TypeScript SDK, v2's split packages: the host serves programs as tools (@kampus/fabrika-old/mcp).
   '@modelcontextprotocol/client': 2.4.0
   '@modelcontextprotocol/server': 2.4.0
@@ -73,8 +75,8 @@ catalog:
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
-  # Held on the SDK's 2.x line: OpenTelemetry 3 needs api 1.10, and @effect/opentelemetry 4.1.3 asks for
-  # resources below 3. On that line sdk-trace-base 2.12.0 asks for api below 1.10, so api stays 1.9.1.
+  # Today's version only, held on the SDK's 2.x line: OpenTelemetry 3 needs api 1.10, and @effect/opentelemetry 4.1.3
+  # (catalogs.old) asks for resources below 3. On that line sdk-trace-base 2.12.0 asks for api below 1.10, so api stays 1.9.1.
   '@opentelemetry/api': 1.9.1
   '@opentelemetry/exporter-trace-otlp-http': 0.223.0
   '@opentelemetry/resources': 2.12.0
@@ -104,7 +106,10 @@ catalog:
   '@xterm/xterm': 6.0.0
   # React Flow, MIT: the map program's window (programs/map).
   '@xyflow/react': 12.12.0
-  effect: 4.1.3
+  # The build pin: the exact effect the repo installs and builds with, and the top end of the range kalfa publishes.
+  # A minor bump moves this, every @effect/* above and in `overrides`, `catalogs.peers`, the `effect-X.Y.0` catalog
+  # and kalfa/effect-peers/X.Y.0 in one pull request; that package's check fails if one is left behind.
+  effect: 4.2.0
   electron: 45.2.1
   esbuild: 0.28.2
   fast-check: 4.10.2
@@ -134,10 +139,27 @@ catalog:
   zod: 4.6.7
 
 catalogs:
-  # Today's version (packages/, programs/, apps/), held at the tea it runs on, with
-  # its patch, while next/ moves to `_tag`. Goes when today's version goes.
+  # The peer ranges a published kalfa package asks for (`catalog:peers`): a promise to its users, never a dev pin. `^` on
+  # the `.0` of the build pin's minor, as Effect's own packages ask for effect. vitest is the range @effect/vitest at
+  # that `.0` accepts.
+  peers:
+    '@effect/vitest': ^4.2.0
+    effect: ^4.2.0
+    vitest: ^5.0.0
+  # The low end of `peers`, installed only by kalfa/effect-peers/4.2.0.
+  effect-4.2.0:
+    '@effect/platform-node': 4.2.0
+    '@effect/vitest': 4.2.0
+    effect: 4.2.0
+  # Today's version (packages/, programs/, apps/), held at the tea it runs on, with its patch, while next/ moves to
+  # `_tag`; and at effect 4.1.3 with its two patches: it imports no kalfa or next/ package, CI does not run it, and
+  # @effect/opentelemetry 4.2 needs OpenTelemetry 3. Goes when today's version goes.
   old:
     '@demlik/tea': 0.25.0
+    '@effect/opentelemetry': 4.1.3
+    '@effect/platform-node': 4.1.3
+    '@effect/vitest': 4.1.3
+    effect: 4.1.3
 
 # `pnpm add` writes the exact version, not a range.
 savePrefix: ''
@@ -160,11 +182,15 @@ allowBuilds:
   esbuild: true
   workerd: true
 
-# The platform layer's shared part, held at effect's own version: its newer releases ask for a newer effect.
 overrides:
-  '@effect/platform-node-shared': 4.1.3
-  # Alchemy asks for ^4.0.5. Held at effect's own version, as the line above is.
-  '@effect/sql-d1': 4.1.3
+  # Alchemy asks for a range. Held at the build pin.
+  '@effect/sql-d1': 4.2.0
+
+peerDependencyRules:
+  allowedVersions:
+    # Every tea release asks for effect ~4.1.1. tea imports only stable effect modules, which keep semver across a
+    # minor. Goes when tea accepts 4.2 (demlik#1059).
+    '@demlik/tea>effect': ^4.2.0
 
 patchedDependencies:
   # P12 observes workerd PIDs, exits, replacement delays and recovery stopping.
@@ -179,9 +205,9 @@ patchedDependencies:
   # 0.27.0 ships the fix. Goes when today's version goes.
   '@demlik/tea@0.25.0': patches/@demlik__tea@0.25.0.patch
   # Effect-TS/effect#10539: A Schema string's shrink candidates are built on the
-  # first shrink, not while generating (sampleFromValidatedShrink already is). Fixed upstream after
-  # 4.1.4 (commit d021cee). Drop at the release that has it.
-  # And Effect#10665: TestConsole has no warnLines, infoLines or debugLines reader. Drop at the release.
+  # first shrink, not while generating (sampleFromValidatedShrink already is).
+  # And Effect#10665: TestConsole has no warnLines, infoLines or debugLines reader.
+  # effect 4.2.0 ships both fixes, so this patch serves only today's version (catalogs.old). Goes when it goes.
   effect@4.1.3: patches/effect@4.1.3.patch
   # Manti's type files name each relative import without its `.js`, which only a bundler's
   # resolution finds; under our NodeNext none of its parts is seen. The patch adds the `.js`
@@ -212,7 +238,8 @@ patchedDependencies:
   '@alchemy.run/cloudflare@2.0.0-beta.85': patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
   # layerTest binds the loopback address its client dials. Fixed upstream in
   # https://github.com/Effect-TS/effect/pull/10566, closing
-  # https://github.com/Effect-TS/effect/issues/10560. Drop this at the release that carries it.
+  # https://github.com/Effect-TS/effect/issues/10560. @effect/platform-node 4.2.0 carries it, so this patch serves
+  # only today's version (catalogs.old). Goes when it goes.
   '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
   # An Effect cell of a logged run can put an answer on the log mid-run, under the part it names,
   # and wait until it is kept (`answerOf` from @demlik/tea/effect); a tool's saved answer needs it
