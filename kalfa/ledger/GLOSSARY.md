@@ -135,6 +135,16 @@ which an app extends, exports and binds.
 _Avoid_: Referee (today's name), project object, store object, ledger class (say Ledger object; the class is
 `LedgerObject`'s)
 
+**Log name**:
+Which log a connection to the app reads and appends to: `app`, the app's own log, or `spans`, the span log. The connection
+names it once, when it opens.
+_Avoid_: Channel, database, store, target
+
+**Command's half** and **app's half**:
+The two ends of the remote ledger over a connection. The command's half gives a remote ledger to code that runs away from
+the app, and the app's half answers it beside the app's Ledger.
+_Avoid_: Client and server (the stub's _Avoid_ line already rules out client), proxy, far ledger
+
 **Page**:
 The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
 caller pulls, and gives the log as it stood at its first page; its size follows from the entry size limit.

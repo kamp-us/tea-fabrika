@@ -1080,6 +1080,9 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
+      '@kalfa/transport':
+        specifier: workspace:*
+        version: link:../transport
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
