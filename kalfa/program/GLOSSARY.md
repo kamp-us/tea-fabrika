@@ -202,8 +202,20 @@ _Avoid_: Grace period, timeout, deadline
 
 **Restart owed**:
 A supervised process between lives: its last life ended on a defect and its restart policy has not
-run out. Its name has no live pid.
+run out. Its name has no live pid. A message sent to its name is kept, and the restarted process
+reads it.
 _Avoid_: Pending restart, backoff
+
+**Send**:
+Handing one message to the process started under a process name. It arrives after every earlier
+message from the same sender. A name with no live process keeps it only while a restart is owed;
+any other fails with no process.
+_Avoid_: Tell (Agents' word, built on this), post, cast, mail
+
+**No process** (`NoProcess`):
+What a send fails with when its name has no live process and no restart is owed: the name never
+started, has not started yet, ended, or ran out of restarts.
+_Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Registry**:
 The list of live processes: each process name with its pid and its place.

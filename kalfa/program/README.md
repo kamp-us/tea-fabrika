@@ -330,12 +330,14 @@ import { Effect, Layer, Schema } from "effect";
 import { Journal, Process, Program } from "@kalfa/program";
 
 const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
+const Ping = Schema.TaggedStruct("ping", { n: Schema.Int });
 
 const boss = Program.make("boss").pipe(
   Program.inputs(Spawn, function* ({ n }) {
     // In a step, each call is a tool: a step run again gets the first answer and starts nothing new.
     const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
     const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`)); // Option of { pid, place, program }
+    yield* Process.send(Process.Name.make(`tracker:${n}`), Ping.make({ n })); // fails NoProcess when nothing runs there
   }),
 );
 
@@ -350,8 +352,9 @@ Effect.flatMap(Process, (process) =>
   under two names, each with its own states: a child's journal is opened under its process name, `#` and its start. A supervised
   child keeps that one key across its restarts. A name started again gets a new key, so it begins with nothing, and its own calls get
   no answer the old process kept.
-- **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
-  start answers `already_present`.
+- **Each life has a pid.** A restart under the same name is a new pid. When a supervised life dies its name is down until its restart
+  policy answers; then a restart is owed, or the name ends. While it is down or owed a restart, `whereis` answers none and a start
+  answers `already_present`. A name stays starting until its first ready life, whatever its init's deaths.
 - **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when
   the name is held with no live pid; or `not_started` with why, when its init failed, `error` for a typed error or `defect`, each named
   by its class, never its message. After `not_started` the name is free. The child runs with the services of the call that started it,
@@ -360,10 +363,16 @@ Effect.flatMap(Process, (process) =>
   seconds unless the child spec says, it is killed. It answers once the child has ended. A name the caller did not start fails
   `NotChild`. A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
   when its parent ends. A kill while a restart is owed ends the name: no new life, and no restart record.
+- **`send`** hands one message to the process under a name, after every earlier message from the same sender. While a restart is owed
+  it keeps the message, and the next life reads it after the step it ran again; a name still down waits for its policy's answer. Any
+  other name fails `NoProcess { process }`: never started, still starting, ended, or out of restarts. A new process under an ended name
+  reads none of the old one's messages. A send in a step is a tool, so a step run again sends nothing twice; a send in an init dies, as
+  every tool there does. The message is not checked at the call: the target saves it with its inputs schema when it arrives, and a
+  message that does not fit is a defect there. The receiver gives each message a new delivery id, so a sender cannot pick it.
 - **`Process.layerMemory()`** runs every child in one place, in memory, named `memory` unless the app passes `{ place }`. No program
   reads its place.
-- **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
-- Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
+- **Nothing here checks who may start, end or send to a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
+- Each call is one span: `program.startChild`, `program.terminateChild`, `program.whereis` or `program.send`, with `kalfa.program.process`, the target,
   `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
 
 ## Testing: `@kalfa/program/test`
