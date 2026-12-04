@@ -50,6 +50,6 @@ the view does not hold.
   the Ledger only as types, so a page can import it.
 - **Who pressed.** Nothing checks who wrote an inbox entry yet:
   [#3334](https://github.com/kamp-us/tea-fabrika/issues/3334).
-- **Who writes the output entries.** That is the runner's job, [#3226](https://github.com/kamp-us/tea-fabrika/issues/3226),
-  on Cloudflare, [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), neither on main yet. Its section lands
-  here with it.
+- **Who writes the output entries.** That is the runner's job,
+  [#3226](https://github.com/kamp-us/tea-fabrika/issues/3226), on Cloudflare,
+  [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), neither on main yet. Its section lands here with it.

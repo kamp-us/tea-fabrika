@@ -55,7 +55,7 @@ A hard stop during an init interrupts it, as it would a step. A started process 
 | `program <program>: a delivery's metadata must be a record of JSON values` | Metadata is no record of JSON values, sent past the types. |
 | `tool <name> was used outside a step` | A tool in an init, an output or plain code. |
 | `program <program>: step <id> used tool <tool> where its first run used <tool>` | A step run again uses another tool where its first run used a kept one. |
-| `program <program>: step <id> cannot keep a tool's answer` | The engine gave a step no way to keep a tool's answer, as with an unpatched `@demlik/tea`. |
+| `program <program>: step <id> cannot keep a tool's answer` | The engine gave the step no way to keep a tool's answer: a bug under the package. |
 | `program <program>: the saved Model does not fit, so step <id> has no answers` | A step runs again on a journal whose saved answers no longer read. |
 | `program <program>: a message ended no step` | The engine ended a message with no step's end: a bug under the package. |
 | `a process call was used outside a step` | `Process.startChild` and the other in-step calls, outside a step. |

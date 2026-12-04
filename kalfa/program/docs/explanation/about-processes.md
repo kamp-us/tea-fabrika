@@ -7,8 +7,8 @@ signals and a supervisor. This page is about what that borrowing keeps, what it 
 
 A **process name** is how the rest of the app finds a process: `tracker:1`, `ada/scout`. A **pid** is one life of it.
 A restart under the same name is a new pid. Most calls take a name, because a name outlives a defect. The calls that
-take a pid, `exit` and `unlink`, are about one life on purpose: a signal meant for a life that already ended must not hit
-the next one.
+take a pid, `exit` and `unlink`, are about one life on purpose: a signal meant for a life that already ended must not
+hit the next one.
 
 A name started again begins with nothing: a new journal key, so no old state and no old answers. A supervised restart
 is different: it keeps the journal key, so the new life goes on from the old one's states and timers.

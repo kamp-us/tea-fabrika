@@ -38,7 +38,8 @@ writes to the Ledger can use it as the entry's id, and the Ledger's own resend r
 A step's delivery id is the id its message was handed in with, through `deliver`, or a new one for a plain message.
 In the design, the code that reads an inbox ([#2143](https://github.com/kamp-us/tea-fabrika/issues/2143), not on main
 yet) hands each entry in with its own id, which a page made before it sent the press. Then the same press, sent again
-after a dropped socket, is the same inbox entry, the same delivery id, and the same tool keys. Recovery and resends are one mechanism: an id the sender makes, kept by every layer.
+after a dropped socket, is the same inbox entry, the same delivery id, and the same tool keys. Recovery and resends are
+one mechanism: an id the sender makes, kept by every layer.
 
 ## What it does not promise
 
