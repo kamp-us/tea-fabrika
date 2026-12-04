@@ -9,7 +9,7 @@
 //   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { list: [Quota], layer: quota })` (C8).
 //   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C8).
 //   LedgerLawCallers    a program's object: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a real
-//                       object call.
+//                       object call. Each answer carries its place (the `x-answered-at` header), so the Node side keeps the order it was given in.
 //   LedgerLawJunk       a class with the `Calls` shape whose every answer is junk.
 //   LedgerLawThrower    a class with the `Calls` shape whose constructor throws (issue 1876's first failing class).
 //   LedgerLawHanger     a class whose `hang` never answers (the second).
@@ -19,7 +19,7 @@
 // `/step/<object>` (a POST of a step's spec), `/hang/<name>`, `/spin/<name>` (a POST of `{ loops, rounds }`), and anything else 404.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
-import { Context, Effect, Exit, Layer, Result, Schema, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Result, Scheduler, Schema, Scope } from "effect";
 import { EntryId } from "../EntryId.ts";
 import { Ledger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
@@ -231,10 +231,38 @@ interface Env {
   readonly SPINNERS: cf.DurableObjectNamespace<LedgerLawSpinner>;
 }
 
+/**
+ * One answer of a caller object, with its place among every answer the object has given: the Node side hands answers on in that order, since each call
+ * crosses on an HTTP request of its own and two answers may reach Node in either order. A call that threw is an answer too, so no place is ever skipped.
+ */
+interface Placed {
+  readonly at: number;
+  readonly answer: { readonly gave: unknown } | { readonly threw: string };
+}
+
 /** A program's object: it answers the wire over its own stub of the target object, as another object reaches a Ledger object. */
 export class LedgerLawCallers extends DurableObject<Env> {
-  /** One wire call, answered by `serve` over the stub of `object` in the namespace `target`: JSON for an append or a wait, a byte body for the rest. */
-  async call(target: string, object: string, method: string, body: unknown): Promise<unknown> {
+  /** How many answers this object has given. */
+  #given = 0;
+
+  /** One wire call, answered as `answer` answers it, with its place. */
+  async call(target: string, object: string, method: string, body: unknown): Promise<Placed> {
+    const answer = await this.#answer(target, object, method, body).then(
+      (gave) => ({ gave }),
+      (thrown: unknown) => ({ threw: String(thrown) }),
+    );
+
+    this.#given += 1;
+
+    return { at: this.#given, answer };
+  }
+
+  /**
+   * One wire call, answered by `serve` over the stub of `object` in the namespace `target`: JSON for an append or a wait, a byte body for the rest. The
+   * calls run as the law's own caller runs: once an answer reaches this object, its fiber runs on to the answer with no turn given to another, so answers
+   * leave here in the order they came.
+   */
+  async #answer(target: string, object: string, method: string, body: unknown): Promise<unknown> {
     const namespaces: Readonly<Record<string, Parameters<typeof stub>[0]>> = {
       ledgers: this.env.LEDGERS,
       factory: this.env.FACTORY,
@@ -243,7 +271,12 @@ export class LedgerLawCallers extends DurableObject<Env> {
       thrower: this.env.THROWER,
     };
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
-    const calls = Effect.runSync(serve.pipe(Effect.provide(stub(namespaces[target] ?? this.env.LEDGERS, object))));
+    const calls = Effect.runSync(
+      serve.pipe(
+        Effect.provide(stub(namespaces[target] ?? this.env.LEDGERS, object)),
+        Effect.provideService(Scheduler.PreventSchedulerYield, true),
+      ),
+    );
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
     const call = body as never;
 
@@ -268,6 +301,18 @@ const respond = (answer: unknown): Response =>
     ? new Response(answer, { headers: { "content-type": "application/x-ndjson" } })
     : Response.json(answer);
 
+/** The header that carries a caller object's answer's place (`Placed`). */
+const AT = "x-answered-at";
+
+/** A caller object's answer as an HTTP response, its place in `AT`: what it gave as `respond` writes it, or a 500 when the call threw. */
+const respondPlaced = ({ at, answer }: Placed): Response => {
+  const response = "gave" in answer ? respond(answer.gave) : new Response(answer.threw, { status: 500 });
+
+  response.headers.set(AT, String(at));
+
+  return response;
+};
+
 // oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (0058)
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -276,7 +321,7 @@ export default {
     try {
       switch (route) {
         case "call":
-          return respond(
+          return respondPlaced(
             await env.CALLERS.getByName(name ?? "caller").call(
               target ?? "",
               decodeURIComponent(object ?? ""),
