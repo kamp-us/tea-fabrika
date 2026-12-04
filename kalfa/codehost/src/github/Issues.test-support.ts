@@ -54,7 +54,7 @@ const otherCase = (text: string): string =>
   [...text].map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase())).join("");
 
 /** Where GitHub's API lives: github.com's own, or a GitHub Enterprise server's, under `/api/v3`. */
-export type ApiForm = "github.com" | "enterprise";
+type ApiForm = "github.com" | "enterprise";
 
 const API: Readonly<Record<ApiForm, string>> = {
   "github.com": "https://api.github.com",
