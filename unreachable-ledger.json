@@ -17,12 +17,6 @@
       "kind": "only-called-from-tests",
       "reason": "Right (2026-10-29): only tests call it. It is kept for them.",
       "scope": "."
-    },
-    {
-      "id": "kalfa/program/src/internal/registry.ts:registryOf",
-      "kind": "only-called-from-tests",
-      "reason": "Right (2026-12-04): the laws' way to peek at the table of names with no call and no span. The send reaches the registry through the service its layer builds, so no product code looks it up.",
-      "scope": "."
     }
   ]
 }

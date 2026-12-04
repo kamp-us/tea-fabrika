@@ -37,13 +37,14 @@ services join the stream's needs.
 - A failure of the stream you gave stays that failure, never wrapped, even when it is a `SocketError` of close 1000.
 - When the stream you gave ends, nothing is closed, since the far end may still send.
 - The socket closes, with 1000, when the scope of the chain ends.
+- On a socket `connect` gave, a stall fails the stream with `Stalled`, the error itself (see [the ping](#the-ping)).
 
 ## The client's hello
 
 ```ts
 Transport.connect(options): Effect<
   Connected<A>,
-  NoSharedVersion | SocketError | FormatError | E,
+  NoSharedVersion | SocketError | FormatError | Stalled | E,
   Socket.Socket | Format | Scope | R
 >
 ```
@@ -68,8 +69,10 @@ Transport.connect(options): Effect<
 - A gateway that answers `NoSharedVersion`, or names a version the client did not list, fails `connect` with
   `NoSharedVersion`. In the second case it holds the one version the gateway named.
 - `make`'s failure and needs join `connect`'s. Its failure passes through as it is.
-- A failed `connect` closes the connection at once. `FormatError` and `NoSharedVersion` close with 4000 and the error's
-  name as the reason; `make`'s failure and the socket's close with 1000.
+- It waits `ConnectWait` for the challenge, and again for the answer; a frame that has not come fails it with
+  `Stalled`, `waiting` set to `challenge` or `answer`.
+- A failed `connect` closes the connection at once. `FormatError`, `NoSharedVersion` and `Stalled` close with 4000 and
+  the error's name as the reason; `make`'s failure and the socket's close with 1000.
 
 ## The gateway's hello
 
@@ -100,3 +103,33 @@ A protocol version is a whole number of 1 or more. The ping is whole millisecond
 ```
 
 The format is [`Format.layerJsonRpc`](./Format.md); another format writes other text.
+
+## The ping
+
+- A socket `connect` gave pings at the interval the answer named, while a chain reads it. The first ping goes one
+  interval in. A ping still unanswered at the next fails the chain with `Stalled`, `waiting: "pong"`, and closes the
+  socket with 4000 and the reason `Stalled`.
+- Only the exact pong text clears a ping, and the chain never reads a pong. Every other frame reaches it.
+- A pong counts when it comes, even while a stage is busy: the socket is read all the time on a loop of its own, and the
+  frames the chain has not asked for yet wait for it, with no bound.
+- `ConnectWait` is a `Context.Reference` of a `Duration`, 10 seconds by default. `ConnectWait.layer(wait)` sets it.
+- `Transport.pingFrames: Effect<{ ping: Frame; pong: Frame }, never, Format>` gives the two fixed frames. In JSON-RPC:
+
+```json
+{"jsonrpc":"2.0","method":"ping","params":{"value":null}}
+{"jsonrpc":"2.0","method":"pong","params":{"value":null}}
+```
+
+## Settings
+
+`@kalfa/transport/Settings` is the one entry point that loads `@kalfa/config`.
+
+| Export            | Meaning                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `pingInterval`    | The setting `transport.ping-interval`, a `PingInterval`, default `30 seconds`.                |
+| `connectWait`     | The setting `transport.connect-wait`, a `ConnectWaitText`, default `10 seconds`.              |
+| `all`             | Both, to join into an app's own group.                                                        |
+| `durations`       | `(values) => { ping, connectWait }`, both as a `Duration`.                                    |
+| `PingInterval`    | Config's duration text above zero, branded.                                                   |
+| `ConnectWaitText` | The same, branded for the wait.                                                               |
+| `Values`          | What `durations` reads: a record with `pingInterval` and `connectWait`, each checked already. |

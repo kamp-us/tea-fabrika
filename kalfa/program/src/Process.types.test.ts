@@ -1,4 +1,4 @@
-// R11, R12, R14, T4 and D9, the types of processes: what a start takes and needs, what ending and finding a process can fail with, that a step never reads
+// R11, R12, R14, K12, K13, T4 and D9, the types of processes: what a start takes and needs, what ending and finding a process can fail with, that a step never reads
 // its own place, and that a guard's error shows on the call. They are checked by the compiler (`tsc`, and the root `typecheck`), and the file
 // also runs under vitest by path: the lines that must compile run for real in the helpers, and each line that must not compile sits in a thunk
 // the helper never calls, with its `@ts-expect-error` above it, so a refusal that stops being a compile error fails `tsc` as an unused
@@ -102,6 +102,61 @@ const guardTypes = () => {
   return guarded;
 };
 
+// K12. Plant: type the in-step link's or exit's error as `unknown`, and the guard's error lines are red.
+const linkGuardTypes = () => {
+  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+  const linked = guard(Process.link(name));
+  const sent = guard(Process.exit(Process.Pid.make("pid-1"), "kill"));
+
+  expectTypeOf<Effect.Error<typeof linked>>().toEqualTypeOf<Refused>();
+  expectTypeOf<Effect.Error<typeof sent>>().toEqualTypeOf<Refused>();
+
+  return [linked, sent];
+};
+
+const Exit = Process.Exit;
+
+type LinkAnswer = typeof Process.LinkAnswer.Type;
+
+// K13. Plant: add a `trap?: boolean` to `ChildSpec`, and the trap refusal compiles; widen the signal to `string`, and the signal refusal
+// compiles; type `link`'s answer as `unknown`, and the answer line is red; tag the exit message `EXIT`, and the tag line is red.
+const linkTypes = Effect.gen(function* () {
+  const process = yield* Process;
+  const pid = Process.Pid.make("pid-1");
+  const linked = Process.link(name);
+  const unlinked = Process.unlink(pid);
+  const sent = Process.exit(pid, "shutdown");
+
+  expectTypeOf<typeof linked>().toEqualTypeOf<Effect.Effect<LinkAnswer, never, Process>>();
+  expectTypeOf<typeof unlinked>().toEqualTypeOf<Effect.Effect<void, never, Process>>();
+  expectTypeOf<typeof sent>().toEqualTypeOf<Effect.Effect<void, never, Process>>();
+  expectTypeOf<Effect.Success<ReturnType<typeof process.link>>>().toEqualTypeOf<LinkAnswer>();
+  expectTypeOf<(typeof Exit.Type)["_tag"]>().toEqualTypeOf<"exit">();
+
+  const reads = Program.make("reads").pipe(
+    Program.inputs(Schema.Union([Tick, Exit]), (message) => {
+      if (message._tag === "exit") {
+        expectTypeOf(message).toEqualTypeOf<typeof Exit.Type>();
+        expectTypeOf(message.pid).toEqualTypeOf<typeof Process.Pid.Type | undefined>();
+        expectTypeOf(message.reason).toEqualTypeOf<typeof Process.ExitReason.Type>();
+      }
+
+      return Effect.void;
+    }),
+  );
+
+  // @ts-expect-error an exit signal is `shutdown` or `kill`, nothing else
+  const stop = () => Process.exit(pid, "stop");
+  // @ts-expect-error the plain exit takes an exit signal, not any string
+  const anySignal = () => process.exit(pid, "normal", { id: "a" });
+  // @ts-expect-error there is no trap flag: listing the exit message is the trap
+  const flag = () => process.startChild({ name, program: plain, trap: true }, { id: "t" });
+  // @ts-expect-error inputs takes a schema and a step, and no third argument
+  const third = () => Program.inputs(Tick, () => Effect.void, { trap: true });
+
+  return [reads, stop, anySignal, flag, third];
+});
+
 // T4. Plant: widen the send's error to `unknown`, and the error lines are red; make `id` optional, and the no-id refusal compiles.
 const sendTypes = Effect.gen(function* () {
   const process = yield* Process;
@@ -148,6 +203,15 @@ it("R14 type: startChild takes args only and exactly when the program declares t
 
 it("R11 type: no member of the service gives a step its own place", () => {
   expectTypeOf(placeTypes).not.toBeAny();
+});
+
+it("K12 type: a guard piped onto a link or an exit in a step shows its own error on the call", () => {
+  expectTypeOf(linkGuardTypes).toBeFunction();
+  expectTypeOf(linkGuardTypes()).not.toBeAny();
+});
+
+it("K13 type: link answers `linked` or `noproc` and needs only Process in a step; an exit signal is `shutdown` or `kill`; a program that lists the exit message reads it typed; there is no trap flag on a child spec or on inputs", () => {
+  expectTypeOf(linkTypes).not.toBeAny();
 });
 
 it("R12 type: a guard piped onto a start shows its own error on the call", () => {

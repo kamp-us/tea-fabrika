@@ -375,6 +375,50 @@ Effect.flatMap(Process, (process) =>
 - Each call is one span: `program.startChild`, `program.terminateChild`, `program.whereis` or `program.send`, with `kalfa.program.process`, the target,
   `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
 
+### Links and exit signals
+
+```ts
+const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
+
+// Listing Process.Exit among the inputs is the trap. There is no trap flag.
+const keeper = Program.make("keeper").pipe(
+  Program.inputs(Schema.Union([Watch, Process.Exit]), function* (message) {
+    if (message._tag === "watch") {
+      const answer = yield* Process.link(message.name); // linked { pid } | noproc
+      return;
+    }
+    // message: { _tag: "exit", pid?, reason }: a linked pid ended, or a `shutdown` came, and keeper lives on.
+  }),
+);
+
+// Anyone, in a step or from the app, sends an exit signal to a pid.
+//   yield* Process.exit(pid, "shutdown")  // a process that traps reads an Exit; any other ends as `shutdown`
+//   yield* Process.exit(pid, "kill")      // ends it at once as `killed`, even when it traps
+```
+
+- **A link ties two pids**, both ways, once: a second link is nothing, and so is a link to oneself. `link` answers `linked` with the
+  live pid, or `noproc` at once for a name with no live process: never started, ended, owed a restart, or still in its init. `unlink`
+  unties both ways; an Exit already in a mailbox stays. A link belongs to a pid, so it is gone when either pid ends: a restarted process
+  has none.
+- **When a pid ends, each linked pid gets its exit signal**, with the reason it ended: `normal`, `shutdown`, `killed`, or `defect` with
+  the error's class. A process that traps exits reads `Process.Exit { pid, reason }` as its next message, saved in its journal first, as
+  any message is. One that does not trap ends with the same reason, and tells its own links in turn; a partner's `normal` changes
+  nothing. No process in one memory place ends `normal` today: a child's input ends only through `terminateChild`, which is `shutdown`.
+- **A supervised process that dies of a defect tells its links before its restart wait**, then lives again on a new pid with no links.
+  A supervised process that a signal ends is not restarted: that is a stop from outside, as `terminateChild` is.
+- **`exit(pid, signal)`** sends `shutdown` or `kill`. It answers once the signal is sent, not once the process ended. A pid that is not
+  live, an old pid of a restarted name among them, gets nothing. The Exit carries the sender's pid, and none when the app sent it.
+- **In a step**, `Process.link` and `Process.unlink` are plain calls on the step's own pid, run again with the step: a step run again on a
+  new pid links that pid, which is the true link. `Process.exit` is a tool, so a step run again sends nothing twice. Outside a step,
+  the plain `link` and `unlink` take the caller, which must be a process this place runs, else the call is a defect. The plain `exit`
+  takes an id, as `startChild` does, and any caller or none: it does not check the sender's pid, which only goes on the Exit.
+- **`startChild` links nothing.** A parent that wants its child to end with it links the child right after the start, in the same step.
+  An unlinked child outlives its parent, and a new parent under a reused name owns it.
+- **Nothing checks who may link or signal.** A guard pipes onto the call, as onto a start.
+- Each call is one span: `program.link` with `kalfa.program.process`, the target name; `program.unlink` and `program.exit` with
+  `kalfa.program.pid`, the target pid; each with `kalfa.program.caller` when a process called; `program.exit` with
+  `kalfa.program.signal`.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.

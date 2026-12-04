@@ -1,9 +1,10 @@
-// S1 to S4: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
+// S1 to S5: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Predicate, Schema } from "effect";
+import { Arbitrary, Effect, Exit, Predicate, Schema } from "effect";
 import { Process, Program } from "./index.ts";
-import { tracing } from "./laws/support.ts";
+import { pick, tracing } from "./laws/support.ts";
+import { LinkTo, SEED as LINKS_SEED, Signal, startNode, UnlinkFrom } from "./Links.test-support.ts";
 import {
   boss,
   callRun,
@@ -304,9 +305,88 @@ it.effect.prop(
   { arbitrary: { runs: 50, seed: PROCESS_SEED } },
 );
 
-// S4. Plant: make a span in the service as well as in the tool, and the in-step line is red, two spans for one send.
+// ---- S4: the spans of links and exit signals
+
+/** One drawn link call: which call, made in a step or on the plain service. */
+const linkCalls = Arbitrary.array(
+  Arbitrary.all({ kind: pick(["link", "unlink", "exit"] as const), where: pick(["plain", "step"] as const) }),
+  { minLength: 1, maxLength: 6 },
+);
+
+const LINK_SPANS = { link: "program.link", unlink: "program.unlink", exit: "program.exit" } as const;
+
+// S4. Plant: make a span in the `exit` tool and in the service as well, and the in-step exit is red, two spans for one call; leave the caller
+// off the unlink span, and the caller line is red.
 it.effect.prop(
-  "S4 property: each send, in a step or not, makes exactly one span named `program.send`, with the target's name, and the caller's when a process called: for every drawn run of plain sends, one span per send, repeats included; and a relay's send in its step is one span, the tool's, in the step's span",
+  "S4 property: each link, unlink and exit call, in a step or on the plain service, makes exactly one span, `program.link`, `program.unlink` or `program.exit`, with its target, the name for a link and the pid for the others, its caller, and for an exit its signal",
+  { calls: linkCalls },
+  ({ calls }) =>
+    Effect.gen(function* () {
+      const lab = makeLab();
+      const traced = tracing();
+
+      yield* Effect.gen(function* () {
+        const process = yield* Process;
+        const a = yield* startNode("a", { traps: true, supervised: false });
+        const b = yield* startNode("b", { traps: true, supervised: false });
+        const caller = { name: "a", pid: a };
+
+        for (const [index, call] of calls.entries()) {
+          if (call.where === "plain") {
+            switch (call.kind) {
+              case "link":
+                yield* process.link(nameOf("b"), caller);
+                break;
+              case "unlink":
+                yield* process.unlink(b, caller);
+                break;
+              case "exit":
+                yield* process.exit(b, "shutdown", { id: `x:${index}`, caller });
+                break;
+            }
+
+            continue;
+          }
+
+          const notes = { link: "a/links", unlink: "a/unlinked", exit: "a/sent" }[call.kind];
+          const had = notesOf(lab.bench, notes).length;
+          const message = {
+            link: LinkTo.make({ target: "b", dieOnce: false }),
+            unlink: UnlinkFrom.make({ pid: b }),
+            exit: Signal.make({ pid: b, signal: "shutdown", dieOnce: false }),
+          }[call.kind];
+
+          yield* send(nameOf("a"), message);
+          yield* until(() => notesOf(lab.bench, notes).length > had, `step call ${index} ended`);
+        }
+      }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(traced.tracer));
+
+      const spans = traced.spans();
+
+      for (const [kind, name] of Object.entries(LINK_SPANS)) {
+        const made = spans.filter((span) => span.name === name);
+
+        expect(made.length, `one ${name} span per call`).toBe(calls.filter((call) => call.kind === kind).length);
+
+        for (const span of made) {
+          expect(span.attributes.get("kalfa.program.caller"), `${name} names its caller`).toBe("a");
+          expect(
+            span.attributes.get(kind === "link" ? "kalfa.program.process" : "kalfa.program.pid") !== undefined,
+            `${name} names its target`,
+          ).toBe(true);
+
+          if (kind === "exit") {
+            expect(span.attributes.get("kalfa.program.signal"), "an exit names its signal").toBe("shutdown");
+          }
+        }
+      }
+    }),
+  { arbitrary: { runs: 30, seed: LINKS_SEED } },
+);
+
+// S5. Plant: make a span in the service as well as in the tool, and the in-step line is red, two spans for one send.
+it.effect.prop(
+  "S5 property: each send, in a step or not, makes exactly one span named `program.send`, with the target's name, and the caller's when a process called: for every drawn run of plain sends, one span per send, repeats included; and a relay's send in its step is one span, the tool's, in the step's span",
   { sends: sendRuns },
   ({ sends }) => {
     const lab = makeLab();

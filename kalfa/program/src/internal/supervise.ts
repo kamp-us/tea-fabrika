@@ -3,7 +3,7 @@ import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor } from "../Supervisor.ts";
 import type { Args, Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife } from "./process.ts";
-import { classOf, type Pid } from "./schemas.ts";
+import { classOf, type Defect, type Pid } from "./schemas.ts";
 import { type Hooks, rawHooks } from "./self.ts";
 import type { Message } from "./step.ts";
 
@@ -99,7 +99,7 @@ export const runSupervised = (
 
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
-          Effect.map(mintPid, (pid) => {
+          Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
             watch.begin();
 
             return runLife(watch.parts, options, opened, shared.stream, {
@@ -107,16 +107,20 @@ export const runSupervised = (
               ready: hooks.ready(pid),
               link: hooks.link,
             }).pipe(
-              Stream.catchCause((cause) =>
-                Cause.hasDies(cause) && !shared.failed()
-                  ? Stream.unwrap(Effect.andThen(hooks.down(pid), restartAfter(cause, pid)))
-                  : Stream.failCause(cause),
-              ),
+              Stream.catchCause((cause) => {
+                if (!Cause.hasDies(cause) || shared.failed()) {
+                  return Stream.failCause(cause);
+                }
+
+                const reason: Defect = { _tag: "defect", class: defectClass(cause) };
+
+                return Stream.unwrap(Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)));
+              }),
             );
           }),
         );
 
-      const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid) =>
+      const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>
         Effect.gen(function* () {
           if (watch.started >= 2) {
             step = yield* Schedule.toStep(policy);
@@ -124,7 +128,6 @@ export const runSupervised = (
           }
 
           const at = yield* DateTime.now;
-          const reason = { _tag: "defect", class: defectClass(cause) } as const;
           const last = watch.last;
 
           // The policy decides with no wait, so the name leaves `down` as soon as it answers; the wait is slept after.

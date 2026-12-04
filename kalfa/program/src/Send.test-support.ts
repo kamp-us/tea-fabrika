@@ -3,7 +3,7 @@
 // what each target should hear. The package names no app's words, so every program here is made up.
 import { Arbitrary, Cause, Duration, Effect, Layer, Schedule, Schema } from "effect";
 import { Process, Program } from "./index.ts";
-import { registryOf, remember } from "./internal/registry.ts";
+import { registries, remember } from "./internal/registry.ts";
 import { between, CUTS, Lab, nameOf, pick, Poke } from "./Process.test-support.ts";
 
 type Name = typeof Process.Name.Type;
@@ -206,7 +206,7 @@ export const sending = (dieAfter: string | undefined) => {
     Process,
     Effect.gen(function* () {
       const real = yield* Process;
-      const registry = registryOf(real);
+      const registry = registries.get(real);
 
       if (registry === undefined) {
         return yield* Effect.die(new Error("the real service has no registry"));

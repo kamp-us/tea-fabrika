@@ -9,7 +9,9 @@
  * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
  * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
  * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
- * arrives. Nothing here checks who may start, end or send to a process: a guard pipes onto the call.
+ * arrives. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit signal; a
+ * program traps exits by listing `Process.Exit` among its inputs. Nothing here checks who may start, end, send to, link or signal a process:
+ * a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
@@ -31,6 +33,12 @@ type Where = schemas.Where;
 type StartAnswer = schemas.StartAnswer;
 
 type NotChild = schemas.NotChild;
+
+type Pid = schemas.Pid;
+
+type ExitSignal = schemas.ExitSignal;
+
+type LinkAnswer = schemas.LinkAnswer;
 
 type NoProcess = schemas.NoProcess;
 
@@ -88,6 +96,12 @@ const attributesOf = (name: Name, caller: Caller | undefined) => ({
   ...(caller === undefined ? {} : { "kalfa.program.caller": caller.name }),
 });
 
+/** The attributes of a call on `pid` by `caller`. */
+const pidAttributesOf = (pid: Pid, caller: Caller | undefined) => ({
+  "kalfa.program.pid": pid,
+  ...(caller === undefined ? {} : { "kalfa.program.caller": caller.name }),
+});
+
 /** Puts the answer's pid on the call's span, when it has one. */
 const annotatePid = (answer: StartAnswer) =>
   answer._tag === "started" || answer._tag === "already_started"
@@ -113,6 +127,19 @@ export class Process extends Context.Service<
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
     /**
+     * Ties the caller's pid to the live pid of `name`, both ways: when either ends, the other gets its exit signal. A second link is nothing,
+     * and so is a link to oneself. Answers `noproc` at once for a name with no live process. A caller this place does not run is a defect.
+     */
+    readonly link: (name: Name, caller: Caller) => Effect.Effect<LinkAnswer>;
+    /** Unties the caller's pid and `pid`, both ways. A tie that is not there is nothing; an Exit already in a mailbox stays. */
+    readonly unlink: (pid: Pid, caller: Caller) => Effect.Effect<void>;
+    /**
+     * Sends an exit signal to `pid`: `shutdown` is read as an Exit by a process that traps exits and ends any other, `kill` ends it at once.
+     * Answers once it is sent, not once the process ended. A pid that is not live gets nothing. A repeat with the same caller and id sends
+     * nothing.
+     */
+    readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
+    /**
      * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
      * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
      */
@@ -137,6 +164,21 @@ export class Process extends Context.Service<
   static readonly StartAnswer = schemas.StartAnswer;
   /** The error of ending a process the caller did not start, or a name nothing runs under. */
   static readonly NotChild = schemas.NotChild;
+  /**
+   * Schema for why a pid ended: `normal`, `shutdown`, `killed`, `defect` with the error's class, never its message, or `taken_over`.
+   */
+  static readonly ExitReason = schemas.ExitReason;
+  /** Schema for what `exit` sends: `shutdown` asks, `kill` stops at once and cannot be trapped. */
+  static readonly ExitSignal = schemas.ExitSignal;
+  /**
+   * Schema for the exit message, tagged `exit`: the pid that ended or sent the signal, left out when the app sent it, and the exit reason. A
+   * program that lists it among its inputs traps exits: a linked pid's end, or a `shutdown`, is a message it reads, not its end.
+   */
+  static readonly Exit = schemas.Exit;
+  /** Schema for what a link answers: `linked` with the live pid, or `noproc`. */
+  static readonly LinkAnswer = schemas.LinkAnswer;
+  /** Schema for the answer when a name has no live process. */
+  static readonly NoProc = schemas.NoProc;
   /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
   static readonly NoProcess = schemas.NoProcess;
 
@@ -154,6 +196,14 @@ export class Process extends Context.Service<
             terminateChild: (name, call) =>
               registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
             whereis: (name) => registry.whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+            link: (name, caller) =>
+              registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
+            unlink: (pid, caller) =>
+              registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
+            exit: (pid, signal, call) =>
+              registry
+                .exit(pid, signal, call)
+                .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
             send: (name, message, call) =>
               registry.send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
           }),
@@ -180,6 +230,21 @@ export class Process extends Context.Service<
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
   static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> => whereisTool(name);
+
+  /**
+   * Inside a step: ties the step's own pid to the live pid of `name`. A plain call, not a tool: a link belongs to a pid, so a step run again
+   * on a new pid links that pid, and a second link is nothing.
+   */
+  static readonly link = (name: Name): Effect.Effect<LinkAnswer, never, Process> =>
+    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.link(name, caller)));
+
+  /** Inside a step: unties the step's own pid and `pid`. A plain call, as `link` is. */
+  static readonly unlink = (pid: Pid): Effect.Effect<void, never, Process> =>
+    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.unlink(pid, caller)));
+
+  /** Inside a step: sends an exit signal to `pid`, as a tool, so a step run again sends nothing twice. */
+  static readonly exit = (pid: Pid, signal: ExitSignal): Effect.Effect<void, never, Process> =>
+    exitTool({ pid, signal });
 
   /**
    * Inside a step: sends a message to the process under `name`, as a tool, so a step run again sends nothing twice. The tool keeps the name,
@@ -220,4 +285,12 @@ const whereisTool = Tool.make("program.whereis", {
   success: Schema.Option(schemas.Where),
   execute: (name) =>
     Effect.flatMap(Process, (process) => process.whereis(name)).pipe(Effect.provideService(InTool, true)),
+});
+
+const exitTool = Tool.make("program.exit", {
+  parameters: Schema.Struct({ pid: schemas.Pid, signal: schemas.ExitSignal }),
+  execute: ({ pid, signal }, key) =>
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.exit(pid, signal, { id: key, caller })),
+    ).pipe(Effect.provideService(InTool, true)),
 });
