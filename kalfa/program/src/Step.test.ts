@@ -4,7 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Program } from "./index.ts";
-import { tracing } from "./Program.test-support.ts";
+import { tracing } from "./laws/support.ts";
 import {
   badDelivery,
   badIds,
