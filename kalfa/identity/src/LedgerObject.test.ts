@@ -37,7 +37,7 @@ it.live.prop(
 
         const seen = new Set<string>();
 
-        for (const n of [...new Set([...CLASSES.q1, ...CLASSES.q2, N.H, N.W])]) {
+        for (const n of new Set([...CLASSES.q1, ...CLASSES.q2, N.H, N.W])) {
           const pair = ctx.world(n);
           const model = expectedFor(ctx, fixture.model, n, true);
           const letIn = model._ === "sender" && model.sender._tag !== "hands";
