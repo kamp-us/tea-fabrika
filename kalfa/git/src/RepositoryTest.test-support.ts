@@ -1,4 +1,5 @@
-// The laws every adapter of `Repository` passes (S1 to S46), exported as `/test`. A runner gives a `Subject`: how to
+// The laws every adapter of `Repository` passes (S1 to S46). Not published: this
+// package's own adapters run them. A runner gives a `Subject`: how to
 // seed a history into its own kind of store, and `suite` runs every group of SharedLaws.test-support.ts on it. A subject
 // that passes these laws answers as every other one does.
 import { describe } from "@effect/vitest";
@@ -50,7 +51,7 @@ export interface SuiteOptions {
 
 export { settings };
 
-/** The laws of `fetch`, shipped with `/test` as the laws of a commit edit are: an adapter that fetches runs `FetchTest.suite` beside `suite`. */
+/** The laws of `fetch`, given beside `suite` as the laws of a commit edit are: an adapter that fetches runs `FetchTest.suite` beside `suite`. */
 export * as FetchTest from "./Fetch.test-support.ts";
 
 /** Every shared law, on one subject, in one describe: each group in the order `GROUPS` gives, so none is left out. */

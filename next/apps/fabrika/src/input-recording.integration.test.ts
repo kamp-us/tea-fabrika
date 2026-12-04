@@ -6,7 +6,7 @@ import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { ConnectionId } from "@kampus/libfabrika/workers/bindings";
 import { runsFor } from "@kampus/vitest";
 import { localState } from "alchemy/State/LocalState";
-import { Array as Arr, String as Str, Effect, FileSystem, Formatter, Path, Schema } from "effect";
+import { Array as Arr, String as Str, Effect, FileSystem, Formatter, Path, PathFilter, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import * as fc from "fast-check";
@@ -70,7 +70,10 @@ const recovery = Effect.fnUntraced(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  for (const file of yield* fs.glob("**/*.{sqlite,db}", { root: home, dot: true, exclude: ["node_modules/"] })) {
+  for (const file of yield* fs.glob(
+    PathFilter.select(["**/*.{sqlite,db}", PathFilter.exclude("node_modules")], { dot: true }),
+    { root: home },
+  )) {
     // It writes this file's triggers while the live instance writes it too, so it waits for the lock.
     const db = yield* instanceDatabase(path.join(home, file), { readOnly: false });
     const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='process_recovery'").get();

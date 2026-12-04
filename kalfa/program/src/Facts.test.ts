@@ -155,9 +155,9 @@ const pairsHold = (told: ReadonlyArray<Told>) => {
 
 // F4. Plant: write `exited` at the run's end again after `restarting`, and `pastPolicy` is red, two; map an interrupt to `shutdown`, and
 // `pastShutdown` is red; write `exited` for a pid that was never ready, and `initDies` is red; write the `exited` after the wait, and the
-// before-the-wait line is red.
+// before-the-wait line is red; tell the end from `decided` in place of `down`, and `killWhileDown` is red, its `exited` lost.
 it.effect.prop(
-  "F4 property: the registry writes one `started` per ready life and one `exited` per `started`: for every drawn end, the input ending, a gentle or a hard terminate, a defect with or without supervision, a restart, a policy that runs out, a kill in the restart wait, the layer's scope closing, a supervised init that dies once, and the scope closing while a `started` is still out, the port hears `started` then exactly one `exited` per pid whose `started` was sent, with the reason the table gives; an init that fails or dies writes nothing; a supervised defect's `exited` comes before the restart record and before the wait ends",
+  "F4 property: the registry writes one `started` per ready life and one `exited` per `started`: for every drawn end, the input ending, a gentle or a hard terminate, a defect with or without supervision, a restart, a policy that runs out, a kill in the restart wait, a kill while down with the policy not yet answered, the layer's scope closing, a supervised init that dies once, and the scope closing while a `started` is still out, the port hears `started` then exactly one `exited` per pid whose `started` was sent, with the reason the table gives; an init that fails or dies writes nothing; a supervised defect's `exited` comes before the restart record and before the wait ends",
   { end: pick(ENDS), drawn: goodNames, seconds: between(1, 5) },
   ({ end, drawn, seconds }) =>
     Effect.gen(function* () {

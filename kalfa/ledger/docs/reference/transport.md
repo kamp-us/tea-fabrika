@@ -57,5 +57,5 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
   is no call gets one defect answer, and anything else is dropped.
 
-The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`).
+The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14).
 On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).

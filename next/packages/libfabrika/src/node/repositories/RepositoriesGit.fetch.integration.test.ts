@@ -226,6 +226,7 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       ChildProcessSpawner.makeHandle({
                         pid: ChildProcessSpawner.ProcessId(1),
                         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
+                        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(128) }),
                         isRunning: Effect.succeed(false),
                         kill: () => Effect.void,
                         stdin: Sink.drain,

@@ -96,6 +96,11 @@ export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: uni
   process: Name,
 }) {}
 
+/** A send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
+export class NoProcess extends Schema.TaggedError<NoProcess, { readonly brand: unique symbol }>()("NoProcess", {
+  process: Name,
+}) {}
+
 /** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
 export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);
 
