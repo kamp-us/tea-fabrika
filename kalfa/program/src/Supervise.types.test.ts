@@ -139,7 +139,7 @@ const takeoverTypes = () => {
   expectTypeOf<Extract<typeof Supervisor.Entry.Type, { readonly _tag: "taken_over" }>>().toEqualTypeOf<
     typeof Supervisor.TakenOver.Type
   >();
-  expectTypeOf<typeof Journal.TakenOver.Type>().toMatchObjectType<{
+  expectTypeOf<Pick<typeof Journal.TakenOver.Type, "_tag" | "key" | "open" | "newest">>().toEqualTypeOf<{
     readonly _tag: "TakenOver";
     readonly key: string;
     readonly open: number;
