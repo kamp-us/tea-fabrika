@@ -214,7 +214,7 @@ The test entry point imports Vitest, so only tests import it.
 
 - **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
   never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
-  a recovered step's span says so, and an init that did not end well runs again. A journal's own test file calls it with a function that
+  a recovered step's span says so and it reads its first delivery id and metadata, and an init that did not end well runs again. A journal's own test file calls it with a function that
   builds a fresh layer.
 - **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
   journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
