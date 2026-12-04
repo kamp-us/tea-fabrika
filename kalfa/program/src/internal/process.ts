@@ -1,7 +1,7 @@
 import { run } from "@demlik/tea/effect";
 import { Cause, Effect, ErrorReporter, Exit, Schema, Stream } from "effect";
 import { Journal, type Opened } from "../Journal.ts";
-import { storeFor } from "./journal.ts";
+import { lifeOn } from "./journal.ts";
 import { arrival, dropped, machine } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { bufferContext, isTyped, type Message, Names, runStep, StepBuffer, StepFailed } from "./step.ts";
@@ -61,7 +61,8 @@ export const runProcess = (
  * the input's and the init's.
  *
  * A second life on the same place goes on from what the first one kept: a step confirmed before never runs again, and a step that was cut
- * off, or ended on a defect, runs again before the life is ready, with `kalfa.program.recovered` on its span. Then the life shows that step's
+ * off, or ended on a defect, runs again before the life is ready, with `kalfa.program.recovered` on its span, and so does an init that did not
+ * end well. Then the life shows that step's
  * end once, as any step's, before it takes its first message.
  */
 const runLife = (
@@ -73,6 +74,7 @@ const runLife = (
   Stream.unwrap(
     Effect.gen(function* () {
       const names = new Names(parts.name);
+      const life = lifeOn(opened);
       const extras = given(options.args, options.hasArgs);
       const messages = messagesOf(parts);
       // How the last step ended, when it did not end well: its typed error was reported, or it died with this `Cause`.
@@ -118,7 +120,10 @@ const runLife = (
         );
       };
 
-      /** The init, as the engine runs it: any failure dies, so the init stays unconfirmed, and its `Cause` is kept to stop the start. */
+      /**
+       * The init, as the engine runs it: any failure dies, so the init stays unconfirmed, and its `Cause` is kept to stop the start. An init run
+       * on a log that held records is one a past life left unconfirmed, so its span says recovered.
+       */
       const init = () => {
         const body = parts.init;
 
@@ -132,10 +137,7 @@ const runLife = (
           extras,
           { message: null, states: {} },
           Effect.succeed,
-          {
-            span: "program.init",
-            recovered: false,
-          },
+          { span: "program.init", recovered: life.found() },
         ).pipe(
           Effect.flatMap((exit) => {
             if (Exit.isSuccess(exit)) {
@@ -150,7 +152,7 @@ const runLife = (
       };
 
       const booted = yield* run(machine, {
-        store: storeFor(opened),
+        store: life.store,
         ctx: { hasInit: parts.init !== undefined },
         // A report is kept, never rethrown: a library must not end the host's process. The run reads it once after boot, for the init or a
         // step run again, and the loop below once after each step.
