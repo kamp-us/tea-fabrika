@@ -531,15 +531,7 @@
     {
       "name": "kalfa-config-cli",
       "layer": 2,
-      "paths": [
-        "kalfa/config/src/Cli*.ts",
-        "kalfa/config/src/internal/cli",
-        "kalfa/config/src/SettingGroup.flags.test.ts",
-        "kalfa/config/src/SettingGroup.flags.types.test.ts",
-        "kalfa/config/src/SettingGroup.live.test.ts",
-        "kalfa/config/src/SettingGroup.live.types.test.ts",
-        "kalfa/config/src/SettingGroup.types.test.ts"
-      ],
+      "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
       "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
     },
     {
