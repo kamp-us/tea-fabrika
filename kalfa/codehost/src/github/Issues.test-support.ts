@@ -53,9 +53,20 @@ const iso = (seconds: number): string => DateTime.formatIso(DateTime.makeUnsafe(
 const otherCase = (text: string): string =>
   [...text].map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase())).join("");
 
+/** Where GitHub's API lives: github.com's own, or a GitHub Enterprise server's, under `/api/v3`. */
+export type ApiForm = "github.com" | "enterprise";
+
+const API: Readonly<Record<ApiForm, string>> = {
+  "github.com": "https://api.github.com",
+  enterprise: "https://git.example.invalid/api/v3",
+};
+
 /** GitHub's API address of a repository, in the other letter case, each part encoded as a URL writes it. */
-export const repositoryUrl = (repository: string): string =>
-  `https://api.github.com/repos/${otherCase(repository).split("/").map(encodeURIComponent).join("/")}`;
+export const repositoryUrl = (repository: string, form: ApiForm = "github.com"): string =>
+  `${API[form]}/repos/${otherCase(repository).split("/").map(encodeURIComponent).join("/")}`;
+
+/** The address form a row takes: both, in turns by the number, so every world holds rows of each. */
+const formOf = (number: number): ApiForm => (number % 2 === 0 ? "github.com" : "enterprise");
 
 const REASONS: Readonly<Record<Issue.ClosedAs, ReadonlyArray<string | null | undefined>>> = {
   // An issue closed before GitHub kept a reason has none, or `null`.
@@ -92,7 +103,7 @@ export const issueRow = (issue: Issue.Issue): Record<string, unknown> => {
     created_at: iso(secondsOf(issue.createdAt)),
     updated_at: iso(secondsOf(issue.updatedAt)),
     closed_at: issue._tag === "Closed" ? iso(secondsOf(issue.closedAt)) : null,
-    repository_url: repositoryUrl(issue.id.repository),
+    repository_url: repositoryUrl(issue.id.repository, formOf(issue.id.number)),
   };
 };
 
@@ -107,7 +118,7 @@ export const pullRow = (pull: Pull): Record<string, unknown> => ({
   created_at: iso(pull.at - 10),
   updated_at: iso(pull.at),
   closed_at: null,
-  repository_url: repositoryUrl(pull.repository),
+  repository_url: repositoryUrl(pull.repository, formOf(pull.number)),
   pull_request: { url: `https://api.github.com/repos/${pull.repository}/pulls/${pull.number}`, merged_at: null },
 });
 
