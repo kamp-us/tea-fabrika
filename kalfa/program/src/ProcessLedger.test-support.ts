@@ -2,7 +2,7 @@
 // over two places (c) with a plain model of both tables and the facts streams, the name pools (n), the foreign entries (s), and a program whose
 // messages die a drawn number of times, with the records a policy keeps for it. Every helper runs on the memory ledger, through the stand-in of
 // `JournalLedger.test-support.ts` when a law makes trouble.
-import { type Entry, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
+import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Arbitrary, Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { Journal, Process, Program, Supervisor } from "./index.ts";
 import { ProcessLedger } from "./ledger.ts";
@@ -58,7 +58,7 @@ const CALLERS = ["app", "p:1", "p:2"] as const;
 const IDS = ["id-0", "id-1", "id-2", "id-3"] as const;
 
 /** One drawn call: its kind, the index of its name in the pool, its caller, its id, its program and the place it runs in. */
-export interface Call {
+interface Call {
   readonly kind: "start" | "terminate" | "whereis";
   readonly name: number;
   readonly caller: (typeof CALLERS)[number];
@@ -88,7 +88,7 @@ const callerOf = (name: (typeof CALLERS)[number]) =>
   name === "app" ? {} : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
 
 /** What a call answered. */
-export type Seen =
+type Seen =
   | { readonly kind: "start"; readonly answer: StartAnswer }
   | { readonly kind: "terminate"; readonly ok: boolean }
   | { readonly kind: "whereis"; readonly where: Option.Option<Where> };
@@ -102,7 +102,7 @@ type Line =
  * The plain model of two places on one ledger: each place's own table and kept answers, as 2136's model has one, and one facts stream per name,
  * which both places read.
  */
-export class Model {
+class Model {
   readonly tables = new Map<string, Map<string, { program: string; parent: string; pid: Pid | undefined }>>();
   readonly answers = new Map<string, Seen>();
   readonly streams = new Map<string, Array<Line>>();
@@ -207,7 +207,7 @@ const runCall = (process: Process["Service"], call: Call, name: Name) => {
 };
 
 /** One call of a run: the call, what it answered, what the model says, and each place's `whereis` of each name after it, with the model's. */
-export interface Step {
+interface Step {
   readonly call: Call;
   readonly real: Seen;
   readonly want: Seen;
@@ -254,7 +254,7 @@ export const twoPlaces = (ledger: Service, calls: ReadonlyArray<Call>, pool: Rea
 
 export const FOREIGN = ["badSuffix", "emptySuffix", "missingJournal", "takenOver", "noproc"] as const;
 
-export type Foreign = (typeof FOREIGN)[number];
+type Foreign = (typeof FOREIGN)[number];
 
 /** The started body every foreign entry builds on, for the process `name`. */
 const startedBody = (name: string) => ({ _tag: "started", pid: "p-1", process: name, program: "alpha", place: "a" });
@@ -339,7 +339,3 @@ export const recordsFor = (deaths: ReadonlyArray<number>, restarts: number) => {
 /** A Supervisor that hands each record to both `first` and `second`, in that order. */
 export const tee = (first: Supervisor["Service"], second: Supervisor["Service"]): Supervisor["Service"] =>
   Supervisor.of({ record: (entry) => Effect.andThen(first.record(entry), second.record(entry)) });
-
-/** The entries of a stream as the laws compare them: id, revision, type and body. */
-export const shapeOf = (entries: Iterable<Entry>) =>
-  [...entries].map(({ id, revision, type, body }) => ({ id, revision, type, body }));

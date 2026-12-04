@@ -163,13 +163,13 @@ class Crash extends Error {
 }
 
 /** What one end saw: the start's answer, and for a supervised defect what the port and the records held after the death and before the wait. */
-export interface EndSeen {
+interface EndSeen {
   readonly answer: StartAnswer;
   readonly beforeWait: { readonly told: number; readonly records: number } | undefined;
 }
 
 /** The services an end runs on, but the lab: a process service, a journal and a Supervisor. */
-export type Services = Layer.Layer<Process | Journal | Supervisor>;
+type Services = Layer.Layer<Process | Journal | Supervisor>;
 
 /**
  * Runs one drawn end of a child named `drawn` on `services`, built in a scope of its own so `scopeCloses` can close it. `told` reads how many
