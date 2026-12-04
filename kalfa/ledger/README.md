@@ -2,11 +2,13 @@
 
 The Ledger: an append-only log of entries kept in named streams. The package holds the shapes every user of the Ledger types against, the errors it
 answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@kalfa/ledger/sqlite`), the Ledger in a Durable Object of its own
-(`@kalfa/ledger/cloudflare`) and the laws every provider passes (`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+(`@kalfa/ledger/cloudflare`), the remote ledger over a connection to the app (`@kalfa/ledger/transport`) and the laws every provider passes
+(`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
 The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it. So are Alchemy's two
-packages, `@alchemy.run/cloudflare` and `alchemy`: only an app that imports `@kalfa/ledger/cloudflare` loads them.
+packages, `@alchemy.run/cloudflare` and `alchemy`: only an app that imports `@kalfa/ledger/cloudflare` loads them. Transport, `@kalfa/transport`, is an optional peer
+too: only `@kalfa/ledger/transport` imports it, and no other file of the Ledger does.
 
 ## The calls
 
@@ -432,6 +434,53 @@ app; the package gives three pieces.
 The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`), and on real
 workerd under Alchemy's local dev (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
 laptop.
+
+## The Ledger over a connection
+
+```ts
+import { Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Format } from "@kalfa/transport";
+import { EntryId, RemoteLedger } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as LedgerTransport from "@kalfa/ledger/transport";
+
+// `signedIn` is the Socket layer the send helper signed in, `appLedger` the app's own Ledger layer, `socket` the connection the gateway hands over.
+
+// The command's half, away from the app: a RemoteLedger over a socket the app's gateway already signed in.
+const declare = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+
+  return yield* ledger.append("incidents/i-7", EntryId.make("declare-01"), { type: "Declared", body: {} });
+}).pipe(Effect.provide(LedgerTransport.layer("app").pipe(Layer.provide(Layer.merge(signedIn, Format.layerJsonRpc)))));
+// Placed, a refusal or a failure, as the app's own Ledger answered it; Unreachable once the connection is gone
+
+// The app's half, beside the app's Ledger: it answers every call on the connection the gateway hands it.
+const logs = LedgerTransport.Logs.layer({ app: appLedger, spans: MemoryLedger.layer() });
+const answering = LedgerTransport.serve.pipe(Effect.provide(Layer.mergeAll(logs, Format.layerJsonRpc, Layer.succeed(Socket.Socket, socket))));
+```
+
+The remote ledger over a connection is two halves on one wire, so a command that runs away from the app reads and appends to the app's log as code in the
+app does (decisions 0076 and 0081). The wire is Transport's own frames.
+
+- **`layer(log)`** is the command's half: the `RemoteLedger` over a socket that is already signed in. Signing in is the app's hello, so the code that
+  connects maps its own failure to `Unreachable`. The half names its log once, in its first frame: `"app"`, the app's own log, or `"spans"`, the span log
+  (decision 0079). Building it fails `Unreachable` when that frame cannot be written. Each call runs the Ledger's own checks first, as the stub does, so an
+  entry the Ledger refuses never crosses. Calls run at the same time on one connection, so a wait never holds up an append. An answer that does not decode
+  fails `BadRow`. Once the connection is gone, from either end and with any close code, every call waiting fails `Unreachable`, a read after the entries it
+  already gave, and every later call fails at once. Interrupting a call, or stopping a read early, tells the app to stop it.
+- **`serve`** is the app's half. It answers every call on the connection the gateway hands it, from `Logs`, against the log the connection named. A first
+  frame that names no log ends the connection. `Logs.layer({ app, spans })` builds each log's layer once, so every connection reaches the same ledger, and the
+  app's admissions and stamps run on a far append as on any other. `serve` never fails, and closing the connection stops every call still running.
+- **No flow control.** The app sends each entry of a read as its own frame, as fast as its pages come, so a client that reads a huge stream holds the frames it
+  has not used yet. A reader that stops early stops the read in the app.
+- **Spans.** Each call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `kalfa_transport`, `rpc.method` `Ledger/<call>`, and
+  `error.type` when it failed (`_OTHER` for a defect). A read's and a list's span lasts their stream. Its trace rides the call's frame, so the app's own
+  `ledger.<call>` span is its child and the app's stamps see the command's trace. It holds no stream, id, type, body or metadata. On the span log neither half
+  makes a `ledger.*` span, and no frame carries a trace.
+
+The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`). The halves touch no platform: the Ledger
+object serving them is ticket 2091.
 
 ## One append, step by step
 
