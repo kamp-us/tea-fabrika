@@ -1,7 +1,7 @@
 // What the delivery laws share: a program whose step records the `Program.Step` it reads, a reporter that records the `Program.Step` in the context of
 // each report, the generators the plan names ((a) to (g)), and the runs that feed a program plain values and deliveries. The program's laws may not
 // import the Ledger (law P1), so the id alphabet is drawn here, the way the Ledger's own test support draws it.
-import { Arbitrary, Cause, Context, Effect, ErrorReporter, Exit, Option, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Context, Effect, ErrorReporter, Exit, Layer, Option, Schema, Stream } from "effect";
 import { WebCrypto } from "effect/crypto";
 import { Journal, Program, State } from "./index.ts";
 import { type Labelled, labelled } from "./internal/process.ts";
@@ -405,8 +405,13 @@ export const feed = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options
 
 /** Runs two processes of one program side by side, under one memory journal. */
 export const feedTwo = (first: ReadonlyArray<Tap>, second: ReadonlyArray<Tap>) =>
-  Effect.all([oneProcess(first, { init: false }), oneProcess(second, { init: false })], { concurrency: 2 }).pipe(
-    Effect.provide(Journal.layerMemory),
+  // Two raw runs of one program under one memory journal are one process (2142), so each gets its own journal, as two process names do.
+  Effect.all(
+    [
+      oneProcess(first, { init: false }).pipe(Effect.provide(Layer.fresh(Journal.layerMemory))),
+      oneProcess(second, { init: false }).pipe(Effect.provide(Layer.fresh(Journal.layerMemory))),
+    ],
+    { concurrency: 2 },
   );
 
 /** Runs one process on the values through the package's own labelled stream, and collects each output and each refusal with the id it answers. */

@@ -3,7 +3,7 @@
 // `Program.test-support.ts`), so no run can pass on less.
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Effect, Exit, Predicate, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Layer, Predicate, Schema, Stream } from "effect";
 import { Journal, Program, State } from "./index.ts";
 import {
   argsProgram,
@@ -343,9 +343,10 @@ it.effect.prop(
 );
 
 // R4. Plant: keep one buffer per declaration at module level, and (j) is red; make the memory layer open one place for every process, and (j) and (k)
-// are red.
+// are red. Two raw runs of one program under one memory journal are one process (2142), so the program's second process runs under a journal of its
+// own, as a second process name gets a log of its own; the second program shares the first's journal, so a layer that mixes places is still red.
 it.effect.prop(
-  "R4 property: each process has its own values: two processes of one program, and a second program that uses the same declarations, run side by side under one journal, and each one's outputs follow the plain model for its own messages alone",
+  "R4 property: each process has its own values: two processes of one program, each with its own journal, and a second program that uses the same declarations, run side by side under the first's journal, and each one's outputs follow the plain model for its own messages alone",
   { first: draws, second: draws, third: draws },
   ({ first, second, third }) =>
     Effect.gen(function* () {
@@ -353,11 +354,12 @@ it.effect.prop(
       const names = ["steps", "steps", "other"] as const;
       const reads: Array<Array<Array<number>>> = [[], [], []];
       const world = recording();
+      const apart = recording();
 
       const outputs = yield* Effect.all(
         [
           collect(stepsProgram(reads[0] ?? [], names[0])(), lists[0]),
-          collect(stepsProgram(reads[1] ?? [], names[1])(), lists[1]),
+          collect(stepsProgram(reads[1] ?? [], names[1])(), lists[1]).pipe(Effect.provide(apart.layer)),
           collect(stepsProgram(reads[2] ?? [], names[2])(), lists[2]),
         ],
         { concurrency: "unbounded" },
@@ -373,7 +375,7 @@ it.effect.prop(
       const saved = (all: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>) =>
         all.map((place) => JSON.stringify(changes(place))).toSorted();
 
-      expect(saved(world.places), "each process saved its own Models in its own place").toEqual(
+      expect(saved([...world.places, ...apart.places]), "each process saved its own Models in its own place").toEqual(
         saved(wants.map((want) => want.models)),
       );
     }),
@@ -540,11 +542,13 @@ it.effect(
     return Effect.gen(function* () {
       const all = yield* Stream.fromIterable(messages).pipe(dial(), Stream.runCollect);
 
+      // A second raw run of the program under the same memory journal would carry on the first's log (2142), so the reader runs on a fresh one.
       const seen = yield* Stream.fromIterable(messages).pipe(
         dial(),
         Stream.map((output) => output.seen),
         Stream.changes,
         Stream.runCollect,
+        Effect.provide(Layer.fresh(Journal.layerMemory)),
       );
 
       expect(all, "one struct after each step, a repeat included").toEqual([

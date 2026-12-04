@@ -1,6 +1,6 @@
 // The recording journal the laws of `@kalfa/program` share: the memory journal, with a note of the states of every Model the log of each opened
 // process commits.
-import type { Journal as TextJournal } from "@demlik/tea/persistence";
+import type { FencedJournal } from "@demlik/tea/persistence";
 import { Effect, Layer, Option, Schema } from "effect";
 import { Journal } from "./index.ts";
 import { fromJournal, logOf, type Saved } from "./internal/journal.ts";
@@ -25,14 +25,16 @@ const committed = (text: string): ReadonlyArray<Saved> => {
 };
 
 /** A text journal that notes each Model its log commits, in order, before it keeps the line. */
-const noting = (journal: TextJournal, saves: Array<Saved>): TextJournal => ({
+const noting = (journal: FencedJournal, saves: Array<Saved>): FencedJournal => ({
+  fenced: true,
   read: (stream, after) => journal.read(stream, after),
-  append: (stream, records) => {
+  append: (stream, records) => journal.append(stream, records),
+  appendFenced: (stream, records, expected) => {
     for (const text of records) {
       saves.push(...committed(text));
     }
 
-    return journal.append(stream, records);
+    return journal.appendFenced(stream, records, expected);
   },
   close: () => journal.close(),
 });
@@ -57,12 +59,12 @@ export const recording = () => {
               places.push(saves);
               names.push(name);
 
-              return fromJournal(noting(log.journal, saves), log.key);
+              return fromJournal({ ...log, journal: noting(log.journal, saves) });
             }),
           ),
       });
     }),
-  ).pipe(Layer.provide(Journal.layerMemory));
+  ).pipe(Layer.provide(Layer.fresh(Journal.layerMemory)));
 
   return { layer, places, names };
 };
