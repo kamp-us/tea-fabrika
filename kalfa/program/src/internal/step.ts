@@ -1,5 +1,6 @@
 import { Context, Effect, Schema } from "effect";
 import type * as State from "../State.ts";
+import { Step } from "../Step.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -161,22 +162,31 @@ export const updateState = <N extends string, A>(
 export const bufferContext = (buffer: StepBuffer): Context.Context<unknown> =>
   Context.makeUnsafe<unknown>(new Map([[BufferKey.key, buffer]]));
 
+/** A step's delivery: its id and its metadata, as `Program.Step` gives them. */
+export type StepDelivery = Step["Service"];
+
+/** The context a step gets: its buffer, and its delivery under `Program.Step`. An init has no delivery, so no `Program.Step`. */
+const stepContext = (buffer: StepBuffer, delivery: StepDelivery | undefined): Context.Context<unknown> =>
+  delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
+
 /** What a program's step or outputs body is, once erased: it takes the message or nothing, and the values it is given. */
 export type Body = (input: Message, given: object) => Effect.Effect<unknown, unknown, unknown>;
 
-/** The values the step started from, the one message, and the program's args. */
+/** The values the step started from, the one message, and its delivery; an init has none. */
 interface StepInput {
   readonly message: Message;
   readonly states: Readonly<Record<string, unknown>>;
+  readonly delivery: StepDelivery | undefined;
 }
 
 /** The span a step or an init runs in. */
 type StepSpan = "program.step" | "program.init";
 
 /**
- * One step, or the init: runs the author's body on a buffer over the Model it starts from, in its span (`program.step` or `program.init`),
- * which ends with the body's own exit. When it ends well it answers the writes in their saved form, all at once. Every failure, a typed
- * error, a defect or an interrupt, keeps nothing and dies with `StepFailed`, which holds the `Cause` whole.
+ * One step, or the init: runs the author's body on a buffer over the Model it starts from, with its delivery as `Program.Step`, in its span
+ * (`program.step` or `program.init`), which names the delivery id and ends with the body's own exit. When it ends well it answers the writes
+ * in their saved form, all at once. Every failure, a typed error, a defect or an interrupt, keeps nothing and dies with `StepFailed`, which
+ * holds the `Cause` whole.
  */
 export const runStep = (
   names: Names,
@@ -189,10 +199,15 @@ export const runStep = (
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.suspend(() => body(input.message, given)).pipe(
-    Effect.provideContext(bufferContext(buffer)),
+    Effect.provideContext(stepContext(buffer, input.delivery)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
-    Effect.withSpan(span, { attributes: { "kalfa.program.name": names.program } }),
+    Effect.withSpan(span, {
+      attributes:
+        input.delivery === undefined
+          ? { "kalfa.program.name": names.program }
+          : { "kalfa.program.name": names.program, "kalfa.program.delivery": input.delivery.id },
+    }),
     Effect.catchCause((cause) => Effect.die(new StepFailed({ cause }))),
   );
 };
