@@ -5,9 +5,9 @@ import { expect, it } from "@effect/vitest";
 import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { journalOn, memoryLedger, placeOf } from "./JournalLedger.test-support.ts";
-import * as Ledger from "./JournalLedger.ts";
 import { between, tracing } from "./laws/support.ts";
 import { Act, DAY, life, makeLab, timers } from "./laws/timers.ts";
+import * as Ledger from "./ledger.ts";
 import * as Program from "./Program.ts";
 import { childKinds, SEED } from "./Timer.test-support.ts";
 
@@ -73,9 +73,10 @@ it.effect.prop(
   check(30),
 );
 
-// P6, the ledger entry's half. Plant: export `startTimer` from `JournalLedger.ts`, and the line is red.
+// P6, the ledger entry's half: `@kalfa/program/ledger`, which is `ledger.ts`. Plant: export `startTimer` from `ProcessLedger.ts`, and the line
+// is red.
 it.effect(
-  "P6 scenario: the ledger entry point exports no timer: it names nothing with timer or timeout in it, at its top or one level down",
+  "P6 scenario: the ledger entry point, `ledger.ts`, exports no timer: it names nothing with timer or timeout in it, at its top or one level down",
   () =>
     // scenario: the entry point at head; no generated input says what a file exports.
     Effect.sync(() => {
