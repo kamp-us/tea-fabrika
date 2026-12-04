@@ -9,9 +9,9 @@ invent no behavior. For each of 16 cases, the default is what GitHub's merge que
 gate pipeline where Gerrit alone has no queue), and each becomes a setting. What do the makers' own documents say? Rust's
 merge queue bot is added as a third column, because it is a long-running queue with its own words.
 
-Read on 2026-11-21. The earlier study of how queues land a change is in
-https://github.com/kamp-us/tea-fabrika/issues/1708 (its write-up is on the branch `fabrikalfa/research-merge-queues`,
-file `research/merge-queues.md`). This file does not redo it. It answers new questions and adds Rust's bors.
+Read on 2026-11-21. The earlier study of how queues land a change is
+[merge-queues.md](./merge-queues.md), from https://github.com/kamp-us/tea-fabrika/issues/1708. This file does not redo
+it. It answers new questions and adds Rust's bors.
 
 How to read this file:
 
