@@ -9,7 +9,7 @@
  * that carries no data. The view holds no state of its own: one person's selection or scroll is the page's.
  */
 import { Option, Schema } from "effect";
-import { type Parts, runnableOf } from "./internal/parts.ts";
+import { runnableOf } from "./internal/parts.ts";
 import type { Down } from "./internal/schemas.ts";
 import type { Timeout } from "./internal/timers.ts";
 import { inputCodec, showCodec } from "./internal/view.ts";
@@ -119,9 +119,6 @@ export interface View<P, Node> extends ViewOptions<P, Node> {
   readonly data: Schema.Codec<OutputOf<P>, Schema.Json>;
 }
 
-/** The parts of each view's program, kept under the view, so the page's calls read its inputs codec. */
-const partsOfView = new WeakMap<object, Parts>();
-
 /** The rows of a key set, each key once with the tag it presses. A key under two tags dies, naming the key and both tags. */
 const rowsOf = (keys: Readonly<Record<string, ReadonlyArray<string> | undefined>>): ReadonlyMap<string, string> => {
   const pressed = new Map<string, string>();
@@ -159,23 +156,16 @@ export const define = <P extends Any, Node>(
 
   rowsOf(options.keys ?? {});
 
-  const view: View<P, Node> = { ...options, program, data };
-
-  partsOfView.set(view, parts);
-
-  return view;
+  return { ...options, program, data };
 };
 
-/** The codec of the inputs a page of `view` presses, or none for a program with no inputs. A view `define` did not make is a defect. */
-export const pressCodec = <P, Node>(view: View<P, Node>): Schema.Codec<Pressable<P>, Schema.Json> | undefined => {
-  const parts = partsOfView.get(view);
-
-  if (parts === undefined) {
-    throw new Error("not a view made by define");
-  }
-
-  return inputCodec<Pressable<P>>(parts);
-};
+/**
+ * The codec of the inputs a page of `view` presses, or none for a program with no inputs. It is read from the view's program, so a copy of a
+ * view, `{ ...view }`, works as the view does.
+ */
+export const pressCodec = <P extends Any, Node>(
+  view: View<P, Node>,
+): Schema.Codec<Pressable<P>, Schema.Json> | undefined => inputCodec<Pressable<P>>(runnableOf(view.program).parts);
 
 /**
  * The input one keystroke presses, or none: a key no row holds, which the frame keeps for itself. The input is built as `{ _tag }` and decoded
@@ -183,7 +173,7 @@ export const pressCodec = <P, Node>(view: View<P, Node>): Schema.Codec<Pressable
  *
  * @category reads
  */
-export const keyed = <P, Node>(view: View<P, Node>, key: string): Option.Option<Pressable<P>> => {
+export const keyed = <P extends Any, Node>(view: View<P, Node>, key: string): Option.Option<Pressable<P>> => {
   const codec = pressCodec(view);
   const tag = rowsOf(view.keys ?? {}).get(key);
 

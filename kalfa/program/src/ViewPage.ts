@@ -9,6 +9,7 @@
  */
 import { Effect, Option, Schema } from "effect";
 import { mint } from "./internal/delivery.ts";
+import type { Any } from "./Program.ts";
 import type { DeliveryId } from "./Step.ts";
 import { type Pressable, pressCodec, type View } from "./ViewDefine.ts";
 import type { Heard } from "./ViewEntry.ts";
@@ -51,7 +52,10 @@ export const page = <In, Out>(): Page<In, Out> => ({ data: Option.none(), waitin
  *
  * @category constructors
  */
-export const press = <P, Node>(view: View<P, Node>, input: Pressable<P>): Effect.Effect<Press<Pressable<P>>> =>
+export const press = <P extends Any, Node>(
+  view: View<P, Node>,
+  input: Pressable<P>,
+): Effect.Effect<Press<Pressable<P>>> =>
   Effect.gen(function* () {
     const codec = pressCodec(view);
 
