@@ -193,7 +193,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const world = closingWorld(drawn);
       const live = new Filter({ states: ["Draft", "Open"] });
-      const inOther = world.world.held.find((each) => sameChange(each.id, world.roles.inOther));
+      // Another repository's change request of a number the asked repository does not answer, so only the repository check can catch it.
+      const asked = new Set(honest(world, everything).map((each) => each.changeRequest.id.number));
+      const inOther = world.world.held.find(
+        (each) => each.id.repository !== world.repository && !asked.has(each.id.number),
+      );
       const merged = world.world.held.find((each) => each.id.repository === world.repository && each._tag === "Merged");
       const [first, ...rest] = honest(world, everything);
       expect(

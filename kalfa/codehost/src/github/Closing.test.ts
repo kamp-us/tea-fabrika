@@ -159,6 +159,11 @@ interface PullNode {
   } | null;
 }
 
+interface FollowUp {
+  id: string;
+  closingIssuesReferences: { pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+}
+
 /** Changes the honest batch answer's node `target`: the rest of the answer, and every follow-up, stays honest. */
 const onNode =
   (target: string, change: (node: PullNode, nodes: Array<PullNode | null>) => void): Tamper =>
@@ -172,7 +177,8 @@ const onNode =
     return rawReply(200, JSON.stringify(copy));
   };
 
-// Plant: a null issue node skipped; a node of no asked id ignored; `hasNextPage` with a null cursor read as the end.
+// Plant: a null issue node skipped; a node of no asked id ignored; `hasNextPage` with a null cursor read as the end; the batch's
+// node count and repeat check deleted (an extra node passes); the follow-up's id check deleted (another id passes).
 it.effect.prop(
   "GC4 each GraphQL answer GitHub's words do not vouch for fails the read HostUnreadable, a 502 is HostUnavailable and a 401 is HostRefused login",
   { drawn: closingScene },
@@ -234,6 +240,16 @@ it.effect.prop(
           "HostUnreadable",
         ],
         [
+          "the honest answer and an asked node again",
+          onNode(target, (node, nodes) => nodes.push(structuredClone(node))),
+          "HostUnreadable",
+        ],
+        [
+          "the honest answer and a node of an id not asked",
+          onNode(target, (node, nodes) => nodes.push({ ...structuredClone(node), id: "PR_not_asked" })),
+          "HostUnreadable",
+        ],
+        [
           "a nameWithOwner that is no repository path",
           onNode(target, (node) => {
             for (const each of node.closingIssuesReferences?.nodes ?? []) {
@@ -261,6 +277,60 @@ it.effect.prop(
           ),
         );
         expect(outcome(answer), label).toBe(expected);
+      }
+
+      // A pull request with more than 25 references, so the follow-up page is asked; each bad follow-up answer fails the read.
+      const pull = world.world.held.find(
+        (each) => each.id.number === world.roles.several.number && each.id.repository === world.repository,
+      );
+      if (pull === undefined) return expect.unreachable("the world holds the change request");
+      const many = Array.from({ length: 30 }, (_, index) =>
+        issueId(world.world.other, world.named.here.number + index),
+      );
+      const onFollowUp =
+        (change: (data: { node: FollowUp | null }) => void): Tamper =>
+        (name, honest) => {
+          const copy: { data: { node: FollowUp | null } } = JSON.parse(JSON.stringify(honest));
+          if (name === "ClosingIssuesAfter") change(copy.data);
+
+          return rawReply(200, JSON.stringify(copy));
+        };
+      const followUps: ReadonlyArray<readonly [string, Tamper, string]> = [
+        ["an honest follow-up", onFollowUp(() => undefined), "1"],
+        [
+          "a follow-up node of another id",
+          onFollowUp((data) => {
+            if (data.node !== null) data.node.id = "PR_another";
+          }),
+          "HostUnreadable",
+        ],
+        [
+          "a null follow-up node",
+          onFollowUp((data) => {
+            data.node = null;
+          }),
+          "HostUnreadable",
+        ],
+        [
+          "a follow-up with a next page and no cursor",
+          onFollowUp((data) => {
+            if (data.node !== null) data.node.closingIssuesReferences.pageInfo = { hasNextPage: true, endCursor: null };
+          }),
+          "HostUnreadable",
+        ],
+      ];
+      for (const [label, tamper, expected] of followUps) {
+        const seen = yield* Effect.gen(function* () {
+          return { answer: yield* read(world.repository), sent: yield* sentSoFar };
+        }).pipe(
+          Effect.provide(
+            hostOver("layer", world.repository, withMost(1000), tamper).pipe(
+              Layer.provideMerge(closings([pull], [[pull.id, many]])),
+            ),
+          ),
+        );
+        expect(afterCalls(seen.sent.graphql).length, `${label}: the follow-up was asked`).toBeGreaterThan(0);
+        expect(outcome(seen.answer), label).toBe(expected);
       }
     }),
   RUNS,
