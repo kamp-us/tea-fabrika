@@ -32,7 +32,7 @@ interface Recorded {
 }
 
 /** The cell the fake answers from, and what it was sent. */
-export class Closings extends Context.Service<
+class Closings extends Context.Service<
   Closings,
   { readonly cell: Ref.Ref<Hosting>; readonly sent: Ref.Ref<Recorded> }
 >()("@kalfa/codehost/github/test/Closings") {}
@@ -46,7 +46,7 @@ const otherCase = (text: string): string =>
 export const nodeId = (id: ChangeRequest.ChangeRequestId): string => `PR_${id.repository.toLowerCase()}#${id.number}`;
 
 /** GitHub's id of a repository: one id for every letter case of its path. */
-export const repositoryNodeId = (path: string): string => `R_${path.toLowerCase()}`;
+const repositoryNodeId = (path: string): string => `R_${path.toLowerCase()}`;
 
 const same = (a: ChangeRequest.ChangeRequestId, b: ChangeRequest.ChangeRequestId) =>
   a.repository === b.repository && a.number === b.number;

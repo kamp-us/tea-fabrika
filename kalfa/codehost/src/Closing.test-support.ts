@@ -23,7 +23,7 @@ export const issueId = (repository: RepositoryPath, number: number): Issue.Issue
   new Issue.IssueId({ repository, number: Schema.decodeUnknownSync(Issue.IssueNumber)(number) });
 
 /** The order every answer's issues come in: the repository path as exact text, then the number. Written here by its rule. */
-export const byPathThenNumber = (a: Issue.IssueId, b: Issue.IssueId): number =>
+const byPathThenNumber = (a: Issue.IssueId, b: Issue.IssueId): number =>
   a.repository === b.repository ? a.number - b.number : a.repository < b.repository ? -1 : 1;
 
 /** One issue as plain text, for a law to compare: no two issues give the same text. */
@@ -41,7 +41,7 @@ export const closingScene = Arbitrary.all({
   picks: Arbitrary.array(Arbitrary.array(between(0, 5), { maxLength: 4 }), { minLength: 10, maxLength: 10 }),
 });
 
-export type ClosingDraw = typeof closingScene extends Arbitrary.Arbitrary<infer A> ? A : never;
+type ClosingDraw = typeof closingScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 export interface ClosingWorld {
   readonly world: World;
@@ -145,7 +145,7 @@ export const edited = (links: Links, edits: Links): Links => [
 /** (d): `most` from 1 to 4, and a scene. */
 export const limitScene = Arbitrary.all({ drawn: scene, most: between(1, 4), base: between(1_000_000, 9_999_000) });
 
-export type LimitDraw = typeof limitScene extends Arbitrary.Arbitrary<infer A> ? A : never;
+type LimitDraw = typeof limitScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** (d): change requests of one repository, `most` and `most + 1` of them, and `most + 1` issues for one change request to close. */
 export const limitWorld = ({ drawn, most, base }: LimitDraw) => {
