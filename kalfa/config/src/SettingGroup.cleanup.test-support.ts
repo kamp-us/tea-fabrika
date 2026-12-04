@@ -21,18 +21,7 @@
  * hook can act between two calls. Nothing sleeps and nothing reads a clock: three `Deferred`s force the order.
  */
 import { expect } from "@effect/vitest";
-import {
-  ConfigProvider,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Logger,
-  References,
-  Schema,
-  Tracer,
-} from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, References, Schema, Tracer } from "effect";
 import * as PlatformError from "effect/PlatformError";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
@@ -390,9 +379,7 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
 
   expect(
     found.order.filter(
-      (step) =>
-        step.path === dir &&
-        (step.method === "removeEmptyDir" || step.method === "readDirectory" || step.method === "readDirectoryEntries"),
+      (step) => step.path === dir && (step.method === "readDirectory" || step.method === "readDirectoryEntries"),
     ),
     `${label}: the folder is never listed or removed by another call`,
   ).toEqual([]);

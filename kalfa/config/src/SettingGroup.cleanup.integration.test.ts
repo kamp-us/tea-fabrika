@@ -18,7 +18,6 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, FileSystem } from "effect";
-import { removeEmptyDir } from "./internal/removeEmptyDir.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   type Arrival,
@@ -54,7 +53,7 @@ const disks = Effect.fnUntraced(function* (draw: CleanupDraw) {
   const root = yield* fs.realPath(temp);
 
   return {
-    real: { fileSystem: fs, removeEmptyDir } satisfies MemoryFiles.Platform,
+    real: { fileSystem: fs } satisfies MemoryFiles.Platform,
     scene: sceneFor(draw, "repo", root),
     stand: sceneFor(draw, "repo", ""),
   };
@@ -188,7 +187,14 @@ it.effect(
       const memory = yield* play(MemoryFiles.writable().fileSystem, "");
 
       const wanted = {
-        answers: ["removed", "fails DirectoryNotEmpty", "fails DirectoryNotEmpty", "fails NotFound", "removed", "removed"],
+        answers: [
+          "removed",
+          "fails DirectoryNotEmpty",
+          "fails DirectoryNotEmpty",
+          "fails NotFound",
+          "removed",
+          "removed",
+        ],
         left: {
           files: { "/full/inside.txt": "inside" },
           folders: ["/full", "/nested", "/nested/inner"],
