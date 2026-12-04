@@ -27,6 +27,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
@@ -445,8 +446,12 @@ const connection = (
 
 // C11. Plant: forget to forward `webSocketMessage` to the gateway (no frame is ever read: the hello times out). The waits suite ends a parked far wait
 // through the pushed Wake, since the suite's clock never reaches a recheck.
+//
+// The suites run on the test clock, and many laws move it far at once (`play` sets it to 1,000 seconds before its first append). The connection is
+// built on the live clock, so the socket's keepalive pings in real time: on the test clock a jump fires the pinger's ticks back to back, the second
+// before the far end's pong can arrive, and the client closes the connection as stalled. The calls a law makes still run on the test clock.
 const throughConnection: LedgerTest.RemoteSubject<Failure> = {
-  ledger: (settings) => Layer.effect(RemoteLedger, connection(fresh(settings.limits.bytes, "c11"))),
+  ledger: (settings) => Layer.effect(RemoteLedger, TestClock.withLive(connection(fresh(settings.limits.bytes, "c11")))),
 };
 
 LedgerTest.suite("C11 the class through a real WebSocket", throughConnection, suiteOptions);
@@ -495,7 +500,7 @@ it.live.prop(
   ({ id }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const ledger = yield* connection(fresh(ROW_LIMIT, "c13"));
+        const ledger = yield* connection(fresh(ROW_LIMIT, "admit-c13"));
         const entry = { type: "T", body: { id } };
 
         expect(answerKind(yield* Effect.exit(ledger.append("c13/s", EntryId.make(`a-${id}`), entry))), "admitted").toBe(

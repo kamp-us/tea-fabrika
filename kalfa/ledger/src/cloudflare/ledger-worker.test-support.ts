@@ -9,8 +9,8 @@
 //                       (`thrower`, `hanger`, `spinner`, else a caller object), as `wakerOf` routes it.
 //   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { admissions, waker })` (C10).
 //   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C10).
-//   LedgerConnections   the class `LedgerObject` gives with the admission and a test sign-in: it takes WebSockets (C11 to C14, ticket 2091). Its
-//                       sign-in lets in a hello whose proof echoes the challenge, and answers the client's name.
+//   LedgerConnections   the class `LedgerObject` gives with a test sign-in: it takes WebSockets (C11 to C14, ticket 2091). Its limit and admission come
+//                       from its name, as LedgerLaws's do. Its sign-in lets in a hello whose proof echoes the challenge, and answers the client's name.
 //   LedgerLawCallers    a program's object and a reader: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a
 //                       real object call. A wait runs whole inside it, parked as this object's `Reader` with a recheck of 1 hour, so only a wake ends it;
 //                       its `woken` hands a wake to that reader. Each answer carries its place (the `x-answered-at` header), so the Node side keeps the
@@ -218,19 +218,22 @@ const echoSignIn: SignIn<typeof Schema.String, typeof Proof, typeof Said> = {
     ),
 };
 
-/** The class `LedgerObject` gives with a sign-in, as an app writes it, for one limit: the admission, the Waker, and the test sign-in. */
-const connectionsClass = (limit: number) =>
-  LedgerObject(
-    { limits: { bytes: limit } },
-    { admissions: { list: [Quota], layer: quota }, waker: wakerOf, signIn: echoSignIn },
-  );
+/** The class `LedgerObject` gives with a sign-in, as an app writes it, for one limit, with the admission or none: the Waker and the test sign-in. */
+const connectionsClass = (limit: number, admits: boolean) =>
+  admits
+    ? LedgerObject(
+        { limits: { bytes: limit } },
+        { admissions: { list: [Quota], layer: quota }, waker: wakerOf, signIn: echoSignIn },
+      )
+    : LedgerObject({ limits: { bytes: limit } }, { waker: wakerOf, signIn: echoSignIn });
 
-/** One class for each limit an object's name asks for, made once for the isolate. */
-const connectionsClasses = new Map<number, ReturnType<typeof connectionsClass>>();
+/** One class for each limit and admission an object's name asks for, made once for the isolate. */
+const connectionsClasses = new Map<string, ReturnType<typeof connectionsClass>>();
 
 /**
- * The class `LedgerObject` gives with a sign-in, for the limit the object's name asks for (`limit-<n>/...`, as the suites draw one): the platform binds one
- * class, and an app's class has one limit, so this one makes the app's class for its limit and hands it every slot (C11 to C14).
+ * The class `LedgerObject` gives with a sign-in, for the limit and the admission the object's name asks for (`limit-<n>/...`, as the suites draw one, and
+ * `limit-<n>/admit-...`, as LedgerLaws reads them): the platform binds one class, and an app's class has one limit and one list of admissions, so this one
+ * makes the app's class for them and hands it every slot (C11 to C14). The shared laws run with no admission, since a charge is an entry of the log.
  */
 export class LedgerConnections extends DurableObject<Env> {
   readonly #object: Sockets;
@@ -239,9 +242,11 @@ export class LedgerConnections extends DurableObject<Env> {
     super(ctx, env);
 
     const limit = limitOf(ctx.id.name);
-    const Class = connectionsClasses.get(limit) ?? connectionsClass(limit);
+    const admits = admitted(ctx.id.name);
+    const key = `${limit}/${admits}`;
+    const Class = connectionsClasses.get(key) ?? connectionsClass(limit, admits);
 
-    connectionsClasses.set(limit, Class);
+    connectionsClasses.set(key, Class);
     this.#object = new Class(ctx, env);
   }
 
