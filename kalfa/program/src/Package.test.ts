@@ -39,8 +39,9 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 const LEDGER = part("@kal", "fa/ledger");
 
 // P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/identity` to the dependencies; drop the `./ledger` export; drop the `./memory` export; drop
-// the `./test` export; make the package public; make `vitest` a required peer; make `effect` optional; point `./ledger` at `JournalLedger.ts`.
-it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger and manifest exports, each to a file that exists", () => {
+// the `./test` export; drop the `./view` export; make the package public; make `vitest` a required peer; make `effect` optional; point `./ledger`
+// at `JournalLedger.ts`.
+it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger, view and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -92,6 +93,7 @@ it("P1 scenario: the manifest is a private package with the engine and the Ledge
     "./test": "./src/ProgramTest.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./ledger": "./src/ledger.ts",
+    "./view": "./src/view.ts",
     "./package.json": "./package.json",
   });
 

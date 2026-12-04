@@ -298,3 +298,44 @@ _Avoid_: Tick, alarm
 A timer is due once the app's clock has reached its time. A due timer fires as the process's next
 step, or at the next start when the process is down.
 _Avoid_: Expired, elapsed, ripe
+
+**View**:
+What a page draws from one process's outputs, and the inputs it may send back, defined once per
+program with `define`. It holds no state of its own: one person's selection or scroll is the page's,
+never the program's.
+_Avoid_: Window, widget, component, tile
+
+**Page**:
+One person's open copy of a pane's view. It draws the newest `shown` entry and keeps its own presses.
+_Avoid_: Client, session, tab, viewer
+
+**Press**:
+One of the program's inputs, sent from a page and appended to the process's inbox under an id the
+page made.
+_Avoid_: Action, command, event, click
+
+**Waiting press**:
+A press of this page that no `shown` or `refused` entry has answered yet.
+_Avoid_: Pending, in flight, optimistic
+
+**Shown entry**:
+One output of a process on its output stream, listing the delivery ids it answers.
+_Avoid_: Render, frame, update, snapshot
+
+**Refused entry**:
+A step that failed with a typed error, on the same output stream, naming the press and the error's
+tag.
+_Avoid_: Error entry, rejection, failure
+
+**Refusal**:
+A refused entry for one of this page's presses, as the page shows it.
+_Avoid_: Error message, notice
+
+**Inbox admission**:
+The Ledger admission that checks each inbox append against the inputs of the program its process
+runs.
+_Avoid_: Gateway, validator, door, guard
+
+**Key row**:
+The keys a view binds to one of its inputs that carry no data.
+_Avoid_: Shortcut, binding, hotkey

@@ -1,0 +1,149 @@
+# `Program`
+
+A program: its name, its args, the messages it reads, what it shows, and the run call that starts one process of it.
+
+```ts
+import { Program } from "@kalfa/program";
+```
+
+## Building a program
+
+A program is built in one pipe: `make`, then `init`, `inputs` and `outputs`, each at most once, in any order. A
+second `inputs`, `outputs` or `init` does not compile.
+
+| Call | What it does |
+| --- | --- |
+| `make(name)` | Starts a program with no args. |
+| `make(name, { args })` | Starts a program whose process is started with a value of the `args` schema. Init, each step and the outputs are handed `{ args }`. |
+| `init(body)` | What runs once when a process starts, before its first message. See [`init`](#init). |
+| `inputs(schema, step)` | What the program reads, and the step that runs once for each message. See [`inputs`](#inputs). |
+| `outputs(schema, output)` | What the program shows after each step. See [`outputs`](#outputs). |
+| `supervise(options)`, `supervise(program, options)` | A supervised program. See [`supervise`](#supervise). |
+
+The `name` is the program's name. A raw run call's journal key is the program's name; a started child's is its process
+name (see [`Process`](./Process.md)).
+
+### `inputs`
+
+```ts
+Program.inputs(schema, (message, { args }) => effect)
+Program.inputs(schema, function* (message, { args }) { ... })
+```
+
+- The step is a generator, or a function that gives an Effect. It runs once for each message, one at a time.
+- `{ args }` is there only when the program declares args.
+- A step may read its delivery with `yield* Program.Step`. The run provides it, so it leaves the step's requirements.
+- The step's services join the stream's requirements. Its states leave them.
+- Its typed errors are the program's step errors. They are reported, never carried by the stream. See
+  [Failures](./failures.md).
+- `inputs` removes `Listed<M>` for every message `M` its schema takes. See [`Listed`](#listed).
+
+### `outputs`
+
+```ts
+Program.outputs(schema, function* ({ args }) { return ... })
+```
+
+- One generator that only reads states and returns a value of the schema. Show several things as one struct.
+- A `set`, an `update`, another service or a typed failure inside it does not compile. A write sent past the types is
+  the defect `program <program>: outputs cannot write <state>`.
+- It runs after each step that ended well. A program with no `outputs` emits nothing.
+
+### `init`
+
+```ts
+Program.init(function* ({ args }) { ... })
+Program.init(({ args }) => effect)
+```
+
+- Runs once per process, before the first message, even when the input is empty.
+- May set states and use services. The first step reads what it wrote.
+- No output follows it.
+- A typed error stops the start: no step runs, and the stream fails with it. The stream's error type is the input's and
+  the init's.
+- A defect, a typed error beside one, a write its schema cannot encode or a clash of state names ends it as a defect.
+  An init that interrupts itself ends it with the defect `program <program>: init interrupted itself`.
+- `init` removes `Listed<M>` when the inputs came first and take `M`.
+
+## The run call
+
+```ts
+const run: (input: Stream<In | Delivery<In>, E2, R2>) => Stream<Out, E2 | InitError, R | R2 | Journal>
+  = program(args);
+```
+
+- Calling the program gives a function from the input stream to the output stream. Pass args only when the program
+  declares them; a program with no args takes none.
+- The input holds plain messages and deliveries made with [`deliver`](#deliver), mixed.
+- The output stream gives one output after each step that ended well.
+- Its error is the input's and the init's. A step's typed error is never in it.
+- It needs `Journal` and what the init and the steps use. It needs nothing per state.
+- A program whose states clash by type, or that keeps a `Listed`, has no run call that compiles.
+
+## `supervise`
+
+```ts
+const supervised = program.pipe(Program.supervise({ restart: schedule }));
+const supervised = Program.supervise(program, { restart: schedule });
+```
+
+- `restart` is a `Schedule<unknown, Cause<never>, never, RS>`. It is handed each defect's whole `Cause`.
+- The supervised program runs like its program. Its stream also needs the `Supervisor` and what the Schedule uses.
+- A supervised program is final: no `inputs`, `init`, `outputs` or second `supervise` takes it.
+- The rules of a restart are in [Supervision](./Supervisor.md#what-a-restart-does).
+
+## `Step`
+
+`Context.Service` keyed `@kalfa/program/Step`. Inside a step, its delivery:
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | `DeliveryId` | The id handed in with `deliver`, or a new one made when the message arrived. A step run again reads the same one. |
+| `metadata` | `Metadata` | The metadata handed in with `deliver`, the same object, or `{}`. |
+
+- The run provides it to each step, so a step that reads it adds nothing to the stream's requirements.
+- An init that reads it leaves `Program.Step` in the requirements, so the run does not compile until someone provides it.
+- An output cannot read it. Plain code needs `Effect.provideService(Program.Step, ...)`.
+
+## `deliver`
+
+```ts
+Program.deliver(message, { id?, metadata? }): Delivery<M>
+```
+
+- Hands a message in with its delivery id and metadata.
+- Left out, `id` is made when the message arrives, a random UUID from Effect's `WebCrypto` reference, and `metadata` is
+  `{}`. The metadata object is kept as it is, not copied.
+- An id that is no `DeliveryId`, sent past the types, ends the process with the defect
+  `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`.
+- Metadata that is no record of JSON values, sent past the types, ends it with the defect
+  `program <program>: a delivery's metadata must be a record of JSON values`.
+- Two deliveries with one id are two steps: the program drops nothing it has seen.
+
+## Values and types
+
+| Name | What it is |
+| --- | --- |
+| `DeliveryId` | Branded schema: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the Ledger entry id's shape. |
+| `Metadata` | Schema: `Record<string, Json>`, in named slots other packages own, such as `identity`. The program reads none of it. |
+| `Delivery<M>` | A message with its `id` (or `undefined`) and `metadata`, as `deliver` makes it. |
+| `Program<Name, Args, In, Out, E, R, I>` | A program. `E` is its steps' errors, `R` what it requires, `I` its init slot. |
+| `Supervised<Name, Args, In, Out, E, R, I>` | A supervised program. |
+| `SuperviseOptions<RS>` | `{ restart }`, what `supervise` takes. |
+| `Any` | Any program or supervised program: what a start and a view take. |
+| `NoInit`, `HasInit<E>` | The init slot of a program without and with an init. |
+| `StateClash<Name>` | What a program becomes when two of its states share a name and differ in type. No run call takes it. |
+| `Listed<A>` | See below. |
+
+### `Listed`
+
+`Listed<A>` is a requirement that says `A` must be among the program's inputs. A call whose answer comes back later as a
+message `A` needs it: `Process.startTimer` and `Process.cancelTimer` need `Listed<Process.Timeout>`. No layer provides
+it. `inputs` removes it for every message its schema takes, so a program that does not list `A` keeps it, and its run
+call does not compile.
+
+## See also
+
+- [How to write a program with inputs and outputs](../how-to/write-a-program.md)
+- [Failures](./failures.md): what a typed error, a defect and an interrupt do.
+- [`State`](./State.md) and [`Journal`](./Journal.md).

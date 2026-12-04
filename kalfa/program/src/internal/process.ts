@@ -1,12 +1,12 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
 import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
-import { SecureRandom, WebCrypto } from "effect/crypto";
+import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";
 import type * as State from "../State.ts";
 import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
-import { isDelivery } from "./delivery.ts";
+import { isDelivery, mint } from "./delivery.ts";
 import { type Inbox, inboxOf } from "./inbox.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import { type Answered, arrival, dropped, Fired, logged, machine } from "./machine.ts";
@@ -58,15 +58,6 @@ interface Arrived {
   readonly id: unknown;
   readonly metadata: unknown;
 }
-
-/**
- * A new delivery id: a random UUID, from the random bytes of Effect's `WebCrypto` reference, so it adds no requirement and a test can swap
- * it. Never a count: a count starts again in a new process, and an id that repeats is a resend to the Ledger.
- */
-export const mint: Effect.Effect<DeliveryId> = Effect.service(WebCrypto.WebCrypto).pipe(
-  Effect.flatMap((crypto) => SecureRandom.make((size) => crypto.getRandomValues(new Uint8Array(size))).uuidV4()),
-  Effect.map((uuid) => DeliveryId.make(uuid)),
-);
 
 /**
  * A new pid, for one life: a random UUID, so no two lives share one. It reads the platform's crypto, not the `WebCrypto` reference, so a life's

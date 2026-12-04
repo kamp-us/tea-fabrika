@@ -179,6 +179,7 @@ export const make: {
     init: undefined,
     step: undefined,
     output: undefined,
+    outputs: undefined,
   });
 
 /**
@@ -231,9 +232,9 @@ export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any
 ) => <Name extends string, In, E, R, I>(
   self: Program<Name, Args, In, never, E, R, I>,
 ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>, I>> =
-  (_schema: Schema.Top, output: (given: any) => any) =>
+  (schema: Schema.Top, output: (given: any) => any) =>
   (self: object): any =>
-    build({ ...partsOf(self), output: (given) => Effect.gen(() => output(given)) });
+    build({ ...partsOf(self), outputs: schema, output: (given) => Effect.gen(() => output(given)) });
 
 /**
  * Declares what runs once when a process starts, before its first message, as a generator or as a function that gives an Effect. It is

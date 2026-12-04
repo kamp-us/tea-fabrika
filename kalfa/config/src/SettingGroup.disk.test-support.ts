@@ -51,7 +51,6 @@ import {
   Tracer,
 } from "effect";
 import { Setting, SettingGroup } from "./index.ts";
-import { RemoveEmptyDir } from "./internal/removeEmptyDir.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   Draw,
@@ -637,7 +636,6 @@ export const run = (scene: Scene) => {
     Effect.provide(
       Layer.mergeAll(
         Recorder.layer(FileSystem.FileSystem, disk.fileSystem),
-        Layer.succeed(RemoveEmptyDir)(disk.removeEmptyDir),
         Path.layer,
         ConfigProvider.layer(
           scene.unreadable === true

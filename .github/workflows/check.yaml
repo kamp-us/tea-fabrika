@@ -4,7 +4,8 @@ name: check
 # what runs: `--affected` selects each package a change reaches, from git's diff against TURBO_SCM_BASE, and the
 # packages that depend on one. Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass but the three whole-repo ones, in the queue and on main all but `lint:dead`, which main's scheduled run holds), and turbo's own
 # parallelism replaces the legs, the shards and the custom selection code that came before. The frozen folders (today's
-# version) are filtered out, so CI runs none of today's version's tests.
+# version) are filtered out, so CI runs none of today's version's tests. The release job checks for a release note and
+# makes each pull request's test release of the published kalfa packages (ticket 3198).
 on:
   # A push runs only on main, for what lands there without a pull request.
   push:
@@ -185,12 +186,42 @@ jobs:
       - name: zizmor
         run: pipx run zizmor==1.33.1 .
 
+  # The release checks (ticket 3198). A pull request or queue group that changes a published kalfa package's shipped
+  # files carries a release note (Changesets' own `status --since`, with the patterns in .changeset/config.json). A pull
+  # request from this repository then gets one test release of every published kalfa package on pkg.pr.new; its
+  # `pnpm pack` runs each package's prepack (tsdown with publint, attw and onlyImport), so this is also CI's build of
+  # those packages. `--pnpm` packs with pnpm, which writes real versions over `catalog:` and `workspace:`; no comment is
+  # posted, and the install URLs are in the step's log. A fork's pull request gets no test release, so a fork's code is
+  # never served under this repository's name. It needs config alone, so a frozen repo makes no test release.
+  release:
+    needs: [config]
+    runs-on: ubuntu-latest
+    steps:
+      # Every commit and tree, so `status --since` can diff the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: release note
+        if: github.event_name != 'push'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: pnpm exec changeset status --since="$BASE"
+      # zizmor's trusted-publishing audit reads any `publish` as a registry upload with a token. pkg.pr.new takes no
+      # token and has no trusted publishing to use: its GitHub App checks this run itself.
+      - name: test release
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' # zizmor: ignore[use-trusted-publishing]
+
   # The one required check (GitHub's ruleset for main requires it). It needs every other job and runs even when one
   # failed or the run was canceled: a skipped required check counts as passed on GitHub, so this job never skips, and
   # required.mjs fails unless every job it needs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
   # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [config, turbo, workflows]
+    needs: [config, turbo, workflows, release]
     if: always()
     runs-on: ubuntu-latest
     steps:
