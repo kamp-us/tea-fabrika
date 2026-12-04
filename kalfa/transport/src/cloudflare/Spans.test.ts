@@ -7,7 +7,8 @@ import type { Tracer } from "effect";
 import { SEED } from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
-import { ask, calls, connected, echo, memoryWorld, sleepPlaces, sleeps, tell } from "./GatewayLaws.test-support.ts";
+import { ask, calls, connected, echo, sleepPlaces, sleeps, tell } from "./GatewayLaws.test-support.ts";
+import { memoryWorld } from "./GatewayWorld.test-support.ts";
 
 /** The names of the events a span holds. */
 const spanEvents = (span: Tracer.Span): ReadonlyArray<string> =>

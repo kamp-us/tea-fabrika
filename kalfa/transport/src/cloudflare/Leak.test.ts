@@ -18,18 +18,9 @@ import {
 } from "../Transport.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
 import type { Script } from "./gateway-wire.test-support.ts";
-import {
-  ask,
-  connected,
-  echo,
-  encodeNote,
-  endedWith,
-  memoryWorld,
-  NO_OPEN,
-  send,
-  tell,
-} from "./GatewayLaws.test-support.ts";
-import type { World } from "./GatewayLaws.test-support.ts";
+import { ask, connected, echo, encodeNote, endedWith, NO_OPEN, send, tell } from "./GatewayLaws.test-support.ts";
+import { memoryWorld } from "./GatewayWorld.test-support.ts";
+import type { World } from "./GatewayWorld.test-support.ts";
 import { NoteError } from "./index.ts";
 
 /** The generator `secretFlows`, class (l): nine made-up secrets, one for each place a flow puts one, and a number to tell them apart. */

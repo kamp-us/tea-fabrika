@@ -17,7 +17,7 @@ import { Socket } from "effect/socket";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import { gatewayLaws } from "./GatewayLaws.test-support.ts";
-import type { Session, World } from "./GatewayLaws.test-support.ts";
+import type { Session, World } from "./GatewayWorld.test-support.ts";
 import { clientOn, freePort } from "./Platform.test-support.ts";
 import { PushOutcome, TargetText } from "./push-wire.test-support.ts";
 import { pushLaws } from "./PushLaws.test-support.ts";

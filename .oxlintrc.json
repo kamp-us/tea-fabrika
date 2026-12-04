@@ -152,7 +152,7 @@
     { "files": ["kalfa/transport/src/Transport.test-support.ts"], "rules": { "max-lines": ["error", 2247] } },
     {
       "files": ["kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts"],
-      "rules": { "max-lines": ["error", 2306] }
+      "rules": { "max-lines": ["error", 2015] }
     },
     { "files": ["next/apps/fabrika/src/door.integration.test.ts"], "rules": { "max-lines": ["error", 6365] } },
     {

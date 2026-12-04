@@ -62,7 +62,7 @@ export const GateCommandText = Schema.fromJsonString(GateCommand);
  * A tag as the platform takes it: any text, under the gateway's own brand and none of its checks, so the raw gateway hands the platform what a
  * client gave and the platform's own rules are what refuse it.
  */
-export const RawTag = Schema.String.pipe(Schema.brand("@kalfa/transport/Tag"));
+const RawTag = Schema.String.pipe(Schema.brand("@kalfa/transport/Tag"));
 
 /** The options the raw gateway's `upgrade` is given: `traceFrames`, and raw platform tags. */
 export const RawOptions = Schema.Struct({

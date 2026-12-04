@@ -5,7 +5,8 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
 import { between, SEED } from "../Transport.test-support.ts";
-import { gatewayLaws, memoryWorld } from "./GatewayLaws.test-support.ts";
+import { gatewayLaws } from "./GatewayLaws.test-support.ts";
+import { memoryWorld } from "./GatewayWorld.test-support.ts";
 import { CloseCode, CloseReason, Tag } from "./index.ts";
 import { bytesOf, refusedTags, takenTags, tagSeeds } from "./PushLaws.test-support.ts";
 

@@ -24,7 +24,7 @@ import {
   reply,
   tell,
 } from "./GatewayLaws.test-support.ts";
-import type { Session, World } from "./GatewayLaws.test-support.ts";
+import type { Session, World } from "./GatewayWorld.test-support.ts";
 import { ConnectionId, Tag, Target } from "./index.ts";
 import { Pushed } from "./push-wire.test-support.ts";
 
@@ -460,7 +460,7 @@ export const pushLaws = <R>(
     ({ seeds }) =>
       each(seeds, (world, seed) =>
         Effect.gen(function* () {
-          const candidates = [...takenTags(seed.tags).map(({ tag }) => tag)];
+          const candidates = takenTags(seed.tags).map(({ tag }) => tag);
 
           for (let index = 0; candidates.length < 9 + takenTags(seed.tags).length; index++) {
             candidates.push(`k${index}:${seed.tags.word}`);
