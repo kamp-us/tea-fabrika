@@ -1545,7 +1545,7 @@ const gatewayOf = (each: HelloCase, later: ReadonlyArray<Message>, reads: number
   });
 
 /** The client's `connect` for a case, keeping what `make` is called with in `made`. */
-const connectOf = (each: HelloCase, made: Array<unknown>) =>
+export const connectOf = (each: HelloCase, made: Array<unknown>) =>
   Transport.connect({
     versions: each.client.versions,
     features: each.client.features,

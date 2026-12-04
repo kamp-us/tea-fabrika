@@ -28,12 +28,12 @@ import {
   holding,
   type Observed,
   reasons,
-  recording,
   SEED,
   stepsProgram,
   execute,
   expected,
 } from "./Program.test-support.ts";
+import { recording } from "./Recording.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

@@ -54,6 +54,12 @@ Handling one message. What it writes to states is kept together when it ends wel
 it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
+**Confirmed step**:
+A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
+again.
+_Avoid_: Committed, acked, done, settled
+
 **Delivery id**:
 The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
 when it arrives. A step that runs again reads the same id. It is unique among one process's messages, not across
@@ -86,8 +92,8 @@ _Avoid_: Replay, rebuild, restore
 
 **Journal**:
 Where a process's steps are saved, so a confirmed step never runs twice. Every process has one,
-and the app always picks its backend: memory, which is lost at a restart, or a ledger, which is
-kept. Nothing is picked by default.
+and the app always picks its backend: memory, which is lost when the app stops, or a ledger, which
+is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
 
 **Tool**:

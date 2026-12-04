@@ -22,7 +22,8 @@ type ReadName =
   | "hostSettings"
   | "issue"
   | "issues"
-  | "issueComments";
+  | "issueComments"
+  | "closingIssues";
 
 const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, host: CodeHost.CodeHost["Service"]) => {
   expectTypeOf(HostSettings.HostSettings.fields).toHaveProperty("defaultBranch");

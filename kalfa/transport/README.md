@@ -248,6 +248,13 @@ const handlers = serve({
 - A message to a socket that `serve` did not accept closes it with 1011 and runs no handler. No frame, note, close
   reason or trace text is written to a span, a log line or the attachment, apart from the note itself.
 
+The hello on a served gateway: `open` makes the challenge, saves it as the note, and sends it with
+`Transport.challenge`. The object may sleep before the hello comes, and a sleep drops all memory, so the challenge lives
+only in the note. `frame` reads the note, runs `Transport.accept` on the hello, checks the proof against the saved
+challenge, and sends `Transport.answer`. The client's `connect` gets the app's answer whole, and every call has the same
+connection id across the sleep. A challenge kept in a variable instead is gone after the sleep, and the proof matches
+nothing.
+
 ### The stand-in
 
 ```ts

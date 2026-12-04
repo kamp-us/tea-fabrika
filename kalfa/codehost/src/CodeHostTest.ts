@@ -36,6 +36,7 @@ import { commentSuite, type CommentSubject } from "./CommentTest.ts";
 import type * as Errors from "./Errors.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
+import { recordLaw } from "./internal/lawTally.ts";
 import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.ts";
 import { issueSuite, type IssueSubject } from "./IssueTest.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
@@ -67,16 +68,7 @@ export interface SuiteOptions {
   readonly timeout: number;
 }
 
-/** The laws that finished a run, by the name the suite was given: a runner's own file checks that every one of them ran. */
-const finished = new Map<string, Set<string>>();
-
-const recordLaw = (name: string) => (id: string) =>
-  Effect.sync(() => {
-    finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-  });
-
-/** The ids of the laws of the suite named `name` that have run to their end, in order. */
-export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.get(name) ?? [])].toSorted();
+export { lawsRun } from "./internal/lawTally.ts";
 
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
@@ -93,6 +85,7 @@ export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options:
   grantSuite(name, subject, options, recordLaw(name));
 
 export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
+export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
 export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>

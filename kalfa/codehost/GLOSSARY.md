@@ -44,7 +44,8 @@ The repository path and the number the host gave a change request. Other package
 _Avoid_: PR number, ref, key, change id
 
 **Read**:
-A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, or a check set.
+A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, a check set, or the
+issues change requests close.
 _Avoid_: query, request, fetch
 
 **Source branch**:
@@ -275,6 +276,12 @@ _Avoid_: state reason, resolution, close reason
 A named goal on a repository that issues are grouped under, the same one as another when its number is; its title is
 only shown.
 _Avoid_: sprint, release, version, target
+
+**Closing issue**:
+An issue a change request closes when the host merges it: its description names the issue with a closing word, or a person
+linked the two on the host. It may sit in another repository. Only the host's own list counts; this package never reads a
+description for it.
+_Avoid_: linked issue, fixed issue, resolved issue, closing reference, development link
 
 ### Rules and settings
 
