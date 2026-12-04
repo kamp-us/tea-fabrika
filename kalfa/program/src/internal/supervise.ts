@@ -5,8 +5,11 @@ import type { Args, Parts } from "./parts.ts";
 import { type Labelled, runLife } from "./process.ts";
 import type { Message } from "./step.ts";
 
-/** A restart policy with its types erased: the public types say what it needs. */
-export type Policy = Schedule.Schedule<unknown, Cause.Cause<never>, never, unknown>;
+/**
+ * A restart policy with its types erased: the public types say what it needs. Its input is the Cause a life died with, whole; that Cause holds
+ * no typed error, since the run turns each one beside a defect into a defect, so the public type hands it as `Cause<never>`.
+ */
+export type Policy = Schedule.Schedule<unknown, Cause.Cause<unknown>, never, unknown>;
 
 /**
  * The input of one process, pulled once, one message at a time, and read by each of its lives in turn. A life that dies holds no message the
@@ -20,7 +23,7 @@ const share = (input: Stream.Stream<Message, unknown, unknown>) =>
     const watched = pull.pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {
-          if (!Pull.isDoneCause(cause) && !Cause.hasInterruptsOnly(cause)) {
+          if (!Pull.isDoneCause(cause)) {
             failed = true;
           }
         }),
@@ -70,10 +73,6 @@ const classOf = (cause: Cause.Cause<unknown>): string => {
   return defect instanceof Error ? defect.name : typeof defect;
 };
 
-/** Only the defects of a Cause: what the restart policy is handed. */
-const defectsOnly = (cause: Cause.Cause<unknown>): Cause.Cause<never> =>
-  Cause.fromReasons(cause.reasons.filter(Cause.isDieReason));
-
 /**
  * One supervised process, as a stream: it opens one place and pulls its input once, then lives one life after another on them. A life that
  * ends on a defect of the process starts again on the same place, once the restart policy's delay has passed, so the step that died runs again
@@ -119,7 +118,7 @@ export const runSupervised = (
           const reason = { _tag: "defect", class: classOf(cause) } as const;
           const last = watch.last;
 
-          return yield* step(defectsOnly(cause)).pipe(
+          return yield* step(cause).pipe(
             Pull.matchEffect({
               onSuccess: (meta) => {
                 restarts += 1;

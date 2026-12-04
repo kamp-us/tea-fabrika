@@ -254,13 +254,14 @@ export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends
     readonly init: Types.Invariant<I>;
   };
   /**
-   * Starts one supervised process, with its args when the program declares them. Its stream needs what the program's needs, the `Supervisor`
+   * Starts one supervised process, with its args when the program declares them, on an input stream of messages, each plain or handed in
+   * with `deliver`, as the program's run call takes them. Its stream needs what the program's needs, the `Supervisor`
    * and what the restart policy uses, and its error is the input's and the init's.
    */
   (
     ...args: [Args] extends [never] ? [] : [args: Args]
   ): <E2, R2>(
-    input: Stream.Stream<In, E2, R2>,
+    input: Stream.Stream<In | Delivery<In>, E2, R2>,
   ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor>;
 }
 

@@ -229,7 +229,8 @@ Stream.make(1, 2, 3).pipe(
 
 - **A defect restarts the process.** It starts again on its own place in the journal, once the Schedule's delay has passed, so the step
   that died runs again first and nothing confirmed runs twice. The input is read once, one message at a time, so a restart loses no
-  message and sends none twice. The Schedule is handed the defect's whole `Cause`.
+  message and sends none twice. A message handed in with `deliver` keeps its delivery id across a restart. The Schedule is handed the
+  `Cause` the life died with, whole.
 - **A typed error never restarts anything.** Neither does the input's own failure, typed or a defect, nor a hard stop, one during the
   Schedule's wait among them. Each ends the stream as it would with no supervision.
 - **When the Schedule ends**, the process stops and waits for a person: the stream fails with that defect's `Cause`, unchanged, so the

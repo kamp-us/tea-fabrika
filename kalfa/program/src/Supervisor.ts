@@ -73,4 +73,13 @@ export class Supervisor extends Context.Service<
     /** Keeps one record. */
     readonly record: (entry: Entry) => Effect.Effect<void>;
   }
->()("@kalfa/program/Supervisor") {}
+>()("@kalfa/program/Supervisor") {
+  /** Schema for why a supervised process stopped: a defect, named by its class. */
+  static readonly Defect = Defect;
+  /** Schema for a restart record. */
+  static readonly Restart = Restart;
+  /** Schema for a stop record. */
+  static readonly Stop = Stop;
+  /** Schema for one record: a restart or a stop. */
+  static readonly Entry = Entry;
+}
