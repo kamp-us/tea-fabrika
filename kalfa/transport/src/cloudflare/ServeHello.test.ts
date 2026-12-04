@@ -10,6 +10,7 @@ import { Format, Transport } from "../index.ts";
 import {
   between,
   checkWhole,
+  connectOf,
   helloCases,
   helloDraw,
   mustEnd,
@@ -85,22 +86,7 @@ const servedHello = (each: HelloCase, sleeps: number) =>
 
     const made: Array<unknown> = [];
 
-    const connected = yield* mustEnd(
-      Transport.connect({
-        versions: each.client.versions,
-        features: each.client.features,
-        challenge: each.app.challenge,
-        hello: {
-          schema: each.app.proof,
-          make: (challenge: unknown) => {
-            made.push(challenge);
-
-            return each.app.make(challenge);
-          },
-        },
-        answer: SignInAnswer,
-      }).pipe(Effect.provideService(Socket.Socket, client)),
-    );
+    const connected = yield* mustEnd(connectOf(each, made).pipe(Effect.provideService(Socket.Socket, client)));
 
     return { connected, made, log };
   }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc));
