@@ -24,7 +24,8 @@ import { EntryId, Ledger, LedgerAdmission, LedgerMiddleware, RemoteLedger, Revis
 | --- | --- | --- |
 | `@kalfa/ledger/memory` | [The memory ledger](./memory.md) | `layer`: a new, empty Ledger kept in the process. |
 | `@kalfa/ledger/sqlite` | [The SQLite ledger](./sqlite.md) | `layer` on a synchronous SQLite, the `Database` it reaches and its two adapters. |
-| `@kalfa/ledger/cloudflare` | [The Ledger on Cloudflare](./cloudflare.md) | `LedgerObject`, `layer`, `serve`, `stub`, `Reader`, `Waker`, `ParkedWaits` and their types. |
+| `@kalfa/ledger/cloudflare` | [The Ledger on Cloudflare](./cloudflare.md) | `LedgerObject`, `layer`, `serve`, `stub`, `Reader`, `Waker`, `ParkedWaits` and their types, and the class's connections. |
+| `@kalfa/ledger/transport` | [The remote ledger over a connection](./transport.md) | `layer`, `serve`, `Logs`, `Log`, `SignIn`, `Signed`, `VERSIONS`, `PING`. |
 
 ## The rules every entry point shares
 

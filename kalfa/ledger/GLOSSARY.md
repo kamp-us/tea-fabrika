@@ -178,13 +178,15 @@ _Avoid_: Doorbell (today's name), notifier, bell, dispatcher
 
 **Connection's reader**:
 The reader a connection's far waits park under, `@kalfa/ledger/connection/<id>`, one for each connection the Ledger
-object holds. Its rows go when the connection ends, and no program's reader may take the prefix.
+object holds. A wake for it is pushed to that connection. Its rows go when the connection ends, and no program's reader
+may take the prefix.
 _Avoid_: Session, socket reader, client reader
 
-**Sign-in**:
-What the app gives the Ledger object's class to let a connection in: a challenge for each connection, and a check of
-the hello's proof against the Ledger it runs beside.
-_Avoid_: Auth, login, handshake (Transport's hello is the frame), session
+**Sign-in check**:
+What the app gives the Ledger object's class to let a connection in (`SignIn` in the code): a challenge for each
+connection, and a check of the hello's proof against the Ledger it runs beside. Signing in is Identity's word for the
+act, a client proving its key; this is the value the class runs it with.
+_Avoid_: Sign-in (Identity's act), auth, login, handshake (Transport's hello is the frame), session
 
 **Recheck**:
 How long a reader's wait goes with no wake before it asks the Ledger again.

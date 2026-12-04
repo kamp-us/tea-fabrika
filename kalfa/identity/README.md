@@ -340,7 +340,7 @@ stamp.
 | `left` | the agent's id |
 | `linked` | `<signer's key>:<site>:<account>`, so a relink by another key is a new id |
 
-**The Ledger object's sign-in.** `signIn` is what an app passes the Ledger object's class as `LedgerObject(settings, { ..., signIn })`, so each
+**The Ledger object's sign-in check.** `signIn` is what an app passes the Ledger object's class as `LedgerObject(settings, { ..., signIn })`, so each
 connection to the Ledger signs in against the membership log on that very Ledger. `issue` draws a challenge of 32 random bytes for each connection.
 `check` reads the project through the `RemoteLedger` and runs `SignIn.check`: a sender of a client kind is answered `SignedIn` with its `sender`
 (`LedgerAnswer`); a `hands` sender, an unknown or revoked key, a bad signature and no project yet each get the same `Refused`, which names no reason.
