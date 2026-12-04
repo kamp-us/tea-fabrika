@@ -16,11 +16,13 @@ import type { Script } from "./gateway-wire.test-support.ts";
 import {
   afterwards,
   begun,
+  calls,
   connected,
   echo,
   endedWith,
   inboxed,
   nextFrame,
+  nextReport,
   reply,
   tell,
 } from "./GatewayLaws.test-support.ts";
@@ -176,6 +178,16 @@ const countsOf = (span: Tracer.Span | undefined) =>
           span.attributes.get(`kalfa.transport.push.${name}`),
         ]),
       );
+
+/** Waits until the fixture says its `closed` handler of connection `id` was called. */
+const closedRan = (world: World, session: Session, id: string) =>
+  Effect.gen(function* () {
+    let done = false;
+
+    while (!done) {
+      done = calls([yield* nextReport(world, session)], "closed", id).length > 0;
+    }
+  });
 
 /** The connection a fixture session is, from its reply to a frame. */
 const idOf = (world: World, session: Session) => Effect.map(echo(world, session, "id"), ({ id }) => id);
@@ -651,8 +663,10 @@ export const pushLaws = <R>(
           const closed = yield* connected(world);
           const closedId = ConnectionId.make(yield* idOf(world, closed));
 
+          // The law waits for the server's side of the close, as every law on workerd does: a real client's own end stays open until the
+          // server answers its Close frame, which the gateway never does. The settle in `leftOver` below lets the close event end.
           yield* Effect.orDie(closed.client.close(1000));
-          yield* endedWith(world, closed);
+          yield* closedRan(world, closed, closedId);
 
           const bare = yield* world.accept([`c:${bId}`]);
           const forged = world.standIn === undefined ? undefined : yield* world.accept([`c:${bId}`]);

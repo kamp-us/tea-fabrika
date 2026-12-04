@@ -60,7 +60,7 @@ export const nextFrame = (world: World, client: Client) =>
   Effect.orDie(Effect.timeout(Queue.take(client.inbox), world.patience));
 
 /** The next report the fixture made; a defect when none comes in time. */
-const nextReport = (world: World, session: Session) =>
+export const nextReport = (world: World, session: Session) =>
   Effect.orDie(Effect.timeout(Queue.take(session.reports), world.patience));
 
 /** Every report waiting now, taken; none waiting is an empty list, not a wait. */

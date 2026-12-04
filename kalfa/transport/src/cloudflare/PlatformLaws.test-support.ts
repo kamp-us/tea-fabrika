@@ -741,12 +741,13 @@ export const platformLaws = <R>(
   const find = (world: World, session: Session, tag: string) =>
     Effect.map(ask(world, session, GateCommand.cases.find.make({ tag })), ({ body }) => body);
 
-  // M7. Plant, in the stand-in: count raw entries, not distinct ones: the 12 entries with 10 distinct are refused, red on the stand-in (workerd
-  // keeps the law honest); count characters, not bytes: the 129 characters of two bytes are taken, red; never take a closed socket off the list:
+  // M7. Plant, in the stand-in: count raw entries, not distinct ones: the 12 entries with their repeats before the 10th distinct are refused,
+  // red on the stand-in (workerd keeps the law honest); count distinct tags only: the repeat after the 10th distinct is taken, red; count
+  // characters, not bytes: the 129 characters of two bytes are taken, red; never take a closed socket off the list:
   // it is still listed after its close event, red; keep the list in the wake's memory: after a sleep nothing is listed, red; never take a
   // socket off the list after its error event (the stand-in's `drop`, as G15 uses it): it is still listed, red.
   tester.prop(
-    "M7 property: a socket accepted with raw tags is listed by find for each of them, once, on every wake; 10 distinct tags of 256 bytes are taken, and 12 entries with 10 distinct; an 11th distinct tag, a tag of 257 bytes, or 129 characters of two bytes throws at accept and no socket is accepted; a socket is no longer listed once its close event has run, or, on the stand-in, its error event",
+    "M7 property: a socket accepted with raw tags is listed by find for each of them, once, on every wake; 10 distinct tags of 256 bytes are taken, and 12 entries whose repeats come before the 10th distinct; an 11th distinct tag, any entry after the 10th distinct (a repeat too), a tag of 257 bytes, or 129 characters of two bytes throws at accept and no socket is accepted; a socket is no longer listed once its close event has run, or, on the stand-in, its error event",
     { seeds: draws(rawTags) },
     ({ seeds }) =>
       each(seeds, (world, seed) =>
@@ -759,7 +760,11 @@ export const platformLaws = <R>(
           const lists: ReadonlyArray<{ readonly id: string; readonly given: ReadonlyArray<string> }> = [
             { id: `${named.length} distinct words`, given: named },
             { id: "10 distinct tags of 256 bytes", given: long },
-            { id: "12 entries with 10 distinct", given: [...tenWords, tenWords[0] ?? "", tenWords[1] ?? ""] },
+            // workerd reads the list in order and refuses any entry once it holds 10 distinct tags, so the repeats come first.
+            {
+              id: "12 entries with 10 distinct, the repeats before the 10th",
+              given: [tenWords[0] ?? "", ...tenWords.slice(0, 2), tenWords[1] ?? "", ...tenWords.slice(2)],
+            },
           ];
 
           const held: Array<{ readonly id: string; readonly session: Session; readonly tags: ReadonlyArray<string> }> =
@@ -803,6 +808,14 @@ export const platformLaws = <R>(
             },
             { id: "a tag of 257 bytes", given: [`x1:${seed.mark}`, ofBytes(257, seed.start)] },
             { id: "129 characters of two bytes (258 bytes)", given: [`x2:${seed.mark}`, "é".repeat(129)] },
+            {
+              id: "a repeat after the 10th distinct tag",
+              given: [
+                `x3:${seed.mark}`,
+                ...Array.from({ length: 9 }, (_, index) => `z${index}:${seed.mark}`),
+                `x3:${seed.mark}`,
+              ],
+            },
           ];
 
           for (const [index, { id, given }] of refused.entries()) {
