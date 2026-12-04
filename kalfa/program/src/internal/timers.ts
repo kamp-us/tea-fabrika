@@ -2,18 +2,12 @@ import { Clock, Context, DateTime, Duration, Effect, Option, Schema } from "effe
 import { SecureRandom } from "effect/crypto";
 import type { Listed } from "../Program.ts";
 import * as Tool from "../Tool.ts";
+import { Ref } from "./schemas.ts";
 import { type StepBuffer, timerBufferIn } from "./step.ts";
 import { UsesKey } from "./tool.ts";
 
-/** A timer's ref: a random UUID, with a Ledger entry id's shape, so a timeout's delivery id can name it. */
-export const TimerRef = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
-  Schema.brand("@kalfa/program/TimerRef"),
-);
-
-export type TimerRef = typeof TimerRef.Type;
-
 /** The message a timer sends its process: the timer's ref, and the point it was set for, never the time it fired. */
-export const Timeout = Schema.TaggedStruct("timeout", { ref: TimerRef, at: Schema.DateTimeUtc });
+export const Timeout = Schema.TaggedStruct("timeout", { ref: Ref, at: Schema.DateTimeUtc });
 
 export type Timeout = typeof Timeout.Type;
 
@@ -22,16 +16,19 @@ export const Link = Schema.Struct({ traceId: Schema.String, spanId: Schema.Strin
 
 export type Link = typeof Link.Type;
 
-/** A ref as the machine keeps it: checked, never decoded, as its delivery ids are. */
-export const Ref = Schema.declare(Schema.is(TimerRef));
+/**
+ * A timer's ref as the machine keeps it: checked, never decoded, as its delivery ids are. A timer's ref is the process's one `Ref`, a random
+ * UUID with a Ledger entry id's shape, the kind a monitor answers too, so a timeout's delivery id can name it.
+ */
+export const KeptRef = Schema.declare(Schema.is(Ref));
 
 /** A timer as its process keeps it: its ref, its point in epoch millis by the app's `Clock`, and the span it was started in. */
-export const Timer = Schema.Struct({ ref: Ref, at: Schema.Finite, link: Schema.optionalKey(Link) });
+export const Timer = Schema.Struct({ ref: KeptRef, at: Schema.Finite, link: Schema.optionalKey(Link) });
 
 export type Timer = typeof Timer.Type;
 
 /** What a step or an init did to the timers, net of itself: the timers it started and kept, and the refs it canceled. */
-export const Changes = Schema.Struct({ started: Schema.Array(Timer), canceled: Schema.Array(Ref) });
+export const Changes = Schema.Struct({ started: Schema.Array(Timer), canceled: Schema.Array(KeptRef) });
 
 export type Changes = typeof Changes.Type;
 
@@ -44,7 +41,7 @@ const When = Schema.Union([
 type When = typeof When.Type;
 
 /** What a start answers, as its use keeps it: the new timer's ref and point. */
-const Started = Schema.Struct({ ref: TimerRef, at: Schema.Finite });
+const Started = Schema.Struct({ ref: Ref, at: Schema.Finite });
 
 type Started = typeof Started.Type;
 
@@ -72,7 +69,7 @@ const whenOf = (when: DateTime.DateTime | Duration.Input): Effect.Effect<When> =
 /** A new timer from what a start asks, by the `Clock` now: a new ref, minted from the platform's crypto as a pid is. */
 const mintTimer = (when: When): Effect.Effect<Started> =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
-    ref: TimerRef.make(SecureRandom.uuidV4Unsafe()),
+    ref: Ref.make(SecureRandom.uuidV4Unsafe()),
     at: when._tag === "at" ? when.at : now + when.millis,
   }));
 
@@ -92,7 +89,7 @@ const bufferOf = (context: Context.Context<never>): Effect.Effect<StepBuffer> =>
  * Sets a timer on the step's own process. In a step it is a use, whose answer is kept at once; in an init, which has no uses, it is minted at
  * the call and kept only with the init's writes. Either way the timer joins the process's timers when the body ends well.
  */
-export const startTimer = (when: DateTime.DateTime | Duration.Input): Effect.Effect<TimerRef, never, Listed<Timeout>> =>
+export const startTimer = (when: DateTime.DateTime | Duration.Input): Effect.Effect<Ref, never, Listed<Timeout>> =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.gen(function* () {
       const buffer = yield* bufferOf(context);
@@ -111,7 +108,7 @@ export const startTimer = (when: DateTime.DateTime | Duration.Input): Effect.Eff
   );
 
 /** Ends one of the process's own timers when the body ends well. A ref that is not there changes nothing. */
-export const cancelTimer = (ref: TimerRef): Effect.Effect<void, never, Listed<Timeout>> =>
+export const cancelTimer = (ref: Ref): Effect.Effect<void, never, Listed<Timeout>> =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.flatMap(bufferOf(context), (buffer) =>
       Effect.sync(() => buffer.cancel(ref)).pipe(

@@ -1,8 +1,9 @@
 import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 import type * as State from "../State.ts";
 import { Step } from "../Step.ts";
+import type { Ref } from "./schemas.ts";
 import { InTool, type Self, SelfKey } from "./self.ts";
-import type { Changes, Link, Timer, TimerRef } from "./timers.ts";
+import type { Changes, Link, Timer } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
@@ -64,7 +65,7 @@ export class StepBuffer {
   /** The timers this body started and did not cancel, in start order. */
   readonly started: Array<Timer> = [];
   /** The refs this body canceled that it did not start. */
-  readonly canceled = new Set<TimerRef>();
+  readonly canceled = new Set<Ref>();
   /** The body's own span, read once when it begins: the link each timer it starts keeps. */
   span: Link | undefined;
 
@@ -113,12 +114,12 @@ export class StepBuffer {
   }
 
   /** Keeps a started timer for the end of the body, linked to the body's span. */
-  start(timer: { readonly ref: TimerRef; readonly at: number }): void {
+  start(timer: { readonly ref: Ref; readonly at: number }): void {
     this.started.push(this.span === undefined ? timer : { ...timer, link: this.span });
   }
 
   /** Keeps a cancel for the end of the body: a timer this body started is dropped at once, and any other ref leaves the Model then. */
-  cancel(ref: TimerRef): void {
+  cancel(ref: Ref): void {
     const index = this.started.findIndex((timer) => timer.ref === ref);
 
     if (index === -1) {

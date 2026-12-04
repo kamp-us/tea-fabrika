@@ -1,7 +1,7 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Effect, Schema } from "effect";
 import { DeliveryId, Metadata } from "../Step.ts";
-import { applied, Changes, Link, Ref, Timer } from "./timers.ts";
+import { applied, Changes, KeptRef, Link, Timer } from "./timers.ts";
 
 /** A process's states: one key per state name, each holding that state's value in its JSON form. */
 const States = Schema.Record(Schema.String, Schema.Json);
@@ -58,7 +58,7 @@ const Input = Schema.TaggedStruct("input", { message: Schema.Json, id: Id, metad
  * A due timer, handed in by the life: its ref, its `Timeout` in its JSON form, and the delivery id of the step that handles it. The machine
  * takes the timer out and starts that step in one fold, so a timeout comes once, even when its step is cut and runs again.
  */
-export const Fired = Schema.TaggedStruct("fired", { ref: Ref, message: Schema.Json, id: Id });
+export const Fired = Schema.TaggedStruct("fired", { ref: KeptRef, message: Schema.Json, id: Id });
 
 /** What a step starts from: the message, its delivery id and metadata, the Model's states, and a timeout's link to its starter. */
 const StepFields = {

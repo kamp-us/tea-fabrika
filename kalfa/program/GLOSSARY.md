@@ -188,9 +188,9 @@ process. A program gets it by listing `Process.Down` among its inputs.
 _Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
 
 **Ref**:
-The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
-apart and stop one.
-_Avoid_: Monitor id, handle, token
+The id a monitor or a timer start answers with. A down message carries a monitor's, so a watcher
+can tell its monitors apart and stop one; a timeout carries a timer's, and a cancel names it.
+_Avoid_: Monitor id, timer id, timer ref, handle, token
 
 **Link**:
 A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
@@ -248,11 +248,6 @@ _Avoid_: Alarm, wake-up, deadline, schedule
 The message a timer sends when its time comes, with the timer's ref and the time it was set for. It
 never comes early. After the process was down it comes late, once.
 _Avoid_: Tick, alarm
-
-**Timer ref**:
-The id a timer start answers. The timeout carries it, and a cancel names it. It is unique among a
-process's timers and means nothing to any other process.
-_Avoid_: Timer id, handle, token
 
 **Due**:
 A timer is due once the app's clock has reached its time. A due timer fires as the process's next

@@ -188,7 +188,7 @@ export class Process extends Context.Service<
   static readonly LinkAnswer = schemas.LinkAnswer;
   /** Schema for what a link or a monitor answers when the name had no live process. Never an exit reason. */
   static readonly NoProc = schemas.NoProc;
-  /** Schema for a monitor's ref: the id it answers with, carried by its down message. */
+  /** Schema for a monitor's or a timer's ref: the id a monitor or a start answers with, carried by its down or timeout message. */
   static readonly Ref = schemas.Ref;
   /**
    * Schema for the down message: the ref, the process name, the pid and its exit reason when a monitored pid ended, or the ref, the process
@@ -273,8 +273,6 @@ export class Process extends Context.Service<
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
 
-  /** Schema for a timer's ref: what a start answers, what its timeout carries and what a cancel names. */
-  static readonly TimerRef = timers.TimerRef;
   /** Schema for the message a timer sends its own process: its ref, and the point it was set for as `at`. */
   static readonly Timeout = timers.Timeout;
   /**

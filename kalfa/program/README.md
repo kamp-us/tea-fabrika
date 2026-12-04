@@ -458,7 +458,7 @@ import { Effect, Schema } from "effect";
 import { Process, Program, State } from "@kalfa/program";
 
 const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Finite });
-const Waiting = State.make("waiting", { schema: Schema.Array(Process.TimerRef), defaultValue: () => [] });
+const Waiting = State.make("waiting", { schema: Schema.Array(Process.Ref), defaultValue: () => [] });
 
 const reminder = Program.make("reminder").pipe(
   Program.init(() => Effect.asVoid(Process.startTimer("1 hour"))),
@@ -477,7 +477,7 @@ const reminder = Program.make("reminder").pipe(
 );
 ```
 
-- **Start.** `Process.startTimer(when)` takes a point, a `DateTime`, or a length from now, and answers the timer's ref. A negative,
+- **Start.** `Process.startTimer(when)` takes a point, a `DateTime`, or a length from now, and answers the timer's ref, a `Process.Ref`, the same kind a monitor answers. A negative,
   infinite or `NaN` length is a defect: `a timer's length must be finite and not negative`. A point already past fires at once.
 - **Fixed once.** In a step the start is a use the core declares, `program.startTimer`, so its ref and its point are kept on the
   journal: a step run again gets both back, though the clock moved. In an init, which has no uses, the timer is minted at the call and
