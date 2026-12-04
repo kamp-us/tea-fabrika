@@ -26,13 +26,7 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 
 ## Bound the read yourself
 
-There is no page or item limit, and no setting for one. Bound a read with `Stream.take`, as above. A cap in the client
-would end a long list early and make it look complete.
-
-## Know which routes it takes
-
-Only a GET with a declared `success` compiles, since a write sent once per page would repeat it. The types cannot tell
-which GETs are lists, so a single read is a stream of one page.
+The client sets no page or item limit. Bound a read with `Stream.take`, as above.
 
 ## See also
 

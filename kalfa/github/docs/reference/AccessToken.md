@@ -1,8 +1,7 @@
 # `@kalfa/github/AccessToken`
 
 The ask for one installation token, narrowed to some repositories and some permissions, as one ordinary operation you
-run with `GitHub.call`. It is its own entry point, apart from `Login`, because the root re-exports `Login`, so a route
-declared there would load before `route` exists.
+run with `GitHub.call`.
 
 ```ts
 import { AccessToken, read, RevokeToken } from "@kalfa/github/AccessToken";

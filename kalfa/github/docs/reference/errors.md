@@ -11,8 +11,8 @@ class GitHubError { operation: string; reason: ClientError | ServerError | Unava
 
 `operation` is the route text, or the GraphQL operation's name. `reason` says why the call failed.
 
-`GitHubError` has no `message` and no `cause` of its own, on purpose: a failed span renders only those, so nothing under
-`reason` (GitHub's text, the caller's input, the answer's values) reaches a trace. Read `reason`.
+`GitHubError` has no `message` and no `cause` of its own: read `reason`. Why is in
+[About keeping a token out of sight](../explanation/about-keeping-tokens-out.md#an-error-with-no-message-of-its-own).
 
 ## The reasons
 
@@ -82,7 +82,7 @@ GitHub said to wait, on a 403 or 429. The live client and the fake read it from 
 | `operation` | The route text, or the GraphQL operation's name.                                                           |
 | `limit`     | `secondary` when the message names a "secondary rate"; `primary` when `x-ratelimit-remaining` is `0`; `secondary` again for a `retry-after` alone or any 429. |
 | `until`     | A diagnostic time, not a deadline on your host. For a primary limit: `x-ratelimit-reset`, else `retry-after`, else one minute from now. For a secondary one: `retry-after`, else the reset when the limit is spent, else one minute. Never before the reply. |
-| `wait`      | Optional. How long to wait from the reply, with a one-second margin, from the later of the reply's advice, measured against the reply's own `Date`. Absent when the reply gave no number of seconds to wait and no `Date` to measure against. |
+| `wait`      | Optional. How long to wait from the reply, with a one-second margin, from the later of the reply's advice, measured against the reply's own `Date`. Absent only when the reply names a time to wait until, with no number of seconds and no `Date` to measure against. A reply with no time at all gets one minute. |
 | `resource`  | `x-ratelimit-resource`, there only when GitHub sent one.                                                   |
 
 A 403 that only says "API rate limit exceeded" in its message, with no header, stays a `ClientError`.

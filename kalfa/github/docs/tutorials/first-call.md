@@ -73,7 +73,8 @@ await Effect.runPromise(
 
 We declared one route, `GET /repos/{owner}/{repo}`, written the way GitHub's own docs write it. We said it sends no
 token (`auth: "none"`), and we named the two fields of the answer we want to read. Then we made a settings group for an
-app named `demo` that holds GitHub's settings, and built the live Layer from it over `fetch`. The program calls the
+app named `demo` that holds GitHub's settings, and built the live Layer from it over `fetch`, with `Login.Injected`, a
+login that holds no token, since this route sends none. The program calls the
 route for `octocat/Hello-World` and prints what came back.
 
 ## Run it

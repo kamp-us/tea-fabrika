@@ -244,7 +244,7 @@ Each call runs in one span, `github.call`. No path, query, header or value is pu
 | `graphql.operation.name`, `graphql.operation.type` | On a GraphQL call.                                                         |
 | `kalfa.github.skew`         | A request sent again with a JWT signed on GitHub's clock: the whole seconds GitHub's clock is ahead. |
 | `kalfa.github.retries`      | A request sent again after a new token's 401: how many times.                                    |
-| `kalfa.github.limit`, `kalfa.github.until`, `kalfa.github.resource` | A call that gave up on a rate limit: the last limit's kind, its time as ISO text, and its resource when GitHub sent one. |
+| `kalfa.github.limit`, `kalfa.github.until`, `kalfa.github.resource` | A call that gave up on a rate limit: the last limit's kind, its time as ISO text, and its resource when it is one GitHub documents. |
 | `kalfa.github.waits`, `kalfa.github.waited` | A request that waited out a rate limit: how many times, and the ms from its first limit to its last resend. |
 
 `pages` runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent is a

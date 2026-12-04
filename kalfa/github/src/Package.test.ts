@@ -124,6 +124,10 @@ it("P1 scenario: the manifest has two dependencies, the settings engine and auth
   expect(version, "the catalog names the types package").toBeDefined();
   expect(version, "an exact version, no range mark").toMatch(/^\d+\.\d+\.\d+$/);
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
+  expect(
+    read(join(root, "docs", "reference", "types.md")).match(/\d+\.\d+\.\d+/gu),
+    "the types reference names only that version",
+  ).toEqual([version, version]);
   expect(catalogVersion("auth-app"), "auth-app is pinned exact, at the version the login's cast names").toBe("8.3.1");
 });
 

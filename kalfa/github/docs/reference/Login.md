@@ -13,8 +13,9 @@ type Login = Token | Injected | App | Installation;
 | `App`          | The App's JWT                                        | Yes: one `GET /app`             |
 | `Installation` | An installation token                                | Yes: one token ask              |
 
-Under any login, a route declared `auth: "none"` goes with no token, a route declared `auth: "app"` goes with the App's
-JWT, and a call's own `token` goes as `Authorization: Bearer <token>`.
+Under any login, a route declared `auth: "none"` goes with no token, and a call's own `token` goes as
+`Authorization: Bearer <token>`. A route declared `auth: "app"` goes with the App's JWT under `App` and `Installation`,
+and dies under `Token` and `Injected`, naming the route, before anything is sent.
 
 ## `Login.Token`
 

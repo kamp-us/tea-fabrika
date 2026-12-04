@@ -6,7 +6,7 @@ version in the workspace's catalog. Move the pin when you need a route GitHub ad
 ## Move the pin
 
 Change the one catalog line for `@octokit/openapi-types` in the workspace file to the new exact version, with no range
-mark, and run `pnpm install`. Then change the version the README names to the same one.
+mark, and run `pnpm install`. Then change the version the README and [the types reference](../reference/types.md) name to the same one.
 
 ## Read what the typecheck says
 
