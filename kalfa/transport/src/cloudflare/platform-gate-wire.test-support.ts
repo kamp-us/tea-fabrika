@@ -38,7 +38,7 @@ export const GateCommand = Schema.TaggedUnion({
  * the gateway were still running when it came (`closing`: the event is an event of its own, so none is); the platform's error event.
  */
 export const GateReport = Schema.TaggedUnion({
-  Reply: { wake: Schema.String, seq: Schema.Int, fresh: Schema.Boolean, active: Schema.Int, body: Schema.Json },
+  Reply: { wake: Schema.String, seq: Schema.Int, active: Schema.Int, body: Schema.Json },
   Upgraded: { wake: Schema.String, options: Schema.NullOr(Schema.Json) },
   ClosedByServer: { wake: Schema.String, sent: Schema.NullOr(Schema.String), attachment: Attachment },
   CloseEvent: {

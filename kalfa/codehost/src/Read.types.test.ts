@@ -1,11 +1,12 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect } from "effect";
+import { type DateTime, Effect, type Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
+import * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Review from "./Review.ts";
@@ -67,4 +68,71 @@ const hostSettingsTypes = (
 
 it("HS7 type: host settings is a required named adapter slot with one sealed answer", () => {
   expectTypeOf(hostSettingsTypes).toBeFunction();
+});
+
+const closingTypes = (
+  repository: RepositoryPath.RepositoryPath,
+  filter: ChangeRequest.Filter,
+  host: CodeHost.CodeHost["Service"],
+  changeRequest: ChangeRequest.ChangeRequest,
+  closing: ChangeRequest.ClosingIssues,
+  reads: Read.Reads,
+) => {
+  expectTypeOf(Read.Read.closingIssues(repository, filter)).toEqualTypeOf<
+    Read.Read<ReadonlyArray<ChangeRequest.ClosingIssues>>
+  >();
+  expectTypeOf(host.get(Read.Read.closingIssues(repository, filter))).toEqualTypeOf<
+    Effect.Effect<ReadonlyArray<ChangeRequest.ClosingIssues>, Errors.ReadError>
+  >();
+  expectTypeOf(closing).not.toHaveProperty("title");
+  expectTypeOf(closing).not.toHaveProperty("source");
+  expectTypeOf(closing).not.toHaveProperty("_tag");
+  return [
+    // @ts-expect-error a change request is not what it closes
+    changeRequest satisfies ChangeRequest.ClosingIssues,
+    // @ts-expect-error the filter is required
+    Read.Read.closingIssues(repository),
+    // @ts-expect-error a closing read takes a repository, not a change id
+    Read.Read.closingIssues(closing.id, filter),
+    // @ts-expect-error the adapter answers a change request with its issues, not a bare list of issues
+    { ...reads, closingIssues: () => Effect.succeed([closing.issues]) } satisfies Read.Reads,
+  ];
+};
+
+it("CV4 type: the closing read answers ClosingIssues, which is not a change request and holds no title, source or state", () => {
+  expectTypeOf(closingTypes).toBeFunction();
+});
+
+// IV4. Plant: `Read.issues` gives a list; one `Issue` class with optional close fields.
+const issueTypes = (
+  id: Issue.IssueId,
+  repository: RepositoryPath.RepositoryPath,
+  host: CodeHost.CodeHost["Service"],
+  filter: Issue.Filter,
+  at: DateTime.Utc,
+  open: ConstructorParameters<typeof Issue.Open>[0],
+) => {
+  expectTypeOf(host.get(Read.Read.issues(repository, filter))).toEqualTypeOf<
+    Effect.Effect<Issue.Page, Errors.ReadError>
+  >();
+  expectTypeOf(host.get(Read.Read.issue(id))).toEqualTypeOf<
+    Effect.Effect<Option.Option<Issue.Issue>, Errors.ReadError>
+  >();
+  expectTypeOf(Read.Read.issues(repository, filter)).not.toExtend<Read.Read<ReadonlyArray<Issue.Issue>>>();
+  return [
+    // @ts-expect-error a page read is no list read
+    Read.Read.issues(repository, filter) satisfies Read.Read<ReadonlyArray<Issue.Issue>>,
+    // @ts-expect-error an open issue holds no reason it was closed
+    new Issue.Open({ ...open, closedAs: "Completed" }),
+    // @ts-expect-error an open issue holds no close time
+    new Issue.Open({ ...open, closedAt: at }),
+    // @ts-expect-error a closed issue holds why it was closed
+    new Issue.Closed({ ...open, closedAt: at }),
+    // @ts-expect-error a closed issue holds when it was closed
+    new Issue.Closed({ ...open, closedAs: "Duplicate" }),
+  ];
+};
+
+it("IV4 type: an issue read gives a page, never a list, and only a closed issue holds why and when it was closed", () => {
+  expectTypeOf(issueTypes).toBeFunction();
 });

@@ -4,7 +4,6 @@
 // Arbitrary, built on `../Transport.test-support.ts`, which this file imports and never edits. Each law makes, from each draw, one input
 // for every class it names, so every class is reached in every run. The fixture app on `serve` is `gateway-fixture.test-support.ts`,
 // and the words a client and the fixture say to each other are `gateway-wire.test-support.ts`.
-import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
 import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
 import {
@@ -44,6 +43,7 @@ import { Command, CommandText, Note, NoteJson, NoteSeen, ReportText } from "./ga
 import type { Report, Returned, Script, Called, SlotFailed } from "./gateway-wire.test-support.ts";
 import { ConnectionId, Gateway, Hibernation } from "./index.ts";
 import type { HeldSocket, NoteError } from "./index.ts";
+import { attach } from "./internal/attachment.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
 import { clientOn } from "./Platform.test-support.ts";
 import type { Client } from "./Platform.test-support.ts";
@@ -144,7 +144,7 @@ const tampered = (
         webSocketMessage: (socket, message) => {
           if (Predicate.isString(message) && message.startsWith(peekMarker)) {
             return Effect.flatMap(
-              Effect.match(socket.getAttachment(Schema.Json), {
+              Effect.match(attach(socket).getAttachment(Schema.Json), {
                 onSuccess: (kept): Json | typeof NO_ATTACHMENT => kept,
                 onFailure: () => NO_ATTACHMENT,
               }),
@@ -156,7 +156,7 @@ const tampered = (
             return Effect.orDie(
               Effect.flatMap(
                 Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(message.slice(tamperMarker.length)),
-                (value) => socket.setAttachment(Schema.Json, value),
+                (value) => attach(socket).setAttachment(Schema.Json, value),
               ),
             );
           }
@@ -205,23 +205,21 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
     };
 
     // Every socket the gateway holds goes through here: its `close` calls are counted, and a fault of the test makes its attachment fail.
+    const thrown = (what: string): never => {
+      throw new Error(`a fault of the test: ${what}`);
+    };
+
     const faulty = (socket: HeldSocket): HeldSocket => ({
       send: (data) => socket.send(data),
-      close: (code, reason) =>
-        Effect.andThen(
-          Effect.sync(() => {
-            closeCalls += 1;
-          }),
-          socket.close(code, reason),
-        ),
-      getAttachment: (schema) =>
-        faults.unreadable
-          ? Effect.fail(new WebSocketAttachmentError({ reason: "read", message: "a fault of the test: unreadable" }))
-          : socket.getAttachment(schema),
-      setAttachment: (schema, value) =>
+      close: (code, reason) => {
+        closeCalls += 1;
+        socket.close(code, reason);
+      },
+      deserializeAttachment: (): unknown => (faults.unreadable ? thrown("unreadable") : socket.deserializeAttachment()),
+      serializeAttachment: (value: unknown) =>
         faults.closingMark && Predicate.hasProperty(value, "closing") && value.closing === true
-          ? Effect.fail(new WebSocketAttachmentError({ reason: "write", message: "a fault of the test: unwritable" }))
-          : socket.setAttachment(schema, value),
+          ? thrown("unwritable")
+          : socket.serializeAttachment(value),
     });
 
     // The Hibernation the object is given is counted: a refused upgrade accepts no socket.
@@ -1092,8 +1090,8 @@ export const gatewayLaws = <R>(
   );
 
   // G2. Plant: drop the per-connection lock: the held frame's neighbors run at once, "while held" is red; share one TextDecoder across
-  // frames: the cut character joins the next frame, the byte frames' text is red; key the lock on the socket object: the bridge wraps it
-  // anew for each event, "while held" is red; trim each frame's text: the empty frame is red.
+  // frames: the cut character joins the next frame, the byte frames' text is red; key the lock on the socket object: the stand-in gives a
+  // new object for each event, "while held" is red; trim each frame's text: the empty frame is red.
   tester.prop(
     "G2 property: frame is called once for each frame, in the order sent, with the frame's text (bytes read as text, a decoder for each frame), and never two at once for one connection",
     { seeds: draws(Arbitrary.all({ frames, overlap })) },
