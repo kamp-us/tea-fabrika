@@ -2,7 +2,7 @@ import { Cause, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor } from "../Supervisor.ts";
 import type { Args, Parts } from "./parts.ts";
-import { runLife } from "./process.ts";
+import { type Labelled, runLife } from "./process.ts";
 import type { Message } from "./step.ts";
 
 /** A restart policy with its types erased: the public types say what it needs. */
@@ -87,7 +87,7 @@ export const runSupervised = (
   options: { readonly args: Args; readonly hasArgs: boolean },
   input: Stream.Stream<Message, unknown, unknown>,
   policy: Policy,
-): Stream.Stream<unknown, unknown, unknown> =>
+): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* Supervisor;
@@ -97,7 +97,7 @@ export const runSupervised = (
       let step = yield* Schedule.toStepWithMetadata(policy);
       let restarts = 0;
 
-      const life = (): Stream.Stream<unknown, unknown, unknown> =>
+      const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.suspend(() => {
           watch.begin();
 

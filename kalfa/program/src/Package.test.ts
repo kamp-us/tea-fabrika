@@ -104,9 +104,9 @@ const ENGINE_WORDS = [
   part("memory", "Journal"),
 ];
 
-// P2. Plant: drop the `init` export from Program; export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; name
-// `LoggedStore` in `ProgramTest.ts`; export a name beside the four from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to
-// `State`'s exports; name `dispatch` in `Supervisor.ts`.
+// P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
+// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the four
+// from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`.
 it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal and Supervisor, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
@@ -118,6 +118,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "Program.ts",
       "State.ts",
       "Journal.ts",
+      "Step.ts",
       "ProgramTest.ts",
       "Supervisor.ts",
       "SupervisorMemory.ts",
@@ -136,13 +137,10 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "State",
     "Supervisor",
   ]);
-  expect(Object.keys(Program.Program).toSorted(), "Program has init, make, inputs, outputs and supervise").toEqual([
-    "init",
-    "inputs",
-    "make",
-    "outputs",
-    "supervise",
-  ]);
+  expect(
+    Object.keys(Program.Program).toSorted(),
+    "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
+  ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
     "layerMemory",

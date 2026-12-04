@@ -1,6 +1,7 @@
 import { Effect, Exit, Schema } from "effect";
 import type * as State from "../State.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
+import { mint } from "./process.ts";
 import { Names, runStep } from "./step.ts";
 
 /** How one step alone ended, and each state's value after it, with the types erased. */
@@ -15,7 +16,7 @@ const decoded = (state: State.Any, json: Schema.Json): unknown =>
 
 /**
  * One step of a program alone: the given values and the message go to their JSON form, as a real step's do, and the program's own step runs
- * on them, with no machine and no journal. A value or a message that cannot be saved is a defect of the step. It never fails: every way the
+ * on them, with no machine and no journal. The message gets a new delivery id and no metadata, as a plain value of the input stream does. A value or a message that cannot be saved is a defect of the step. It never fails: every way the
  * step ends is in `exit`.
  */
 export const runAlone = (
@@ -50,7 +51,7 @@ export const runAlone = (
         names,
         parts.step,
         given(options.args, parts.hasArgs),
-        { message: json, states: model },
+        { message: json, states: model, delivery: { id: yield* mint, metadata: {} } },
         messages.read,
         { span: "program.step", recovered: false },
       );

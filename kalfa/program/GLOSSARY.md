@@ -65,6 +65,21 @@ A supervised process stopped by a defect starting again on its own place, under 
 name, by its restart policy. The step that died runs again first.
 _Avoid_: Retry, respawn, reboot
 
+**Delivery id**:
+The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
+when it arrives. A step that runs again reads the same id. It is unique among one process's messages, not across
+processes.
+_Avoid_: Message id, event id, request id, key (a tool's), delivery number (tea's)
+
+**Delivery**:
+A message handed to a process with its delivery id and metadata, as a runner reads it from an inbox.
+_Avoid_: Envelope, letter, record, Delivery (the context that lands changes)
+
+**Metadata**:
+What came with a message beside its body, in slots that other packages own, such as who sent it. The program carries it
+to the step and reads none of it. A plain stream's message has none.
+_Avoid_: Headers, envelope, context, notes
+
 **Restart policy**:
 How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
 is supervised. It counts again from zero once a restarted process gets past the step it ran again.
