@@ -1,19 +1,7 @@
 // What the process laws share: made-up programs whose init and steps end where their args say, a lab outside every journal that counts each run
 // and holds each gate, the generators of the plan, a plain model of the registry with no Effect in it, and the small tools a law runs children
 // with. The package names no app's words, so every program here is made up.
-import {
-  Arbitrary,
-  Context,
-  Deferred,
-  type Duration,
-  Effect,
-  Layer,
-  Option,
-  Queue,
-  Schedule,
-  Schema,
-  Tracer,
-} from "effect";
+import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
 import { Journal, Process, Program, State } from "./index.ts";
 import { logOf } from "./internal/journal.ts";
 import { registryOf, remember } from "./internal/registry.ts";
@@ -140,6 +128,8 @@ const KidArgs = Schema.Struct({
   stepDies: Schema.Int,
   /** The step waits at its gate: `open` lets it finish; `never` holds it for good. */
   hold: Schema.Literals(["none", "open", "never"]),
+  /** The init waits at the gate `<label>/init` before it ends, when set. */
+  initHold: Schema.Boolean,
 });
 
 type KidArgs = typeof KidArgs.Type;
@@ -151,6 +141,7 @@ export const calm = (label: string, over: Partial<KidArgs> = {}): KidArgs => ({
   initTyped: false,
   stepDies: 0,
   hold: "none",
+  initHold: false,
   ...over,
 });
 
@@ -159,6 +150,10 @@ export const kid = Program.make("kid", { args: KidArgs }).pipe(
   Program.init(function* ({ args }) {
     const lab = yield* Lab;
     const runs = yield* lab.tick(`${args.label}/init`);
+
+    if (args.initHold) {
+      yield* lab.gate(`${args.label}/init`);
+    }
 
     if (args.initTyped) {
       return yield* new Boom({ message: SECRET });
@@ -584,10 +579,17 @@ export const Spawn = Schema.TaggedStruct("spawn", { cut: Schema.Literals([...CUT
 /** What the parent is told next: end the child. */
 export const End = Schema.TaggedStruct("end", { child: Schema.String });
 
+/** What the parent may be told: look the child up. */
+export const Look = Schema.TaggedStruct("look", { child: Schema.String });
+
 /** The parent: its step starts or ends a kid, and on its first run dies where the message says. Each answer it read is noted. */
 export const boss = Program.make("boss").pipe(
-  Program.inputs(Schema.Union([Spawn, End]), function* (message) {
+  Program.inputs(Schema.Union([Spawn, End, Look]), function* (message) {
     const lab = yield* Lab;
+
+    if (message._tag === "look") {
+      return yield* lab.note("boss/look", yield* Process.whereis(nameOf(message.child)));
+    }
 
     if (message._tag === "end") {
       const ended = yield* Process.terminateChild(nameOf(message.child)).pipe(
@@ -615,6 +617,42 @@ export const boss = Program.make("boss").pipe(
     if (message.cut === "afterKept" && runs === 1) {
       return yield* Effect.die(new Crash(SECRET));
     }
+  }),
+);
+
+/** The process call an init makes: each is a tool, and a tool used outside a step dies. */
+export const INIT_CALLS = ["start", "terminate", "whereis"] as const;
+
+/** A child whose init makes the process call its args name: it never starts, since an init is not a step. */
+const eager = Program.make("eager", { args: Schema.Struct({ call: Schema.Literals(INIT_CALLS) }) }).pipe(
+  Program.init(function* ({ args }) {
+    const target = nameOf("eager/target");
+
+    switch (args.call) {
+      case "start":
+        return yield* Effect.asVoid(Process.startChild({ name: target, program: tracker }));
+      case "terminate":
+        return yield* Effect.ignore(Process.terminateChild(target));
+      case "whereis":
+        return yield* Effect.asVoid(Process.whereis(target));
+    }
+  }),
+  Program.inputs(Poke, () => Effect.void),
+);
+
+/** What the nester is told: start an eager child that makes this call in its init. */
+export const Nest = Schema.TaggedStruct("nest", { call: Schema.Literals(INIT_CALLS) });
+
+/** A parent whose step starts an eager child, and notes the answer. */
+export const nester = Program.make("nester").pipe(
+  Program.inputs(Nest, function* (message) {
+    const answer = yield* Process.startChild({
+      name: nameOf(`eager/${message.call}`),
+      program: eager,
+      args: { call: message.call },
+    });
+
+    yield* Effect.flatMap(Lab, (lab) => lab.note("nester/answers", answer));
   }),
 );
 
@@ -658,41 +696,4 @@ export const counting = (dieAfter: string | undefined) => {
   );
 
   return { layer, starts };
-};
-
-// ---- spans
-
-/** A span as a law reads it: its name, id, parent, attributes and the ids of the spans it links to. */
-interface SpanRecord {
-  readonly name: string;
-  readonly spanId: string;
-  readonly parent: string | undefined;
-  readonly attributes: ReadonlyMap<string, unknown>;
-  readonly links: ReadonlyArray<string>;
-}
-
-/** A tracer that keeps every span it makes, with its parent and its links. */
-export const tracing = () => {
-  const made: Array<Tracer.NativeSpan> = [];
-
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-
-      made.push(span);
-
-      return span;
-    },
-  });
-
-  const spans = (): ReadonlyArray<SpanRecord> =>
-    made.map((span) => ({
-      name: span.name,
-      spanId: span.spanId,
-      parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
-      attributes: span.attributes,
-      links: span.links.map((link) => link.span.spanId),
-    }));
-
-  return { tracer, spans };
 };

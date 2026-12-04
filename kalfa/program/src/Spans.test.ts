@@ -8,6 +8,8 @@ import {
   boss,
   callRun,
   callRuns,
+  End,
+  Look,
   makeLab,
   nameOf,
   notesOf,
@@ -15,7 +17,6 @@ import {
   Spawn,
   send,
   servicesOf,
-  tracing as linking,
   until,
 } from "./Process.test-support.ts";
 import {
@@ -227,14 +228,14 @@ const CALL_SPANS = {
   whereis: "program.whereis",
 } as const;
 
-// S3. Plant: make a span in the service as well as in the tool, and the in-step line is red, two spans for one call; run the child under the
-// caller's span, and the root lines are red.
+// S3. Plant: make a span in the service as well as in the tool, for a start, a terminate or a whereis, and the in-step line of that call is red,
+// two spans for one call; run the child under the caller's span, and the root lines are red.
 it.effect.prop(
   "S3 property: each process call, in a step or not, makes exactly one span named `program.startChild`, `program.terminateChild` or `program.whereis`, with the target's name, and the caller's when a process called; a child's `program.run` span is a root, linked to the span of the call that started it",
   { calls: callRuns },
   ({ calls }) =>
     Effect.gen(function* () {
-      const plain = linking();
+      const plain = tracing();
 
       yield* callRun(calls).pipe(Effect.withTracer(plain.tracer));
 
@@ -257,7 +258,7 @@ it.effect.prop(
       }
 
       const lab = makeLab();
-      const inStep = linking();
+      const inStep = tracing();
 
       yield* Effect.gen(function* () {
         const process = yield* Process;
@@ -265,29 +266,39 @@ it.effect.prop(
         yield* process.startChild({ name: nameOf("boss"), program: boss }, { id: "boss" });
         yield* send(nameOf("boss"), Spawn.make({ cut: "none", child: "kid:7" }));
         yield* until(() => notesOf(lab.bench, "boss/answers").length === 1, "the boss started its kid");
+        yield* send(nameOf("boss"), Look.make({ child: "kid:7" }));
+        yield* until(() => notesOf(lab.bench, "boss/look").length === 1, "the boss looked its kid up");
+        yield* send(nameOf("boss"), End.make({ child: "kid:7" }));
+        yield* until(() => notesOf(lab.bench, "boss/end").length === 1, "the boss ended its kid");
       }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(inStep.tracer));
 
       const traced = inStep.spans();
-      const fromStep = traced.filter(
-        (span) => span.name === CALL_SPANS.start && span.attributes.get("kalfa.program.process") === "kid:7",
-      );
-
       const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      const fromStep = (name: string) =>
+        traced.filter((span) => span.name === name && span.attributes.get("kalfa.program.process") === "kid:7");
 
       expect(
         traced.filter((span) => span.name === CALL_SPANS.start).length,
         "two starts, the app's and the step's, and one span each",
       ).toBe(2);
-      expect(fromStep.length, "one span for the call made in a step").toBe(1);
-      expect(stepSpans.has(fromStep[0]?.parent ?? ""), "it is the tool's span, in the step's").toBe(true);
-      expect(fromStep[0]?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("boss");
+
+      for (const name of Object.values(CALL_SPANS)) {
+        const made = fromStep(name);
+
+        expect(made.length, `one ${name} span for the call made in a step`).toBe(1);
+        expect(stepSpans.has(made[0]?.parent ?? ""), `${name}: it is the tool's span, in the step's`).toBe(true);
+      }
+
+      const [started] = fromStep(CALL_SPANS.start);
+
+      expect(started?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("boss");
 
       const kidRun = traced.find(
         (span) => span.name === "program.run" && span.attributes.get("kalfa.program.name") === "kid",
       );
 
       expect(kidRun?.parent, "the kid's run span is a root").toBeUndefined();
-      expect(kidRun?.links, "linked to the step's start").toEqual([fromStep[0]?.spanId]);
+      expect(kidRun?.links, "linked to the step's start").toEqual([started?.spanId]);
     }),
   { arbitrary: { runs: 50, seed: PROCESS_SEED } },
 );

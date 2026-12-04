@@ -2,9 +2,10 @@
 // journal in memory that keeps one place per name, the memory records, `Process.layerMemory`, and Effect's TestClock. A child is reached
 // through the package's own mailbox, a stand-in for 2137's send.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
+import { journalOn, memoryLedger } from "./JournalLedger.test-support.ts";
 import {
   type Bench,
   badNames,
@@ -18,11 +19,14 @@ import {
   counting,
   End,
   goodNames,
+  INIT_CALLS,
   keyedJournal,
   kid,
   Lab,
   makeLab,
+  Nest,
   nameOf,
+  nester,
   notesOf,
   open,
   Poke,
@@ -611,9 +615,17 @@ it.effect.prop(
 
 // ---- R13: the journal is opened under the process name
 
-// R13. Plant: open a child's journal under its program's name, and the names line is red; open again on each restart, and it is red too.
+/** A journal key with its start, which no law can know, written `#start`: a started child's key is its process name, `#` and its start. */
+const started = (key: string): string => {
+  const [name, start, ...rest] = key.split("#");
+
+  return start === undefined || start.length === 0 || rest.length > 0 ? key : `${name}#start`;
+};
+
+// R13. Plant: open a child's journal under its program's name, and the names line is red; open again on each restart, and it is red too; open
+// a child's journal under its process name alone, and the names line is red.
 it.effect.prop(
-  "R13 property: the journal is opened under the process name: a recording journal sees a child's process name, a raw run's program name, and one open for a supervised child across its restarts",
+  "R13 property: the journal is opened under the process name: a recording journal sees a started child's process name with its start, a raw run's program name alone, and one open for a supervised child across its restarts",
   { drawn: goodNames, deaths: between(1, 2) },
   ({ drawn, deaths }) => {
     const lab = makeLab();
@@ -641,16 +653,214 @@ it.effect.prop(
       yield* untilEffect(restarted, (records) => records.length >= 1, "the supervised child restarted");
       yield* settle();
 
-      expect(journal.names, "after a restart: one open per process, each under its name").toEqual([
-        drawn,
-        "tracker",
-        supervisedName,
-      ]);
+      expect(
+        journal.names.map(started),
+        "after a restart: one open per process, each under its name, a started child's with its start",
+      ).toEqual([`${drawn}#start`, "tracker", `${supervisedName}#start`]);
 
       yield* until(() => notesOf(lab.bench, "sup").length === 1, "the supervised step lived");
 
-      expect(journal.names, "after every restart: one open per process").toEqual([drawn, "tracker", supervisedName]);
+      expect(journal.names.map(started), "after every restart: one open per process").toEqual([
+        `${drawn}#start`,
+        "tracker",
+        `${supervisedName}#start`,
+      ]);
     }).pipe(Effect.provide(servicesOf(lab, { journal: journal.layer })));
   },
   check(30),
+);
+
+// ---- R15: ending a child that is still starting
+
+/** How a child still in its init is ended: its init let go before the shutdown time, killed once it passes, or the layer's scope closed. */
+const STARTING_ENDS = ["released", "killed", "scopeCloses"] as const;
+
+// R15. Plant: answer a child killed before ready with an `error`, and the killed and scope lines are red; answer a terminate before the child
+// ended, and the released line is red.
+it.effect.prop(
+  "R15 property: ending a child that is still starting: a terminate while its init runs waits; an init let go before the shutdown time boots, the start answers `started` with its pid, then the child ends and the terminate answers; an init still running when the shutdown time passes, or when the layer's scope closes, is interrupted, and the start answers `not_started` with `defect` and the class `Interrupted`; either way the name is free and starts again",
+  { seconds: between(1, 10), how: pick(STARTING_ENDS), drawn: goodNames },
+  ({ seconds, how, drawn }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const name = nameOf(drawn);
+      const scope = yield* Scope.make();
+      const services = yield* Layer.buildWithScope(servicesOf(lab), scope);
+      const run = <A, E, R extends Process | Journal | Lab | SupervisorMemory>(effect: Effect.Effect<A, E, R>) =>
+        Effect.provideContext(effect, services);
+      const starting = yield* Effect.forkChild(
+        run(
+          Effect.flatMap(Process, (process) =>
+            process.startChild(
+              { name, program: kid, args: calm(drawn, { initHold: true }), shutdown: `${seconds} seconds` },
+              { id: "s" },
+            ),
+          ),
+        ),
+      );
+
+      yield* until(() => runsOf(lab.bench, `${drawn}/init`) === 1, "the init is running");
+
+      if (how === "scopeCloses") {
+        yield* Scope.close(scope, Exit.void);
+
+        expect(yield* Fiber.join(starting), "interrupted before ready").toEqual({
+          _tag: "not_started",
+          reason: { _tag: "defect", class: "Interrupted" },
+        });
+        return;
+      }
+
+      const stopping = yield* Effect.forkChild(
+        run(Effect.flatMap(Process, (process) => process.terminateChild(name, { id: "t" }))),
+      );
+
+      yield* settle();
+
+      expect(stopping.pollUnsafe(), "the terminate waits while the child starts").toBeUndefined();
+
+      if (how === "released") {
+        yield* open(lab.bench, `${drawn}/init`);
+
+        const answer = yield* Fiber.join(starting);
+
+        expect(answer._tag, "the child booted: started").toBe("started");
+      } else {
+        yield* TestClock.adjust(`${seconds} seconds`);
+
+        expect(yield* Fiber.join(starting), "interrupted before ready").toEqual({
+          _tag: "not_started",
+          reason: { _tag: "defect", class: "Interrupted" },
+        });
+      }
+
+      yield* Fiber.join(stopping);
+
+      expect(yield* run(pidOf(name)), "the child has ended").toEqual(Option.none());
+      expect(
+        (yield* run(
+          Effect.flatMap(Process, (process) => process.startChild({ name, program: tracker }, { id: "again" })),
+        ))._tag,
+        "the name starts again",
+      ).toBe("started");
+    });
+  },
+  check(30),
+);
+
+// ---- R16: a reused name starts with nothing
+
+/** The journals that keep one place per key: the keyed stand-in, and the journal on the memory Ledger. */
+const KEEPING = ["keyed", "ledger"] as const;
+
+// R16. Plant: open a child's journal under its process name alone, and the count line is red: the second process counts on from the first.
+it.effect.prop(
+  "R16 property: a reused name starts with nothing: on a journal that keeps one place per key, a `tracker` started under a drawn name, poked a drawn number of times and ended, then started again under the same name and poked once, counts 1, with a new pid; a supervised child keeps one place across its restarts (R13)",
+  { drawn: goodNames, pokes: between(1, 3), journal: pick(KEEPING) },
+  ({ drawn, pokes, journal }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const keeping = journal === "keyed" ? keyedJournal : journalOn(yield* memoryLedger());
+
+      yield* Effect.gen(function* () {
+        const process = yield* Process;
+        const name = nameOf(drawn);
+        const first = yield* process.startChild({ name, program: tracker }, { id: "a" });
+
+        for (let poke = 0; poke < pokes; poke += 1) {
+          yield* send(name, Poke.make({ label: "first" }));
+        }
+
+        yield* until(() => notesOf(lab.bench, "first").length === pokes, "the first process counted");
+        yield* process.terminateChild(name, { id: "t" });
+
+        const second = yield* process.startChild({ name, program: tracker }, { id: "b" });
+
+        yield* send(name, Poke.make({ label: "again" }));
+        yield* until(() => notesOf(lab.bench, "again").length === 1, "the second process counted");
+
+        expect(notesOf(lab.bench, "first"), "the first process counts 1, 2, and on").toEqual(
+          Array.from({ length: pokes }, (_, index) => index + 1),
+        );
+        expect(notesOf(lab.bench, "again"), "the second process starts with nothing: it counts 1").toEqual([1]);
+        expect(second._tag === "started" && first._tag === "started" && second.pid !== first.pid, "a new pid").toBe(
+          true,
+        );
+      }).pipe(Effect.provide(servicesOf(lab, { journal: keeping })));
+    }).pipe(Effect.scoped);
+  },
+  check(30),
+);
+
+// ---- R17: a reused parent name gets no kept answer
+
+/** What the first parent did under the call id the second one repeats. */
+const KEPT_CALLS = ["start", "terminate"] as const;
+
+// R17. Plant: keep the answers across a parent name's starts, and both lines are red: the second parent gets the first one's answer.
+it.effect.prop(
+  "R17 property: a reused parent name gets no kept answer: a parent that started or ended its child under an id, then ended, and a new parent started under its name that calls with the same id, gets a fresh answer: `already_started` with the live child's pid for a start, and a real end for a terminate",
+  { drawn: goodNames, kept: pick(KEPT_CALLS) },
+  ({ drawn, kept }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const parent = nameOf(drawn);
+      const child = nameOf(`${drawn}/c`);
+      const life = (answer: typeof Process.StartAnswer.Type) =>
+        answer._tag === "started" ? Effect.succeed({ name: parent, pid: answer.pid }) : Effect.die("no parent");
+      const before = yield* life(yield* process.startChild({ name: parent, program: tracker }, { id: "p1" }));
+      const started = yield* process.startChild({ name: child, program: tracker }, { id: "s", caller: before });
+
+      if (kept === "terminate") {
+        yield* process.terminateChild(child, { id: "t", caller: before });
+      }
+
+      yield* process.terminateChild(parent, { id: "tp" });
+
+      const after = yield* life(yield* process.startChild({ name: parent, program: tracker }, { id: "p2" }));
+
+      if (kept === "start") {
+        expect(
+          yield* process.startChild({ name: child, program: tracker }, { id: "s", caller: after }),
+          "a fresh answer: the child is live",
+        ).toEqual({ _tag: "already_started", pid: started._tag === "started" ? started.pid : undefined });
+        return;
+      }
+
+      yield* process.startChild({ name: child, program: tracker }, { id: "s2", caller: after });
+      yield* process.terminateChild(child, { id: "t", caller: after });
+
+      expect(yield* pidOf(child), "a fresh answer: the child really ended").toEqual(Option.none());
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+// ---- R18: a child's init is not its parent's step
+
+// R18. Plant: let a child keep its parent's tool uses and `Self`, and the answer line is red: the init's call works and the child starts.
+it.effect.prop(
+  "R18 property: a child's init is not its parent's step: a child started from a step whose init makes a drawn process call, a start, a terminate or a whereis, dies as a tool used outside a step does, and its start answers `not_started` with `defect`",
+  { call: pick(INIT_CALLS) },
+  ({ call }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+
+      yield* process.startChild({ name: nameOf("nester"), program: nester }, { id: "n" });
+      yield* send(nameOf("nester"), Nest.make({ call }));
+      yield* until(() => notesOf(lab.bench, "nester/answers").length === 1, "the nester's start answered");
+
+      expect(notesOf(lab.bench, "nester/answers"), "the child did not start: its init's call died").toEqual([
+        { _tag: "not_started", reason: { _tag: "defect", class: "Error" } },
+      ]);
+      expect(yield* pidOf(nameOf("eager/target")), "the init's call started nothing").toEqual(Option.none());
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(10),
 );

@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Process, Program } from "./index.ts";
+import { tracing } from "./laws/support.ts";
 import {
   ALWAYS,
   Add,
@@ -34,7 +35,6 @@ import {
   spreadRun,
   spreads,
   supervisedRun,
-  tracing,
   watching,
   waitOf,
   type Draw,
