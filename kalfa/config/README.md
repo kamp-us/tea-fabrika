@@ -29,7 +29,7 @@ npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3
 
 It is not on npm yet. The first release is tracked in
 [#3200](https://github.com/kamp-us/tea-fabrika/issues/3200). Until then, pack it and `@kalfa/diagnostics`, its one kalfa
-runtime dependency, from a checkout of this repo, and install both archives:
+runtime dependency, from a checkout of [tea-fabrika](https://github.com/kamp-us/tea-fabrika), and install both archives:
 
 ```sh
 pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs

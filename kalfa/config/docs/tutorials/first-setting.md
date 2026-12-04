@@ -8,7 +8,7 @@ You need Node 26 or newer, and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so we pack it from a checkout of this repo first. In the checkout,
+The package is not on npm until its first release, so we pack it from a checkout of [tea-fabrika](https://github.com/kamp-us/tea-fabrika) first. In the checkout,
 with pnpm, run:
 
 ```sh
