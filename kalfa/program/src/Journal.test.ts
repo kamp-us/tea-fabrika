@@ -1,4 +1,4 @@
-// J8: the memory journal passes the laws every journal passes, J1 to J6 and J10 of `@kalfa/program/test`. They run in memory on every pull request.
+// J8: the memory journal passes the laws every journal passes, J1 to J6, J10 and J12 of `@kalfa/program/test`. They run in memory on every pull request.
 import { Journal } from "./index.ts";
 import { suite } from "./ProgramTest.ts";
 

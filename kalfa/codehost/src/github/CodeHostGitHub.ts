@@ -40,6 +40,7 @@ import type * as Settings from "../Settings.ts";
 import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
 import * as CheckWrite from "./CheckWrite.ts";
 import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
+import * as Closing from "./Closing.ts";
 import * as Commit from "./Commit.ts";
 import * as Issues from "./Issues.ts";
 import {
@@ -238,6 +239,11 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
   reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
   checks: (repository, commit, most) =>
     Effect.andThen(guard(repository, ["read"]), ask(ReviewChecks.checks(repository, commit, most))),
+  closingIssues: (repository, filter, most) =>
+    Effect.andThen(
+      guard(repository, ["read"]),
+      ask(Closing.closingIssues(repository, filter, most, stateQuery(filter))),
+    ),
   changeRequest: (id) =>
     Effect.andThen(
       guard(id.repository, ["read"]),
@@ -285,14 +291,21 @@ const guarded =
       }),
     );
 
-/** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
-const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => ({
-  poll: github.poll,
-  send: (request) =>
-    github.send(
-      request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request,
-    ),
-});
+/**
+ * The service, with every request of a login route sent with the grant's secret, on REST and on GraphQL. `pages` takes no token, so it is put on
+ * here. A service with no GraphQL keeps none.
+ */
+const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => {
+  const withSecret = <Q extends GitHub.Request | GitHub.GraphQLRequest>(request: Q): Q =>
+    request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request;
+  const { sendGraphQL } = github;
+
+  return {
+    poll: github.poll,
+    send: (request) => github.send(withSecret(request)),
+    ...(sendGraphQL === undefined ? {} : { sendGraphQL: (request) => sendGraphQL(withSecret(request)) }),
+  };
+};
 
 /** No check: the service's own login, whose own permissions GitHub checks. */
 const open: Guard = () => Effect.void;
@@ -395,6 +408,11 @@ const hosting = (
  * update time, oldest first, 100 at a time, with `since` one second before where the page starts, and drops pull requests here.
  * After each GitHub page it asks page 1 again from the newest time seen, so an issue edited during the read moves no other one out of
  * sight; only inside one second that fills a GitHub page does it follow page numbers.
+ *
+ * The closing read pages the same pull list, then asks GraphQL for each matched pull request's `closingIssuesReferences` by its node id,
+ * 100 pull requests a call and 25 references each, then 100 at a time for one with more. It sends no GraphQL past the limit. An issue
+ * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
+ * that is not the one asked, is `HostUnreadable`.
  *
  * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
  * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.

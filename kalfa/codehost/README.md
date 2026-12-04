@@ -136,6 +136,23 @@ while (Option.isSome(since)) {
 - **The span** names `kalfa.codehost.issue.id` (the number), `kalfa.codehost.found` and `kalfa.codehost.issue.state` (`open` or `closed`) on
   the one read, and `kalfa.codehost.count` and `kalfa.codehost.more` on a page. No title, label, milestone title or account name is ever on it.
 
+### Closing issues
+
+```ts
+const closing = yield* host.get(
+  Read.Read.closingIssues(repository, new ChangeRequest.Filter({ states: ["Draft", "Open"] })),
+);
+// [ ClosingIssues{ id: acme/board#7, issues: [Acme/Infra#3, acme/board#3] }, ClosingIssues{ id: acme/board#9, issues: [] } ]
+```
+
+The read gives one `ChangeRequest.ClosingIssues` for every change request of the repository that the filter passes, ordered by number:
+its `id` and the `IssueId`s the host closes when it merges it. An issue may sit in another repository and keeps its own path. One that
+closes none has an empty list. Each list is sorted by repository path, as exact text, then number, with no issue twice. It is a read of its
+own, not a field of `ChangeRequest`, so the change request reads stay as they were. The list is whole or fails: more change requests than
+`codehost.list.most`, or one closing more issues than that, is `TooMany`, and a filter that matches too many is the caller's to narrow. An
+answer of another repository, one the filter does not pass, or one change request answered twice is `HostUnreadable`. The span carries
+`kalfa.codehost.count` (change requests) and `kalfa.codehost.issue.count` (issues, summed), never an issue number.
+
 ## Post a check
 
 ```ts
@@ -466,6 +483,10 @@ fixture with `update`. Both `get(Read.Read.hostSettings(repository))` and the di
 read the current value, or fail `HostRefused` (`missing`) when no settings are held. A failure set for `"hostSettings"` with `fail`
 takes precedence in both reads.
 
+For closing issues, `closes(host, id, issues)` sets what a held change request closes, replacing what it closed before, or fails `BadHost`
+(`not held`) when the change request or one of the issues is not held. A merge closes nothing and a closed issue keeps its link: the memory
+host holds the host's list, not the merge. A failure set for `"closingIssues"` with `fail` fails the read.
+
 For tests that need changes over time, `/memory` also gives `MemoryHost.watch(read)`. Each consumption starts with the current answer,
 then gives each different answer in order until the consumer stops or a read fails. It takes the same `Read` and uses the same settings
 and `ReadError` as `CodeHost.get`. A host settings watch keeps the answer and failure out of its `codehost.watch` span. This is a memory-only
@@ -553,6 +574,11 @@ repository and the filter, runs the whole loop and a catch-up from every kind of
 failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
 `CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
 
+`CodeHostTest.closingIssues(name, { host, close, fail }, options)` seeds a `ClosingSeed` (the repository asked, change requests, issues and
+what each closes), changes what one closes as a person would, and fails the read. Its laws (CI1 to CI6) hold the whole answer for every
+filter, an issue of another repository with the same number, edits between reads, the limit on both counts, host failures and the span.
+`CLOSING_LAWS` names them in `lawsRun(name)`.
+
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
@@ -607,6 +633,14 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   times. A closed issue's `state_reason` of `null`, none or `completed` is `Completed`, `not_planned` is `NotPlanned` and `duplicate` is
   `Duplicate`; any other word on a closed issue (`reopened`, or one GitHub adds later), a closed issue with no `closed_at`, or a label with no
   name is `HostUnreadable`. Both issue reads need `read` under a grant.
+- **Closing issues** are on GitHub's GraphQL only, as `PullRequest.closingIssuesReferences`: the issues a description names with a closing
+  word and the ones a person linked. The read pages the same pull list, each row with its `node_id`, and stops one past the limit; past it, it
+  sends no GraphQL and the core fails `TooMany`. Else it asks `nodes(ids:)` for 100 pull requests a call, 25 references each, and asks
+  `node(id:)` again, 100 at a time, for a pull request with more, until done or past the limit. Each answer node is matched to its row by id,
+  in any order. An issue of the pull request's own repository, told by GitHub's repository id, carries the asked path; any other carries
+  GitHub's `nameWithOwner`. Any `null` in the answer (a pull request, its list, an issue), a node that is not one asked, a next page with no
+  cursor, and an `errors` envelope are `HostUnreadable`. Under `granted`, GraphQL goes with the grant's secret too, and the read needs `read`.
+  Both documents are checked against GitHub's pinned schema in `@kalfa/github`.
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
   GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,

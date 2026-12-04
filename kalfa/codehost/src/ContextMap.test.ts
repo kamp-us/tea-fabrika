@@ -78,6 +78,7 @@ const nothingHeld: Read.Reads = {
   hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
+  closingIssues: () => Effect.die("closing read not set up"),
   issue: () => Effect.succeed(Option.none()),
   issues: () => Effect.succeed([]),
 };
