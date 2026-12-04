@@ -89,3 +89,79 @@ it.effect.prop(
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
+
+/** H2's draw: for each answer, which of two namespaces made the call, and the order the responses reach Node in. */
+const twoLines = Arbitrary.array(Arbitrary.all({ line: between(0, 1), key: between(0, 1000) }), {
+  minLength: 1,
+  maxLength: 10,
+});
+
+// H2. Plant: count places by the caller object alone (a second namespace's answers wait on, or skip, the first's); send no `x-line` header.
+it.effect.prop(
+  "H2 two namespaces on one caller object keep a count each: every request names its namespace's own line in x-line, the same for each call of one namespace and another for the other, and each namespace hands its answers on in the order of the places its line was given, while the other's answers neither wait on them nor skip them",
+  { drawn: twoLines },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      runs += 1;
+
+      const sends: Array<{ readonly line: string | null; readonly answer: (response: Response) => void }> = [];
+      const send = ((_url: string, init?: RequestInit) =>
+        new Promise<Response>((answer) =>
+          sends.push({ line: new Headers(init?.headers).get("x-line"), answer }),
+        )) as typeof fetch;
+      const origin = `http://h2-${runs}`;
+      const objects = [0, 1].map((_) => httpNamespace(origin, "caller", "ledgers", send).getByName("app"));
+      const handed: Array<number> = [];
+      // The caller object counts each line on its own: the place of each answer, in the order the calls were made.
+      const counts = [0, 0];
+      const places = drawn.map((each) => {
+        counts[each.line] = Arr.getUnsafe(counts, each.line) + 1;
+
+        return Arr.getUnsafe(counts, each.line);
+      });
+
+      const made = drawn.map((each, at) =>
+        Arr.getUnsafe(objects, each.line)
+          .append({ stream: "s", id: `${at}`, type: "T", body: "{}", metadata: "{}" })
+          .then(
+            () => handed.push(at),
+            () => handed.push(at),
+          ),
+      );
+
+      yield* settle;
+
+      const lines = sends.map((each) => each.line);
+
+      for (const [at, each] of drawn.entries()) {
+        const first = drawn.findIndex((other) => other.line === each.line);
+
+        expect(lines[at], `call ${at}: it names a line`).toEqual(expect.any(String));
+        expect(lines[at], `call ${at}: its namespace's line`).toBe(lines[first]);
+      }
+
+      const both = Arr.dedupe(lines);
+
+      expect(both.length, "two namespaces, two lines").toBe(Arr.dedupe(drawn.map((each) => each.line)).length);
+
+      const arriving = drawn
+        .map((each, at) => ({ at, key: each.key }))
+        .toSorted((a, b) => a.key - b.key || a.at - b.at);
+
+      for (const { at } of arriving) {
+        Arr.getUnsafe(sends, at).answer(Response.json({ at }, { headers: { "x-answered-at": String(places[at]) } }));
+        yield* settle;
+      }
+
+      yield* Effect.promise(() => Promise.all(made));
+
+      for (const line of [0, 1]) {
+        const ofLine = (at: number) => Arr.getUnsafe(drawn, at).line === line;
+
+        expect(handed.filter(ofLine), `namespace ${line}: its answers in the order its line was given them`).toEqual(
+          Arr.range(0, drawn.length - 1).filter(ofLine),
+        );
+      }
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
