@@ -4,7 +4,8 @@
  * **Details**
  *
  * The first value on a connection is `Open`, naming the log the connection reads and appends to. Each call after it carries a `ref` its sender made, and every
- * answer names the `ref` of its call, so calls run at the same time and answers come back in any order. A read gives `Line`s then `Ended`, a list `Name`s then
+ * answer names the `ref` of its call, so calls run at the same time and answers come back in any order; a `Wake`, which names a stream and no `ref`, is the
+ * one answer that is no call's. A read gives `Line`s then `Ended`, a list `Name`s then
  * `Ended`. `Interrupt` stops a call. Ids, revisions and types cross as plain values, unbranded: the far Ledger checks them again. A failure's cause is hidden:
  * it writes `<redacted>` and reads back empty, so no storage error's text leaves the app.
  */
@@ -81,7 +82,13 @@ const Ended = Schema.TaggedStruct("Ended", {
   exit: Schema.Exit(Schema.Void, Schema.Union([EmptyTypes, ...Failure.members]), defect),
 });
 
+/**
+ * A wake: the stream grew past a wait the connection's reader parked. A hint, with no `ref`: the command's half asks again for each wait it holds on that
+ * stream, and the answer is always the far Ledger's own.
+ */
+const Wake = Schema.TaggedStruct("Wake", { stream: Schema.NonEmptyString, revision: Revision });
+
 /** Everything the app's half answers. */
-export const Answer = Schema.Union([Appended, Waited, Line, Name, Ended]);
+export const Answer = Schema.Union([Appended, Waited, Line, Name, Ended, Wake]);
 
 export type Answer = typeof Answer.Type;
