@@ -1,16 +1,28 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
+import { DeliveryId, Metadata } from "../Step.ts";
 import type { Message } from "./step.ts";
 
 /** What a process keeps: one key per state name, each holding that state's encoded value. */
 const Model = Schema.Record(Schema.String, Schema.Unknown);
 
-/** A message arrived from the input stream. */
-const Input = Schema.TaggedStruct("input", { message: Schema.Unknown });
+/**
+ * A delivery id and metadata as the machine keeps them: checked, never decoded, so the step reads the same metadata object that was handed
+ * in, and the engine's messages stay their own saved form.
+ */
+const Id = Schema.declare(Schema.is(DeliveryId));
 
-/** One step's work: the message, and the Model it starts from. It answers the step's writes, all at once. */
+const Slots = Schema.declare(Schema.is(Metadata));
+
+/**
+ * A message arrived from the input stream, with its delivery id and metadata. They ride with the message, so a step run again reads the ones its
+ * first run read. The machine reads neither.
+ */
+const Input = Schema.TaggedStruct("input", { message: Schema.Unknown, id: Id, metadata: Slots });
+
+/** One step's work: the message, its delivery id and metadata, and the Model it starts from. It answers the step's writes, all at once. */
 const Step = Cmd.make("step", {
-  input: Schema.Struct({ message: Schema.Unknown, states: Model }),
+  input: Schema.Struct({ message: Schema.Unknown, id: Id, metadata: Slots, states: Model }),
   ok: Schema.Struct({ writes: Model }),
   err: [],
 });
@@ -42,7 +54,7 @@ export const machine = Machine.make({
   types: { ctx: bootShape },
   init: (loaded, boot) => [loaded ?? {}, loaded === null && boot.hasInit ? [Init({})] : []],
   update: {
-    input: (model, m) => [model, [Step({ message: m.message, states: model })]],
+    input: (model, m) => [model, [Step({ message: m.message, id: m.id, metadata: m.metadata, states: model })]],
     step_ok: (model, m) => [{ ...model, ...m.value.writes }, []],
     // The step declares no failure, so this never arrives: a step that fails is reported to the run, and nothing is folded.
     step_err: (model) => [model, []],
@@ -52,5 +64,5 @@ export const machine = Machine.make({
   },
 });
 
-/** The one message the machine takes for each message of the stream. */
-export const arrival = (message: Message) => Input.make({ message });
+/** The one message the machine takes for each message of the stream, with the delivery id and metadata it arrived with. */
+export const arrival = (message: Message, id: DeliveryId, metadata: Metadata) => Input.make({ message, id, metadata });
