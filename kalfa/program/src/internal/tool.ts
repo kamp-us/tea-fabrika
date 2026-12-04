@@ -130,10 +130,7 @@ const fromSaved = (tool: Declared, answer: Answered["answer"]): Effect.Effect<un
  */
 const runUse = (tool: Declared, params: unknown, uses: Uses, n: number): Effect.Effect<unknown, unknown, unknown> =>
   Effect.gen(function* () {
-    const key = yield* keyFor(n, uses.delivery);
     const saved = uses.saved.find((answered) => answered.use === n);
-
-    yield* Effect.annotateCurrentSpan("kalfa.program.key", key);
 
     if (saved !== undefined) {
       if (saved.tool !== tool.name) {
@@ -145,6 +142,14 @@ const runUse = (tool: Declared, params: unknown, uses: Uses, n: number): Effect.
       }
 
       yield* Effect.annotateCurrentSpan("kalfa.program.saved", true);
+    }
+
+    // A key past 255 characters is hashed, which may wait: a use stopped before it has its key has no key on its span.
+    const key = yield* keyFor(n, uses.delivery);
+
+    yield* Effect.annotateCurrentSpan("kalfa.program.key", key);
+
+    if (saved !== undefined) {
       yield* uses.keep(saved);
 
       return yield* fromSaved(tool, saved.answer);
