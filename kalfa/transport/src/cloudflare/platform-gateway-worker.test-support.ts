@@ -9,7 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
-import { GateReportText } from "./platform-gate-wire.test-support.ts";
+import { GateReportText, RawOptions } from "./platform-gate-wire.test-support.ts";
 import type { GateReport } from "./platform-gate-wire.test-support.ts";
 import { rawGateway } from "./platform-gateway.test-support.ts";
 import { route } from "./platform-wire.test-support.ts";
@@ -22,8 +22,8 @@ interface Env {
   readonly GATES: cf.DurableObjectNamespace;
 }
 
-/** The options a client gave `upgrade`, as the JSON in the query says; none when the query has none. */
-const OptionsText = Schema.fromJsonString(Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean) }));
+/** The options a client gave `upgrade`, as the JSON in the query says, raw tags included; none when the query has none. */
+const OptionsText = Schema.fromJsonString(RawOptions);
 
 const encodeReport = Schema.encodeSync(GateReportText);
 

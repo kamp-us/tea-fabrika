@@ -12,6 +12,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Latch,
   Layer,
   Option,
   Predicate,
@@ -23,6 +24,7 @@ import {
 import type { Duration, Scope } from "effect";
 import type { Socket } from "effect/socket";
 import { Format } from "../index.ts";
+import type { FormatError } from "../index.ts";
 import {
   between,
   brokenMetas,
@@ -42,11 +44,13 @@ import type { NoteTap } from "./gateway-fixture.test-support.ts";
 import { Command, CommandText, Note, NoteJson, NoteSeen, ReportText } from "./gateway-wire.test-support.ts";
 import type { Report, Returned, Script, Called, SlotFailed } from "./gateway-wire.test-support.ts";
 import { ConnectionId, Gateway, Hibernation } from "./index.ts";
-import type { HeldSocket, NoteError } from "./index.ts";
+import type { HeldSocket, NoteError, Target } from "./index.ts";
 import { attach } from "./internal/attachment.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
 import { clientOn } from "./Platform.test-support.ts";
 import type { Client } from "./Platform.test-support.ts";
+import { Pushed } from "./push-wire.test-support.ts";
+import type { PushOutcome } from "./push-wire.test-support.ts";
 
 /** A JSON value: what an attachment or a command holds in these laws. */
 type Json = typeof Schema.Json.Type;
@@ -54,6 +58,9 @@ type Json = typeof Schema.Json.Type;
 type Held = typeof Note.Type;
 
 type Seen = typeof Called.Type;
+
+/** The options `upgrade` takes, as the gateway types them. */
+export type UpgradeOptions = Parameters<Gateway["Service"]["upgrade"]>[0];
 
 // ---- a world: where the laws run
 
@@ -75,6 +82,8 @@ interface StandIn {
   readonly peek: (session: Session) => Effect.Effect<Json | undefined>;
   /** One client connecting with options as a cast lets them through, which `upgrade` must refuse. */
   readonly openUnchecked: (options: Json) => Effect.Effect<Session, never, Scope.Scope>;
+  /** A push to a target as a cast lets it through, which `push` must refuse; how it ended. */
+  readonly pushUnchecked: (to: Json, value: typeof Pushed.Type) => Effect.Effect<Exit.Exit<void, FormatError>>;
   /** What the fixture reports, for a law that has no session to read it from. */
   readonly reports: Queue.Queue<typeof Report.Type>;
   /** How many sockets `upgrade` has accepted. */
@@ -86,6 +95,15 @@ interface StandIn {
   readonly noteErrors: ReadonlyArray<NoteError>;
   /** How many times the gateway called `close` on a socket it holds. */
   readonly closeCalls: Effect.Effect<number>;
+  /** How many times the gateway called the platform's accept, whether the platform took the socket or threw. */
+  readonly upgradeCalls: Effect.Effect<number>;
+  /** Makes the next `send` on the socket of connection `id` throw, once, as a platform socket that broke under the call would. */
+  readonly failSend: (id: string) => Effect.Effect<void>;
+  /**
+   * Holds every close event of the platform at its start while `held` is true, as a busy object would: a socket the server closed stays
+   * listed by `find` until its close event has run.
+   */
+  readonly holdCloseEvents: (held: boolean) => Effect.Effect<void>;
   /**
    * Breaks the platform's attachment for what follows, as a platform that fails would: `closing mark` makes a write of `closing: true` fail;
    * `after the next frame call` makes every read fail once the next call of `frame` has begun; `none` mends it.
@@ -106,9 +124,13 @@ export interface World {
   /** What the fixture's `open` and `closed` do in this world. */
   readonly script: typeof Script.Type;
   /** One client connecting, as the app's route would call `gateway.upgrade(options)`. */
-  readonly open: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<Session, never, Scope.Scope>;
+  readonly open: (options?: UpgradeOptions) => Effect.Effect<Session, never, Scope.Scope>;
   /** A socket accepted outside the gateway, with no attachment of its own. */
   readonly stranger: Effect.Effect<Session, never, Scope.Scope>;
+  /** A socket the class accepts itself with these raw platform tags, and no attachment of its own. */
+  readonly accept: (tags: ReadonlyArray<string>) => Effect.Effect<Session, never, Scope.Scope>;
+  /** A push of `value` (the `Pushed` schema) the class makes from outside any socket event, and how it ended. */
+  readonly push: (to: Target, value: typeof Pushed.Type) => Effect.Effect<typeof PushOutcome.Type>;
   /** The object sleeps: its memory and Layers are dropped and built again on the next event. */
   readonly sleep: Effect.Effect<void>;
   /** Waits long enough for an event that would come to have come, so that none having come can be told. */
@@ -135,6 +157,7 @@ const tamperMarker = "\u0000tamper ";
 const tampered = (
   peeked: Queue.Queue<Json | typeof NO_ATTACHMENT>,
   faulty: (socket: HeldSocket) => HeldSocket,
+  closeGate: Latch.Latch,
 ): Layer.Layer<Gateway, never, Gateway> =>
   Layer.effect(
     Gateway,
@@ -165,6 +188,8 @@ const tampered = (
         },
         // A close or an error event of the platform is handled in a span of the test's own, so a law sees an event the gateway leaves there.
         webSocketClose: Effect.fn("test.slot")(function* (socket, code, reason, wasClean) {
+          yield* closeGate.await;
+
           return yield* gateway.webSocketClose(faulty(socket), code, reason, wasClean);
         }),
         webSocketError: Effect.fn("test.slot")(function* (socket, cause) {
@@ -182,8 +207,13 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
     const noteErrors: Array<NoteError> = [];
     const spans: Array<Tracer.Span> = [];
     let accepted = 0;
+    let upgradeCalls = 0;
     let closeCalls = 0;
     const faults = { closingMark: false, armed: false, unreadable: false };
+    // The connection whose next `send` throws, once.
+    let failingSend: string | undefined;
+    // Open, close events run; closed, each waits at its start.
+    const closeGate = yield* Latch.make(true);
 
     const delegate = yield* Tracer.Tracer;
 
@@ -210,7 +240,16 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
     };
 
     const faulty = (socket: HeldSocket): HeldSocket => ({
-      send: (data) => socket.send(data),
+      send: (data) => {
+        const held: unknown = socket.deserializeAttachment();
+
+        if (failingSend !== undefined && Predicate.hasProperty(held, "id") && held.id === failingSend) {
+          failingSend = undefined;
+          thrown("send");
+        }
+
+        socket.send(data);
+      },
       close: (code, reason) => {
         closeCalls += 1;
         socket.close(code, reason);
@@ -222,25 +261,31 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
           : socket.serializeAttachment(value),
     });
 
-    // The Hibernation the object is given is counted: a refused upgrade accepts no socket.
+    // The Hibernation the object is given is counted: a refused upgrade accepts no socket. Every socket it gives goes through `faulty`.
     const counting = Layer.effect(
       Hibernation,
       Effect.map(Hibernation, (hibernation) =>
         Hibernation.of({
-          upgrade: Effect.map(
-            Effect.tap(hibernation.upgrade, () =>
-              Effect.sync(() => {
-                accepted += 1;
-              }),
-            ),
-            ([response, socket]) => [response, faulty(socket)] as const,
-          ),
+          upgrade: (tags) =>
+            Effect.suspend(() => {
+              upgradeCalls += 1;
+
+              return Effect.map(
+                Effect.tap(hibernation.upgrade(tags), () =>
+                  Effect.sync(() => {
+                    accepted += 1;
+                  }),
+                ),
+                ([response, socket]) => [response, faulty(socket)] as const,
+              );
+            }),
+          find: (tag) => Effect.map(hibernation.find(tag), (sockets) => sockets.map(faulty)),
         }),
       ),
     );
 
     const gateway = yield* MemoryGateway.make(
-      tampered(peeked, faulty).pipe(
+      tampered(peeked, faulty, closeGate).pipe(
         Layer.provide(
           fixtureGateway(
             (made): Effect.Effect<void> =>
@@ -289,6 +334,16 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
       script,
       open: (options) => Effect.flatMap(gateway.connect(options), session),
       stranger: Effect.flatMap(gateway.stranger, session),
+      accept: (tags) => Effect.flatMap(gateway.accept(tags), session),
+      push: (to, value) =>
+        gateway
+          .call((held) => held.push(to, Pushed, value))
+          .pipe(
+            Effect.match({
+              onSuccess: (): typeof PushOutcome.Type => "ok",
+              onFailure: (error: FormatError) => error.reason,
+            }),
+          ),
       sleep: gateway.sleep,
       // The stand-in runs its events as fibers in this process: letting them all run is enough.
       settle: Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { concurrency: 1, discard: true }),
@@ -312,12 +367,21 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
         openUnchecked: (options) =>
           // A caller who is not typed: the options go through JSON, which gives back a value of no type.
           Effect.flatMap(gateway.connect(loose(JSON.stringify(options))), session),
+        pushUnchecked: (to, value) =>
+          // A caller who is not typed: the target goes through JSON, which gives back a value of no type.
+          Effect.exit(gateway.call((held) => held.push(loose(JSON.stringify(to)), Pushed, value))),
         reports,
         accepted: Effect.sync(() => accepted),
         spans,
         lines: logs.lines,
         noteErrors,
         closeCalls: Effect.sync(() => closeCalls),
+        upgradeCalls: Effect.sync(() => upgradeCalls),
+        failSend: (id) =>
+          Effect.sync(() => {
+            failingSend = id;
+          }),
+        holdCloseEvents: (held) => Effect.asVoid(held ? closeGate.close : closeGate.open),
         fault: (kind) =>
           Effect.sync(() => {
             faults.closingMark = kind === "closing mark";
@@ -345,7 +409,7 @@ const asRecord = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Js
 const sameNote = Schema.toEquivalence(Note);
 
 /** The next frame the server sent, as text; a defect when none comes in time. */
-const nextFrame = (world: World, client: Client) =>
+export const nextFrame = (world: World, client: Client) =>
   Effect.orDie(Effect.timeout(Queue.take(client.inbox), world.patience));
 
 /** The next report the fixture made; a defect when none comes in time. */
@@ -353,10 +417,10 @@ const nextReport = (world: World, session: Session) =>
   Effect.orDie(Effect.timeout(Queue.take(session.reports), world.patience));
 
 /** Every report waiting now, taken; none waiting is an empty list, not a wait. */
-const drained = (session: Session) => Queue.clear(session.reports);
+export const drained = (session: Session) => Queue.clear(session.reports);
 
 /** Every frame waiting now, taken. */
-const inboxed = (session: Session) => Queue.clear(session.client.inbox);
+export const inboxed = (session: Session) => Queue.clear(session.client.inbox);
 
 export const send = (session: Session, text: string) => Effect.orDie(session.client.send(text));
 
@@ -371,7 +435,7 @@ const isReturned = (report: typeof Report.Type): report is typeof Returned.Type 
   Predicate.isTagged(report, "Returned");
 
 /** The next frame, read as the reply of a call of the fixture. */
-const reply = (world: World, session: Session): Effect.Effect<Seen> =>
+export const reply = (world: World, session: Session): Effect.Effect<Seen> =>
   Effect.flatMap(nextFrame(world, session.client), (text) =>
     Effect.flatMap(Effect.orDie(decodeReport(text)), (report) =>
       isCalled(report) ? Effect.succeed(report) : Effect.die(new Error("a reply was expected and a slot failure came")),
@@ -410,7 +474,7 @@ const ranInCloseEvent = (world: World, closed: Seen | undefined): boolean =>
   world.standIn?.spans.some((span) => span.name === "test.slot" && span.spanId === closed?.span?.parentId) ?? false;
 
 /** Waits until the call that a command began has begun, which its report says, and gives that report. */
-const begun = (world: World, session: Session, marker: string) =>
+export const begun = (world: World, session: Session, marker: string) =>
   Effect.gen(function* () {
     let found: Seen | undefined;
 
@@ -454,7 +518,7 @@ export const calls = (reports: ReadonlyArray<typeof Report.Type>, event: Seen["e
     (report): report is Seen => isCalled(report) && report.event === event && (id === undefined || report.id === id),
   );
 
-const slotFailures = (reports: ReadonlyArray<typeof Report.Type>) =>
+export const slotFailures = (reports: ReadonlyArray<typeof Report.Type>) =>
   reports.filter((report): report is typeof SlotFailed.Type => Predicate.isTagged(report, "SlotFailed"));
 
 /** The note a reply says the connection held, in its JSON form read back: none, the note, or a failure's reason. */
@@ -802,10 +866,10 @@ const untraced = Arbitrary.all({
 // ---- the suite
 
 /** The frame calls and the failures a world's reports hold after every event has come. */
-const afterwards = (world: World, session: Session) => Effect.andThen(world.settle, drained(session));
+export const afterwards = (world: World, session: Session) => Effect.andThen(world.settle, drained(session));
 
 /** A fresh connection, its `open` frames read. */
-export const connected = (world: World, given?: { readonly traceFrames?: boolean }) =>
+export const connected = (world: World, given?: UpgradeOptions) =>
   Effect.gen(function* () {
     const session = yield* world.open(given);
 
