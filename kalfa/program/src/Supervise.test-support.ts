@@ -19,7 +19,6 @@ import {
   Schedule,
   Schema,
   Stream,
-  Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Program, State } from "./index.ts";
@@ -610,31 +609,6 @@ export const spreadRun = (spread: Spread): Run => {
 };
 
 // ---- running a supervised process
-
-/** A tracer that keeps every span it makes, in the order made, with its links. */
-export const tracing = () => {
-  const made: Array<Tracer.NativeSpan> = [];
-
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-
-      made.push(span);
-
-      return span;
-    },
-  });
-
-  const spans = () =>
-    made.map((span) => ({
-      name: span.name,
-      spanId: span.spanId,
-      attributes: span.attributes,
-      links: span.links.map((link) => link.span.spanId),
-    }));
-
-  return { tracer, spans };
-};
 
 /**
  * Runs `effect` to its end under the TestClock, moving the clock a second at a time while it waits. A run that passes `limit` seconds, or whose

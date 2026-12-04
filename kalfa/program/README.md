@@ -276,8 +276,8 @@ Stream.make(1, 2, 3).pipe(
   step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
 - **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
   `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
-  order. A record holds the program's name, the restart's number, the defect's class, the wait and the time the life stopped; never the
-  defect's message.
+  order. A record holds the program's name, the process name (a raw run's is its program's), the pid of the life that died, the
+  restart's number, the defect's class, the wait and the time the life stopped; never the defect's message.
 - **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
 
 ## Tools
@@ -323,6 +323,92 @@ const helper = Program.make("helper").pipe(
 - **Where.** A tool works only in a step. In an init, an output or plain code it is a defect: `tool <name> was used outside a step`.
 - **Testing.** A test fakes a tool by providing the service its `execute` requires: `step(helper, ask)` with
   `Effect.provideService(Conversation, fake)`. A tool has no layer of its own.
+## Processes
+
+```ts
+import { Effect, Layer, Schema } from "effect";
+import { Journal, Process, Program } from "@kalfa/program";
+
+const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
+
+const boss = Program.make("boss").pipe(
+  Program.inputs(Spawn, function* ({ n }) {
+    // In a step, each call is a tool: a step run again gets the first answer and starts nothing new.
+    const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
+    const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`)); // Option of { pid, place, program }
+  }),
+);
+
+// Outside a program, the plain service takes an id; a repeat with the same id gets the first answer.
+Effect.flatMap(Process, (process) =>
+  process.startChild({ name: Process.Name.make("boss"), program: boss }, { id: "start-boss" }),
+).pipe(Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory)));
+```
+
+- **A process name** is one or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`,
+  `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. `Process.Name` checks it. Two processes of one program run side by side
+  under two names, each with its own states: a child's journal is opened under its process name, `#` and its start. A supervised
+  child keeps that one key across its restarts. A name started again gets a new key, so it begins with nothing, and its own calls get
+  no answer the old process kept.
+- **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
+  start answers `already_present`.
+- **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when
+  the name is held with no live pid; or `not_started` with why, when its init failed, `error` for a typed error or `defect`, each named
+  by its class, never its message. After `not_started` the name is free. The child runs with the services of the call that started it,
+  and its `program.run` span is a root, linked to the call's span.
+- **`terminateChild`** ends the caller's own child: its input ends, so the step in flight finishes, and after its shutdown time, five
+  seconds unless the child spec says, it is killed. It answers once the child has ended. A name the caller did not start fails
+  `NotChild`. A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
+  when its parent ends. A kill while a restart is owed ends the name: no new life, and no restart record.
+- **`Process.layerMemory()`** runs every child in one place, in memory, named `memory` unless the app passes `{ place }`. No program
+  reads its place.
+- **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
+- Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
+  `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
+
+### Links and exit signals
+
+```ts
+const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
+
+// Listing Process.Exit among the inputs is the trap. There is no trap flag.
+const keeper = Program.make("keeper").pipe(
+  Program.inputs(Schema.Union([Watch, Process.Exit]), function* (message) {
+    if (message._tag === "watch") {
+      const answer = yield* Process.link(message.name); // linked { pid } | noproc
+      return;
+    }
+    // message: { _tag: "exit", pid?, reason }: a linked pid ended, or a `shutdown` came, and keeper lives on.
+  }),
+);
+
+// Anyone, in a step or from the app, sends an exit signal to a pid.
+//   yield* Process.exit(pid, "shutdown")  // a process that traps reads an Exit; any other ends as `shutdown`
+//   yield* Process.exit(pid, "kill")      // ends it at once as `killed`, even when it traps
+```
+
+- **A link ties two pids**, both ways, once: a second link is nothing, and so is a link to oneself. `link` answers `linked` with the
+  live pid, or `noproc` at once for a name with no live process: never started, ended, owed a restart, or still in its init. `unlink`
+  unties both ways; an Exit already in a mailbox stays. A link belongs to a pid, so it is gone when either pid ends: a restarted process
+  has none.
+- **When a pid ends, each linked pid gets its exit signal**, with the reason it ended: `normal`, `shutdown`, `killed`, or `defect` with
+  the error's class. A process that traps exits reads `Process.Exit { pid, reason }` as its next message, saved in its journal first, as
+  any message is. One that does not trap ends with the same reason, and tells its own links in turn; a partner's `normal` changes
+  nothing. No process in one memory place ends `normal` today: a child's input ends only through `terminateChild`, which is `shutdown`.
+- **A supervised process that dies of a defect tells its links before its restart wait**, then lives again on a new pid with no links.
+  A supervised process that a signal ends is not restarted: that is a stop from outside, as `terminateChild` is.
+- **`exit(pid, signal)`** sends `shutdown` or `kill`. It answers once the signal is sent, not once the process ended. A pid that is not
+  live, an old pid of a restarted name among them, gets nothing. The Exit carries the sender's pid, and none when the app sent it.
+- **In a step**, `Process.link` and `Process.unlink` are plain calls on the step's own pid, run again with the step: a step run again on a
+  new pid links that pid, which is the true link. `Process.exit` is a tool, so a step run again sends nothing twice. Outside a step,
+  the plain `link` and `unlink` take the caller, which must be a process this place runs, else the call is a defect. The plain `exit`
+  takes an id, as `startChild` does, and any caller or none: it does not check the sender's pid, which only goes on the Exit.
+- **`startChild` links nothing.** A parent that wants its child to end with it links the child right after the start, in the same step.
+  An unlinked child outlives its parent, and a new parent under a reused name owns it.
+- **Nothing checks who may link or signal.** A guard pipes onto the call, as onto a start.
+- Each call is one span: `program.link` with `kalfa.program.process`, the target name; `program.unlink` and `program.exit` with
+  `kalfa.program.pid`, the target pid; each with `kalfa.program.caller` when a process called; `program.exit` with
+  `kalfa.program.signal`.
 
 ## Testing: `@kalfa/program/test`
 

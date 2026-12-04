@@ -1,0 +1,98 @@
+import { Schema } from "effect";
+
+/** One part of a process name, today's pattern: a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`, `:` and `-`. */
+const PART = "[a-z0-9][a-z0-9._:-]*";
+
+/** A process name: one or more parts joined by `/`, as `tracker:1`, `ada/scout` and `ada/scout/helper`. No length cap, as today's has none. */
+export const Name = Schema.String.check(Schema.isPattern(new RegExp(`^${PART}(?:/${PART})*$`, "u"))).pipe(
+  Schema.brand("@kalfa/program/ProcessName"),
+);
+
+export type Name = typeof Name.Type;
+
+/** One life's id: a random UUID, minted per life, with a Ledger entry id's shape. */
+export const Pid = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/Pid"),
+);
+
+export type Pid = typeof Pid.Type;
+
+/** Where a process runs. The app's layer names it; no program reads its own. */
+export const Place = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/Place"),
+);
+
+export type Place = typeof Place.Type;
+
+/** What `whereis` answers for a name with a live process: its pid, its place and its program's name. */
+export const Where = Schema.Struct({ pid: Pid, place: Place, program: Schema.String });
+
+export type Where = typeof Where.Type;
+
+/** Why a start did not happen: the init's typed error or a defect, each named by its class, never its message. */
+export const NotStarted = Schema.Union([
+  Schema.TaggedStruct("error", { class: Schema.String }),
+  Schema.TaggedStruct("defect", { class: Schema.String }),
+]);
+
+export type NotStarted = typeof NotStarted.Type;
+
+/** What a start answers. */
+export const StartAnswer = Schema.Union([
+  /** The child is ready, with this life's pid. */
+  Schema.TaggedStruct("started", { pid: Pid }),
+  /** The name already has a live process. */
+  Schema.TaggedStruct("already_started", { pid: Pid }),
+  /** The name is held with no live pid: a start still waiting for its child, or a restart owed. */
+  Schema.TaggedStruct("already_present", {}),
+  /** The child's init failed, so it never got a pid anyone saw. The name is free again. */
+  Schema.TaggedStruct("not_started", { reason: NotStarted }),
+]);
+
+export type StartAnswer = typeof StartAnswer.Type;
+
+/**
+ * Why a pid ended. `normal`: the run ended well and nobody asked; `shutdown`: it ended after someone asked it to stop; `killed`: it was stopped
+ * at once; `defect`: it died, named by the error's class, never its message; `taken_over`: another place took it, which no link sees.
+ */
+export const ExitReason = Schema.TaggedUnion({
+  normal: {},
+  shutdown: {},
+  killed: {},
+  defect: { class: Schema.String },
+  taken_over: {},
+});
+
+export type ExitReason = typeof ExitReason.Type;
+
+/** The defect case of an exit reason: why a supervised life died. */
+export type Defect = typeof ExitReason.cases.defect.Type;
+
+/** The answer for a name with no live process. Never an exit reason: nothing ended. */
+export const NoProc = Schema.TaggedStruct("noproc", {});
+
+/** What `exit` sends: `shutdown` asks the process to stop, `kill` stops it at once and cannot be trapped. */
+export const ExitSignal = Schema.Literals(["shutdown", "kill"]);
+
+export type ExitSignal = typeof ExitSignal.Type;
+
+/**
+ * The exit message a process that traps exits reads: the pid that ended, or the process that sent the signal, and the reason. `pid` is left
+ * out when the app sent the signal: the app has no pid.
+ */
+export const Exit = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Pid), reason: ExitReason });
+
+export type Exit = typeof Exit.Type;
+
+/** What a link answers: the live pid it tied to, or `noproc` when the name had no live process. */
+export const LinkAnswer = Schema.Union([Schema.TaggedStruct("linked", { pid: Pid }), NoProc]);
+
+export type LinkAnswer = typeof LinkAnswer.Type;
+
+/** The caller did not start the process it named, or nothing runs under that name. */
+export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: unique symbol }>()("NotChild", {
+  process: Name,
+}) {}
+
+/** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
+export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);

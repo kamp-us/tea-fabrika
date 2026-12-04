@@ -2,7 +2,9 @@ import { Cause, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor } from "../Supervisor.ts";
 import type { Args, Parts } from "./parts.ts";
-import { type Labelled, runLife } from "./process.ts";
+import { type Labelled, mintPid, runLife } from "./process.ts";
+import { classOf, type Defect, type Pid } from "./schemas.ts";
+import { type Hooks, rawHooks } from "./self.ts";
 import type { Message } from "./step.ts";
 
 /**
@@ -66,48 +68,59 @@ class Watch {
   }
 }
 
-/** A defect's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value thrown. */
-const classOf = (cause: Cause.Cause<unknown>): string => {
-  const defect = cause.reasons.find(Cause.isDieReason)?.defect;
-
-  return defect instanceof Error ? defect.name : typeof defect;
-};
+/** A defect's class, never its message. */
+const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
- * One supervised process, as a stream: it opens one place and pulls its input once, then lives one life after another on them. A life that
+ * One supervised process, as a stream: it opens one place under its process name and pulls its input once, then lives one life after another
+ * on them, each with a new pid. A life that
  * ends on a defect of the process starts again on the same place, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
- * ran again.
+ * ran again. A life that died with a restart still possible tells its hooks a restart is owed before the policy's wait, and each record names
+ * the process and the pid of the life that died.
  */
 export const runSupervised = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   input: Stream.Stream<Message, unknown, unknown>,
   policy: Policy,
+  hooks: Hooks = rawHooks(parts.name),
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* Supervisor;
-      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(parts.name));
+      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const shared = yield* share(input);
       const watch = new Watch(parts);
       let step = yield* Schedule.toStepWithMetadata(policy);
       let restarts = 0;
 
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
-        Stream.suspend(() => {
-          watch.begin();
+        Stream.unwrap(
+          Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
+            watch.begin();
 
-          return runLife(watch.parts, options, opened, shared.stream);
-        }).pipe(
-          Stream.catchCause((cause) =>
-            Cause.hasDies(cause) && !shared.failed() ? Stream.unwrap(restartAfter(cause)) : Stream.failCause(cause),
-          ),
+            return runLife(watch.parts, options, opened, shared.stream, {
+              self: { name: hooks.name, pid },
+              ready: hooks.ready(pid),
+              link: hooks.link,
+            }).pipe(
+              Stream.catchCause((cause) => {
+                if (!Cause.hasDies(cause) || shared.failed()) {
+                  return Stream.failCause(cause);
+                }
+
+                const reason: Defect = { _tag: "defect", class: defectClass(cause) };
+
+                return Stream.unwrap(Effect.andThen(hooks.restarting(pid, reason), restartAfter(cause, pid, reason)));
+              }),
+            );
+          }),
         );
 
-      const restartAfter = (cause: Cause.Cause<unknown>) =>
+      const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>
         Effect.gen(function* () {
           if (watch.started >= 2) {
             step = yield* Schedule.toStepWithMetadata(policy);
@@ -115,7 +128,6 @@ export const runSupervised = (
           }
 
           const at = yield* DateTime.now;
-          const reason = { _tag: "defect", class: classOf(cause) } as const;
           const last = watch.last;
 
           return yield* step(cause).pipe(
@@ -127,6 +139,8 @@ export const runSupervised = (
                   .record(
                     Restart.make({
                       program: parts.name,
+                      process: hooks.name,
+                      pid,
                       restarts,
                       reason,
                       wait: Duration.toMillis(meta.duration),
@@ -148,7 +162,7 @@ export const runSupervised = (
               onFailure: Effect.failCause,
               onDone: () =>
                 supervisor
-                  .record(Stop.make({ program: parts.name, restarts, reason, at }))
+                  .record(Stop.make({ program: parts.name, process: hooks.name, pid, restarts, reason, at }))
                   .pipe(Effect.as(Stream.failCause(cause))),
             }),
           );

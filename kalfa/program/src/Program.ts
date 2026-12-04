@@ -19,7 +19,7 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { type Cause, Effect, Function, Pipeable, Result, type Schedule, type Schema, Stream, type Types } from "effect";
-import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { type Args, type Parts, partsOf, register, registerSupervised } from "./internal/parts.ts";
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
@@ -44,6 +44,13 @@ declare const ClashTypeId: unique symbol;
 
 /** Marks a supervised program, with its name, so no combinator that takes a program takes it. */
 declare const SupervisedTypeId: unique symbol;
+
+/**
+ * Any program or supervised program, whatever its types: what a start takes.
+ *
+ * @category models
+ */
+export type Any = { readonly [ProgramTypeId]: unknown } | { readonly [SupervisedTypeId]: unknown };
 
 /**
  * The init slot of a program that has none.
@@ -296,10 +303,14 @@ export const supervise: {
 } = Function.dual(2, (self: object, options: { readonly restart: Policy }): any => {
   const made = partsOf(self);
 
-  return Object.assign(
-    (...args: ReadonlyArray<Args>) =>
-      (input: Stream.Stream<Message, unknown, unknown>) =>
-        shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
-    Pipeable.Prototype,
+  return registerSupervised(
+    Object.assign(
+      (...args: ReadonlyArray<Args>) =>
+        (input: Stream.Stream<Message, unknown, unknown>) =>
+          shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
+      Pipeable.Prototype,
+    ),
+    made,
+    options.restart,
   );
 });

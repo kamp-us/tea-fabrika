@@ -8,6 +8,7 @@
  * go. `@kalfa/program/memory` keeps them in memory, for a test or a short-lived app.
  */
 import { Context, type Effect, Schema } from "effect";
+import { Pid } from "./internal/schemas.ts";
 
 /**
  * Schema for why a supervised process stopped: a defect, named by its class, never its message.
@@ -24,6 +25,10 @@ export const Defect = Schema.TaggedStruct("defect", { class: Schema.String });
 export const Restart = Schema.TaggedStruct("restart", {
   /** The program's name. */
   program: Schema.String,
+  /** The process name, or the program's name for a raw run call. */
+  process: Schema.String,
+  /** The pid of the life that died. */
+  pid: Pid,
   /** This restart's number since the policy last counted from zero: 1, 2, and on. */
   restarts: Schema.Int,
   reason: Defect,
@@ -41,6 +46,10 @@ export const Restart = Schema.TaggedStruct("restart", {
 export const Stop = Schema.TaggedStruct("stop", {
   /** The program's name. */
   program: Schema.String,
+  /** The process name, or the program's name for a raw run call. */
+  process: Schema.String,
+  /** The pid of the life that died. */
+  pid: Pid,
   /** How many restarts came before it since the policy last counted from zero. */
   restarts: Schema.Int,
   reason: Defect,
