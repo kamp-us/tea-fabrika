@@ -133,7 +133,7 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
   // O8. Plant: send `taken_over` through `exited`, and it is red, a partner ends; classify `TakenOver` as `defect`, and it is red, a watcher gets
   // a down message and supervise restarts; restart on it, and it is red, a `restart` record.
   it.effect.prop(
-    `O8 property, ${kind} journal: the pid stays in the old place: for every child's ties, watched or not, linked to a partner that traps or not, supervised or not, owing a restart or not, a second open of its journal ends it here at its next save with the exit reason taken_over: no watcher gets a down message, no partner gets an exit signal or ends, a supervised child's Supervisor holds one taken_over record with its program, name and pid and no restart or stop after it, whereis answers none, and a later start of the name is a fresh start`,
+    `O8 property, ${kind} journal: the pid stays in the old place: for every child's ties, watched or not, linked to a partner that traps or not, supervised or not, owing a restart or not, a second open of its journal ends it here at its next save with the exit reason taken_over: no watcher gets a down message, no partner gets an exit signal or ends, a supervised child's Supervisor holds one taken_over record with its program, name and pid and no restart or stop after it, the pid is gone from this place's pid table, whereis answers none, and a later start of the name is a fresh start`,
     { drawn: ties },
     ({ drawn }) => {
       const { lab, journal, layer } = servicesOn(inner());
@@ -182,6 +182,10 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
         const taken = owing ? records.at(-1)?.pid : pid;
 
         expect(last, "the child's last pid ended taken over").toEqual({ _tag: "taken_over", last: taken });
+        expect(
+          taken === undefined ? "no pid was taken over" : (yield* registryIn).linksOf(taken),
+          "the taken-over pid is gone from this place's pid table",
+        ).toBeUndefined();
         expect(
           Option.isNone(yield* Effect.flatMap(Process, (process) => process.whereis(name))),
           "whereis answers none",

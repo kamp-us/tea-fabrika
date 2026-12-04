@@ -57,6 +57,9 @@ import {
 import { JournalLedger } from "./ledger.ts";
 import { suite } from "./ProgramTest.ts";
 
+/** An open's entry body, read as far as its id. */
+const OpenBody = Schema.Struct({ record: Schema.Struct({ id: Schema.String }) });
+
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
 /** The messages of one drawn life that runs to its end: the drawn steps, then one that ends well and one that fails typed. */
@@ -657,6 +660,40 @@ it.effect.prop(
           opens.map((entry) => entry.id),
           "each open's id is opened:<count>, once each",
         ).toEqual(Array.from({ length: prior + 2 }, (_, index) => `opened:${index + 1}`));
+      }),
+    ),
+  check(30),
+);
+
+// O6, lost answer. Plant: drop the claim's own-open lookup, so a claim called again counts its kept open a second time, and it is red: two
+// opens with one id.
+it.effect.prop(
+  "O6 property, lost answer: after 0 to 2 opens, an open whose append the Ledger kept and then answered RevisionConflict (o4) reads again, finds its own open and counts no second one: the stream holds one opened entry per open, opened:1 to opened:<n> with no id twice, and the open owns, its first save kept",
+  { prior: between(0, 2) },
+  ({ prior }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+
+        for (let index = 0; index < prior; index += 1) {
+          yield* placeOf(ledger, "counting");
+        }
+
+        const won = standIn(ledger, { _tag: "Won", at: 0 });
+        const opened = yield* Layer.build(journalOn(won.service)).pipe(
+          Effect.flatMap((built) => Context.get(built, Journal).open("counting")),
+        );
+        const world = yield* makeWorld;
+        const life = yield* live(counting(world)(), opened, one(1));
+        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter((entry) => entry.type === "opened");
+        const ids = opens.map((entry) => Schema.decodeUnknownSync(OpenBody)(entry.body).record.id);
+
+        expect(
+          opens.map((entry) => entry.id),
+          "one opened entry per open, counted 1 to n",
+        ).toEqual(Array.from({ length: prior + 1 }, (_, index) => `opened:${index + 1}`));
+        expect(new Set(ids).size, "no open's id is counted twice").toBe(ids.length);
+        expect(takenOverOf(life.exit), "the open owns: its first save is kept").toBe("kept");
       }),
     ),
   check(30),

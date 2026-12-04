@@ -243,32 +243,62 @@ it.effect.prop(
 
 // I3. Plant: keep a ran-init flag at module level, and the second process's init does not run.
 it.effect.prop(
-  "I3 property: each process runs its own init: two processes of one program with args, started as two children under two names on one memory journal and fed side by side, each run their init once with their own args, and each one's steps read what the plain model gives for its own init and messages",
+  "I3 property: each process runs its own init: two processes of one program with args, started as two children under two names on one memory journal and fed side by side, and run raw side by side, each on a memory journal of its own, each run their init once with their own args, each one's steps read what the plain model gives for its own init and messages, and each raw run's outputs follow the plain model for its own init and messages",
   { first: draws, second: draws, firstTag: tags, secondTag: tags },
   ({ first, second, firstTag, secondTag }) =>
     Effect.gen(function* () {
       const args = [seedFor(first, firstTag), seedFor(second, secondTag)] as const;
       const lists = [afterInit(first), afterInit(second)] as const;
-      const records = [initRecord(), initRecord()] as const;
-      const reads: [Array<Array<number>>, Array<Array<number>>] = [[], []];
+
+      /** What each of the two processes noted: its init's record and its steps' reads. */
+      const noted = () => ({
+        records: [initRecord(), initRecord()] as const,
+        reads: [[], []] as [Array<Array<number>>, Array<Array<number>>],
+      });
+
+      const children = noted();
 
       yield* Effect.all(
         [
-          childSeeded("seeded/one", records[0], reads[0], args[0], lists[0]),
-          childSeeded("seeded/two", records[1], reads[1], args[1], lists[1]),
+          childSeeded("seeded/one", children.records[0], children.reads[0], args[0], lists[0]),
+          childSeeded("seeded/two", children.records[1], children.reads[1], args[1], lists[1]),
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, Process.layerMemory())));
 
-      for (const index of [0, 1] as const) {
-        const want = foldedWith(args[index].init, lists[index]);
+      // Two raw runs of one program under one memory journal are one process (2142), so each raw run has a journal of its own.
+      const raw = noted();
+      const outputs = yield* Effect.all(
+        [
+          collectSeeded(raw.records[0], raw.reads[0], args[0], lists[0]).pipe(
+            Effect.provide(Layer.fresh(Journal.layerMemory)),
+          ),
+          collectSeeded(raw.records[1], raw.reads[1], args[1], lists[1]).pipe(
+            Effect.provide(Layer.fresh(Journal.layerMemory)),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
 
-        expect(records[index].began, `process ${index}: its init ran once, before any of its steps`).toEqual([0]);
-        expect(records[index].given, `process ${index}: its init was handed its own args`).toEqual([
-          { args: args[index] },
-        ]);
-        expect(records[index].reads, `process ${index}: what its own init read`).toEqual([want.initReads]);
-        expect(reads[index], `process ${index}: what its own steps read`).toEqual(want.reads);
+      for (const [kind, { records, reads }] of [
+        ["children", children],
+        ["raw", raw],
+      ] as const) {
+        for (const index of [0, 1] as const) {
+          const want = foldedWith(args[index].init, lists[index]);
+          const label = `${kind}, process ${index}`;
+
+          expect(records[index].began, `${label}: its init ran once, before any of its steps`).toEqual([0]);
+          expect(records[index].given, `${label}: its init was handed its own args`).toEqual([{ args: args[index] }]);
+          expect(records[index].reads, `${label}: what its own init read`).toEqual([want.initReads]);
+          expect(reads[index], `${label}: what its own steps read`).toEqual(want.reads);
+        }
+      }
+
+      for (const index of [0, 1] as const) {
+        expect(outputs[index], `raw, process ${index}: its own outputs`).toEqual(
+          foldedWith(args[index].init, lists[index]).outputs,
+        );
       }
     }),
   check(100),

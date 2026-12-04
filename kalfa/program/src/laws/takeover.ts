@@ -170,18 +170,7 @@ const feed = (run: Run, opened: Opened) =>
         until(() => outputs.length >= shows, `the life showed ${shows} outputs`),
       );
 
-    /**
-     * How the life ended: it is given time to end on its own, then its input ends, so a copy that was never refused ends well and the law sees
-     * it, never hangs. The input stays open while the life may still end, since a life whose input ended stops before its last save is told.
-     */
-    const finish = Effect.gen(function* () {
-      yield* until(() => fiber.pollUnsafe() !== undefined, "the life ended", 5_000).pipe(Effect.ignoreCause);
-      yield* Queue.end(queue);
-
-      return yield* Fiber.join(fiber);
-    });
-
-    return { queue, outputs, fiber, give, finish };
+    return { queue, outputs, fiber, give };
   });
 
 // ---- the tool a step waits inside, after its outside work ran (s3)
@@ -327,15 +316,17 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
 
             const newer = yield* journal.open("taken");
             const opened = yield* recordsOf(newer);
+            // The input ends after the release, so a copy that was not refused ends well and the law sees it, never hangs.
             const letGo = Deferred.succeed(landing.where === "tool" ? desk.release : world.release, undefined).pipe(
               Effect.andThen(landing.where === "idle" ? Queue.offer(one.queue, k) : Effect.void),
+              Effect.andThen(Queue.end(one.queue)),
             );
 
             if (landing.first === "older") {
               yield* letGo;
             }
 
-            const ended = landing.first === "older" ? yield* one.finish : undefined;
+            const ended = landing.first === "older" ? yield* Fiber.join(one.fiber) : undefined;
             const beforeNewer = yield* recordsOf(newer);
             const two = yield* live(run, newer, next);
             const afterNewer = yield* recordsOf(newer);
@@ -344,7 +335,7 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
               yield* letGo;
             }
 
-            const exit = ended ?? (yield* one.finish);
+            const exit = ended ?? (yield* Fiber.join(one.fiber));
 
             expect(takenOverOf(exit), "the older copy's life ends with TakenOver, open 1, newest 2").toEqual({
               open: 1,
@@ -435,7 +426,10 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
 
             const exit =
               waking.how === "same"
-                ? yield* Effect.andThen(Queue.offerAll(one.queue, stale), one.finish)
+                ? yield* Queue.offerAll(one.queue, stale).pipe(
+                    Effect.andThen(Queue.end(one.queue)),
+                    Effect.andThen(Fiber.join(one.fiber)),
+                  )
                 : (yield* live(program, older, stale)).exit;
 
             expect(Exit.isSuccess(two.exit), "the newer open's life ends well").toBe(true);
