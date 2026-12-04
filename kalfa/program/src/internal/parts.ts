@@ -1,5 +1,6 @@
 import { type Effect, Schema } from "effect";
 import type { Body, Message } from "./step.ts";
+import type { Policy } from "./supervise.ts";
 
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
@@ -10,6 +11,8 @@ export interface Parts {
   readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
+  /** The schema of what the program shows, kept so a page decodes it and the code that writes `shown` entries encodes it. */
+  readonly outputs: Schema.Top | undefined;
 }
 
 const registry = new WeakMap<object, Parts>();
@@ -31,6 +34,25 @@ export const partsOf = (program: object): Parts => {
 
   return found;
 };
+
+/** A program a start can run: its parts, and its restart policy when it is supervised. */
+interface Runnable {
+  readonly parts: Parts;
+  readonly policy: Policy | undefined;
+}
+
+const supervisedRegistry = new WeakMap<object, Runnable>();
+
+/** Notes a supervised program's parts and restart policy, under the supervised program itself. No combinator reads them; a start does. */
+export const registerSupervised = <P extends object>(program: P, parts: Parts, policy: Policy): P => {
+  supervisedRegistry.set(program, { parts, policy });
+
+  return program;
+};
+
+/** What a start runs: a supervised program's parts and policy, or a program's parts with no policy. Anything else is a defect. */
+export const runnableOf = (program: object): Runnable =>
+  supervisedRegistry.get(program) ?? { parts: partsOf(program), policy: undefined };
 
 /** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
 export type Args = unknown;

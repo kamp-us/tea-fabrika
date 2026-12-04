@@ -138,7 +138,8 @@ const cloudflare = Effect.all(
 );
 
 // Plant: export a `challenge` helper from `Gateway.ts` and re-export it from the index; export the internal `Held` schema from the index; export a
-// second name from `MemoryGateway.ts`; export a `route` helper from the index; (ticket 2069) leave `ConnectWait` out of the root.
+// second name from `MemoryGateway.ts`; export a `route` helper from the index; export `AttachmentError`, or leave `Target` out (ticket 3223);
+// (ticket 2069) leave `ConnectWait` out of the root.
 it.effect(
   "P3 scenario: the root gives Stalled and ConnectWait beside today's names, the Cloudflare entry points give exactly the slices' exports, and no name of a route, a sign-in or a challenge",
   () =>
@@ -152,8 +153,18 @@ it.effect(
       // The types `HeldSocket` and `Connection` have no value, so they are not here: `Gateway.types.test.ts` holds them.
       expect(
         Object.keys(index).sort(),
-        "/cloudflare gives Gateway, Hibernation, serve, ConnectionId, CloseCode, CloseReason and NoteError",
-      ).toEqual(["CloseCode", "CloseReason", "ConnectionId", "Gateway", "Hibernation", "NoteError", "serve"]);
+        "/cloudflare gives Gateway, Hibernation, serve, ConnectionId, CloseCode, CloseReason, NoteError, Tag and Target",
+      ).toEqual([
+        "CloseCode",
+        "CloseReason",
+        "ConnectionId",
+        "Gateway",
+        "Hibernation",
+        "NoteError",
+        "Tag",
+        "Target",
+        "serve",
+      ]);
       expect(Object.keys(memory).sort(), "/cloudflare/memory gives make").toEqual(["make"]);
 
       for (const name of [...namesIn(index), ...namesIn(memory)]) {

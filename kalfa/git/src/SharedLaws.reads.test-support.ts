@@ -1,5 +1,5 @@
 // The laws of reading back (S1 to S4): read back, unknown ids, refs and walk.
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.reads.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";

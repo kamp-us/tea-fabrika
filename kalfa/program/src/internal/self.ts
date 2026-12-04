@@ -1,0 +1,53 @@
+import { Context, Effect, type Tracer } from "effect";
+import type { Defect, Pid } from "./schemas.ts";
+
+/** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
+export interface Self {
+  readonly name: string;
+  readonly pid: Pid;
+}
+
+/** Where a step's context holds its `Self`. Only a step provides it. */
+export class SelfKey extends Context.Service<SelfKey, Self>()("@kalfa/program/Self") {}
+
+/** The `Self` of the step a context belongs to, or none outside a step. */
+export const selfIn = (context: Context.Context<never>): Self | undefined => Context.getOrUndefined(context, SelfKey);
+
+/**
+ * Set while a process call runs as a step's tool: the tool's span is the call's span, so the service it reaches adds none of its own.
+ */
+export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", { defaultValue: () => false });
+
+/**
+ * What a run is told about the process it runs as, by whoever started it: its process name, the key its journal is opened under, the span to
+ * link its run to, and what to say when a life is ready, when a supervised life died, and what its restart policy answered. A raw run call is
+ * told nothing: its name and its key are its program's, and nobody listens.
+ */
+export interface Hooks {
+  readonly name: string;
+  /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
+  readonly journal: string;
+  readonly link: Tracer.AnySpan | undefined;
+  /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
+  readonly begin: (pid: Pid) => Effect.Effect<void>;
+  /** A life booted, its init or its step run again included, and takes its first message next. */
+  readonly ready: (pid: Pid) => Effect.Effect<void>;
+  /**
+   * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until
+   * the next life is ready. The pid's exit reason is known here, before the policy is asked, so a kill in the wait still leaves it on record.
+   */
+  readonly down: (pid: Pid, reason: Defect) => Effect.Effect<void>;
+  /** The restart policy answered for the life that died: a restart is owed, or none is and the process ends. */
+  readonly decided: (pid: Pid, owed: boolean) => Effect.Effect<void>;
+}
+
+/** The hooks of a raw run call: the program's own name, as its name and its journal key, and nobody listens. */
+export const rawHooks = (program: string): Hooks => ({
+  name: program,
+  journal: program,
+  link: undefined,
+  begin: () => Effect.void,
+  ready: () => Effect.void,
+  down: () => Effect.void,
+  decided: () => Effect.void,
+});

@@ -63,8 +63,8 @@ private.
 - [Tutorial](./docs/tutorials/index.md): send typed values across a pair of sockets in memory, then watch the far end
   refuse a value that does not fit.
 - [How-to guides](./docs/how-to/index.md): mount the gateway in your own Durable Object class, keep a note on a
-  connection, connect with a hello, stream values over a real socket, carry a trace, keep a connection alive, and test a
-  gateway in memory.
+  connection, push to open connections, connect with a hello, stream values over a real socket, carry a trace, keep a
+  connection alive, and test a gateway in memory.
 - [Reference](./docs/reference/index.md): every export of the five entry points, the wire format, the close codes and
   the spans.
 - [Explanation](./docs/explanation/index.md): why a socket is one more stage in a stream, why the gateway keeps nothing

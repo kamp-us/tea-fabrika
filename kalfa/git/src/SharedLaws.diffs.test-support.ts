@@ -1,5 +1,5 @@
 // The laws of the diff (S23, S24 and S19).
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.diffs.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Predicate } from "effect";
@@ -14,7 +14,7 @@ import {
 import { idAt } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded } from "./RepositoryTest.ts";
+import type { Seeded } from "./RepositoryTest.test-support.ts";
 import {
   DEFAULT,
   refused,

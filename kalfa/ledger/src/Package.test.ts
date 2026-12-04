@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
@@ -53,6 +53,9 @@ const EXACT = /^\d+\.\d+\.\d+$/u;
 /** The one other package of this repository the Ledger names, and how: the diagnostics package, as a workspace dependency. */
 const DIAGNOSTICS = part("@kal", "fa/diagnostics");
 
+/** Transport, which `/transport` alone loads: an optional peer and a dev dependency, never a dependency (decision 0048). */
+const TRANSPORT = part("@kal", "fa/transport");
+
 /**
  * The repository's root package, by its bare name: named nowhere, since the package's own vitest.config.ts takes the
  * shared test settings from @kalfa/quality/vitest (monorepo M3, which replaces M1's dev edge to the root).
@@ -65,8 +68,9 @@ const ROOT_PACKAGE = part("tea-", "fabrika");
 // dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version. P1 (amended for 2087). Plant: make `better-sqlite3` a
 // required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range. P1 (amended for 2088). Plant: make
 // `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`; make the platform's types a range. P1 (amended for
-// 3221). Plant: leave `alchemy` an optional peer; leave `@alchemy.run/cloudflare` in the peers' meta; make an Alchemy dev dependency a version.
-it("P1 (amended for 3221) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional) and nothing of Alchemy, better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as dev dependencies only and the platform's types as a dev dependency only, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
+// 3221). Plant: leave `alchemy` an optional peer; leave `@alchemy.run/cloudflare` in the peers' meta; make an Alchemy dev dependency a version. P1 (amended for
+// 2090). Plant: put `@kalfa/transport` in the dependencies; make it a required peer; drop its dev dependency; drop `./transport`.
+it("P1 (amended for 2090) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional) and nothing of Alchemy, better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as dev dependencies only and the platform's types as a dev dependency only, Transport as an optional workspace peer and a dev dependency and never a dependency, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test, /transport and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -79,11 +83,22 @@ it("P1 (amended for 3221) scenario: the manifest is a private package with two d
     readFileSync(join(root, "package.json"), "utf8"),
   );
 
-  // The shared test settings' one dev edge is left out, and every other name is looked for.
-  const devDependencies = devOnly(found.devDependencies);
+  // The shared test settings' one dev edge and Transport's two edges, a peer and a dev dependency, are left out, and every other name is looked for.
+  const devDependencies = Object.fromEntries(
+    Object.entries(devOnly(found.devDependencies)).filter(([name]) => name !== TRANSPORT),
+  );
+  const withoutTransport = (record: unknown) =>
+    Predicate.isObject(record)
+      ? Object.fromEntries(Object.entries(record).filter(([name]) => name !== TRANSPORT))
+      : record;
 
   const named = JSON.stringify([
-    { ...rest, devDependencies },
+    {
+      ...rest,
+      devDependencies,
+      peerDependencies: withoutTransport(rest["peerDependencies"]),
+      peerDependenciesMeta: withoutTransport(rest["peerDependenciesMeta"]),
+    },
     Object.keys(found.dependencies).filter((name) => name !== DIAGNOSTICS),
   ]);
 
@@ -111,12 +126,18 @@ it("P1 (amended for 3221) scenario: the manifest is a private package with two d
   expect(Object.keys(found.dependencies), "the shared test settings are no dependency").not.toContain(QUALITY);
   expect(
     Object.keys(found.peerDependencies).toSorted(),
-    "four peers: effect, the two test tools and the SQLite driver; nothing of Alchemy",
-  ).toEqual(["@effect/vitest", "better-sqlite3", "effect", "vitest"].toSorted());
+    "five peers: effect, the two test tools, the SQLite driver and Transport for /transport; nothing of Alchemy",
+  ).toEqual(["@effect/vitest", TRANSPORT, "better-sqlite3", "effect", "vitest"].toSorted());
   expect(
     Object.keys(found.peerDependenciesMeta ?? {}).toSorted(),
-    "the peers' meta names the three optional peers and nothing else",
-  ).toEqual(["@effect/vitest", "better-sqlite3", "vitest"].toSorted());
+    "the peers' meta names the four optional peers and nothing else",
+  ).toEqual(["@effect/vitest", TRANSPORT, "better-sqlite3", "vitest"].toSorted());
+  expect(found.peerDependencies[TRANSPORT], "Transport, from this repository").toBe("workspace:*");
+  expect(found.peerDependenciesMeta?.[TRANSPORT]?.optional, "Transport is optional: only /transport loads it").toBe(
+    true,
+  );
+  expect(found.devDependencies[TRANSPORT], "and a dev dependency, for the laws").toBe("workspace:*");
+  expect(Object.keys(found.dependencies), "Transport is no dependency").not.toContain(TRANSPORT);
   for (const alchemy of ["@alchemy.run/cloudflare", "alchemy"]) {
     expect(found.devDependencies[alchemy], `${alchemy} is a dev dependency at the catalog's version`).toBe("catalog:");
     expect(Object.keys(found.dependencies), `${alchemy} is no dependency`).not.toContain(alchemy);
@@ -158,6 +179,7 @@ it("P1 (amended for 3221) scenario: the manifest is a private package with two d
     "./sqlite": "./src/SqliteLedger.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./test": "./src/LedgerTest.ts",
+    "./transport": "./src/transport/index.ts",
     "./package.json": "./package.json",
   });
 

@@ -37,9 +37,10 @@ const noting = (journal: TextJournal, saves: Array<Saved>): TextJournal => ({
   close: () => journal.close(),
 });
 
-/** The memory journal, and a list per opened process of every Model its log committed, in order. */
+/** The memory journal, and a list per opened process of every Model its log committed, in order, and the name each open was given. */
 export const recording = () => {
   const places: Array<Array<Saved>> = [];
+  const names: Array<string> = [];
 
   const layer = Layer.effect(
     Journal,
@@ -54,6 +55,7 @@ export const recording = () => {
               const log = logOf(opened);
 
               places.push(saves);
+              names.push(name);
 
               return fromJournal(noting(log.journal, saves), log.key);
             }),
@@ -62,5 +64,5 @@ export const recording = () => {
     }),
   ).pipe(Layer.provide(Journal.layerMemory));
 
-  return { layer, places };
+  return { layer, places, names };
 };
