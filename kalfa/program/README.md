@@ -53,6 +53,32 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
   `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
+## Install
+
+```sh
+npm install @kalfa/program effect
+```
+
+Not on npm yet: the package waits on a release of `@demlik/tea`, its engine, that accepts effect 4.2
+([kamp-us/demlik#1059](https://github.com/kamp-us/demlik/issues/1059)) and has `answerOf`, which this repository adds
+by a patch today ([kamp-us/demlik#1060](https://github.com/kamp-us/demlik/issues/1060)).
+
+The package needs `effect` as a peer, 4.2 or newer. Its runtime dependencies are `@demlik/tea` and `@kalfa/ledger`. It
+imports no Node module, and its build checks that. The archive holds the built JavaScript, its types, and the source
+its maps point into.
+
+## Entry points meant for outside use
+
+| Import | What it gives |
+| --- | --- |
+| `@kalfa/program` | Programs, states and tools; the Journal, Process and Supervisor services, and their memory layers. |
+| `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records in memory. |
+| `@kalfa/program/ledger` | `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the journal, processes and Supervisor records on the Ledger. |
+| `@kalfa/program/view` | A page's view of a process, and `admissions`, the inbox admission. |
+
+`@kalfa/program/package.json` is exported for tools that read the manifest. `internal/` and the test files are private.
+A test fakes with the memory layers: `Journal.layerMemory`, `Process.layerMemory()` and `SupervisorMemory.layer`.
+
 ## What the run needs, and what it does not
 
 `github()` is a function from the input stream to the output stream. Its stream needs `Journal` and whatever the steps use (here
@@ -612,29 +638,6 @@ Every append to `inbox/<process name>` is checked inside the Ledger, as one admi
   names no body.
 - **Two different programs of one name** in the list die when the layer is built, naming the name. One program listed twice, or beside
   its supervised self, is one.
-
-## Testing: `@kalfa/program/test`
-
-The test entry point imports Vitest, so only tests import it.
-
-- **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
-  never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
-  a recovered step's span says so and it reads its first delivery id and metadata, an init that did not end well runs again, and a
-  tool's kept answer, a typed error among them, names its tool and parameters and is given back and not done again. A journal's own test file calls it with a function that
-  builds a fresh layer.
-- **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
-  journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
-  step's do.
-
-```ts
-import { Journal } from "@kalfa/program";
-import { step, suite } from "@kalfa/program/test";
-
-suite("memory journal", { journal: () => Journal.layerMemory });
-
-const after = yield* step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, 3]] });
-after.read(Seen); // 4
-```
 
 ## Spans
 
