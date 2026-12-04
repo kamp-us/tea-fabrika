@@ -25,7 +25,7 @@ export const ISSUE_LIST = "GET /repos/{owner}/{repo}/issues/{issue_number}/comme
 export type SinceMode = "after" | "atOrAfter";
 
 /** What the fake holds now. */
-export interface Held {
+interface Held {
   comments: ReadonlyArray<Comment.Comment>;
   /** The numbers each repository holds as an issue and as a pull request: one issue's list of any other number is a 404. */
   readonly numbers: ReadonlyMap<string, ReadonlySet<number>>;
@@ -214,7 +214,7 @@ export const cell = (held: IssueCommentHeld, since: SinceMode): Layer.Layer<Host
   );
 
 /** The held world with a run of 101 pull request comments a second before every other comment (i), on its first change request. */
-export const withPullRun = (held: IssueCommentHeld): IssueCommentHeld => {
+const withPullRun = (held: IssueCommentHeld): IssueCommentHeld => {
   const [pull] = held.changeRequests;
   if (pull === undefined || held.comments.length === 0) return held;
   const first = Math.min(...held.comments.map((each) => secondsOf(each.updatedAt)));

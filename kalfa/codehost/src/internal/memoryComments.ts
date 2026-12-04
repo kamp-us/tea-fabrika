@@ -15,7 +15,7 @@ import type { RepositoryPath } from "../RepositoryPath.ts";
 import type { Most } from "../Settings.ts";
 
 /** A host value as far as its comments go: who it posts as, the targets it holds, and its comments in the order posted or added. */
-export interface HoldsComments {
+interface HoldsComments {
   readonly access: { readonly account: HostAccount.HostAccount };
   readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
