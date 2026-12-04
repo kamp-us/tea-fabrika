@@ -44,7 +44,7 @@ import { SupervisorMemory } from "./SupervisorMemory.ts";
 type Service = RemoteLedger["Service"];
 
 /** The shared seed: a fixed seed makes a red run repeat. */
-export const SEED = 214301;
+const SEED = 214301;
 
 export { between, pick };
 
@@ -106,7 +106,7 @@ const kindOf = (stream: string): "inbox" | "processes" | "other" =>
  * A stand-in over `ledger`: it counts the reads of each inbox, runs the armed hook once right after a read of `processes/<name>` answered and
  * before the next append, gives the wakes of every inbox as `wakes` says, and fails the calls `fault` names. Everything else passes through.
  */
-export const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {}) => {
+const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {}) => {
   const inboxReads: Array<{ readonly stream: string; readonly after: number }> = [];
   const waits: Array<string> = [];
   let hook: { readonly name: string; readonly run: Effect.Effect<void> } | undefined;
@@ -218,7 +218,7 @@ interface PlaceSettings {
  * A place of processes over `ledger`, built in the law's scope: the memory journal, or the journal on the ledger when `journal` says so, the
  * memory records, a lab, and the ledger as the `RemoteLedger` the programs may use. `run` provides them all.
  */
-export const placeOver = (
+const placeOver = (
   ledger: Service,
   options: PlaceSettings & { readonly place?: string; readonly journal?: "memory" | "ledger" } = {},
 ) =>
@@ -243,7 +243,7 @@ export const placeOver = (
   });
 
 /** A ledger wrapped with Program's stamp, as an app wraps its own. */
-export const stamped = (ledger: Service) =>
+const stamped = (ledger: Service) =>
   Effect.map(
     Layer.build(
       LedgerMiddleware.wrapRemote(InboxLedger.Stamp).pipe(
@@ -290,7 +290,7 @@ export const hearer = Program.make("hearer", { args: HearerArgs }).pipe(
 );
 
 /** A hearer, supervised: three restarts, no wait. */
-export const hearerSupervised = Program.supervise(hearer, { restart: policyOf(3) });
+const hearerSupervised = Program.supervise(hearer, { restart: policyOf(3) });
 
 /** The args of a hearer that never dies and never waits. */
 export const plain = (key: string) => ({ key, dieOn: "", holdOn: "" });
@@ -559,7 +559,7 @@ export const world = (
     return { raw, stood, ledger, ...place };
   });
 
-export type World = Effect.Success<ReturnType<typeof world>>;
+type World = Effect.Success<ReturnType<typeof world>>;
 
 /** Starts a hearer under `name` with `args`, supervised or not. */
 export const startHearer = (
