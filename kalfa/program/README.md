@@ -208,13 +208,58 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
 
+## Tools
+
+A tool is outside work a step does, such as posting a comment. It is declared once, with its schemas and its `execute`, and a step
+yields it like any Effect. Its answer is kept on the journal, so a step that runs again gets the answer back and the work is not done
+again.
+
+```ts
+import { Context, Effect, Schema } from "effect";
+import { Program, Tool } from "@kalfa/program";
+
+class Conversation extends Context.Service<Conversation, {
+  readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked>;
+}>()("app/Conversation") {}
+
+const PostReply = Tool.make("PostReply", {
+  parameters: Schema.Struct({ thread: Schema.String, text: Schema.String }),
+  success: Comment, // Schema.Void when left out
+  error: ThreadLocked, // Schema.Never when left out
+  execute: ({ thread, text }, key) => Effect.flatMap(Effect.service(Conversation), (c) => c.post(thread, text, key)),
+});
+// PostReply({ thread, text }): Effect.Effect<Comment, ThreadLocked, Conversation>
+
+const helper = Program.make("helper").pipe(
+  Program.inputs(Ask, function* (ask) {
+    const comment = yield* PostReply({ thread: ask.thread, text: `on it: ${ask.text}` });
+  }),
+);
+```
+
+- **Uses.** Each time a step yields a tool is one use. A step's uses are numbered from 1 in the order they start, so a step that runs
+  again numbers them the same way, two side by side included.
+- **The key.** `execute` gets the use's key: `tool-<n>:<delivery id>`, or `tool-<n>.h:` and the base64url SHA-256 of the delivery id
+  when that is longer than 255 characters. It is a Ledger entry id as it is, the same each time that use runs, and different for every
+  other use in the process. Outside work that writes under it gets a resend, not a second write. The delivery id is unique within one
+  process, not across processes, and so is the key.
+- **Answers.** The first time a use runs, its success, or a typed error the tool lists, is kept on the journal before the use ends, in
+  its JSON form with the tool's name and parameters. A step that runs again after a stop gets each kept answer back in order, and
+  `execute` does not run. A defect or an interrupt keeps nothing, so that use runs again with the same key.
+- **Changes between lives.** A step run again that uses another tool where its first run used a kept one, or whose kept answer no longer
+  fits the tool's schema, is a defect at that use.
+- **Where.** A tool works only in a step. In an init, an output or plain code it is a defect: `tool <name> was used outside a step`.
+- **Testing.** A test fakes a tool by providing the service its `execute` requires: `step(helper, ask)` with
+  `Effect.provideService(Conversation, fake)`. A tool has no layer of its own.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.
 
 - **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
   never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
-  a recovered step's span says so, and an init that did not end well runs again. A journal's own test file calls it with a function that
+  a recovered step's span says so, an init that did not end well runs again, and a tool's kept answer, a typed error among them, is
+  given back and not done again. A journal's own test file calls it with a function that
   builds a fresh layer.
 - **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
   journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
@@ -236,4 +281,6 @@ Each process, init, step, outputs run and state call makes a span with Effect's 
 `program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
 run's and ends before the first step's starts. They carry `kalfa.program.name`, a state call carries `kalfa.program.state`, and a step
 carries `kalfa.program.delivery`, its delivery id. The span of an init or a step a process ran again when it started again also carries
-`kalfa.program.recovered: true`. No span holds a state value, a message or metadata.
+`kalfa.program.recovered: true`. Each tool use makes a span named with the tool's name, a child of its step's, which carries
+`kalfa.program.name`, `kalfa.program.tool`, `kalfa.program.delivery` and `kalfa.program.key`; a use whose answer was given back also
+carries `kalfa.program.saved: true`. No span holds a state value, a message, metadata, a tool's parameters or its answer.
