@@ -22,7 +22,7 @@ import {
   classOf,
   type Defect,
   type Down,
-  type ExitReason,
+  type Ended,
   Name,
   NotChild,
   type NotStarted,
@@ -68,7 +68,7 @@ export interface MonitorOptions {
  */
 type Exited =
   | { readonly _tag: "restarting"; readonly last: Pid; readonly reason: Defect }
-  | { readonly _tag: "ended"; readonly last: Pid; readonly reason: ExitReason };
+  | { readonly _tag: "ended"; readonly last: Pid; readonly reason: Ended };
 
 /** The life of a name: forked and not ready yet, live with a pid, or its last pid ended. */
 type Life = { readonly _tag: "starting" } | { readonly _tag: "live"; readonly pid: Pid } | Exited;
@@ -105,7 +105,7 @@ interface Registry {
   /** The mailbox of a name that has a run, for the package's own writers. */
   readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
   /** How the name's last pid ended, or none while it is starting or live, or when nothing holds it. */
-  readonly exitOf: (name: Name) => Exited | undefined;
+  readonly lastExit: (name: Name) => Exited | undefined;
 }
 
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
@@ -197,6 +197,16 @@ export const makeRegistry = (place: Place) =>
     const watches = new Answers<Ref>();
     const monitors = new Monitors<Entry>();
 
+    /**
+     * The one place a pid's end is made known, under the lock: the name's life takes the pid and its exit reason, and the pid's monitors fire.
+     * 2139's links and 2144's `exited` fact hook in here.
+     */
+    const exited = (entry: Entry, life: Exited): Effect.Effect<void> => {
+      entry.life = life;
+
+      return monitors.fire(life.last, life.reason);
+    };
+
     /** Forks the child's run under `name`, as `starting`, and settles the start's answer when it is ready or its run ends. */
     const launch = (
       child: Child,
@@ -235,13 +245,7 @@ export const makeRegistry = (place: Place) =>
             ).pipe(Effect.asVoid),
           // The pid ended on a defect: its reason is written now, before the policy's wait, and its monitors fire.
           restarting: (pid, reason) =>
-            locked(
-              Effect.suspend(() => {
-                entry.life = { _tag: "restarting", last: pid, reason };
-
-                return monitors.fire(pid, reason);
-              }),
-            ),
+            locked(Effect.suspend(() => exited(entry, { _tag: "restarting", last: pid, reason }))),
         };
 
         /**
@@ -258,13 +262,8 @@ export const makeRegistry = (place: Place) =>
                 const life = entry.life;
 
                 switch (life._tag) {
-                  case "live": {
-                    const reason = classifyExit(exit, entry.asked);
-
-                    entry.life = { _tag: "ended", last: life.pid, reason };
-
-                    return monitors.fire(life.pid, reason);
-                  }
+                  case "live":
+                    return exited(entry, { _tag: "ended", last: life.pid, reason: classifyExit(exit, entry.asked) });
                   case "restarting":
                     entry.life = { _tag: "ended", last: life.last, reason: life.reason };
 
@@ -392,7 +391,7 @@ export const makeRegistry = (place: Place) =>
       });
 
     /** The caller's start of its name: none for a raw run call, whose name is its program's and is in no table. */
-    const entryOf = (caller: Caller): Entry | undefined =>
+    const lookup = (caller: Caller): Entry | undefined =>
       Schema.is(Name)(caller.name) ? table.get(caller.name) : undefined;
 
     /**
@@ -408,7 +407,7 @@ export const makeRegistry = (place: Place) =>
             return first;
           }
 
-          const watcher = entryOf(options.caller);
+          const watcher = lookup(options.caller);
 
           if (watcher === undefined) {
             return yield* Effect.die(
@@ -443,7 +442,7 @@ export const makeRegistry = (place: Place) =>
     const demonitor = (ref: Ref, options: { readonly caller: Caller }): Effect.Effect<void> =>
       locked(
         Effect.suspend(() => {
-          const watcher = entryOf(options.caller);
+          const watcher = lookup(options.caller);
 
           return monitors.remove(ref, watcher) === "other"
             ? Effect.die(
@@ -453,7 +452,7 @@ export const makeRegistry = (place: Place) =>
         }),
       );
 
-    const exitOf = (name: Name): Exited | undefined => {
+    const lastExit = (name: Name): Exited | undefined => {
       const life = table.get(name)?.life;
 
       return life?._tag === "restarting" || life?._tag === "ended" ? life : undefined;
@@ -467,7 +466,7 @@ export const makeRegistry = (place: Place) =>
       monitor,
       demonitor,
       mailbox: (name) => table.get(name)?.mailbox,
-      exitOf,
+      lastExit,
     };
 
     return registry;

@@ -179,7 +179,7 @@ it.effect.prop(
 // X3. Plant: fire in `settle` instead of the restart hook, and the before-the-clock lines are red, no down message yet; overwrite the reason on
 // the kill, and the ended line is red, `killed`.
 it.effect.prop(
-  "X3 property: a supervised pid's defect is written at the death: with a ten-second restart wait on the TestClock, before the clock moves the watcher holds its down message `defect` and `exitOf` says `restarting` with it; a terminate killed in the wait leaves `ended` with the dead pid and the defect, no second down message, no new pid and no `restart` record",
+  "X3 property: a supervised pid's defect is written at the death: with a ten-second restart wait on the TestClock, before the clock moves the watcher holds its down message `defect` and `lastExit` says `restarting` with it; a terminate killed in the wait leaves `ended` with the dead pid and the defect, no second down message, no new pid and no `restart` record",
   { seconds: between(1, 5) },
   ({ seconds }) => {
     const lab = makeLab();
@@ -200,7 +200,7 @@ it.effect.prop(
       yield* drain(lab.bench, W, "w", "before");
 
       expect(downsOf(lab.bench, "w"), "before the clock moves: the down message").toEqual([down]);
-      expect(registry.exitOf(T), "before the clock moves: restarting, with the defect").toEqual({
+      expect(registry.lastExit(T), "before the clock moves: restarting, with the defect").toEqual({
         _tag: "restarting",
         last: pid,
         reason: { _tag: "defect", class: "Crash" },
@@ -215,7 +215,7 @@ it.effect.prop(
       yield* settle();
       yield* drain(lab.bench, W, "w", "after");
 
-      expect(registry.exitOf(T), "after the kill: ended, with the defect").toEqual({
+      expect(registry.lastExit(T), "after the kill: ended, with the defect").toEqual({
         _tag: "ended",
         last: pid,
         reason: { _tag: "defect", class: "Crash" },

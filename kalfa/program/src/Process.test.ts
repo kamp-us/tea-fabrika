@@ -423,9 +423,9 @@ it.effect.prop(
 // ---- R9: a kill during a restart wait
 
 // R9. Plant: write the `restart` record before the wait, and the records line is red; leave the name `restarting` after the kill, and the
-// start-again line is red; overwrite the reason on the kill, and the `exitOf` line is red, `killed`.
+// start-again line is red; overwrite the reason on the kill, and the `lastExit` line is red, `killed`.
 it.effect.prop(
-  "R9 property: a kill during a restart wait ends the name: a supervised child whose step died, ended while its policy waits ten minutes and killed once its shutdown time passes, has no new pid, no `restart` record and no second life, even after the wait would have ended, `exitOf` says `ended` with the dead pid and its defect, and its name starts again",
+  "R9 property: a kill during a restart wait ends the name: a supervised child whose step died, ended while its policy waits ten minutes and killed once its shutdown time passes, has no new pid, no `restart` record and no second life, even after the wait would have ended, `lastExit` says `ended` with the dead pid and its defect, and its name starts again",
   { seconds: between(1, 5), drawn: goodNames },
   ({ seconds, drawn }) => {
     const lab = makeLab();
@@ -456,7 +456,7 @@ it.effect.prop(
       expect(yield* pidOf(name), "no new pid").toEqual(Option.none());
       expect(records, "no restart record").toEqual([]);
       expect(runsOf(lab.bench, `${drawn}/init`), "no second life").toBe(1);
-      expect(registryOf(process)?.exitOf(name), "ended, with the dead pid's defect").toEqual({
+      expect(registryOf(process)?.lastExit(name), "ended, with the dead pid's defect").toEqual({
         _tag: "ended",
         last: first._tag === "started" ? first.pid : undefined,
         reason: { _tag: "defect", class: "Crash" },

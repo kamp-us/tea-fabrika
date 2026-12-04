@@ -41,7 +41,7 @@ const KINDS = ["success", "dieError", "dieOther", "fail", "interrupt", "dieAndIn
 type Kind = (typeof KINDS)[number];
 
 /** The run's end of `kind`, and the reason the plan's table gives it. */
-const exitOf = (
+const drawExit = (
   kind: Kind,
   drawn: { readonly name: string; readonly other: keyof typeof OTHERS; readonly extra: string },
   asked: boolean,
@@ -85,7 +85,7 @@ it.effect.prop(
   },
   ({ kind, name, other, extra, asked }) =>
     Effect.sync(() => {
-      const { exit, want } = exitOf(kind, { name, other, extra }, asked);
+      const { exit, want } = drawExit(kind, { name, other, extra }, asked);
       const reason = classifyExit(exit, asked);
 
       expect(reason, `${kind}, asked ${asked}`).toEqual(want);
