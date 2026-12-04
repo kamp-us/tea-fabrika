@@ -317,6 +317,9 @@ catalogs:
     oxlint:
       specifier: 1.90.0
       version: 1.90.0
+    pkg-pr-new:
+      specifier: 0.0.95
+      version: 0.0.95
     playwright:
       specifier: 1.64.1
       version: 1.64.1
@@ -457,6 +460,9 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.90.0
+      pkg-pr-new:
+        specifier: 'catalog:'
+        version: 0.0.95
       smol-toml:
         specifier: 'catalog:'
         version: 1.9.1
@@ -7037,6 +7043,10 @@ packages:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
 
+  pkg-pr-new@0.0.95:
+    resolution: {integrity: sha512-rpuo5k4FIEHW7A84KBGE4iNTbBxX1+ehtKSKOeRXWuxdIEQCOhSg1X8Wop0Hpn+/YYH1AoKTkHg7RZqsdsZ2zQ==}
+    hasBin: true
+
   playwright-core@1.64.1:
     resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
     engines: {node: '>=20'}
@@ -12093,6 +12103,8 @@ snapshots:
   picomatch@4.0.7: {}
 
   pkce-challenge@5.0.1: {}
+
+  pkg-pr-new@0.0.95: {}
 
   playwright-core@1.64.1: {}
 

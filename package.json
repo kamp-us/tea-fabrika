@@ -48,6 +48,7 @@
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "pkg-pr-new": "catalog:",
     "smol-toml": "catalog:",
     "stylelint": "catalog:",
     "turbo": "catalog:",
