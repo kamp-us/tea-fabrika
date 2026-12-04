@@ -4,7 +4,7 @@ import { Restart, Stop, Supervisor } from "../Supervisor.ts";
 import { inboxOf } from "./inbox.ts";
 import type { Args, Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife } from "./process.ts";
-import { classOf, type Pid } from "./schemas.ts";
+import { classOf, type Defect, type Pid } from "./schemas.ts";
 import { type Hooks, rawHooks } from "./self.ts";
 import type { Message } from "./step.ts";
 
@@ -78,7 +78,7 @@ export const runSupervised = (
 
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
-          Effect.map(mintPid, (pid) => {
+          Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
             watch.begin();
 
             return runLife(watch.parts, options, opened, inbox, {
@@ -86,16 +86,20 @@ export const runSupervised = (
               ready: hooks.ready(pid),
               link: hooks.link,
             }).pipe(
-              Stream.catchCause((cause) =>
-                Cause.hasDies(cause) && !inbox.failed()
-                  ? Stream.unwrap(Effect.andThen(hooks.restarting(pid), restartAfter(cause, pid)))
-                  : Stream.failCause(cause),
-              ),
+              Stream.catchCause((cause) => {
+                if (!Cause.hasDies(cause) || inbox.failed()) {
+                  return Stream.failCause(cause);
+                }
+
+                const reason: Defect = { _tag: "defect", class: defectClass(cause) };
+
+                return Stream.unwrap(Effect.andThen(hooks.restarting(pid, reason), restartAfter(cause, pid, reason)));
+              }),
             );
           }),
         );
 
-      const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid) =>
+      const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>
         Effect.gen(function* () {
           if (watch.started >= 2) {
             step = yield* Schedule.toStepWithMetadata(policy);
@@ -103,7 +107,6 @@ export const runSupervised = (
           }
 
           const at = yield* DateTime.now;
-          const reason = { _tag: "defect", class: defectClass(cause) } as const;
           const last = watch.last;
 
           return yield* step(cause).pipe(

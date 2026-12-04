@@ -153,7 +153,7 @@ export const runProcess = (
     Effect.gen(function* () {
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const inbox = yield* inboxOf(input);
-      const pid = yield* mintPid;
+      const pid = yield* Effect.tap(mintPid, hooks.begin);
 
       return runLife(parts, options, opened, inbox, {
         self: { name: hooks.name, pid },
