@@ -819,7 +819,10 @@ it.effect.prop(
 
 // ---- P10: a row that does not read back
 
-/** What P10 draws: rows whose reader is no name, each on a stream of the pool at an offset from its head, planted past the platform. */
+/**
+ * What P10 draws: rows whose reader is no name, each on a stream of the pool at or past its head by an offset, planted past the platform. A row is due only
+ * after a write that kept an entry past it, as a parked row is: a write that kept nothing sweeps nothing.
+ */
 const badRowsTexture = Arbitrary.array(Arbitrary.all({ stream: between(0, POOL.length - 1), offset: between(0, 3) }), {
   minLength: 1,
   maxLength: 3,
@@ -842,7 +845,7 @@ it.effect.prop(
 
           for (const each of bad) {
             const stream = Arr.getUnsafe(POOL, each.stream);
-            const after = Math.max(0, (headsIn(standIn).get(stream) ?? 0) + each.offset - 1);
+            const after = (headsIn(standIn).get(stream) ?? 0) + each.offset;
 
             standIn.plant({ reader: "", stream, after });
             badRows.set(stream, Math.min(badRows.get(stream) ?? after, after));
