@@ -6,7 +6,7 @@ signals and a supervisor. This page is about what that borrowing keeps, what it 
 ## A name and a pid
 
 A **process name** is how the rest of the app finds a process: `tracker:1`, `ada/scout`. A **pid** is one life of it.
-A restart under the same name is a new pid. Most calls take a name, because a name outlives a crash. The calls that
+A restart under the same name is a new pid. Most calls take a name, because a name outlives a defect. The calls that
 take a pid, `exit` and `unlink`, are about one life on purpose: a signal meant for a life that already ended must not hit
 the next one.
 
@@ -36,8 +36,8 @@ list, and the types check it. A program that would get a message it cannot read 
 ## Calls inside a step are tools
 
 Starting a child, sending a message or setting a monitor from a step is outside work: it changes the world beyond the
-step. So those calls are tools, and a step run again gets their first answers and does nothing twice. A link is the one
-plain call, because a link belongs to the pid, and a step run again on a new pid must link that pid.
+step. So those calls are tools, and a step run again gets their first answers and does nothing twice. `link` and
+`unlink` are plain calls, because a link belongs to the pid, and a step run again on a new pid must link that pid.
 
 ## Places
 

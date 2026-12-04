@@ -56,7 +56,7 @@ Effect.runPromise(run);
 ## Pass the key on
 
 `execute` gets the use's key, the same each time that use runs and different for every other use in the process. Hand
-it to the outside service as an idempotency key, or write under it, so a resend is a resend and not a second write. It
+it to the outside service as its key for a resend, or write under it, so a resend is a resend and not a second write. It
 is a Ledger entry id as it is.
 
 ## Know what is kept

@@ -18,5 +18,4 @@ import { SupervisorMemory } from "@kalfa/program/memory";
 The list is lost when the app stops. It holds nothing else: the memory journal is
 [`Journal.layerMemory`](./Journal.md#journallayermemory), at the root.
 
-Each layer build is a new, empty list. Provide the layer once for the whole run, so the supervised program and your
-read of `records` share it.
+Each layer build is a new, empty list.

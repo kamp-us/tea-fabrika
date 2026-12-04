@@ -40,7 +40,7 @@ never a Ledger layer: the app picks one. The streams it writes are listed in [St
 
 `ProgramUnavailable { reason }`, tag `ProgramUnavailable`. `reason` is the Ledger's own failure, `Unreachable`,
 `StorageFailed` or `BadRow`, or the last `RevisionConflict`. It is the error's `cause` too. Its message is
-`the program's journal could not be kept: <reason tag>`. Code that retries checks `BadRow` first and never retries it.
+`the program's journal could not be kept: <reason tag>`. A `BadRow` reads the same way each time.
 
 ## `ProcessLedger`
 

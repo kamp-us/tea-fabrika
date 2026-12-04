@@ -5,9 +5,12 @@ parts. This page is about why.
 
 ## Outputs are entries, presses are inbox entries
 
-A page never calls a process. Each output of a process is a `shown` entry on its output stream, and each press is an
-entry appended to its inbox. So a page and a process meet only on the Ledger, and either can be asleep, restarting or
-in another place while the other works. A page that reconnects reads the stream again and draws the same thing.
+A page never calls a process. In the design, each output of a process is a `shown` entry on its output stream, and
+each press an entry appended to its inbox. So a page and a process meet only on the Ledger, and either can be asleep,
+restarting or in another place while the other works. A page that reconnects reads the stream again and draws the same
+thing. On main, the view entry point holds the page's half and the inbox admission. The code that writes the output
+entries ([#3226](https://github.com/kamp-us/tea-fabrika/issues/3226)) and the code that hands inbox entries to the
+process ([#2143](https://github.com/kamp-us/tea-fabrika/issues/2143)) are not on main yet.
 
 ## The page mints the id
 
@@ -47,5 +50,6 @@ the view does not hold.
   the Ledger only as types, so a page can import it.
 - **Who pressed.** Nothing checks who wrote an inbox entry yet:
   [#3334](https://github.com/kamp-us/tea-fabrika/issues/3334).
-- **Who writes the output entries.** The runner does, [#3226](https://github.com/kamp-us/tea-fabrika/issues/3226), on
-  Cloudflare, [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146). Its section lands here with it.
+- **Who writes the output entries.** That is the runner's job, [#3226](https://github.com/kamp-us/tea-fabrika/issues/3226),
+  on Cloudflare, [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), neither on main yet. Its section lands
+  here with it.

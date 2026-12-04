@@ -17,8 +17,7 @@ A failed step keeps none of its writes and shows nothing.
   step, and a `Stream.mapError` or `Stream.tapError` on it never sees one.
 - `ErrorReporter.make` never reports one error object twice, so a step that fails twice with one shared object is
   reported once. That is Effect's rule. A reporter made by hand, without `make`, hears it twice.
-- Do not use a reporter to record which message failed. Read the delivery id from `Program.Step` in the reporter's
-  context for logs only.
+- The reporting fiber's context holds the failed step's `Program.Step`, with its delivery id.
 
 ## An init
 
@@ -55,9 +54,14 @@ A hard stop during an init interrupts it, as it would a step. A started process 
 | `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :` | A delivery id is no `DeliveryId`, sent past the types. |
 | `program <program>: a delivery's metadata must be a record of JSON values` | Metadata is no record of JSON values, sent past the types. |
 | `tool <name> was used outside a step` | A tool in an init, an output or plain code. |
+| `program <program>: step <id> used tool <tool> where its first run used <tool>` | A step run again uses another tool where its first run used a kept one. |
+| `program <program>: step <id> cannot keep a tool's answer` | The engine gave a step no way to keep a tool's answer, as with an unpatched `@demlik/tea`. |
+| `program <program>: the saved Model does not fit, so step <id> has no answers` | A step runs again on a journal whose saved answers no longer read. |
+| `program <program>: a message ended no step` | The engine ended a message with no step's end: a bug under the package. |
 | `a process call was used outside a step` | `Process.startChild` and the other in-step calls, outside a step. |
 | `<call>: <caller> is not a process this place runs` | The plain `link` or `unlink` with a caller this place does not run. |
-| `program <watcher>: a process with no name in the table cannot monitor <name>` | A raw run call monitors, or a watcher whose inputs do not take every down message. |
+| `program <program>: its inputs do not list Process.Down, so it cannot monitor <name>` | A watcher whose inputs do not take every down message calls `monitor`. |
+| `program <caller>: a process with no name in the table cannot monitor <name>` | A raw run call calls `monitor`. |
 | `process <caller> cannot stop monitor <ref>: another process made it` | `demonitor` on another watcher's ref. |
 | `a timer's length must be finite and not negative` | `startTimer` with a negative, infinite or `NaN` length. |
 | `a timer was set outside a step or an init` | `startTimer` or `cancelTimer` anywhere else. |

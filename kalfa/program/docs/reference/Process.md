@@ -132,7 +132,7 @@ down or owed a restart, it answers none.
 | `shutdown` | It ended well after `terminateChild` or a `shutdown` signal asked. |
 | `killed` | It was interrupted, its shutdown time passed, a `kill` came, or the app's scope closed. |
 | `defect { class }` | It died. `class` is the error's class, never its message. |
-| `taken_over` | Another place took it. Seen only in the Supervisor's records; no link, monitor or `exited` fact carries it. |
+| `taken_over` | In the schema for takeover, [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142). Nothing on main writes it, and no down message or `exited` fact takes it. |
 
 A supervised pid that died on a defect has its reason written at the death, before the restart policy's wait, so a kill
 during the wait leaves the defect on record.
@@ -149,7 +149,7 @@ during the wait leaves the defect on record.
 - **A link ties two pids**, both ways, once. A second link is nothing, and so is a link to oneself.
 - `link` answers `linked` with the live pid, or `noproc` at once for a name with no live process: never started, ended,
   down, owed a restart, or still in its init.
-- `unlink` unties both ways. An Exit already in a mailbox stays.
+- `unlink` unties both ways. An Exit already in a process's input stays.
 - A link belongs to a pid, so it is gone when either pid ends. A restarted process has none.
 - **When a pid ends, each linked pid gets its exit signal**, with the reason it ended. A process that **traps exits**,
   one that lists `Process.Exit` among its inputs, reads `exit { pid, reason }` as its next message, saved in its journal
@@ -174,16 +174,17 @@ during the wait leaves the defect on record.
 ```
 
 - **`monitor(name)`** binds a monitor to the name's live pid and answers a ref. When that pid ends, the watcher gets one
-  down message, after every message that pid put in its mailbox.
-- A name with no live pid answers a ref and puts a `noproc` down message in the watcher's mailbox at once.
+  down message, after every message that pid sent it.
+- A name with no live pid answers a ref and puts a `noproc` down message in the watcher's input at once.
 - A restart is a new pid, so a monitor fires at a supervised death. Monitor again to watch the next life.
 - A monitor belongs to the watcher's process name. It lasts across the watcher's restarts and ends when that name ends.
-- The watcher must list `Process.Down` among its inputs. One that does not, or a raw run call, which has no name in the
-  table, dies at the call: `program <watcher>: a process with no name in the table cannot monitor <name>`.
+- The watcher must list `Process.Down` among its inputs. One that does not dies at the call:
+  `program <program>: its inputs do not list Process.Down, so it cannot monitor <name>`. A raw run call, which has no
+  name in the table, dies too: `program <caller>: a process with no name in the table cannot monitor <name>`.
 - **`demonitor(ref)`** stops the caller's monitor, so its down message never comes. A ref that fired or never was does
   nothing. Another watcher's ref is the defect `process <caller> cannot stop monitor <ref>: another process made it`. A
-  down message already in the mailbox stays.
-- The watched process is never told. The app has no mailbox, so it cannot monitor.
+  down message already in the watcher's input stays.
+- The watched process is never told. The app has no input, so it cannot monitor.
 
 ## Timers
 
@@ -224,7 +225,7 @@ A process sets a timer on itself, from a step or its init, and gets one `Process
 | `Process.NoProcess` | Tagged error `NoProcess { process }`. |
 
 The signatures above also name `ChildSpec<P>`, `Caller` and `RequirementsOf<P>`. They are types of the module, not
-exports of any entry point: write the values in place.
+exports of any entry point.
 
 ## Spans
 

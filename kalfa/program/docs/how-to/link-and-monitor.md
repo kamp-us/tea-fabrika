@@ -97,7 +97,7 @@ The two lines can come in either order: each process runs on its own.
 
 Outside a program, the plain service takes the caller: `process.link(name, caller)`, `process.unlink(pid, caller)`,
 `process.monitor(name, { id, caller })` and `process.demonitor(ref, { caller })`. The caller must be a process this
-place runs. The plain `exit(pid, signal, { id })` takes any caller or none. The app has no mailbox, so it cannot
+place runs. The plain `exit(pid, signal, { id })` takes any caller or none. The app has no input, so it cannot
 monitor.
 
 ## See also

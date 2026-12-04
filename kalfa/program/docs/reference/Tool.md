@@ -49,7 +49,7 @@ id when that is longer than 255 characters.
 | When | Defect |
 | --- | --- |
 | A tool is used in an init, an output or plain code | `tool <name> was used outside a step` |
-| A step run again uses another tool where its first run used a kept one | a defect at that use |
+| A step run again uses another tool where its first run used a kept one | `program <program>: step <id> used tool <tool> where its first run used <tool>` |
 | A kept answer no longer fits the tool's schema | a defect at that use |
 
 ## The tools the core declares

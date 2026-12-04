@@ -12,7 +12,7 @@ metadata, a tool's parameters or its answer.
 | `program.step` | Each step. | `kalfa.program.name`, `kalfa.program.delivery` (its delivery id), and `kalfa.program.recovered: true` when run again |
 | `program.outputs` | Each outputs run. | `kalfa.program.name` |
 | `program.read`, `program.set`, `program.update` | Each state call. | `kalfa.program.name`, `kalfa.program.state` |
-| `program.restart` | Each restart of a supervised process, linked to the span of the last init or step of the life before. Each life has its own `program.run`. | `kalfa.program.restarts`, `kalfa.program.defect` (the defect's class) |
+| `program.restart` | Each restart of a supervised process, linked to the span of the last init or step of the life before. Each life has its own `program.run`. | `kalfa.program.name`, `kalfa.program.restarts`, `kalfa.program.defect` (the defect's class) |
 
 A timeout's `program.step` links to the span of the step or the init that started its timer, by ids kept with the timer,
 so the link holds in a later life.

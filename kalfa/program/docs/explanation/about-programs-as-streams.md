@@ -7,7 +7,7 @@ before and after it runs. Most of the package follows from those two choices.
 
 `counter()` is not an object you start and stop. It is a function that takes an Effect `Stream` of messages and gives a
 `Stream` of outputs. So everything Effect already does to a stream works on a process: `Stream.take`, `Effect.timeout`
-around the run, interrupting the fiber, merging inputs from two places. The package adds no stop call, no mailbox type
+around the run, interrupting the fiber, merging inputs from two places. The package adds no stop call, no input queue type
 and no scheduler of its own. A process ends the way a stream ends: its input ends, or its fiber is interrupted.
 
 This is also why a program's requirements are plain Effect requirements. A step that calls `HttpClient` makes the run
@@ -21,7 +21,7 @@ A process takes one message at a time, and each message is one step. A step read
 Its writes are kept together when it ends well, and all dropped when it fails. After a step that ended well, the
 outputs run, and show one value.
 
-The outputs can only read. A write in an output does not compile, because only a step provides the right to write. So
+The outputs can only read. A write in an output does not compile, because only a step and an init provide the right to write. So
 what a page sees is always a function of the states a step left, never a side effect of drawing.
 
 ## Two kinds of failure
@@ -61,7 +61,7 @@ per save.
 
 ## What it chose not to do
 
-- **No stop call, no mailbox object.** A process is a stream, and Effect already knows how to end one.
+- **No stop call, no input queue.** A process is a stream, and Effect already knows how to end one.
 - **No reset or delete of a state.** A state is what the steps left; a program that needs a fresh value writes one.
 - **No list of states on the program.** A clash of two states with one name is found by the types when their value
   types differ, and at run time when they do not.
