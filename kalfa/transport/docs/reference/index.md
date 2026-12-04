@@ -6,17 +6,17 @@ It is for looking things up while you work. To learn the package, start with the
 
 ## The entry points
 
-| Import                               | Page                                   | Exports                                                                                                                             |
-| ------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `@kalfa/transport`                   | [`Transport`](./Transport.md)          | The namespace `Transport`: `encode`, `decode`, `encodeTraced`, `decodeTraced`, `socket`, `connect`, `challenge`, `accept`, `answer` |
-| `@kalfa/transport`                   | [`Format`](./Format.md)                | `Format`, `Format.layerJsonRpc`, `TraceState`, and the wire shape of a frame                                                        |
-| `@kalfa/transport`                   | [Types](./types.md)                    | The types `Frame`, `Traced`, `Connected`, `Hello`, `Answer`                                                                         |
-| `@kalfa/transport`                   | [Errors](./errors.md)                  | `FormatError`, `NoSharedVersion`, `Stalled`                                                                                         |
-| `@kalfa/transport`                   | [`Transport`](./Transport.md#the-ping) | `ConnectWait`, and `Transport.pingFrames`                                                                                           |
-| `@kalfa/transport/Settings`          | [The ping](./Transport.md#settings)    | `pingInterval`, `connectWait`, `all`, `durations`, `PingInterval`, `ConnectWaitText`, and the type `Values`                         |
-| `@kalfa/transport/memory`            | [The memory pair](./memory.md)         | `pair`                                                                                                                              |
-| `@kalfa/transport/cloudflare`        | [The gateway](./cloudflare.md)         | `Gateway`, `serve`, `Hibernation`, `CloseCode`, `CloseReason`, `ConnectionId`, `NoteError`, and the types `Connection`, `HeldSocket` |
-| `@kalfa/transport/cloudflare/memory` | [The stand-in](./cloudflare-memory.md) | `make`, and the type `MemoryGateway`                                                                                                |
+| Import                               | Page                                   | Exports                                                                                                                                               |
+| ------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/transport`                   | [`Transport`](./Transport.md)          | The namespace `Transport`: `encode`, `decode`, `encodeTraced`, `decodeTraced`, `socket`, `connect`, `challenge`, `accept`, `answer`                   |
+| `@kalfa/transport`                   | [`Format`](./Format.md)                | `Format`, `Format.layerJsonRpc`, `TraceState`, and the wire shape of a frame                                                                          |
+| `@kalfa/transport`                   | [Types](./types.md)                    | The types `Frame`, `Traced`, `Connected`, `Hello`, `Answer`                                                                                           |
+| `@kalfa/transport`                   | [Errors](./errors.md)                  | `FormatError`, `NoSharedVersion`, `Stalled`                                                                                                           |
+| `@kalfa/transport`                   | [`Transport`](./Transport.md#the-ping) | `ConnectWait`, and `Transport.pingFrames`                                                                                                             |
+| `@kalfa/transport/Settings`          | [The ping](./Transport.md#settings)    | `pingInterval`, `connectWait`, `all`, `durations`, `PingInterval`, `ConnectWaitText`, and the type `Values`                                           |
+| `@kalfa/transport/memory`            | [The memory pair](./memory.md)         | `pair`                                                                                                                                                |
+| `@kalfa/transport/cloudflare`        | [The gateway](./cloudflare.md)         | `Gateway`, `serve`, `Hibernation`, `CloseCode`, `CloseReason`, `ConnectionId`, `NoteError`, `Tag`, `Target`, and the types `Connection`, `HeldSocket` |
+| `@kalfa/transport/cloudflare/memory` | [The stand-in](./cloudflare-memory.md) | `make`, and the type `MemoryGateway`                                                                                                                  |
 
 The package has no other entry point. `@kalfa/transport/package.json` is exported for tools that read the manifest.
 `internal/` and the test files are private.
