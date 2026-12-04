@@ -293,11 +293,12 @@ interface Env {
 }
 
 /**
- * One answer of a caller object, with its place among every answer the object has given: the Node side hands answers on in that order, since each call
- * crosses on an HTTP request of its own and two answers may reach Node in either order. A call that threw is an answer too, so no place is ever skipped.
+ * One answer of a caller object, with its place among every answer the object has given on the call's line, when it came on one: the Node side hands a
+ * line's answers on in that order, since each call crosses on an HTTP request of its own and two answers may reach Node in either order. A call that threw
+ * is an answer too, so no place is ever skipped. A call on no line is given no place, so it leaves no gap in any line's count.
  */
 interface Placed {
-  readonly at: number;
+  readonly at: number | undefined;
   readonly answer: { readonly gave: unknown } | { readonly threw: string };
 }
 
@@ -305,8 +306,8 @@ const encodeWaited = Schema.encodeEffect(Waited);
 
 /** A program's object and a reader: it answers the wire over its own stub of the target object, as another object reaches a Ledger object. */
 export class LedgerLawCallers extends DurableObject<Env> {
-  /** How many answers this object has given. */
-  #given = 0;
+  /** How many answers this object has given on each line. */
+  readonly #given = new Map<string, number>();
 
   /** This object's Reader, built once for its life under its own name, as `index.ts` tells a program's class to build one. */
   readonly #reader: Reader.Reader["Service"];
@@ -328,16 +329,22 @@ export class LedgerLawCallers extends DurableObject<Env> {
     return Effect.runPromise(this.#reader.woken(call));
   }
 
-  /** One wire call, answered as `answer` answers it, with its place. */
-  async call(target: string, object: string, method: string, body: unknown): Promise<Placed> {
+  /** One wire call, answered as `answer` answers it, with its place on `line`, when it came on one. */
+  async call(target: string, object: string, method: string, body: unknown, line: string | null): Promise<Placed> {
     const answer = await this.#answer(target, object, method, body).then(
       (gave) => ({ gave }),
       (thrown: unknown) => ({ threw: String(thrown) }),
     );
 
-    this.#given += 1;
+    if (line === null) {
+      return { at: undefined, answer };
+    }
 
-    return { at: this.#given, answer };
+    const at = (this.#given.get(line) ?? 0) + 1;
+
+    this.#given.set(line, at);
+
+    return { at, answer };
   }
 
   /**
@@ -414,14 +421,19 @@ const respond = (answer: unknown): Response =>
     ? new Response(answer, { headers: { "content-type": "application/x-ndjson" } })
     : Response.json(answer);
 
-/** The header that carries a caller object's answer's place (`Placed`). */
+/** The header that carries a caller object's answer's place on its line (`Placed`). */
 const AT = "x-answered-at";
+
+/** The header that names the line a call came on. */
+const LINE = "x-line";
 
 /** A caller object's answer as an HTTP response, its place in `AT`: what it gave as `respond` writes it, or a 500 when the call threw. */
 const respondPlaced = ({ at, answer }: Placed): Response => {
   const response = "gave" in answer ? respond(answer.gave) : new Response(answer.threw, { status: 500 });
 
-  response.headers.set(AT, String(at));
+  if (at !== undefined) {
+    response.headers.set(AT, String(at));
+  }
 
   return response;
 };
@@ -440,6 +452,7 @@ export default {
               decodeURIComponent(object ?? ""),
               method ?? "",
               await request.json(),
+              request.headers.get(LINE),
             ),
           );
         case "step": {
