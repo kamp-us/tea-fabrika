@@ -1,5 +1,5 @@
 // The laws of `rebase` (S37 to S41), run on each adapter's store, in three groups. `RepositoryTest.suite` runs every group of
-// SharedLaws.test-support.ts, these with them, so every adapter that runs `/test` runs them: a call written once over the raw
+// SharedLaws.test-support.ts, these with them, so every adapter that runs `RepositoryTest.suite` runs them: a call written once over the raw
 // calls must give one answer on both adapters. Each law draws one carrier history
 // (`rebaseCarrier`) whose every class is reached in every run, seeds it, and holds each answer to `rebaseModel` and to the tree ids of
 // the nodes the carrier made for it.
@@ -41,7 +41,7 @@ import {
 } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded, Subject } from "./RepositoryTest.ts";
+import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
 /** What `it.effect.prop` is given: the case count and seed, and the longest a law may take. */

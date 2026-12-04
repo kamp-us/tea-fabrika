@@ -25,7 +25,7 @@ import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import { settle } from "./Settle.test-support.ts";
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>

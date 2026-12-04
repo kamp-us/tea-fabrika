@@ -1,10 +1,10 @@
-# The laws (`/test`)
+# The laws
 
-Not for outside use yet. `@kalfa/git/test` and `@kalfa/git/test/History` hold the laws every adapter of `Repository`
-passes, for the author of a new adapter. They import this package's own test files and need the optional peers
-`vitest` and `@effect/vitest`. They may leave the published entry points before the first release.
+Not published. `RepositoryTest.test-support.ts` and `HistoryTest.test-support.ts`, in the package's source repository,
+hold the laws every adapter of `Repository` passes. This package's two adapters run them. They import the package's own
+test files, `vitest` and `@effect/vitest`.
 
-## `@kalfa/git/test`
+## `RepositoryTest.test-support.ts`
 
 | Export | Is |
 |---|---|
@@ -16,7 +16,7 @@ passes, for the author of a new adapter. They import this package's own test fil
 | `SuiteOptions` (type) | `{ runs, timeout }`. |
 | `Plain` (type) | Data with no live part: text, numbers, booleans, `null`, bytes, and arrays and records of them. The type refuses a live `Map` or class. |
 
-## `@kalfa/git/test/History`
+## `HistoryTest.test-support.ts`
 
 | Export | Is |
 |---|---|

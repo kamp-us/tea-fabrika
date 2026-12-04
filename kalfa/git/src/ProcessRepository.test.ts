@@ -47,7 +47,7 @@ import * as ProcessRepository from "./ProcessRepository.ts";
 import * as Ref from "./Ref.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import { gitTable, standIn, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
 

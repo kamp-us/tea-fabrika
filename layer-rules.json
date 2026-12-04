@@ -499,6 +499,12 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-program-view",
+      "layer": 3,
+      "paths": ["kalfa/program/src/view.ts", "kalfa/program/src/View*.ts"],
+      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-program-ledger",
       "layer": 2,
       "paths": [
@@ -557,6 +563,12 @@
       "layer": 2,
       "paths": ["kalfa/identity/src"],
       "imports": ["kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-ledger-transport",
+      "layer": 3,
+      "paths": ["kalfa/ledger/src/transport"],
+      "imports": ["kalfa-ledger", "kalfa-transport"]
     },
     {
       "name": "kalfa-transport",

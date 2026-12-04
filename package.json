@@ -36,6 +36,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@changesets/cli": "catalog:",
     "@demlik/structure-sweep": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
@@ -47,6 +48,7 @@
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "pkg-pr-new": "catalog:",
     "smol-toml": "catalog:",
     "stylelint": "catalog:",
     "turbo": "catalog:",

@@ -84,10 +84,6 @@
       "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics", "kalfa-github"],
       "pure": false
     },
-    "kalfa-ledger": {
-      "imports": ["kalfa-diagnostics"],
-      "pure": false
-    },
     "kalfa-permissions": {
       "imports": ["kalfa-ledger"],
       "pure": false
@@ -139,7 +135,6 @@
     "kalfa/github": "kalfa-github",
     "kalfa/secrets": "kalfa-secrets",
     "kalfa/codehost": "kalfa-codehost",
-    "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/identity": "kalfa-identity",
     "kalfa/program": "kalfa-program",
