@@ -44,7 +44,7 @@ Starts the group once and provides it to every program that reads it. In order, 
 |---|---|
 | `version` | The running app's version. One that is not a version stops the program with a defect, not a `SettingsError`. |
 | `repo` | The folder that holds `.<app>/`. The current folder by default. |
-| `flags` | What a command's handler got for `flags(group)`. No flag was given when left out. |
+| `flags` | What a command's handler got for `flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup). No flag was given when left out. |
 
 - It reads only the group's own keys. Every other key is left out, since another package of the app may own it.
 - It fails with one `SettingsError`, the first fault. See [errors](errors.md).
@@ -93,18 +93,6 @@ An origin is one of:
 ```
 
 A live setting's origin follows its value.
-
-## Flags
-
-### `flags(group)`
-
-```ts
-flags(group): Flags<R>
-```
-
-One optional `effect/cli` text flag per setting that is not file-only, named as the setting is, as `--service.port`,
-with the setting's description as its help. Throws an `Error` for a setting whose name is a flag Effect's command line
-keeps for itself, as `help` or `version`.
 
 ## Editing
 
@@ -198,7 +186,6 @@ Each call ends one span, `config.set` or `config.remove`, with `kalfa.config.app
 | `Live<A>` | An `Effect<A>` for the value now, with `changes`, a `Stream<A>` of the value now and each new value. |
 | `Origins<R>` | Each setting's origin, by setting name. |
 | `Snapshot` | `{ app, values, origins, hash }`, plain JSON. `hash` is the SHA-256 of the values. |
-| `Flags<R>` | The record `flags` answers. |
-| `FlagValues<R>` | What a command's handler gets for those flags, to pass as `layer`'s `flags`. |
+| `FlagValues<R>` | What a command's handler gets for `Cli.flags(group)`, to pass as `layer`'s `flags`. |
 | `Edit<R>` | What `edit` answers. |
 | `SettingsError` | The one error. See [errors](errors.md). |
