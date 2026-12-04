@@ -11,6 +11,8 @@ export interface Parts {
   readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
+  /** The schema of what the program shows, kept so a page decodes it and the code that writes `shown` entries encodes it. */
+  readonly outputs: Schema.Top | undefined;
 }
 
 const registry = new WeakMap<object, Parts>();
