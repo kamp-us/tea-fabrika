@@ -15,6 +15,7 @@
     "./sqlite": "./src/SqliteLedger.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./test": "./src/LedgerTest.ts",
+    "./transport": "./src/transport/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
   "peerDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/transport": "workspace:*",
     "alchemy": "catalog:",
     "better-sqlite3": "^13.2.0",
     "effect": "catalog:",
@@ -34,6 +36,9 @@
       "optional": true
     },
     "@effect/vitest": {
+      "optional": true
+    },
+    "@kalfa/transport": {
       "optional": true
     },
     "alchemy": {
@@ -52,6 +57,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/transport": "workspace:*",
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "catalog:",
     "alchemy": "catalog:",

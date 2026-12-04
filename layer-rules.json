@@ -553,6 +553,12 @@
       "imports": ["kalfa-diagnostics", "next-vitest"]
     },
     {
+      "name": "kalfa-ledger-transport",
+      "layer": 2,
+      "paths": ["kalfa/ledger/src/transport"],
+      "imports": ["kalfa-ledger", "kalfa-transport"]
+    },
+    {
       "name": "kalfa-ledger",
       "layer": 1,
       "paths": ["kalfa/ledger/src"],
