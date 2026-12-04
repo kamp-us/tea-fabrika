@@ -19,6 +19,7 @@ import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, type MonitorOptions, makeRegistry, type Registry, remember } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
+import * as timers from "./internal/timers.ts";
 import type { Journal } from "./Journal.ts";
 import type * as Program from "./Program.ts";
 import type * as State from "./State.ts";
@@ -198,7 +199,7 @@ export class Process extends Context.Service<
   static readonly NoProc = schemas.NoProc;
   /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
   static readonly NoProcess = schemas.NoProcess;
-  /** Schema for a monitor's ref: the id it answers with, carried by its down message. */
+  /** Schema for a monitor's or a timer's ref: the id a monitor or a start answers with, carried by its down or timeout message. */
   static readonly Ref = schemas.Ref;
   /**
    * Schema for the down message: the ref, the process name, the pid and its exit reason when a monitored pid ended, or the ref, the process
@@ -266,6 +267,17 @@ export class Process extends Context.Service<
 
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
+
+  /** Schema for the message a timer sends its own process: its ref, and the point it was set for as `at`. */
+  static readonly Timeout = timers.Timeout;
+  /**
+   * Inside a step or an init: sets a timer on its own process, at a point (a `DateTime`) or after a length, and answers its ref. In a step the
+   * point is fixed once, when the call is saved, so a step run again gets the same ref and point. The program must list `Process.Timeout`
+   * among its inputs. A negative, infinite or `NaN` length is a defect.
+   */
+  static readonly startTimer = timers.startTimer;
+  /** Inside a step or an init: ends one of its own process's timers. A ref that already fired, was canceled, or never was changes nothing. */
+  static readonly cancelTimer = timers.cancelTimer;
 }
 
 /**

@@ -26,7 +26,7 @@ import {
 } from "./ProcessRepository.test-support.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import { type Call, type Reply } from "./StandIn.test-support.ts";
 
 // git's raw list, as `diff-tree -r -z --no-renames` prints it: `:<mode> <mode> <id> <id> <status>`, a NUL, the path, a NUL.

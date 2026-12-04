@@ -43,7 +43,7 @@ import {
 } from "./MemorySeed.test-support.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import * as RepositoryTest from "./RepositoryTest.ts";
+import * as RepositoryTest from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 

@@ -21,12 +21,11 @@ Then make an empty folder and install the archive with `effect`, its peer:
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect@4.1.3
-npm install --save-dev tsx
+npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect
 ```
 
-Today the archive holds the package's TypeScript source, and Node does not run TypeScript inside `node_modules`, so we
-run the program with `tsx`. Once the package is on npm, install `@kalfa/git` and `effect` from there instead.
+Node 26 runs a TypeScript file as it is, so we need no build step. Once the package is on npm, install `@kalfa/git`
+and `effect` from there instead.
 
 ## Read a file from main
 
@@ -96,7 +95,7 @@ no defaults, so we give them all. `seed` builds a repository by hand: one file i
 Run it:
 
 ```sh
-npx tsx repo.ts
+node repo.ts
 ```
 
 It prints:
@@ -126,7 +125,7 @@ Now we change the port. Add these lines at the end of `program`, after the `read
 Run it again:
 
 ```sh
-npx tsx repo.ts
+node repo.ts
 ```
 
 Two more lines appear:
@@ -150,7 +149,7 @@ Now we pretend we are a second writer who read `main` before the change. Add the
 `Effect.flip` turns the failure into the answer, so we can print it. Run it once more:
 
 ```sh
-npx tsx repo.ts
+node repo.ts
 ```
 
 The last line is:

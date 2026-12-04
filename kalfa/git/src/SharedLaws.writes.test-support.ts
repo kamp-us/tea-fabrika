@@ -1,5 +1,5 @@
 // The laws of writing (S12 to S14): write a commit, move a ref, merge trees.
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.writes.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
@@ -55,7 +55,7 @@ import {
 } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded } from "./RepositoryTest.ts";
+import type { Seeded } from "./RepositoryTest.test-support.ts";
 import {
   nodeAt,
   expectedCommit,
