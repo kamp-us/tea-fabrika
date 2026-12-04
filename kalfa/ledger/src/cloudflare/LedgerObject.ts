@@ -3,34 +3,38 @@
  * in it (decisions 0076 and 0090), and it reaches the platform through the platform's own module and types (decision 0110).
  */
 import type * as cf from "@cloudflare/workers-types";
+import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
 import { Headers, HttpTraceContext } from "effect/http";
 import type { Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
-import * as Provider from "../internal/provider.ts";
-import { Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
+import { type Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { defaults, type Settings } from "../Settings.ts";
-import * as SqliteLedger from "../SqliteLedger.ts";
+import type { SignIn } from "../transport/SignIn.ts";
+import { gateway, type Plain } from "./internal/connections.ts";
+import { objectLayer } from "./internal/ledger.ts";
 import { byteLines } from "./internal/lines.ts";
 import { objectClass } from "./internal/object.ts";
-import * as Parking from "./internal/parking.ts";
-import { database, type Storage } from "./internal/storage.ts";
+import { isConnectionReader, reserved } from "./internal/readers.ts";
+import type { Storage } from "./internal/storage.ts";
 import { AppendCall, Appended, Line, Name, ReadCall, StreamsCall, WaitCall, Waited } from "./internal/wire.ts";
 import { ParkedWaits } from "./Parked.ts";
-import { Waker } from "./Waker.ts";
+import type { Waker } from "./Waker.ts";
 
 export type { Storage } from "./internal/storage.ts";
 
-/**
- * The platform's row limit: a Durable Object's SQLite keeps no string, BLOB or row above 2 MB (Cloudflare's limits page). An entry of exactly this many
- * counted bytes fits one row (probe R3).
- *
- * @category constants
- */
-export const ROW_LIMIT = 2_000_000;
+export {
+  /**
+   * The platform's row limit: a Durable Object's SQLite keeps no string, BLOB or row above 2 MB (Cloudflare's limits page). An entry of exactly this many
+   * counted bytes fits one row (probe R3).
+   *
+   * @category constants
+   */
+  ROW_LIMIT,
+} from "./internal/ledger.ts";
 
 /**
  * What the Ledger reaches of the platform's state for a Durable Object, as the platform hands it to a class (`ctx`): its storage, and `waitUntil`, which
@@ -48,7 +52,7 @@ export interface ObjectState {
  * settings' schema is checked first, as every provider's is; then a limit above `ROW_LIMIT` dies when the layer is built, naming `limits.bytes`, the value
  * and the row limit, so the object refuses to start and no table is made; then the table is made, as `/sqlite` makes it, and the parked waits' table beside
  * it. An append or a transaction that succeeded hands each parked wait it woke to the app's `Waker`, through the platform's `waitUntil`, and answers without
- * waiting on it.
+ * waiting on it. A wake for a connection's reader never reaches the app's Waker: no program object is that reader.
  *
  * @category layers
  */
@@ -57,40 +61,7 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
   settings: Settings = defaults,
   admissions?: Admissions,
 ): Layer.Layer<Ledger | RemoteLedger | ParkedWaits, StorageFailed, Waker | Admissions[number]["Identifier"]> =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      yield* Provider.ready(settings, admissions ?? []);
-
-      if (settings.limits.bytes > ROW_LIMIT) {
-        return yield* Effect.die(
-          new Error(
-            `settings: limits.bytes is ${settings.limits.bytes}, above the platform's row limit of 2,000,000 bytes: an entry that big would not fit one row`,
-          ),
-        );
-      }
-
-      const db = database(state.storage);
-
-      return Layer.effectContext(
-        Effect.gen(function* () {
-          const waker = yield* Waker;
-          // The work runs in the context of the write that handed it over, so a wake's span is in the writer's trace and its clock is the write's.
-          const background = (work: Effect.Effect<void>) =>
-            Effect.flatMap(Effect.context<never>(), (context) =>
-              // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's `waitUntil` takes a promise, kept after the call answered
-              Effect.sync(() => state.waitUntil(Effect.runPromiseWith(context)(work))),
-            );
-          const parking = yield* Parking.make(db, waker, background);
-          const ledger = parking.wrap(yield* Ledger);
-
-          return Context.make(Ledger, ledger).pipe(
-            Context.add(RemoteLedger, ledger),
-            Context.add(ParkedWaits, ParkedWaits.of({ wait: parking.wait })),
-          );
-        }),
-      ).pipe(Layer.provide(SqliteLedger.layer(db, settings, admissions)));
-    }),
-  );
+  objectLayer(state, settings, admissions);
 
 /**
  * What a Ledger object answers over the platform's call. Every member takes a plain record and answers a promise of data: no step and no function cross,
@@ -168,7 +139,7 @@ const underCallerStream = <A, E>(stream: Stream.Stream<A, E>, traceparent: strin
 /**
  * The four calls a Ledger object answers, from the RemoteLedger and the parked waits in this object. Each runs in the context this was built in, the
  * ledger and its tracer, under the caller's span. Each decodes its call, and a call that is not the wire's shape, a wait's reader that is no name
- * included, rejects naming the call. Every answer is data the wire writes, a refusal, a failure and a defect included, so the object's calls never reject
+ * included, rejects naming the call. A wait's reader that starts as a connection's reader dies naming it: no program may take a connection's wakes. Every answer is data the wire writes, a refusal, a failure and a defect included, so the object's calls never reject
  * otherwise. A wait answers at once, `Ready` or `Parked`, and holds nothing in the object.
  *
  * @category constructors
@@ -217,6 +188,11 @@ export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Ef
       answer(
         Effect.gen(function* () {
           const read = yield* decodeWait(call);
+
+          if (isConnectionReader(read.reader)) {
+            return yield* encodeWaited(Exit.die(reserved(read.reader)));
+          }
+
           // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
           const waited = parked.wait(read.reader, read.stream, read.after as Revision);
 
@@ -252,35 +228,104 @@ export interface Admissions<List extends ReadonlyArray<AnyAdmission>> {
 export type LedgerClass<Env = unknown> = new (
   ctx: cf.DurableObjectState,
   env: Env,
-) => cf.CloudflareWorkersModule.DurableObject<Env> & Calls;
+) => cf.CloudflareWorkersModule.DurableObject<Env> & Calls & Sockets;
 
 /**
- * What a Ledger object's class is made with besides its settings: the app's admissions, when it has any, and its Waker, made from the Worker's env, which
- * reaches each reader's object. An app whose objects never wait passes a Waker that reaches no one (`Waker.layer(() => Effect.void)`).
+ * The platform's four socket slots of a Ledger object, each handed to its gateway: `fetch` takes a WebSocket upgrade, and the three others the events of a
+ * socket it holds. A class made with no sign-in takes no socket: `fetch` answers 404.
  *
  * @category models
  */
-export interface ObjectOptions<List extends ReadonlyArray<AnyAdmission>, Env> {
-  readonly admissions?: Admissions<List>;
-  readonly waker: (env: Env) => Layer.Layer<Waker>;
+export interface Sockets {
+  readonly fetch: (request: cf.Request) => Promise<cf.Response>;
+  readonly webSocketMessage: (ws: cf.WebSocket, message: string | ArrayBuffer) => Promise<void>;
+  readonly webSocketClose: (ws: cf.WebSocket, code: number, reason: string, wasClean: boolean) => Promise<void>;
+  readonly webSocketError: (ws: cf.WebSocket, error: unknown) => Promise<void>;
 }
 
-/** The four calls over `ctx`, built at once: a build that fails throws its cause, so the object refuses to start. */
-const started = <const List extends ReadonlyArray<AnyAdmission>>(
-  ctx: ObjectState,
+/**
+ * What a Ledger object's class is made with besides its settings: the app's admissions, when it has any, its Waker, made from the Worker's env, which
+ * reaches each reader's object, and its sign-in, when its objects take connections. An app whose objects never wait passes a Waker that reaches no one
+ * (`Waker.layer(() => Effect.void)`).
+ *
+ * @category models
+ */
+export interface ObjectOptions<
+  List extends ReadonlyArray<AnyAdmission>,
+  Env,
+  C extends Plain = typeof Schema.Never,
+  P extends Plain = typeof Schema.Never,
+  A extends Plain = typeof Schema.Never,
+> {
+  readonly admissions?: Admissions<List>;
+  readonly waker: (env: Env) => Layer.Layer<Waker>;
+  /** The app's sign-in. With it the class takes the signed-in connection (decision 0076); with none, `fetch` answers 404. */
+  readonly signIn?: SignIn<C, P, A>;
+}
+
+/** A response of the platform's with no body: in Node the global one stands in, as the platform's own module does. */
+declare const Response: typeof cf.Response;
+
+const empty = (status: number): cf.Response => new Response(null, { status });
+
+/** The socket slots of a class with no sign-in: no socket is accepted, and no event comes. */
+const NO_SOCKETS: Sockets = {
+  fetch: () => Promise.resolve(empty(404)),
+  webSocketMessage: () => Promise.resolve(),
+  webSocketClose: () => Promise.resolve(),
+  webSocketError: () => Promise.resolve(),
+};
+
+/** The socket slots over a built gateway: `fetch` takes a WebSocket upgrade only, and answers 426 to any other request. */
+const socketsOf = (held: Gateway["Service"]): Sockets => {
+  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's slot and awaits its promise
+  const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
+
+  return {
+    fetch: (request) =>
+      run(
+        request.headers.get("Upgrade")?.toLowerCase() === "websocket"
+          ? held.upgrade({ traceFrames: true })
+          : Effect.sync(() => empty(426)),
+      ),
+    webSocketMessage: (ws, message) => run(held.webSocketMessage(ws, message)),
+    webSocketClose: (ws, code, reason, wasClean) => run(held.webSocketClose(ws, code, reason, wasClean)),
+    webSocketError: (ws, error) => run(held.webSocketError(ws, error)),
+  };
+};
+
+/**
+ * The four calls and the socket slots over `ctx`, built at once: a build that fails throws its cause, so the object refuses to start. With a sign-in, the
+ * gateway is built on the platform's sockets beside the Ledger, over the same Ledger.
+ */
+const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain, P extends Plain, A extends Plain>(
+  ctx: cf.DurableObjectState,
   settings: Settings,
   admissions: Admissions<List>,
   waker: Layer.Layer<Waker>,
-): Calls =>
+  signIn: SignIn<C, P, A> | undefined,
+): Calls & Sockets =>
   // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the Ledger's build is too
   Effect.runSync(
-    Effect.flatMap(
-      Layer.buildWithScope(
-        layer(ctx, settings, admissions.list).pipe(Layer.provide(Layer.merge(admissions.layer, waker))),
-        Scope.makeUnsafe(),
-      ),
-      (built) => serve.pipe(Effect.provideContext(built)),
-    ).pipe(Effect.orDie),
+    Effect.gen(function* () {
+      const scope = Scope.makeUnsafe();
+      const built = yield* Layer.buildWithScope(
+        objectLayer(ctx, settings, admissions.list).pipe(Layer.provide(Layer.merge(admissions.layer, waker))),
+        scope,
+      );
+      const calls = yield* serve.pipe(Effect.provideContext(built));
+
+      if (signIn === undefined) {
+        return { ...calls, ...NO_SOCKETS };
+      }
+
+      const held = yield* Layer.buildWithScope(
+        gateway(signIn).pipe(Layer.provide(Layer.merge(Hibernation.layer(ctx), Layer.succeedContext(built)))),
+        scope,
+      );
+
+      return { ...calls, ...socketsOf(Context.get(held, Gateway)) };
+    }).pipe(Effect.orDie),
   );
 
 /** No admissions: an empty list, and a layer that gives nothing. */
@@ -288,18 +333,28 @@ const NONE: Admissions<readonly []> = { list: [], layer: Layer.empty };
 
 /**
  * The class an app extends, exports and binds as a SQLite Durable Object: `export class WorkspaceLedger extends LedgerObject(settings, { admissions: {
- * list: [Quota], layer: quota }, waker: (env) => Waker.layer(...) }) {}`. Each object builds the Ledger on its own storage in its constructor, for its life,
- * with these settings and admissions and the Waker made from its env, and answers the four calls. Settings that do not hold (a limit above `ROW_LIMIT`
- * included) and a list holding a tag twice throw from the constructor, so the object refuses to start and no table is made.
+ * list: [Quota], layer: quota }, waker: (env) => Waker.layer(...), signIn }) {}`. Each object builds the Ledger on its own storage in its constructor, for
+ * its life, with these settings and admissions and the Waker made from its env, and answers the four calls. Settings that do not hold (a limit above
+ * `ROW_LIMIT` included) and a list holding a tag twice throw from the constructor, so the object refuses to start and no table is made.
+ *
+ * With `signIn`, the class also takes WebSockets through Transport's gateway: the app's route hands a request to the object's `fetch`, and each connection
+ * signs in with the hello, then speaks the remote ledger's wire (`@kalfa/ledger/transport`'s `layer("app")`) against this object's Ledger, the `app` log
+ * only. A far wait that is not ready parks the connection's reader, as a stub's wait parks its object's.
  *
  * @category constructors
  */
-export const LedgerObject = <const List extends ReadonlyArray<AnyAdmission> = readonly [], Env = unknown>(
+export const LedgerObject = <
+  const List extends ReadonlyArray<AnyAdmission> = readonly [],
+  Env = unknown,
+  C extends Plain = typeof Schema.Never,
+  P extends Plain = typeof Schema.Never,
+  A extends Plain = typeof Schema.Never,
+>(
   settings: Settings,
-  options: ObjectOptions<List, Env>,
+  options: ObjectOptions<List, Env, C, P, A>,
 ): LedgerClass<Env> =>
   objectClass<Env>((ctx, env) =>
     options.admissions === undefined
-      ? started(ctx, settings, NONE, options.waker(env))
-      : started(ctx, settings, options.admissions, options.waker(env)),
+      ? started(ctx, settings, NONE, options.waker(env), options.signIn)
+      : started(ctx, settings, options.admissions, options.waker(env), options.signIn),
   );

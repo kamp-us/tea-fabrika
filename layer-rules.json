@@ -553,6 +553,18 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-ledger-cloudflare",
+      "layer": 4,
+      "paths": ["kalfa/ledger/src/cloudflare"],
+      "imports": ["kalfa-ledger", "kalfa-ledger-transport", "kalfa-transport", "kalfa-diagnostics"]
+    },
+    {
+      "name": "kalfa-ledger-transport",
+      "layer": 3,
+      "paths": ["kalfa/ledger/src/transport"],
+      "imports": ["kalfa-ledger", "kalfa-transport"]
+    },
+    {
       "name": "kalfa-transport",
       "layer": 2,
       "paths": ["kalfa/transport/src"],
@@ -563,12 +575,6 @@
       "layer": 1,
       "paths": ["kalfa/config/src"],
       "imports": ["kalfa-diagnostics", "next-vitest"]
-    },
-    {
-      "name": "kalfa-ledger-transport",
-      "layer": 2,
-      "paths": ["kalfa/ledger/src/transport"],
-      "imports": ["kalfa-ledger", "kalfa-transport"]
     },
     {
       "name": "kalfa-ledger",
@@ -695,6 +701,12 @@
   ],
   "testFiles": ["**/*.test.ts", "**/*.test.tsx"],
   "allowed": [
+    {
+      "from": "kalfa/identity/src/LedgerSignIn.types.test.ts",
+      "to": "kalfa/ledger/src/transport/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: Identity's Ledger sign-in must fit the Ledger's SignIn as it is, and no product file of Identity imports the Ledger's transport (ticket 2091)."
+    },
     {
       "from": "packages/pipeline/src/laws/agent.ts",
       "to": "packages/pipeline/src/laws/explore.ts",
