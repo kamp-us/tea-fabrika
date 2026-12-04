@@ -1,14 +1,15 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
-import { Cause, Deferred, Effect, ErrorReporter, Exit, Schema, Stream, type Tracer } from "effect";
+import { Cause, Clock, Deferred, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";
 import type * as State from "../State.ts";
 import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
 import { isDelivery } from "./delivery.ts";
+import { type Inbox, inboxOf } from "./inbox.ts";
 import { lifeOn, storeFor } from "./journal.ts";
-import { type Answered, arrival, dropped, logged, machine } from "./machine.ts";
+import { type Answered, arrival, dropped, Fired, logged, machine } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts, partsOf } from "./parts.ts";
 import { Pid } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self } from "./self.ts";
@@ -22,6 +23,7 @@ import {
   type StepDelivery,
   StepFailed,
 } from "./step.ts";
+import { due, earliest, type Link, type Timer, timeoutOf } from "./timers.ts";
 import { Uses } from "./tool.ts";
 
 /**
@@ -138,8 +140,8 @@ const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
 };
 
 /**
- * One process of a program, as a stream: it opens its own place in the journal under its process name, mints its one life's pid, and lives
- * that life on the place (`runLife`). A raw run call's name is its program's.
+ * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its inbox, mints
+ * its one life's pid, and lives that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
   parts: Parts,
@@ -150,9 +152,10 @@ export const runProcess = (
   Stream.unwrap(
     Effect.gen(function* () {
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      const inbox = yield* inboxOf(input);
       const pid = yield* Effect.tap(mintPid, hooks.begin);
 
-      return runLife(parts, options, opened, input, {
+      return runLife(parts, options, opened, inbox, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         link: hooks.link,
@@ -163,8 +166,9 @@ export const runProcess = (
 /**
  * One life of a process on a place it opened. It boots one machine on the place's log, which runs the init once, at the log's birth, when
  * the program has one; a failed init stops the start before the input is read, and stays unconfirmed, so the next life runs it again. Then
- * it takes one message at a time from the input: each message arrives with its delivery (`arrive`), is saved in its JSON form, then is one
- * step. When the step ends well, the outputs read the new Model and emit, each with the step's delivery id; a step that fails typed is
+ * it takes one event at a time from its inbox: each message arrives with its delivery (`arrive`), is saved in its JSON form, then is one
+ * step. After boot, and after each event, every due timer is one step on its `Timeout` (`fireDue`), and the life sleeps until the earliest
+ * timer left (`arm`). When the step ends well, the outputs read the new Model and emit, each with the step's delivery id; a step that fails typed is
  * reported and refused with it. A failed step folds nothing, so the next message starts from the values before it, and `classify` says
  * whether a step that died ends the process. The stream's own error is the input's and the init's.
  *
@@ -176,7 +180,7 @@ export const runLife = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   opened: Opened,
-  input: Stream.Stream<unknown, unknown, unknown>,
+  inbox: Inbox,
   lived: LifeOf,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
@@ -249,6 +253,7 @@ export const runLife = (
           readonly id: DeliveryId;
           readonly metadata: Metadata;
           readonly states: Readonly<Record<string, Schema.Json>>;
+          readonly link?: Link;
         },
         ctx: unknown,
       ) => {
@@ -275,10 +280,7 @@ export const runLife = (
               extras,
               { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
               messages.read,
-              {
-                span: "program.step",
-                recovered: again,
-              },
+              { span: "program.step", recovered: again, link: cmd.link },
             ),
           ),
           Effect.flatMap((exit) => {
@@ -410,27 +412,87 @@ export const runLife = (
         }
       };
 
-      const again = recovered > 0 ? Stream.fromEffect(settle()) : Stream.empty;
+      /** One message of the input, as one step, and what its end shows. */
+      const handle = (value: unknown) =>
+        Effect.gen(function* () {
+          const arrived = yield* arrive(value);
+          const json = yield* messages.save(arrived.message).pipe(Effect.orDie);
+          const message = yield* arrival(parts.name, json, arrived.id, arrived.metadata);
 
-      const taken = input.pipe(
-        Stream.mapEffect((value) =>
-          Effect.gen(function* () {
-            const arrived = yield* arrive(value);
-            const json = yield* messages.save(arrived.message).pipe(Effect.orDie);
-            const message = yield* arrival(parts.name, json, arrived.id, arrived.metadata);
+          handed.set(message.id, message.metadata);
 
-            handed.set(message.id, message.metadata);
+          yield* live
+            .dispatch(message)
+            .pipe(
+              Effect.catchTag("StoreFailed", storeDefect),
+              Effect.orDie,
+              Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
+            );
 
-            yield* live
-              .dispatch(message)
-              .pipe(
-                Effect.catchTag("StoreFailed", storeDefect),
-                Effect.orDie,
-                Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
-              );
+          return yield* settle();
+        });
 
-            return yield* settle();
-          }),
+      /**
+       * One due timer, as one step on its `Timeout`, saved through the program's own codec: a program that does not take a `Timeout` dies here.
+       * Its delivery id names the timer, and the machine takes the timer out as it starts the step.
+       */
+      const fire = (timer: Timer) =>
+        Effect.gen(function* () {
+          const json = yield* messages.save(timeoutOf(timer)).pipe(
+            Effect.mapError(
+              () => new Error(`program ${parts.name}: a timer fired, and the program does not take Process.Timeout`),
+            ),
+            Effect.orDie,
+          );
+
+          yield* live
+            .dispatch(Fired.make({ ref: timer.ref, message: json, id: DeliveryId.make(`timer:${timer.ref}`) }))
+            .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+
+          return yield* settle();
+        });
+
+      /** Every timer due by the `Clock`, earliest first, each one step. The `Clock` is read again before each, so none fires early. */
+      const fireDue = Effect.gen(function* () {
+        const shown: Array<Labelled> = [];
+
+        for (;;) {
+          const [next] = due(live.getState().timers ?? [], yield* Clock.currentTimeMillis);
+
+          if (next === undefined) {
+            return shown;
+          }
+
+          shown.push(...(yield* fire(next)));
+        }
+      });
+
+      // The life's one sleep, until its earliest timer: a new one ends the last.
+      const sleeper = yield* FiberHandle.make<void, never>();
+
+      /** Sleeps until the earliest timer, then nudges the life; with no timer, sleeps not at all. */
+      const arm = Effect.gen(function* () {
+        const next = earliest(live.getState().timers ?? []);
+
+        if (Option.isNone(next)) {
+          return yield* FiberHandle.clear(sleeper);
+        }
+
+        const wait = Math.max(0, next.value - (yield* Clock.currentTimeMillis));
+
+        yield* FiberHandle.run(sleeper, Effect.andThen(Effect.sleep(wait), inbox.wake));
+      });
+
+      /** What the life shows after a step: the step's own end, then each due timer's, and it sleeps again. */
+      const then = (shown: ReadonlyArray<Labelled>) =>
+        Effect.map(fireDue, (fired) => [...shown, ...fired]).pipe(Effect.tap(arm));
+
+      // A step run again at boot shows its end first; then the timers that fell due while the process was down, before any new message.
+      const first = Stream.fromEffect(Effect.flatMap(recovered > 0 ? settle() : Effect.succeed([]), then));
+
+      const taken = Stream.fromPull(Effect.succeed(Effect.map(inbox.take, (event) => [event] as const))).pipe(
+        Stream.mapEffect((event) =>
+          Effect.flatMap(event._tag === "message" ? handle(event.value) : Effect.succeed([]), then),
         ),
       );
 
@@ -447,7 +509,7 @@ export const runLife = (
         ),
       );
 
-      return Stream.concat(again, Stream.merge(taken, failedSave, { haltStrategy: "left" })).pipe(
+      return Stream.concat(first, Stream.merge(taken, failedSave, { haltStrategy: "left" })).pipe(
         Stream.flattenIterable,
       );
     }),

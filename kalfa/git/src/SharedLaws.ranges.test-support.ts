@@ -1,5 +1,5 @@
 // The laws of unknown ids and the range (S18 and S22).
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.ranges.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";

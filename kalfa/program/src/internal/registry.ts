@@ -15,6 +15,7 @@ import {
   type Tracer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
 import { type Facts, noFacts } from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
@@ -29,6 +30,7 @@ import {
   type ExitSignal,
   type LinkAnswer,
   Name,
+  NoProcess,
   NotChild,
   type NotStarted,
   Pid,
@@ -81,8 +83,15 @@ type Exited =
 /** Whether a name's life is over in this place, so a start of the name is a fresh start: ended, or taken over by another place. */
 const isOver = (life: Life): boolean => life._tag === "ended" || life._tag === "taken_over";
 
-/** The life of a name: forked and not ready yet, live with a pid, or its last pid ended. */
-type Life = { readonly _tag: "starting" } | { readonly _tag: "live"; readonly pid: Pid } | Exited;
+/**
+ * The life of a name: forked and not ready yet, whatever dies before its first ready life; live with a pid; down, its last pid dead of a
+ * defect and its restart policy not yet answered, `answered` done once the name leaves `down`; or its last pid ended.
+ */
+type Life =
+  | { readonly _tag: "starting" }
+  | { readonly _tag: "live"; readonly pid: Pid }
+  | { readonly _tag: "down"; readonly last: Pid; readonly reason: Defect; readonly answered: Deferred.Deferred<void> }
+  | Exited;
 
 /** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
 interface Entry {
@@ -130,11 +139,13 @@ export interface Registry {
   readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
   readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
   readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
+  /** Hands one message to `name`'s live process, or keeps it while a restart is owed; any other name fails `NoProcess`. */
+  readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
   /** The mailbox of a name that has a run, for the package's own writers. */
   readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
   /** The pids linked to `pid`, or none once it ended: for the laws. */
   readonly linksOf: (pid: Pid) => ReadonlyArray<Pid> | undefined;
-  /** How the name's last pid ended, or none while it is starting or live, or when nothing holds it. */
+  /** How the name's last pid ended, or none while it is starting, live or down, or when nothing holds it. */
   readonly lastExit: (name: Name) => Exited | undefined;
 }
 
@@ -168,15 +179,32 @@ class Answers<A> {
 
 /**
  * The life of a name whose run ended with `reason`: the pid that was current ends with it, whether or not that life was ever ready; with no
- * pid current, a restart was owed, and the life keeps the pid and the defect it died of.
+ * pid current, its last life died of a defect, down or owed a restart, and the life keeps the pid and the defect it died of.
  */
 const endOf = (life: Life, current: Pid | undefined, reason: Ended): Life => {
   if (current !== undefined) {
     return { _tag: "ended", last: current, reason };
   }
 
-  return life._tag === "restarting" ? { _tag: "ended", last: life.last, reason: life.reason } : life;
+  return life._tag === "restarting" || life._tag === "down"
+    ? { _tag: "ended", last: life.last, reason: life.reason }
+    : life;
 };
+
+/** Moves a name to its next life, and lets go every send that waited while it was `down`. Called under the table's lock. */
+const move = (entry: Entry, life: Life): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const before = entry.life;
+
+    entry.life = life;
+
+    return before._tag === "down" && life !== before ? Deferred.succeed(before.answered, undefined) : Effect.void;
+  }).pipe(Effect.asVoid);
+
+/** What one try of a send found: its answer, or a name still `down`, whose policy's answer the send waits for before it tries again. */
+type Tried =
+  | { readonly _tag: "answered"; readonly exit: Exit.Exit<void, NoProcess> }
+  | { readonly _tag: "wait"; readonly until: Deferred.Deferred<void> };
 
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
 const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
@@ -226,9 +254,10 @@ const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
- * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. Each
- * life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every pid
- * whose `started` was sent, kept or not.
+ * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
+ * send hands a message to a live name's mailbox, or a name owed a restart, wrapped as a delivery with no id, so the receiver mints its own.
+ * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
+ * pid whose `started` was sent, kept or not.
  */
 export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
   Effect.gen(function* () {
@@ -238,6 +267,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
     const table = new Map<Name, Entry>();
     const starts = new Answers<Deferred.Deferred<StartAnswer>>();
     const ends = new Answers<Deferred.Deferred<void, NotChild>>();
+    const sends = new Answers<Exit.Exit<void, NoProcess>>();
     const signals = new Answers<true>();
     const pids = new Map<Pid, Linked>();
     const watches = new Answers<Ref>();
@@ -375,24 +405,46 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
               Effect.andThen(
                 locked(
                   Effect.suspend(() => {
-                    entry.life = { _tag: "live", pid };
                     ready = true;
 
-                    return Deferred.succeed(answer, { _tag: "started", pid });
+                    return Effect.andThen(
+                      move(entry, { _tag: "live", pid }),
+                      Deferred.succeed(answer, { _tag: "started", pid }),
+                    );
                   }),
                 ),
               ),
               Effect.asVoid,
             ),
-          // The pid ended on a defect: its reason is written now, before the policy's wait, and its end is told.
-          restarting: (pid, reason) =>
+          // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
+          // life a name stays `starting`, whatever its init's deaths and its policy's answers.
+          down: (pid, reason) =>
             locked(
-              Effect.suspend(() => {
-                entry.life = { _tag: "restarting", last: pid, reason };
+              Effect.gen(function* () {
+                if (ready) {
+                  yield* move(entry, { _tag: "down", last: pid, reason, answered: yield* Deferred.make<void>() });
+                }
 
-                return exited(entry, pid, reason);
+                yield* exited(entry, pid, reason);
               }),
             ).pipe(Effect.andThen(tellEnd(pid, reason))),
+          decided: (pid, owed) =>
+            locked(
+              Effect.suspend(() => {
+                const life = entry.life;
+
+                if (life._tag !== "down") {
+                  return Effect.void;
+                }
+
+                return move(
+                  entry,
+                  owed
+                    ? { _tag: "restarting", last: pid, reason: life.reason }
+                    : { _tag: "ended", last: pid, reason: life.reason },
+                );
+              }),
+            ),
         };
 
         /** Why the run ended: the reason someone outside gave, or else the one its end says. */
@@ -426,9 +478,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
                     }
 
                     if (ready && pid !== undefined) {
-                      entry.life = { _tag: "taken_over", last: pid };
-
-                      return;
+                      return yield* move(entry, { _tag: "taken_over", last: pid });
                     }
                   } else {
                     if (pid !== undefined) {
@@ -436,9 +486,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
                     }
 
                     if (ready) {
-                      entry.life = endOf(entry.life, pid, reason);
-
-                      return;
+                      return yield* move(entry, endOf(entry.life, pid, reason));
                     }
                   }
 
@@ -491,6 +539,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
             } else {
               starts.forget(child.name);
               ends.forget(child.name);
+              sends.forget(child.name);
               signals.forget(child.name);
               watches.forget(child.name);
               yield* launch(child, options.caller, made, link);
@@ -678,6 +727,40 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
         }),
       );
 
+    /** One try of a send, under the lock: the first answer of its caller and id, a wait on a `down` name, or a new answer, kept. */
+    const trySend = (name: Name, message: unknown, options: CallOptions): Effect.Effect<Tried> =>
+      locked(
+        Effect.gen(function* () {
+          const first = sends.get(options);
+
+          if (first !== undefined) {
+            return { _tag: "answered", exit: first } as const;
+          }
+
+          const entry = table.get(name);
+
+          if (entry?.life._tag === "down") {
+            return { _tag: "wait", until: entry.life.answered } as const;
+          }
+
+          const owed = entry?.life._tag === "live" || entry?.life._tag === "restarting";
+          // A mailbox already ended, by `terminateChild`, takes nothing.
+          const offered = entry !== undefined && owed && (yield* Queue.offer(entry.mailbox, wrapped(message, {})));
+          const exit: Exit.Exit<void, NoProcess> = offered ? Exit.void : Exit.fail(new NoProcess({ process: name }));
+
+          sends.set(options, exit);
+
+          return { _tag: "answered", exit } as const;
+        }),
+      );
+
+    const send = (name: Name, message: unknown, options: CallOptions): Effect.Effect<void, NoProcess> =>
+      Effect.flatMap(trySend(name, message, options), (tried) =>
+        tried._tag === "answered"
+          ? tried.exit
+          : Effect.andThen(Deferred.await(tried.until), send(name, message, options)),
+      );
+
     const lastExit = (name: Name): Exited | undefined => {
       const life = table.get(name)?.life;
 
@@ -694,6 +777,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
       exit,
       monitor,
       demonitor,
+      send,
       mailbox: (name) => table.get(name)?.mailbox,
       linksOf: (pid) => {
         const linked = pids.get(pid);
@@ -706,10 +790,10 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
     return registry;
   });
 
-/** The registry under each `Process` service made by `Process.layerMemory`. The laws read it to reach a child's mailbox. */
+/** The registry under each `Process` service made by `Process.layerMemory`. The laws read it to peek at the table with no call and no span. */
 export const registries = new WeakMap<object, Registry>();
 
-/** Notes the registry under the service made over it, so the package's own writers find a child's mailbox. */
+/** Notes the registry under the service made over it, so the laws find it. */
 export const remember = <S extends object>(service: S, registry: Registry): S => {
   registries.set(service, registry);
 

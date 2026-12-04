@@ -124,7 +124,7 @@ const ENGINE_WORDS = [
 // factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
 // `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name;
-// leave `Down` off `Process`.
+// leave `send` or `Down` off `Process`.
 it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal, Supervisor, Tool and Process, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
@@ -179,6 +179,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "ExitReason",
       "Name",
       "NoProc",
+      "NoProcess",
       "NotChild",
       "Pid",
       "Place",
@@ -188,6 +189,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "demonitor",
       "layerMemory",
       "monitor",
+      "send",
       "startChild",
       "terminateChild",
       "whereis",
@@ -230,6 +232,35 @@ it.effect(
       ).pipe(Effect.provide(Layer.mergeAll(Program.Journal.layerMemory, Program.Process.layerMemory())));
 
       expect(answer._tag, "the child started").toBe("started");
+    }),
+);
+
+// P6. Plant: export the timer code from `./memory`, and the other-entry line is red; move `startTimer` off `Process`, and the root line is red.
+// The ledger entry's half is in JournalLedger.timers.test.ts, since this package's layer may not import the ledger.
+it.effect(
+  "P6 scenario: the root entry point's `Process` carries startTimer, cancelTimer and Timeout, a timer's ref is the one `Process.Ref` a monitor's is, with no TimerRef of its own, and no other entry point exports a timer: the memory and test entries name nothing with timer or timeout in it, at their top or one level down",
+  () =>
+    // scenario: the entry points at head; no generated input says what a file exports.
+    Effect.gen(function* () {
+      expect(Object.keys(Program.Process), "Process carries the timer calls and schemas").toEqual(
+        expect.arrayContaining(["Ref", "Timeout", "cancelTimer", "startTimer"]),
+      );
+      expect(Object.keys(Program.Process), "one ref schema for monitors and timers").not.toContain("TimerRef");
+
+      const entries = yield* Effect.promise(() =>
+        Promise.all([import("./SupervisorMemory.ts"), import("./ProgramTest.ts")]),
+      );
+      const names = entries.flatMap((entry) =>
+        Object.entries(entry).flatMap(([name, value]) => [
+          name,
+          ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
+        ]),
+      );
+
+      expect(
+        names.filter((name) => /timer|timeout/iu.test(name)),
+        "no other entry point exports a timer",
+      ).toEqual([]);
     }),
 );
 
