@@ -149,7 +149,7 @@ export const runProcess = (
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.name));
+      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const pid = yield* mintPid;
 
       return runLife(parts, options, opened, input, {

@@ -34,10 +34,11 @@ export class Journal extends Context.Service<
   Journal,
   {
     /**
-     * Opens the place of the process named `name`, for as long as the scope lasts. What one name's place holds, and whether two opens of one name
-     * share it, is the journal's to say.
+     * Opens the place under `key`, for as long as the scope lasts. A raw run call's key is its program's name; a started child's is its process
+     * name, `#` and its start, the same across a supervised child's restarts and new each time the name is started. What one key's place holds,
+     * and whether two opens of one key share it, is the journal's to say.
      */
-    readonly open: (name: string) => Effect.Effect<Opened, never, Scope.Scope>;
+    readonly open: (key: string) => Effect.Effect<Opened, never, Scope.Scope>;
   }
 >()("@kalfa/program/Journal") {
   /**

@@ -5,7 +5,7 @@
  * **Details**
  *
  * The app swaps one line, `Effect.provide(Journal.layerMemory)` for `Effect.provide(JournalLedger.layer())`, and gives a `RemoteLedger`; the program
- * does not change. The process named `name` keeps its journal on the Ledger stream `journal/<name>`. Each save is one entry, appended with the revision
+ * does not change. A process keeps its journal on the Ledger stream `journal/<key>`, `key` being what `Journal.open` was given. Each save is one entry, appended with the revision
  * the journal just read, under an id built from what it saves, so a save sent twice is kept once. A conflict is read again and decided again, up to
  * `Settings.conflicts` in a row, and the process's code never sees it. A Ledger failure, or a save that met the bound, ends the process with the
  * defect `ProgramUnavailable`, which a supervised program restarts on. A refusal of the Ledger ends it with that refusal as the defect. One layer
@@ -56,9 +56,9 @@ export class ProgramUnavailable extends Schema.TaggedError<ProgramUnavailable, {
 const unavailable = (reason: Failure | RevisionConflict) => new ProgramUnavailable({ reason });
 
 /**
- * A journal on the Ledger: the place of the process named `name` is the stream `journal/<name>`. It asks only for the `RemoteLedger`, so it runs no
- * transaction and works the same over a connection as in memory. A second open of a name still open in this layer dies with an `Error` that names
- * the stream; the name is free again once the first open's scope closes. Settings that do not decode die when the layer is built.
+ * A journal on the Ledger: the place under `key` is the stream `journal/<key>`. It asks only for the `RemoteLedger`, so it runs no
+ * transaction and works the same over a connection as in memory. A second open of a key still open in this layer dies with an `Error` that names
+ * the stream; the key is free again once the first open's scope closes. Settings that do not decode die when the layer is built.
  *
  * @category layers
  */

@@ -12,6 +12,7 @@ import {
   Stream,
   type Tracer,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
@@ -82,8 +83,33 @@ interface Registry {
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
 const SHUTDOWN: Duration.Input = "5 seconds";
 
-/** The key of a call's answer: its caller, or the app, and its id, so two callers' equal ids never meet. */
-const answerKey = (options: CallOptions): string => JSON.stringify([options.caller?.name ?? null, options.id]);
+/**
+ * The first answer of each call, by its caller's name, or the app's `null`, then by its id, so two callers' equal ids never meet. A name started
+ * again drops what its callers kept, so a new process under a reused name gets no answer of the old one.
+ */
+class Answers<A> {
+  private readonly byCaller = new Map<string | null, Map<string, A>>();
+
+  get(options: CallOptions): A | undefined {
+    return this.byCaller.get(options.caller?.name ?? null)?.get(options.id);
+  }
+
+  set(options: CallOptions, answer: A): void {
+    const caller = options.caller?.name ?? null;
+    const kept = this.byCaller.get(caller) ?? new Map<string, A>();
+
+    kept.set(options.id, answer);
+    this.byCaller.set(caller, kept);
+  }
+
+  /** Forgets every answer `name`'s calls kept, when a new process starts under it. */
+  forget(name: Name): void {
+    this.byCaller.delete(name);
+  }
+}
+
+/** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
+const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
 
 /** Why a start did not happen, from how the child's run ended before it was ready: a defect, a typed error, or an interrupt. */
 const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
@@ -115,8 +141,8 @@ export const makeRegistry = (place: Place) =>
     const lock = yield* Semaphore.make(1);
     const locked = lock.withPermits(1);
     const table = new Map<Name, Entry>();
-    const starts = new Map<string, Deferred.Deferred<StartAnswer>>();
-    const ends = new Map<string, Deferred.Deferred<void, NotChild>>();
+    const starts = new Answers<Deferred.Deferred<StartAnswer>>();
+    const ends = new Answers<Deferred.Deferred<void, NotChild>>();
 
     /** Forks the child's run under `name`, as `starting`, and settles the start's answer when it is ready or its run ends. */
     const launch = (
@@ -141,6 +167,7 @@ export const makeRegistry = (place: Place) =>
 
         const hooks: Hooks = {
           name: child.name,
+          journal: yield* journalKey(child.name),
           link,
           ready: (pid) =>
             locked(
@@ -199,8 +226,7 @@ export const makeRegistry = (place: Place) =>
         const link = Option.getOrUndefined(yield* Effect.option(Effect.currentSpan));
         const answer = yield* locked(
           Effect.gen(function* () {
-            const key = answerKey(options);
-            const first = starts.get(key);
+            const first = starts.get(options);
 
             if (first !== undefined) {
               return first;
@@ -209,15 +235,17 @@ export const makeRegistry = (place: Place) =>
             const made = yield* Deferred.make<StartAnswer>();
             const held = table.get(child.name);
 
-            starts.set(key, made);
-
             if (held?.life._tag === "live") {
               yield* Deferred.succeed(made, { _tag: "already_started", pid: held.life.pid });
             } else if (held !== undefined && held.life._tag !== "ended") {
               yield* Deferred.succeed(made, { _tag: "already_present" });
             } else {
+              starts.forget(child.name);
+              ends.forget(child.name);
               yield* launch(child, options.caller, made, link);
             }
+
+            starts.set(options, made);
 
             return made;
           }),
@@ -246,8 +274,7 @@ export const makeRegistry = (place: Place) =>
       Effect.gen(function* () {
         const answer = yield* locked(
           Effect.gen(function* () {
-            const key = answerKey(options);
-            const first = ends.get(key);
+            const first = ends.get(options);
 
             if (first !== undefined) {
               return first;
@@ -256,7 +283,7 @@ export const makeRegistry = (place: Place) =>
             const made = yield* Deferred.make<void, NotChild>();
             const entry = table.get(name);
 
-            ends.set(key, made);
+            ends.set(options, made);
 
             if (entry === undefined || entry.parent?.name !== options.caller?.name) {
               yield* Deferred.fail(made, new NotChild({ process: name }));

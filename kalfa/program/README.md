@@ -347,7 +347,9 @@ Effect.flatMap(Process, (process) =>
 
 - **A process name** is one or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`,
   `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. `Process.Name` checks it. Two processes of one program run side by side
-  under two names, each with its own states: the journal is opened under the process name.
+  under two names, each with its own states: a child's journal is opened under its process name, `#` and its start. A supervised
+  child keeps that one key across its restarts. A name started again gets a new key, so it begins with nothing, and its own calls get
+  no answer the old process kept.
 - **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
   start answers `already_present`.
 - **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when

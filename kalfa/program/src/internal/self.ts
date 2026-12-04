@@ -19,11 +19,14 @@ export const selfIn = (context: Context.Context<never>): Self | undefined => Con
 export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", { defaultValue: () => false });
 
 /**
- * What a run is told about the process it runs as, by whoever started it: its process name, the span to link its run to, and what to say when
- * a life is ready and when a restart is owed. A raw run call is told nothing: its name is its program's, and nobody listens.
+ * What a run is told about the process it runs as, by whoever started it: its process name, the key its journal is opened under, the span to
+ * link its run to, and what to say when a life is ready and when a restart is owed. A raw run call is told nothing: its name and its key are
+ * its program's, and nobody listens.
  */
 export interface Hooks {
   readonly name: string;
+  /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
+  readonly journal: string;
   readonly link: Tracer.AnySpan | undefined;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly ready: (pid: Pid) => Effect.Effect<void>;
@@ -31,9 +34,10 @@ export interface Hooks {
   readonly restarting: (pid: Pid) => Effect.Effect<void>;
 }
 
-/** The hooks of a raw run call: the program's own name, and nobody listens. */
+/** The hooks of a raw run call: the program's own name, as its name and its journal key, and nobody listens. */
 export const rawHooks = (program: string): Hooks => ({
   name: program,
+  journal: program,
   link: undefined,
   ready: () => Effect.void,
   restarting: () => Effect.void,
