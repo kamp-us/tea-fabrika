@@ -40,8 +40,8 @@ export {
 
 export {
   /**
-   * The process service: `startChild`, `terminateChild` and `whereis`, as tools inside a step and as a plain service outside one, the
-   * process name, pid and place schemas, and `Process.layerMemory`, every child in one place in memory.
+   * The process service: `startChild`, `terminateChild`, `whereis` and `send`, as tools inside a step and as a plain service outside one,
+   * the process name, pid and place schemas, and `Process.layerMemory`, every child in one place in memory.
    *
    * @category services
    */

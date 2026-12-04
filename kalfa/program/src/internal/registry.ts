@@ -13,11 +13,13 @@ import {
   type Tracer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { deliver } from "../Step.ts";
 import { runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
   classOf,
   type Name,
+  NoProcess,
   NotChild,
   type NotStarted,
   type Pid,
@@ -80,8 +82,7 @@ interface Registry {
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
   readonly terminate: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
   readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
-  /** The mailbox of a name that has a run, for the package's own writers. */
-  readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
+  readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
 }
 
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
@@ -112,7 +113,7 @@ class Answers<A> {
   }
 }
 
-/** Moves a name to its next life, and completes a `down` life's `answered` once the name leaves it. Called under the table's lock. */
+/** Moves a name to its next life, and lets go every send that waited while it was `down`. Called under the table's lock. */
 const move = (entry: Entry, life: Life): Effect.Effect<void> =>
   Effect.suspend(() => {
     const before = entry.life;
@@ -121,6 +122,11 @@ const move = (entry: Entry, life: Life): Effect.Effect<void> =>
 
     return before._tag === "down" ? Deferred.succeed(before.answered, undefined) : Effect.void;
   }).pipe(Effect.asVoid);
+
+/** What one try of a send found: its answer, or a name still `down`, whose policy's answer the send waits for before it tries again. */
+type Tried =
+  | { readonly _tag: "answered"; readonly exit: Exit.Exit<void, NoProcess> }
+  | { readonly _tag: "wait"; readonly until: Deferred.Deferred<void> };
 
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
 const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
@@ -147,7 +153,8 @@ const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
- * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing.
+ * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
+ * send hands a message to a live name's mailbox, or a name owed a restart, wrapped as a delivery with no id, so the receiver mints its own.
  */
 export const makeRegistry = (place: Place) =>
   Effect.gen(function* () {
@@ -157,6 +164,7 @@ export const makeRegistry = (place: Place) =>
     const table = new Map<Name, Entry>();
     const starts = new Answers<Deferred.Deferred<StartAnswer>>();
     const ends = new Answers<Deferred.Deferred<void, NotChild>>();
+    const sends = new Answers<Exit.Exit<void, NoProcess>>();
 
     /** Forks the child's run under `name`, as `starting`, and settles the start's answer when it is ready or its run ends. */
     const launch = (
@@ -267,6 +275,7 @@ export const makeRegistry = (place: Place) =>
             } else {
               starts.forget(child.name);
               ends.forget(child.name);
+              sends.forget(child.name);
               yield* launch(child, options.caller, made, link);
             }
 
@@ -336,12 +345,46 @@ export const makeRegistry = (place: Place) =>
           : Option.none();
       });
 
+    /** One try of a send, under the lock: the first answer of its caller and id, a wait on a `down` name, or a new answer, kept. */
+    const trySend = (name: Name, message: unknown, options: CallOptions): Effect.Effect<Tried> =>
+      locked(
+        Effect.gen(function* () {
+          const first = sends.get(options);
+
+          if (first !== undefined) {
+            return { _tag: "answered", exit: first } as const;
+          }
+
+          const entry = table.get(name);
+
+          if (entry?.life._tag === "down") {
+            return { _tag: "wait", until: entry.life.answered } as const;
+          }
+
+          const owed = entry?.life._tag === "live" || entry?.life._tag === "restarting";
+          // A mailbox already ended, by `terminateChild`, takes nothing.
+          const offered = entry !== undefined && owed && (yield* Queue.offer(entry.mailbox, deliver(message, {})));
+          const exit: Exit.Exit<void, NoProcess> = offered ? Exit.void : Exit.fail(new NoProcess({ process: name }));
+
+          sends.set(options, exit);
+
+          return { _tag: "answered", exit } as const;
+        }),
+      );
+
+    const send = (name: Name, message: unknown, options: CallOptions): Effect.Effect<void, NoProcess> =>
+      Effect.flatMap(trySend(name, message, options), (tried) =>
+        tried._tag === "answered"
+          ? tried.exit
+          : Effect.andThen(Deferred.await(tried.until), send(name, message, options)),
+      );
+
     const registry: Registry = {
       place,
       start,
       terminate,
       whereis,
-      mailbox: (name) => table.get(name)?.mailbox,
+      send,
     };
 
     return registry;
@@ -349,7 +392,7 @@ export const makeRegistry = (place: Place) =>
 
 const registries = new WeakMap<object, Registry>();
 
-/** Notes the registry under the service made over it, so the package's own writers find a child's mailbox. */
+/** Notes the registry under the service made over it, so the laws can read the table with no call and no span. */
 export const remember = <S extends object>(service: S, registry: Registry): S => {
   registries.set(service, registry);
 

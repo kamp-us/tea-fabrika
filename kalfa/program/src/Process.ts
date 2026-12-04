@@ -1,13 +1,15 @@
 /**
- * Processes: a running program under a process name, with a new pid for each life, started, ended and found through one service.
+ * Processes: a running program under a process name, with a new pid for each life, started, ended, found and sent to through one service.
  *
  * **Details**
  *
  * `Process.layerMemory` runs every child in one place, in memory: it keeps the registry of process names, each with its pid, place, program
  * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
- * `Process.startChild`, `Process.terminateChild` and `Process.whereis` are tools the core declares, so a step run again gets the answers its
- * first run got and starts nothing new. Outside a program the plain service takes an id from the caller, and a repeat with the same id gets
- * the first answer. Nothing here checks who may start or end a process: a guard pipes onto the call.
+ * `Process.startChild`, `Process.terminateChild`, `Process.whereis` and `Process.send` are tools the core declares, so a step run again gets
+ * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
+ * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
+ * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
+ * arrives. Nothing here checks who may start, end or send to a process: a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
@@ -29,6 +31,8 @@ type Where = schemas.Where;
 type StartAnswer = schemas.StartAnswer;
 
 type NotChild = schemas.NotChild;
+
+type NoProcess = schemas.NoProcess;
 
 /** What a start takes: a program, or a supervised program. */
 type Startable = Program.Any;
@@ -91,8 +95,8 @@ const annotatePid = (answer: StartAnswer) =>
     : Effect.void;
 
 /**
- * The process service: start a child, end one, find a name's live pid. Outside a program each call that changes the table takes an id, and a
- * repeat with the same caller and id gets the first answer.
+ * The process service: start a child, end one, find a name's live pid, send a name a message. Outside a program each call that changes the
+ * table takes an id, and a repeat with the same caller and id gets the first answer.
  *
  * @category services
  */
@@ -108,6 +112,11 @@ export class Process extends Context.Service<
     readonly terminateChild: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
+    /**
+     * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
+     * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
+     */
+    readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
   }
 >()("@kalfa/program/Process") {
   /**
@@ -128,6 +137,8 @@ export class Process extends Context.Service<
   static readonly StartAnswer = schemas.StartAnswer;
   /** The error of ending a process the caller did not start, or a name nothing runs under. */
   static readonly NotChild = schemas.NotChild;
+  /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
+  static readonly NoProcess = schemas.NoProcess;
 
   /** Every child in one place, in memory, named `memory` unless the app names it. All of it is lost when the app stops. */
   static readonly layerMemory = (options?: { readonly place?: Place | undefined }): Layer.Layer<Process> =>
@@ -143,6 +154,8 @@ export class Process extends Context.Service<
             terminateChild: (name, call) =>
               registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
             whereis: (name) => registry.whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+            send: (name, message, call) =>
+              registry.send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
           }),
           registry,
         ),
@@ -167,6 +180,20 @@ export class Process extends Context.Service<
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
   static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> => whereisTool(name);
+
+  /**
+   * Inside a step: sends a message to the process under `name`, as a tool, so a step run again sends nothing twice. The tool keeps the name,
+   * never the message, whose JSON form is the target's to make.
+   */
+  static readonly send = (name: Name, message: unknown): Effect.Effect<void, NoProcess, Process> =>
+    Tool.make("program.send", {
+      parameters: schemas.Name,
+      error: schemas.NoProcess,
+      execute: (_name, key) =>
+        Effect.flatMap(callerOf, (caller) =>
+          Effect.flatMap(Process, (process) => process.send(name, message, { id: key, caller })),
+        ).pipe(Effect.provideService(InTool, true)),
+    })(name);
 }
 
 /** What a start keeps on the journal beside its answer: the name and the program's name, never the program or its args. */
