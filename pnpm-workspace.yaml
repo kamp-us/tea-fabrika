@@ -245,6 +245,10 @@ patchedDependencies:
   # https://github.com/Effect-TS/effect/issues/10560. @effect/platform-node 4.2.0 carries it, so this patch serves
   # only today's version (catalogs.old). Goes when it goes.
   '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
+  # An Effect cell of a logged run can put an answer on the log mid-run, under the part it names,
+  # and wait until it is kept (`answerOf` from @demlik/tea/effect); a tool's saved answer needs it
+  # (https://github.com/kamp-us/demlik/issues/1060). Drop it at the release that has it.
+  '@demlik/tea@0.31.0': patches/@demlik__tea@0.31.0.patch
 
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.25.0 || 0.31.0'

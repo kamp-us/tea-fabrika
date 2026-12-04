@@ -1,7 +1,8 @@
 // P1 to P4 and L15: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file,
 // L15 the ledger entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): it names no other package
 // of this repository. Its dependencies are the engine under it, held at the catalog's version, and the Ledger, which only the ledger entry point
-// imports. The words P2 looks for are written in pieces, so this file does not hold them whole.
+// imports; each patch of the engine names its upstream issue (decision 0046). The words P2 looks for are written in pieces, so this file does not
+// hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
@@ -120,10 +121,10 @@ const ENGINE_WORDS = [
 ];
 
 // P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
-// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the four
+// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
-// `StoreConflictError` in `JournalLedger.ts`.
-it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal and Supervisor, each with exactly its names, and the public source files hold none of the engine's words", () => {
+// `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`.
+it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal, Supervisor and Tool, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
   const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
@@ -138,6 +139,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "ProgramTest.ts",
       "Supervisor.ts",
       "SupervisorMemory.ts",
+      "Tool.ts",
       "JournalLedger.ts",
     ]),
   );
@@ -148,17 +150,19 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     expect(text.match(words)?.[0], `${file} names none of the engine's words`).toBeUndefined();
   }
 
-  expect(Object.keys(Program).toSorted(), "the root exports its four names and no other").toEqual([
+  expect(Object.keys(Program).toSorted(), "the root exports its five names and no other").toEqual([
     "Journal",
     "Program",
     "State",
     "Supervisor",
+    "Tool",
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
     "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
   ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
+  expect(Object.keys(Program.Tool).toSorted(), "Tool has Key and make").toEqual(["Key", "make"]);
   expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
     "layerMemory",
   );
@@ -212,31 +216,35 @@ const workspace = () => {
   return sections;
 };
 
-// P3. Plant: add a `@demlik/tea@0.31.0` patch entry to the workspace file's patched dependencies.
-it("P3 scenario: the engine runs unpatched: the workspace file's patched dependencies have no entry for it at the version the default catalog names", () => {
+// P3. Plant: drop the issue link from the comment above the engine's patch entry; put the entry first under its key, with no comment above it.
+it("P3 scenario: every patch of the engine names its upstream issue: each entry for the engine in the workspace file's patched dependencies has, in the comment lines right above it, a link to a kamp-us/demlik issue", () => {
   // scenario: the workspace file at head; no generated input says what a file says.
-  const sections = workspace();
+  const lines = workspace().get("patchedDependencies") ?? [];
   const tea = part("@dem", "lik/tea");
-
-  const named = (sections.get("catalog") ?? []).map(
-    (line) => new RegExp(`^\\s+'?${tea}'?:\\s*(\\S+)\\s*$`).exec(line)?.[1],
-  );
-
-  const version = named.find((found) => found !== undefined);
-
-  expect(version, "the default catalog names a version").toBeDefined();
-
-  const patched = (sections.get("patchedDependencies") ?? []).flatMap((line) => {
+  const entries = lines.flatMap((line, index) => {
     const key = /^\s+'?([^':\s]+)'?:/.exec(line)?.[1];
 
-    return key === undefined ? [] : [key];
+    return key === undefined ? [] : [{ key, index }];
   });
 
-  expect(patched.length, "the patched dependencies are read").toBeGreaterThan(0);
-  expect(
-    patched.filter((key) => key === `${tea}@${version}`),
-    "no patch for the engine at the catalog's version",
-  ).toEqual([]);
+  expect(entries.length, "the patched dependencies are read").toBeGreaterThan(0);
+
+  const engine = entries.filter((entry) => entry.key.startsWith(`${tea}@`));
+
+  expect(engine.length, "the engine has a patch").toBeGreaterThan(0);
+
+  for (const entry of engine) {
+    const above: Array<string> = [];
+
+    for (let index = entry.index - 1; index >= 0 && /^\s+#/.test(lines[index] ?? ""); index -= 1) {
+      above.unshift(lines[index] ?? "");
+    }
+
+    expect(
+      /(https:\/\/github\.com\/kamp-us\/demlik\/issues\/\d+|\bdemlik#\d+)/.test(above.join("\n")),
+      `${entry.key}: the comment above it links a kamp-us/demlik issue`,
+    ).toBe(true);
+  }
 });
 
 /** The imports a source file names, `import x from "y"` and a bare `import "y"` alike. */
