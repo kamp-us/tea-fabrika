@@ -65,6 +65,7 @@ const TOKENS = [
   "turn-fg",
   "done",
   "running",
+  "running-icon",
   "stuck",
   "closed",
   "scrim",
@@ -106,6 +107,7 @@ const TYPES: Record<string, string> = {
   "turn-fill-hover": "background",
   scrim: "background",
   "tile-wash": "background",
+  "running-icon": "icon",
 };
 
 type Table = Record<string, unknown>;
@@ -185,7 +187,7 @@ const writeByHand = (dir: string, line: string) => {
 
 describe("one TOML file per color token, flat in tokens/color/", () => {
   // format: the committed tokens/color/*.toml file names are the public token names, exactly.
-  it("format: holds exactly today's 30 color tokens, under today's names", () => {
+  it("format: holds exactly today's 31 color tokens, under today's names", () => {
     const files = readdirSync(COLOR).sort();
     expect(files).toEqual(TOKENS.map((t) => `${t}.toml`).sort());
   });
@@ -335,7 +337,7 @@ describe("tokens.css keeps one :root, with two marked regions the build writes",
   });
 
   // format: the generated CSS region writes each public custom-property name exactly once.
-  it("format: writes the 30 color tokens in the colors region, and no color outside it", () => {
+  it("format: writes the 31 color tokens in the colors region, and no color outside it", () => {
     const css = TOKENS_CSS();
     const colors = declarationsIn(regionOf(css, "colors"));
     const rest = rootOf(css).replace(regionOf(css, "colors"), "").replace(regionOf(css, "manti"), "");

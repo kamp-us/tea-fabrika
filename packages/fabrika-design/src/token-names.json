@@ -80,6 +80,7 @@
     { "name": "--row-2h", "owner": "design" },
     { "name": "--row-h", "owner": "design" },
     { "name": "--running", "owner": "design" },
+    { "name": "--running-icon", "owner": "design" },
     { "name": "--s-1", "owner": "design" },
     { "name": "--s-10", "owner": "design" },
     { "name": "--s-2", "owner": "design" },

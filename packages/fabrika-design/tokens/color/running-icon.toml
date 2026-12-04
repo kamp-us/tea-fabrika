@@ -1,0 +1,19 @@
+type = "icon"
+tier = "global"
+owner = "design"
+description = "the running mark, a dot or an icon beside its word; light takes amber 11, since amber 12 reads brown"
+on = [
+	"surface-sunken",
+	"surface",
+	"surface-raised",
+	"surface-card",
+	"surface-hover/surface",
+	"surface-hover/surface-raised",
+	"surface-selected/surface",
+	"surface-selected/surface-raised",
+]
+floor = 3
+
+[colors]
+dark = "amber.11"
+light = "amber.11"

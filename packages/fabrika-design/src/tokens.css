@@ -51,6 +51,9 @@
   --turn-fg: #ffffff; /* a bend */
   --turn-text: light-dark(#002bb7c5, #9eb1ff); /* light indigo a11; dark indigo 11 */
 
+  /* The design's icons. */
+  --running-icon: light-dark(#ab6400, #ffca16); /* amber 11 */
+
   /* The design's names for other tokens. */
   --closed: var(--text-faint);
 

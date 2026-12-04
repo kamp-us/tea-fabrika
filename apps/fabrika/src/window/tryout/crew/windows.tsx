@@ -1,7 +1,20 @@
-import { Button, Heading, Text } from "@manti-ui/react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import { clock, KINDS, lasted, lineOf, markOf, type Member, NOW, spokenOf, type State, type Step } from "./crew.ts";
-import { answer, crewAfter, follow, pick, useShared } from "./store.ts";
+import { ASK_COMMANDS, type AskCommand } from "@kampus/pipeline/tickets/ask";
+import { Button, Heading, Kbd, Text } from "@manti-ui/react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  clock,
+  KINDS,
+  lasted,
+  lineOf,
+  markOf,
+  type Member,
+  NOW,
+  SEVEN_ASK,
+  spokenOf,
+  type State,
+  type Step,
+} from "./crew.ts";
+import { answer, crewAfter, follow, pick, putOff, useShared } from "./store.ts";
 
 // Design B's two windows, drawn only from the six text styles and the design package's tokens.
 //
@@ -23,11 +36,14 @@ const ts = {
 } as const;
 
 /** Who, as a mark: a person a circle, an agent a square, a program a cut square, a connector a ring. */
-function Who({ m, small = false }: { readonly m: Pick<Member, "handle" | "kind">; readonly small?: boolean }) {
-  const letter = m.handle.replace("@", "").slice(0, 1).toUpperCase();
+function Who({ m, small = false }: { readonly m: Pick<Member, "badge" | "kind">; readonly small?: boolean }) {
   return (
-    <span className={`cw-who ${m.kind}${small ? " sm" : ""}`} aria-hidden="true">
-      {letter}
+    <span
+      className={`cw-who ${m.kind}${small ? " sm" : ""}`}
+      data-wide={m.badge.length > 1 || undefined}
+      aria-hidden="true"
+    >
+      {m.badge}
     </span>
   );
 }
@@ -78,6 +94,10 @@ export function CrewWindow(): ReactNode {
   const order = KINDS.flatMap((k) => crew.filter((m) => m.kind === k.kind));
   const list = useRef<HTMLDivElement>(null);
   useFocusFromView(list);
+  // The picked row is always in view, from the first draw on: a pick you cannot see is no pick.
+  useEffect(() => {
+    document.getElementById(`cw-${picked}`)?.scrollIntoView({ block: "nearest" });
+  }, [picked]);
   const counts = {
     turn: crew.filter((m) => m.state.tag === "turn").length,
     running: crew.filter((m) => m.state.tag === "running" || m.state.tag === "started").length,
@@ -112,7 +132,6 @@ export function CrewWindow(): ReactNode {
 
     if (next !== undefined) {
       pick(next.id);
-      document.getElementById(`cw-${next.id}`)?.scrollIntoView({ block: "nearest" });
     }
   };
 
@@ -211,7 +230,7 @@ export function TraceWindow({ who }: { readonly who: string | null }): ReactNode
   const { words, when } = lineOf(m.state);
   const running = m.state.tag === "running" || m.state.tag === "started" || m.state.tag === "waiting";
   return (
-    <div className="view cw-trace" ref={root} tabIndex={-1} aria-live="polite">
+    <div className="view cw-trace" ref={root} tabIndex={-1}>
       <header className="cw-head">
         <div className="cw-by">
           <Who m={m} small />
@@ -236,7 +255,7 @@ export function TraceWindow({ who }: { readonly who: string | null }): ReactNode
         )}
       </header>
 
-      {m.state.tag === "turn" && <Ask m={m} crew={crew} />}
+      {m.state.tag === "turn" && <Ask key={m.id} m={m} crew={crew} later={shared.later} />}
 
       <section aria-labelledby={`cw-steps-${m.id}`} className="cw-steps">
         <Heading level={2} {...ts.section} id={`cw-steps-${m.id}`} className="cw-sec">
@@ -319,49 +338,203 @@ export function TraceWindow({ who }: { readonly who: string | null }): ReactNode
   );
 }
 
-/** The ask, in the one place it shows. Approve is the one control that takes the accent. */
-function Ask({ m, crew }: { readonly m: Member; readonly crew: readonly Member[] }): ReactNode {
-  const lead = byHandle(crew, "@lead");
+/** The ask's four answers, in the app's own words and keys: Take rec (y), Not the rec (n), Every pick (o), Later (h). */
+const TOOLS: readonly AskCommand["_tag"][] = ["rec", "not", "picks", "later"];
+
+const MARKS = [
+  [true, "Needed me"],
+  [false, "Agent could work it out"],
+] as const;
+
+/** "approve" as a person reads it: "Approve". */
+const said = (pick: string) => pick.slice(0, 1).toUpperCase() + pick.slice(1);
+
+/**
+ * The ask, in the one place it shows, in the shape of the app's ask: the question, the four answers,
+ * the rec and how sure it is, "Did this need you?", and the evidence behind a toggle. Take rec is
+ * the one control that takes the accent. Its keys work while the trace has focus.
+ */
+function Ask(props: { readonly m: Member; readonly crew: readonly Member[]; readonly later: boolean }): ReactNode {
+  const { m, crew } = props;
+  const ask = SEVEN_ASK;
+  const by = byHandle(crew, ask.by);
   const since = m.state.tag === "turn" ? m.state.since : NOW;
+  const [every, setEvery] = useState(false);
+  const [needed, setNeeded] = useState<boolean | null>(null);
+  const [evidence, setEvidence] = useState(false);
+  const root = useRef<HTMLElement>(null);
+
+  const run = (name: AskCommand["_tag"]) => {
+    switch (name) {
+      case "rec":
+        return answer("approve");
+      case "not":
+        return answer("no");
+      case "picks":
+        return setEvery((e) => !e);
+      case "later":
+        return putOff();
+    }
+  };
+
+  // The keys reach the ask from anywhere in the trace, as the app's ask keys do in its tile.
+  useEffect(() => {
+    const trace = root.current?.closest<HTMLElement>(".cw-trace");
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+
+      const tool = TOOLS.find((t) => ASK_COMMANDS[t].keys === e.key);
+
+      if (tool !== undefined) {
+        e.preventDefault();
+        run(tool);
+      } else if (e.key === " " && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        setEvidence((v) => !v);
+      }
+    };
+    trace?.addEventListener("keydown", onKey);
+    return () => trace?.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
-    <section className="cw-ask" aria-labelledby="cw-ask-q">
+    <section ref={root} className="cw-ask" aria-labelledby="cw-ask-q">
       <Text {...ts.label} as="p" className="cw-by">
-        {lead !== undefined && <Who m={lead} small />}
+        {by !== undefined && <Who m={by} small />}
         <span>
-          <Text {...ts.strong} as="span" className="cw-yt">
-            Your turn
-          </Text>{" "}
-          · @lead asked at {clock(since)} · waiting {lasted(since)}
+          {ask.by} asked at {clock(since)} · waiting {lasted(since)}
         </span>
       </Text>
-      <Heading level={2} {...ts.heading} id="cw-ask-q">
-        Approve plan v1?
+      <Heading level={2} {...ts.heading} id="cw-ask-q" className="cw-q">
+        <span className="cw-mark" data-state="turn" aria-hidden="true">
+          {markOf("turn").mark}
+        </span>
+        <span>Your turn: {ask.what}</span>
       </Heading>
-      <dl className="cw-plan">
-        <div className="cw-fact">
-          <Text {...ts.label} as="dt">
-            Plan
-          </Text>
-          <Text {...ts.body} as="dd">
-            v1, 2 tasks: t-1, t-2
-          </Text>
+      <div role="toolbar" aria-label="Answer" className="cw-picks">
+        {TOOLS.map((name) => {
+          const { label, keys } = ASK_COMMANDS[name];
+          return (
+            <Button
+              key={name}
+              size="sm"
+              variant={name === "rec" ? "primary" : "outline"}
+              aria-keyshortcuts={keys}
+              aria-expanded={name === "picks" ? every : undefined}
+              onClick={() => run(name)}
+            >
+              {label}
+              <Kbd size="sm" aria-hidden="true">
+                {keys}
+              </Kbd>
+            </Button>
+          );
+        })}
+      </div>
+      {props.later && (
+        <Text {...ts.quiet} as="p" role="status" className="cw-later">
+          Put off for later. It stays your turn, here and in the crew.
+        </Text>
+      )}
+      {every && (
+        <div role="group" aria-label="Every pick" className="cw-every">
+          {ask.picks.map((p, i) => (
+            <Button
+              key={p.pick}
+              size="sm"
+              variant="tertiary"
+              aria-keyshortcuts={String(i + 1)}
+              onClick={() => answer(p.pick === "approve" ? "approve" : "no")}
+            >
+              <Kbd size="sm" aria-hidden="true">
+                {i + 1}
+              </Kbd>{" "}
+              <strong>{said(p.pick)}</strong>{" "}
+              <Text {...ts.label} as="span">
+                {p.does}
+              </Text>
+            </Button>
+          ))}
         </div>
-        <div className="cw-fact">
-          <Text {...ts.label} as="dt">
-            Made by
+      )}
+      <div className="cw-rec">
+        <Text {...ts.label} as="p" className="cw-recwords">
+          Recommended{" "}
+          <Text {...ts.strong} as="strong" className="cw-recpick">
+            {said(ask.rec.pick)}
+          </Text>{" "}
+          · {ask.rec.sure}% sure
+        </Text>
+        <div role="group" aria-label="Did this need you?" className="cw-marks">
+          <Text {...ts.label} as="span" aria-hidden="true">
+            Did this need you?
           </Text>
-          <Text {...ts.body} as="dd">
-            @lead in 9 turns, $0.38
-          </Text>
+          {MARKS.map(([value, label]) => (
+            <Button
+              key={label}
+              size="sm"
+              variant="tertiary"
+              aria-pressed={needed === value}
+              onClick={() => setNeeded(needed === value ? null : value)}
+            >
+              {label}
+            </Button>
+          ))}
         </div>
-      </dl>
-      <div className="cw-picks">
-        <Button variant="primary" onClick={() => answer("approve")}>
-          Approve plan v1
+      </div>
+      <div className="cw-why">
+        <Text {...ts.label} as="p">
+          {ask.rec.why} · {ask.rec.cost}
+        </Text>
+        <Button
+          size="sm"
+          variant="tertiary"
+          aria-expanded={evidence}
+          aria-controls="cw-evidence"
+          aria-keyshortcuts="Space"
+          onClick={() => setEvidence((v) => !v)}
+        >
+          {evidence ? "Hide evidence" : "Evidence"}
+          <Kbd size="sm" aria-hidden="true">
+            Space
+          </Kbd>
         </Button>
-        <Button variant="tertiary" onClick={() => answer("no")}>
-          No
-        </Button>
+      </div>
+      <div id="cw-evidence" className="cw-evidence" hidden={!evidence}>
+        <dl className="cw-plan">
+          <div className="cw-fact">
+            <Text {...ts.label} as="dt">
+              Plan v1
+            </Text>
+            <Text {...ts.body} as="dd">
+              {ask.evidence.summary}
+            </Text>
+          </div>
+          <div className="cw-fact">
+            <Text {...ts.label} as="dt">
+              Tasks
+            </Text>
+            <Text {...ts.body} as="dd">
+              <ul>
+                {ask.evidence.tasks.map((t) => (
+                  <li key={t}>
+                    <Words text={t} />
+                  </li>
+                ))}
+              </ul>
+            </Text>
+          </div>
+          <div className="cw-fact">
+            <Text {...ts.label} as="dt">
+              Made by
+            </Text>
+            <Text {...ts.body} as="dd">
+              {ask.evidence.made}
+            </Text>
+          </div>
+        </dl>
       </div>
     </section>
   );

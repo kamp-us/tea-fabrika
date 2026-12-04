@@ -61,6 +61,18 @@
   font-size: var(--fs-micro);
 }
 
+/* Two letters, where a first letter is shared: the same mark, a touch tighter. */
+.cw-who[data-wide] {
+  letter-spacing: -0.04em;
+  font-size: var(--fs-small);
+}
+
+.cw-who.sm[data-wide] {
+  inline-size: 20px;
+  letter-spacing: -0.06em;
+  font-size: var(--fs-micro);
+}
+
 .cw-who.sm {
   border-radius: var(--r-sm);
 }
@@ -89,8 +101,10 @@
   color: var(--done);
 }
 
+/* The running mark is an icon, so it takes the icon token: amber 11 in both looks. The text token
+   --running is amber 12 in light, which holds 4.5:1 for words but reads brown as a dot. */
 .cw-mark[data-state="running"] {
-  color: var(--running);
+  color: var(--running-icon);
 }
 
 .cw-mark[data-state="refused"] {
@@ -130,9 +144,14 @@
   padding-block: var(--s-3) var(--s-4);
 }
 
+/* The count stays on top while the list scrolls, so a scrolled crew never shows it cut in half. */
 .cw-sum {
+  position: sticky;
+  top: calc(-1 * var(--s-3));
+  z-index: 1;
   margin: 0;
-  padding: 0 var(--s-4) var(--s-2);
+  padding: var(--s-1) var(--s-4) var(--s-2);
+  background: var(--surface);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -166,6 +185,7 @@
   row-gap: 1px;
   padding: 7px var(--s-4) 8px;
   cursor: default;
+  scroll-margin-top: 36px;
 }
 
 @container (min-width: 600px) {
@@ -276,27 +296,108 @@
   margin: 0;
 }
 
-/* The ask: no card. Space above and below, and one rule above, part it from the head. */
+/* The ask: no card. One rule above parts it from the head; the answers sit right under the
+   question, so Take rec, the one accent, stays on screen in a short tile. */
 .cw-ask {
   display: grid;
-  gap: var(--s-3);
-  padding-top: var(--s-5);
+  gap: var(--s-2);
+  padding-top: var(--s-4);
   border-top: 1px solid var(--border-faint);
 }
 
+.cw-ask p,
 .cw-ask h2 {
   margin: 0;
 }
 
-.cw-yt {
-  color: var(--text-primary);
+.cw-q {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
 }
 
 .cw-picks {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+  padding-block: var(--s-1);
+}
+
+.cw-picks [data-scope="kbd"],
+.cw-why [data-scope="kbd"] {
+  margin-inline-start: var(--s-1);
+}
+
+/* Line two: the rec, then "Did this need you?" with its two quiet marks, kept together. */
+.cw-rec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-4);
+}
+
+.cw-recpick {
+  color: var(--text-primary);
+}
+
+.cw-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--s-2);
-  padding-top: var(--s-1);
+}
+
+/* The key on the one accent button reads in the button's own text color, on no fill of its own. */
+.cw-picks [data-variant="primary"] [data-scope="kbd"] {
+  border-color: currentcolor;
+  color: inherit;
+}
+
+/* The quiet buttons (the two marks, Evidence) read as words: small, faint, no side padding, with
+   a 24px target (2.5.8). */
+.cw-marks [data-scope="button"],
+.cw-why [data-variant="tertiary"] {
+  min-block-size: 24px;
+  margin-block: -4px;
+  padding-inline: 0;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+/* A pressed mark: the selected fill, primary text and an underline, so color is never the only
+   cue (1.4.1); aria-pressed says it to a screen reader. */
+.cw-marks [data-part="root"][aria-pressed="true"] {
+  background: var(--surface-selected);
+  box-shadow:
+    var(--s-1) 0 0 0 var(--surface-selected),
+    calc(-1 * var(--s-1)) 0 0 0 var(--surface-selected);
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.cw-marks [aria-pressed="true"] > [data-part="label"] {
+  color: inherit;
+}
+
+.cw-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+}
+
+.cw-every {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-1);
+}
+
+.cw-evidence dd ul {
+  margin: 0;
+  padding-inline-start: 1.1em;
 }
 
 .cw-sec {

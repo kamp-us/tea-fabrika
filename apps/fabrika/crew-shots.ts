@@ -19,12 +19,18 @@ import { NOW } from "./src/window/tryout/crew/crew.ts";
 //                                              the system temp folder, crew-shots/)
 //
 //   ask       you picked: the ask on #7, in the trace, the one place it shows
-//   waiting   @lead picked: #7's lane, waiting on you
 //   stuck     @scout picked: the Demlik run stopped at review, its reason lost
 //   running   @github picked: a check running 35 minutes with no output
+//   approved  you picked, after a click on Take rec (alone, the crew starts with the answer given)
+//   waiting   @lead picked: #7's lane, waiting on you
 //   stamp     @ledger picked: a ledger entry stamped with build 9bbd88e
-//   approved  you picked, after a click on Approve plan v1
+//   evidence  the ask, after Space and a press of "Needed me"
 //   keys      the crew focused, then the down key and j: the pick moves to @scout
+//
+// Each shot checks P2 before it is taken: exactly one "your turn" accent while an ask waits, none
+// once it is answered, and that one inside the window and its tile, not scrolled away. A miss
+// fails the run. Each shot also writes its accessibility tree (Playwright's aria snapshot) to
+// aria/<name>.yml, for the screen-reader pass.
 
 const here = import.meta.dirname;
 const OUT = process.env.CREW_SHOTS ?? join(tmpdir(), "crew-shots");
@@ -137,8 +143,14 @@ const deskOf = (root: ContainerNode, focused: string) => {
 };
 
 /** The bridge preload.cjs gives the page, with the host's messages played into it. */
-const bridge = (arg: { desk: unknown; views: Readonly<Record<string, unknown>>; start: string }) => {
+const bridge = (arg: {
+  desk: unknown;
+  views: Readonly<Record<string, unknown>>;
+  start: string;
+  answer: string | null;
+}) => {
   Reflect.set(globalThis, "CREW_START", arg.start);
+  Reflect.set(globalThis, "CREW_ANSWER", arg.answer);
   const send = (fn: (raw: unknown) => void, raw: unknown) => setTimeout(() => fn(raw), 0);
   Object.defineProperty(window, "fabrika", {
     value: {
@@ -164,24 +176,45 @@ interface Shot {
   readonly start: string;
   readonly layouts: readonly string[];
   readonly looks: readonly ("dark" | "light")[];
-  readonly act?: (p: Page) => Promise<void>;
+  /** How many accents P2 allows on screen: one while an ask waits, none once it is answered. */
+  readonly accents: 0 | 1;
+  /** Start with the person's answer given, for a layout with no trace to click it in. */
+  readonly answered?: (layout: string) => boolean;
+  readonly act?: (p: Page, layout: string) => Promise<void>;
 }
 
 const ALL = ["one", "side", "stacked", "grid", "small"];
 
+const BOTH = ["dark", "light"] as const;
+
 const SHOTS: readonly Shot[] = [
-  { state: "ask", start: "you", layouts: ALL, looks: ["dark", "light"] },
-  { state: "waiting", start: "lead", layouts: ["side", "small"], looks: ["dark"] },
-  { state: "stuck", start: "scout", layouts: ["side", "small"], looks: ["dark", "light"] },
-  { state: "running", start: "github", layouts: ["side", "stacked"], looks: ["dark"] },
-  { state: "stamp", start: "ledger", layouts: ["side"], looks: ["dark"] },
+  { state: "ask", start: "you", layouts: ALL, looks: BOTH, accents: 1 },
+  { state: "stuck", start: "scout", layouts: ALL, looks: BOTH, accents: 1 },
+  { state: "running", start: "github", layouts: ALL, looks: BOTH, accents: 1 },
   {
     state: "approved",
     start: "you",
-    layouts: ["side"],
-    looks: ["dark", "light"],
+    layouts: ALL,
+    looks: BOTH,
+    accents: 0,
+    answered: (layout) => layout === "one",
+    act: async (p, layout) => {
+      if (layout !== "one") {
+        await p.getByRole("button", { name: "Take rec" }).first().click();
+      }
+    },
+  },
+  { state: "waiting", start: "lead", layouts: ["side", "small"], looks: ["dark"], accents: 1 },
+  { state: "stamp", start: "ledger", layouts: ["side"], looks: ["dark"], accents: 1 },
+  {
+    state: "evidence",
+    start: "you",
+    layouts: ["side", "small"],
+    looks: BOTH,
+    accents: 1,
     act: async (p) => {
-      await p.getByRole("button", { name: "Approve plan v1" }).click();
+      await p.getByRole("button", { name: "Needed me" }).first().click();
+      await p.getByRole("button", { name: "Evidence" }).first().click();
     },
   },
   {
@@ -190,6 +223,7 @@ const SHOTS: readonly Shot[] = [
     start: "you",
     layouts: ["side"],
     looks: ["dark"],
+    accents: 1,
     act: async (p) => {
       await p.getByRole("listbox", { name: "crew: everyone at work" }).focus();
       await p.keyboard.press("ArrowDown");
@@ -198,8 +232,36 @@ const SHOTS: readonly Shot[] = [
   },
 ];
 
+/**
+ * P2 on the page: the accents drawn, and for each whether it is inside the window and inside every
+ * scrolling box around it. An accent is the your-turn words in a crew row or a primary button.
+ */
+const accentsOn = (p: Page) =>
+  p.evaluate(() => {
+    const inside = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const boxes = [{ top: 0, left: 0, bottom: innerHeight, right: innerWidth }];
+
+      for (let at = el.parentElement; at !== null; at = at.parentElement) {
+        const o = getComputedStyle(at).overflowY;
+
+        if (o === "auto" || o === "scroll" || o === "hidden") {
+          boxes.push(at.getBoundingClientRect());
+        }
+      }
+
+      return boxes.every(
+        (b) => r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.left >= b.left - 1 && r.right <= b.right + 1,
+      );
+    };
+    return [...document.querySelectorAll('.cw-turn, [data-variant="primary"]')]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({ text: (el.textContent ?? "").trim(), inside: inside(el) }));
+  });
+
 await page();
-await mkdir(OUT, { recursive: true });
+await mkdir(join(OUT, "aria"), { recursive: true });
+const misses: string[] = [];
 const browser = await chromium.launch({ headless: true });
 
 try {
@@ -232,13 +294,26 @@ try {
           return route.fulfill({ contentType: type, body: await readFile(join(DIST, file)) });
         });
         await p.route(/^(?!http:\/\/fabrika\.test\/)/, (route) => route.abort());
-        await p.addInitScript(bridge, { desk: deskOf(root, "t1"), views: VIEWS, start: shot.start });
+        await p.addInitScript(bridge, {
+          desk: deskOf(root, "t1"),
+          views: VIEWS,
+          start: shot.start,
+          answer: shot.answered?.(layout) === true ? "approve" : null,
+        });
         await p.clock.setFixedTime(NOW);
         await p.goto(`${ORIGIN}/desk.html`);
         await p.waitForSelector("[data-view] .view");
         await p.waitForTimeout(400);
-        await shot.act?.(p);
+        await shot.act?.(p, layout);
         await p.waitForTimeout(150);
+        const accents = await accentsOn(p);
+        const off = accents.filter((a) => !a.inside);
+
+        if (accents.length !== shot.accents || off.length > 0) {
+          misses.push(`${name}: ${accents.length} accents, want ${shot.accents}; off screen: ${JSON.stringify(off)}`);
+        }
+
+        await writeFile(join(OUT, "aria", `${name}.yml`), await p.locator("body").ariaSnapshot());
         await p.screenshot({ path: join(OUT, `${name}.png`) });
         console.log(`${name}.png`);
         await context.close();
@@ -247,4 +322,8 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+if (misses.length > 0) {
+  throw new Error(`P2 broken:\n${misses.join("\n")}`);
 }

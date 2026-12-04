@@ -5,16 +5,18 @@ import { CREW, type Member, NOW, type Step } from "./crew.ts";
 // and the one answer a person can give here. In the app these are the host's: the crew sends its
 // pick down the pipe, and the answer is a fact on the ledger that both windows read back.
 
-type Answer = "approve" | "no";
+export type Answer = "approve" | "no";
 
 interface Shared {
   readonly picked: string;
   readonly answer: Answer | null;
+  /** Later: the ask stays yours and stays here; it only stops asking for now. */
+  readonly later: boolean;
   /** How many trace windows follow the pick: with none, the crew is alone and keeps the accent. */
   readonly followers: number;
 }
 
-let shared: Shared = { picked: "you", answer: null, followers: 0 };
+let shared: Shared = { picked: "you", answer: null, later: false, followers: 0 };
 
 /** A trace that follows the pick says so while it is open, as a pipe's reader is known to its writer. */
 export const follow = (): (() => void) => {
@@ -32,10 +34,11 @@ const set = (next: Shared) => {
 
 export const pick = (id: string) => set({ ...shared, picked: id });
 export const answer = (a: Answer) => set({ ...shared, answer: a });
+export const putOff = () => set({ ...shared, later: true });
 
 /** Start the page on another pick: the shots script sets it before the first draw. */
-export const startAt = (id: string) => {
-  shared = { ...shared, picked: id };
+export const startAt = (id: string, said: Answer | null = null) => {
+  shared = { ...shared, picked: id, answer: said };
 };
 
 const subscribe = (fn: () => void) => {

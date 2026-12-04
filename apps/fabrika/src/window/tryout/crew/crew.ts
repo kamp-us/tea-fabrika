@@ -48,6 +48,11 @@ export interface Step {
 export interface Member {
   readonly id: string;
   readonly handle: string;
+  /**
+   * The letters in the member's mark: one letter, or two where a first letter is shared
+   * (@lead and @ledger). The shape says the kind; the badge tells members apart. No two match.
+   */
+  readonly badge: string;
   readonly kind: Kind;
   /** What the work is on: a ticket, a repo, a pull request. */
   readonly on: string;
@@ -77,9 +82,10 @@ const sevenSteps: readonly Step[] = [
   { at: at(10, 9), by: "@lead", mark: "started", text: "asked you to approve plan v1" },
 ];
 
-export const CREW: readonly Member[] = [
+const crew: readonly Member[] = [
   {
     id: "you",
+    badge: "Y",
     handle: "you",
     kind: "person",
     on: "#7",
@@ -89,6 +95,7 @@ export const CREW: readonly Member[] = [
   },
   {
     id: "lead",
+    badge: "Ld",
     handle: "@lead",
     kind: "agent",
     on: "#7",
@@ -103,6 +110,7 @@ export const CREW: readonly Member[] = [
   },
   {
     id: "scout",
+    badge: "S",
     handle: "@scout",
     kind: "agent",
     on: "Demlik #710",
@@ -135,6 +143,7 @@ export const CREW: readonly Member[] = [
   },
   {
     id: "tracker",
+    badge: "T",
     handle: "@tracker",
     kind: "program",
     on: "tea-fabrika",
@@ -144,6 +153,7 @@ export const CREW: readonly Member[] = [
   },
   {
     id: "ledger",
+    badge: "Lg",
     handle: "@ledger",
     kind: "program",
     on: "fabrikalfa",
@@ -161,6 +171,7 @@ export const CREW: readonly Member[] = [
   },
   {
     id: "github",
+    badge: "G",
     handle: "@github",
     kind: "connector",
     on: "#3139",
@@ -173,6 +184,49 @@ export const CREW: readonly Member[] = [
     ],
   },
 ];
+
+/** Two members with one badge cannot be told apart: the crew is refused, not drawn. */
+const distinct = (members: readonly Member[]): readonly Member[] => {
+  const seen = new Map<string, string>();
+
+  for (const m of members) {
+    const other = seen.get(m.badge.toLowerCase());
+
+    if (other !== undefined) {
+      throw new Error(`${m.handle} and ${other} share the badge ${m.badge}`);
+    }
+
+    seen.set(m.badge.toLowerCase(), m.handle);
+  }
+
+  return members;
+};
+
+export const CREW: readonly Member[] = distinct(crew);
+
+/**
+ * #7's ask, as the app's ask shows it (packages/pipeline/src/tickets/ask.ts): the question, its
+ * picks, the rec with how sure it is, and the evidence behind it. The rec's words are made up.
+ */
+export const SEVEN_ASK = {
+  what: "Approve plan v1?",
+  by: "@lead",
+  picks: [
+    { pick: "approve", does: "Take the plan's two tasks and start the build" },
+    { pick: "no", does: "Keep the lane parked for a new plan" },
+  ],
+  rec: {
+    pick: "approve",
+    sure: 95,
+    why: "Both tasks have a test, and no question is open",
+    cost: "The build runs next, about 6 agent minutes",
+  },
+  evidence: {
+    summary: "Name the number once in each line.",
+    tasks: ["t-1: print the ticket number once in `fabrika post`", "t-2: a test that reads the posted line"],
+    made: "@lead in 9 turns, $0.38",
+  },
+} as const;
 
 /** "5 min", "35 min", "1 h 4 min": how long, in words. */
 export const lasted = (from: number, to: number = NOW): string => {
@@ -236,5 +290,8 @@ export const lineOf = (s: State): { readonly words: string; readonly when: strin
 export const spokenOf = (m: Member): string => {
   const { words, when } = lineOf(m.state);
   const kind = m.kind === "person" ? "" : `, ${m.kind}`;
-  return `${m.handle}${kind}, ${markOf(m.state.tag).word}: ${words}, ${when}, on ${m.on}`;
+  const word = markOf(m.state.tag).word;
+  // Said once: "Your turn: approve plan v1", never "your turn: Your turn: approve plan v1".
+  const said = words.toLowerCase().startsWith(word) ? words : `${word}: ${words}`;
+  return `${m.handle}${kind}, ${said}, ${when}, on ${m.on}`;
 };

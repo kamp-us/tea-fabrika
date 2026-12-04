@@ -20,7 +20,8 @@ export const WINDOWS: ReadonlyMap<string, Known> = new Map<string, Known>([
 
 // The shots script may start the page on another pick, as a person who picked it before would.
 const start: unknown = Reflect.get(globalThis, "CREW_START");
+const said: unknown = Reflect.get(globalThis, "CREW_ANSWER");
 
 if (typeof start === "string") {
-  startAt(start);
+  startAt(start, said === "approve" || said === "no" ? said : null);
 }
