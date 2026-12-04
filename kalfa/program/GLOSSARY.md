@@ -60,14 +60,26 @@ again. A step cut off, or one that ended on a defect, is not confirmed, and the 
 again.
 _Avoid_: Committed, acked, done, settled
 
+**Restart**:
+A supervised process stopped by a defect starting again on its own place, under the same process
+name, by its restart policy. The step that died runs again first.
+_Avoid_: Retry, respawn, reboot
+
 **Restart policy**:
-How often and how soon a stopped process starts again, given where the program is supervised.
+How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
+is supervised. It counts again from zero once a restarted process gets past the step it ran again.
 When it runs out, the process stops and waits for a person.
 _Avoid_: Retry policy, backoff
 
+**Supervised program**:
+A program given a restart policy with `Program.supervise`. It runs like its program and takes no
+more combinators.
+_Avoid_: Managed program, guarded program
+
 **Supervisor**:
 The service that records each restart and each stop of a supervised process. It does not decide
-them; the restart policy does.
+them; the restart policy does. It records the restart number, the defect's class, the wait and the
+time; never the defect's message.
 _Avoid_: Watchdog, manager
 
 **Recovery**:

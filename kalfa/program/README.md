@@ -161,6 +161,40 @@ Nothing is replayed from the start.
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
 
+## Supervise
+
+```ts
+import { Effect, Schedule, Stream } from "effect";
+import { Journal, Program } from "@kalfa/program";
+import { SupervisorMemory } from "@kalfa/program/memory";
+
+const supervised = counter.pipe(
+  Program.supervise({ restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]) }),
+); // or Program.supervise(counter, { restart })
+
+Stream.make(1, 2, 3).pipe(
+  supervised({ start: 10 }),
+  Stream.runCollect,
+  Effect.provide(Journal.layerMemory),
+  Effect.provide(SupervisorMemory.layer), // the Supervisor, and the records a test reads
+);
+```
+
+- **A defect restarts the process.** It starts again on its own place in the journal, once the Schedule's delay has passed, so the step
+  that died runs again first and nothing confirmed runs twice. The input is read once, one message at a time, so a restart loses no
+  message and sends none twice. The Schedule is handed the defect's whole `Cause`.
+- **A typed error never restarts anything.** Neither does the input's own failure, typed or a defect, nor a hard stop, one during the
+  Schedule's wait among them. Each ends the stream as it would with no supervision.
+- **When the Schedule ends**, the process stops and waits for a person: the stream fails with that defect's `Cause`, unchanged, so the
+  code above it sees the defect, and no timer starts it again.
+- **Each process counts its own restarts**, and counts again from zero once a restarted process gets past the step it ran again. So a
+  step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
+- **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
+  `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
+  order. A record holds the program's name, the restart's number, the defect's class, the wait and the time the life stopped; never the
+  defect's message.
+- **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.
@@ -187,4 +221,6 @@ after.read(Seen); // 4
 Each process, init, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`,
 `program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
 run's and ends before the first step's starts. They carry `kalfa.program.name`, and a state call carries `kalfa.program.state`. The span of
-a step a process ran again when it started again also carries `kalfa.program.recovered: true`. No span holds a state value or a message.
+a step a process ran again when it started again also carries `kalfa.program.recovered: true`. Each restart of a supervised process is a
+`program.restart` span with `kalfa.program.restarts` and `kalfa.program.defect`, the defect's class, linked to the span of the last init or
+step of the life before; each life has its own `program.run`. No span holds a state value or a message.
