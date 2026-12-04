@@ -28,13 +28,13 @@ export const POOL = ["a/b", "a/bc", "q/c/x"] as const;
 export const OUTSIDE = "z/out";
 
 /** The stream whose appends the admission charges into `q/<stream>`, a parked stream of the pool. */
-export const CHARGED = "c/x";
+const CHARGED = "c/x";
 
 /** The stream the admission refuses. */
-export const REFUSED = "r/x";
+const REFUSED = "r/x";
 
 /** The entry a law sends under an id. */
-export const entryOf = (id: string) => ({ type: "T", body: { id } });
+const entryOf = (id: string) => ({ type: "T", body: { id } });
 
 /** The app's admission: charges every entry of a stream under `c/` into `q/<stream>`, and refuses every entry of a stream under `r/`. */
 class Gate extends Context.Service<Gate, LedgerAdmission>()("@kalfa/ledger/cloudflare/Parked.test-support/Gate") {}
@@ -109,7 +109,7 @@ export const parksTexture = Arbitrary.all({
 export type ParksTexture = Drawn<typeof parksTexture>;
 
 /** One park of (a), its `after` read against the head when it is made. */
-export interface Park {
+interface Park {
   readonly reader: string;
   readonly stream: string;
   readonly after: (head: number) => number;
@@ -235,7 +235,7 @@ export const WRITES = [
   "a transaction that throws",
 ] as const;
 
-export type Write = (typeof WRITES)[number];
+type Write = (typeof WRITES)[number];
 
 /** What (b) draws: 1 to 6 writes, each a class, a stream of the pool and a size; every class follows them once. */
 export const writesTexture = Arbitrary.array(
@@ -244,7 +244,7 @@ export const writesTexture = Arbitrary.array(
 );
 
 /** One write of (b), with an id of its own. */
-export interface OneWrite {
+interface OneWrite {
   readonly kind: Write;
   readonly stream: number;
   readonly size: number;

@@ -66,7 +66,7 @@ export interface Channel {
 }
 
 /** An answer held back. */
-export interface Held {
+interface Held {
   readonly ready: () => boolean;
   readonly release: () => void;
 }
@@ -230,7 +230,7 @@ export const channel = (calls: Calls, world: Readers = readers()): Effect.Effect
   });
 
 /** The readers of one world, and the app's Waker that reaches them. */
-export interface Readers {
+interface Readers {
   /** The app's Waker: each wake's call, through `structuredClone`, to the reader of its name, when one joined; to nobody when `drop` was asked. */
   readonly waker: Layer.Layer<Waker.Waker>;
   /** The reader named `name`, joined to the Waker, as one object's `Reader.layer` with a `woken` method. */
