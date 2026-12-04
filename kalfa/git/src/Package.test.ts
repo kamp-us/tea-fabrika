@@ -29,16 +29,23 @@ const listedBy = (root: string): ReadonlyArray<string> =>
 const filesUnder = (root: URL): ReadonlyArray<string> =>
   listedBy(fileURLToPath(root)).map((file) => fileURLToPath(new URL(file, root)));
 
-// The text K2 reads from a file: the manifest without its `repository` field, which names where the source lives on
-// purpose (npm's trusted publishing checks it), and every other file whole.
+// The text K2 reads from a file. Two lines name this repository on purpose: the manifest's `repository` field (npm's
+// trusted publishing checks it) and the license's copyright line, which names the holder. Every other line is read.
 const textOf = (file: string, text: string): string =>
-  file.endsWith("package.json") ? JSON.stringify({ ...JSON.parse(text), repository: undefined }) : text;
+  file.endsWith("/package.json")
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    : file.endsWith("/LICENSE")
+      ? text
+          .split("\n")
+          .filter((line) => !line.startsWith("Copyright "))
+          .join("\n")
+      : text;
 
-// Plant: write the repository's own name in the README, or in the manifest's description; drop `--exclude-standard`,
+// Plant: write the repository's own name in the README, in the manifest's description, or in the license's text; drop `--exclude-standard`,
 // and node_modules is in the list; skip the whole manifest, and the description plant passes.
 // K2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take K2 off pull requests.
-it("K2 scenario: no file of the package names this repository or its records, in any letter case, the manifest's repository aside", () => {
+it("K2 scenario: no file of the package names this repository or its records, in any letter case, the manifest's repository and the license's copyright line aside", () => {
   const root = new URL("../", import.meta.url);
   const files = filesUnder(root);
   expect(files.length, "the package has files").toBeGreaterThan(5);
