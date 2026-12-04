@@ -77,7 +77,8 @@ A change request its author does not yet call done.
 _Avoid_: work in progress, WIP
 
 **Open**:
-A change request that is not a draft and is neither merged nor closed.
+A change request that is not a draft and is neither merged nor closed. An issue is open or closed too, with no draft and
+no merge.
 _Avoid_: active, pending, ready
 
 **Merged**:
@@ -88,7 +89,7 @@ _Avoid_: landed, done, shipped, accepted
 
 **Closed**:
 A change request that ended without the host marking it merged. One that landed as new commits, as a rebase makes
-them, ends closed.
+them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
@@ -230,15 +231,37 @@ meaning; there is no new word for the lease.
 
 ### Comments
 
+**Comment**:
+Text a host account posts on a change request or an issue, which the host shows under it with its own id and link.
+Posting the same text again posts a second comment.
+_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+
+### Issues
+
 **Issue**:
 A numbered item on a repository where people track work, that is not a change request. Some hosts number issues and
 change requests in one list; these words never assume so.
 _Avoid_: ticket (Tracker's), task, bug, GitHub issue
 
-**Comment**:
-Text a host account posts on a change request or an issue, which the host shows under it with its own id and link.
-Posting the same text again posts a second comment.
-_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+**Issue page**:
+One page of an issue read: at most the list limit of issues, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, result set, issue list (a list is whole)
+
+**Since**:
+Where an issue read starts: a time, and the issues updated exactly then that an earlier page already gave. A first read
+starts from a time alone.
+_Avoid_: cursor, offset, page number, token, checkpoint, bookmark
+
+**Closed as**:
+Why an issue was closed: completed, not planned, or a duplicate. An issue closed before the host kept a reason reads as
+completed.
+_Avoid_: state reason, resolution, close reason
+
+**Milestone**:
+A named goal on a repository that issues are grouped under, the same one as another when its number is; its title is
+only shown.
+_Avoid_: sprint, release, version, target
 
 ### Rules and settings
 

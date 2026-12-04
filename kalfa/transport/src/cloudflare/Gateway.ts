@@ -3,9 +3,9 @@
  *
  * **Details**
  *
- * The slots have Alchemy's own signatures, so a class's shape takes them as they are, and nothing here names a class. `serve` keeps no memory of a connection but a lock, since the object sleeps between frames: the id, the note and the frame count live in the socket's attachment.
+ * The slots take the platform's own socket, so a plain class passes its own `ws` straight in, and nothing here names a class. `serve` keeps no memory of a connection but a lock, since the object sleeps between frames: the id, the note and the frame count live in the socket's attachment.
  */
-import type { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
+import type * as cf from "@cloudflare/workers-types";
 import {
   Cause,
   Clock,
@@ -23,7 +23,6 @@ import {
 } from "effect";
 import type { Tracer } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import type { HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { Format } from "../index.ts";
 import type { Frame } from "../index.ts";
@@ -31,6 +30,8 @@ import { CloseCode, CloseReason, ConnectionId, NoteError } from "./Connection.ts
 import type { Connection } from "./Connection.ts";
 import type { HeldSocket } from "./Hibernation.ts";
 import { Hibernation } from "./Hibernation.ts";
+import { attach } from "./internal/attachment.ts";
+import type { Attached, AttachmentError } from "./internal/attachment.ts";
 import * as Held from "./internal/held.ts";
 
 /**
@@ -38,16 +39,14 @@ import * as Held from "./internal/held.ts";
  *
  * **Details**
  *
- * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. The platform wraps the socket anew for each event, so a gateway never keys on a socket's identity.
+ * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. A socket may be the same object for each event of one wake (real workerd) or a new one (the stand-in, and every wake after a sleep), so a gateway never keys on a socket's identity.
  *
  * @category services
  */
 export class Gateway extends Context.Service<
   Gateway,
   {
-    readonly upgrade: (options?: {
-      readonly traceFrames?: boolean;
-    }) => Effect.Effect<HttpServerResponse.HttpServerResponse>;
+    readonly upgrade: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<cf.Response>;
     readonly webSocketMessage: (socket: HeldSocket, message: string | ArrayBuffer) => Effect.Effect<void>;
     readonly webSocketClose: (
       socket: HeldSocket,
@@ -98,7 +97,7 @@ const event = (name: string): Effect.Effect<void> =>
   );
 
 /** The reason of a failed attachment call, as the note's own words. */
-const noteReason = (error: WebSocketAttachmentError): NoteError["reason"] =>
+const noteReason = (error: AttachmentError): NoteError["reason"] =>
   Match.value(error.reason).pipe(
     Match.withReturnType<NoteError["reason"]>(),
     Match.when("encode", () => "encode"),
@@ -106,7 +105,7 @@ const noteReason = (error: WebSocketAttachmentError): NoteError["reason"] =>
     Match.orElse(() => "decode"),
   );
 
-const noteError = (error: WebSocketAttachmentError): NoteError =>
+const noteError = (error: AttachmentError): NoteError =>
   new NoteError({ reason: noteReason(error), cause: Redacted.make(error) });
 
 /**
@@ -189,7 +188,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
           ),
         );
 
-      const connectionFor = (socket: HeldSocket, id: string): Connection<S["Type"]> => ({
+      const connectionFor = (socket: Attached, id: string): Connection<S["Type"]> => ({
         id: ConnectionId.make(id),
         send: (frame) => socket.send(frame).pipe(Effect.catchDefect(() => event("transport.send.dropped"))),
         close: (code, reason) => closeBy(socket, code ?? CloseCode.make(1000), reason ?? CloseReason.make("")),
@@ -213,7 +212,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       /** Ends a connection for a handler or a client: marks it closing, closes the socket if the platform has not, and runs `closed` once. */
       const finish = (
-        socket: HeldSocket,
+        socket: Attached,
         state: typeof Held.State.Type,
         code: number,
         reason: string,
@@ -249,7 +248,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         });
 
       /** A close the app asks for with `connection.close`: nothing happens if the connection is already closing. */
-      const closeBy = (socket: HeldSocket, code: number, reason: string) =>
+      const closeBy = (socket: Attached, code: number, reason: string) =>
         Effect.suspend(() =>
           Held.read(socket).pipe(
             Effect.flatMap((state) => (isClosing(state) ? Effect.void : finish(socket, state, code, reason, "app"))),
@@ -258,7 +257,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         );
 
       /** A handler's exit: a failure or a defect closes the connection with 1011 and no reason, and `closed` runs once. */
-      const afterHandler = (socket: HeldSocket, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
+      const afterHandler = (socket: Attached, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
         Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
           ? Effect.flatMap(Held.read(socket), (now) =>
               isClosing(now) ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", "failure"),
@@ -266,7 +265,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
           : Effect.void;
 
       /** An event on a socket this gateway did not accept, or whose attachment it cannot read: one span with a failure status, and no handler. */
-      const refuse = (socket: HeldSocket, closeSocket: boolean) =>
+      const refuse = (socket: Attached, closeSocket: boolean) =>
         Effect.gen(function* () {
           yield* spanned("refused", {}, Effect.fail(new Refused()));
 
@@ -276,7 +275,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         });
 
       /** The client closed, or the platform reports the socket broken: `closed` runs once, unless the gateway closed first. */
-      const ended = (socket: HeldSocket, code: number, reason: string, origin: "client" | "error") =>
+      const ended = (socket: Attached, code: number, reason: string, origin: "client" | "error") =>
         Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
           Result.isFailure(found)
             ? refuse(socket, false)
@@ -296,7 +295,8 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
               Effect.provide(SecureRandom.layerWebCrypto),
             );
 
-            const [response, socket] = yield* hibernation.upgrade;
+            const [response, held] = yield* hibernation.upgrade;
+            const socket = attach(held);
 
             const state = { id, traceFrames: checked.traceFrames ?? true, closing: false, frames: 0 };
 
@@ -313,8 +313,10 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
             return response;
           }),
-        webSocketMessage: (socket, message) =>
-          Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
+        webSocketMessage: (held, message) => {
+          const socket = attach(held);
+
+          return Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
             Result.isFailure(found)
               ? refuse(socket, true)
               : lockFor(found.success.id).withPermits(1)(
@@ -360,9 +362,10 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
                     yield* afterHandler(socket, counted, exit);
                   }),
                 ),
-          ).pipe(Effect.catchCause(() => Effect.void)),
-        webSocketClose: (socket, code, reason) => ended(socket, code, reason, "client"),
-        webSocketError: (socket) => ended(socket, ABNORMAL, "", "error"),
+          ).pipe(Effect.catchCause(() => Effect.void));
+        },
+        webSocketClose: (held, code, reason) => ended(attach(held), code, reason, "client"),
+        webSocketError: (held) => ended(attach(held), ABNORMAL, "", "error"),
       });
     }),
   );

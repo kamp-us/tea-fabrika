@@ -1,4 +1,4 @@
-// P1, P1b, E1, P2 and P3: what the package's own files say. It stands alone (decision on small libraries usable alone): it names no other package of
+// P1, P1b, E1, P2, P3 and P4: what the package's own files say. It stands alone (decision on small libraries usable alone): it names no other package of
 // this repository but `@kalfa/diagnostics`, for `NoteError`'s hidden cause, and it has three errors of its own, `FormatError`, `NoSharedVersion` and
 // `NoteError`, with no `Unreachable` and no `TransportUnavailable` (a socket that cannot be reached is the socket Layer's `SocketError`, never Transport's word). The hello says `features`,
 // and today's word `has` appears nowhere. The two Cloudflare entry points are loaded by `import()` inside the test, so a Cloudflare file that
@@ -34,25 +34,32 @@ const OTHERS = [`@kal${"fa"}/`, `@kam${"pus"}/`, `@tea-fab${"rika"}/`, `@dem${"l
 
 const EXPORTS = [".", "./memory", "./cloudflare", "./cloudflare/memory", "./package.json"];
 
-/** The two peers that only the Cloudflare entry points need: a project that never imports them installs neither. */
-const OPTIONAL_PEERS = ["@alchemy.run/cloudflare", "alchemy"];
+/** Alchemy's two packages: the test workers deploy through them, so they are dev dependencies, and nothing a user installs names them. */
+const ALCHEMY = ["@alchemy.run/cloudflare", "alchemy"];
 
-// Plant: add a tea package (`@demlik/tea`) to the dev dependencies (the P1b law is red); make `@alchemy.run/cloudflare` a required peer; drop
+/** The platform's own types: named by the product's types, installed for this package's own checks at one exact version. */
+const WORKERS_TYPES = "@cloudflare/workers-types";
+
+// Plant: keep `alchemy` an optional peer; make the platform's types a range (`^5.20261027.1`); put them in the dependencies; drop
 // `./cloudflare/memory` from the exports; point `./memory` at a file that is not there.
-it("P1 scenario: the manifest names effect as the one required peer and the two Alchemy peers optional, exports exactly the plan's list, and each export is a file", () => {
+it("P1 scenario: the manifest names effect as the one peer with no peer settings, Alchemy's two packages as dev dependencies from the catalog, the platform's types as a dev dependency at an exact version, exports exactly the plan's list, and each export is a file", () => {
   const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
 
   expect(parsed.optionalDependencies ?? {}, "no optional dependencies").toEqual({});
-  expect(Object.keys(parsed.peerDependencies).sort(), "the peers are effect and the two Alchemy packages").toEqual(
-    ["effect", ...OPTIONAL_PEERS].sort(),
-  );
+  expect(Object.keys(parsed.peerDependencies), "the one peer is effect").toEqual(["effect"]);
+  expect(parsed.peerDependenciesMeta, "no peer settings").toBeUndefined();
+
+  for (const name of ALCHEMY) {
+    expect(parsed.devDependencies[name], `${name} is a dev dependency from the catalog`).toBe("catalog:");
+    expect(Object.keys(parsed.dependencies ?? {}), `${name} is no dependency`).not.toContain(name);
+  }
+
   expect(
-    Object.entries(parsed.peerDependenciesMeta ?? {})
-      .filter(([, meta]) => meta.optional)
-      .map(([name]) => name)
-      .sort(),
-    "the Alchemy peers are optional, and effect is not",
-  ).toEqual([...OPTIONAL_PEERS].sort());
+    parsed.devDependencies[WORKERS_TYPES],
+    "the platform's types are a dev dependency at an exact version",
+  ).toMatch(/^\d+\.\d+\.\d+$/u);
+  expect(Object.keys(parsed.dependencies ?? {}), "the platform's types are no dependency").not.toContain(WORKERS_TYPES);
+  expect(Object.keys(parsed.peerDependencies), "and no peer").not.toContain(WORKERS_TYPES);
   expect(Object.keys(parsed.exports).sort()).toEqual([...EXPORTS].sort());
 
   for (const [name, target] of Object.entries(parsed.exports)) {
@@ -202,4 +209,55 @@ it("P2 scenario: today's `has` appears nowhere: no key or property named has in 
 
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   expect(HAS.test(codeBlocks(readme)), "the README's code blocks: no key named has").toBe(false);
+});
+
+/** The module each import or export of a file names, with how it is written: `import type` or not. */
+const importsOf = (text: string): ReadonlyArray<{ readonly from: string; readonly typeOnly: boolean }> =>
+  [
+    ...text.matchAll(
+      /^\s*(import|export)(\s+type)?\b[^;]*?\bfrom\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gmu,
+    ),
+  ].map((found) => ({ from: found[3] ?? found[4] ?? found[5] ?? "", typeOnly: found[2] !== undefined }));
+
+/** A module of Alchemy's, or the platform's runtime module: neither may reach a product file. */
+const banned = (from: string): boolean =>
+  from === "alchemy" ||
+  from.startsWith("alchemy/") ||
+  from.startsWith("@alchemy.run/") ||
+  from === "cloudflare:workers";
+
+// P4. Plant: `import type { WebSocketAttachmentError } from "@alchemy.run/cloudflare"` back in `Gateway.ts`; `import * as cf from
+// "@cloudflare/workers-types"` (a value import) in `Hibernation.ts`; `import { DurableObject } from "cloudflare:workers"` in `MemoryGateway.ts`.
+it("P4 scenario: no product file imports Alchemy or cloudflare:workers, every import of the platform's types is import type, and the README's code blocks name no Alchemy module", () => {
+  const files = productFiles(new URL("./", import.meta.url));
+  expect(files.length > 0, "the product files are found").toBe(true);
+
+  for (const file of files) {
+    const imports = importsOf(withoutComments(readFileSync(file, "utf8")));
+
+    expect(
+      imports.filter(({ from }) => banned(from)).map(({ from }) => from),
+      `${file.pathname}: no Alchemy module and no cloudflare:workers`,
+    ).toEqual([]);
+    expect(
+      imports.filter(({ from, typeOnly }) => from === WORKERS_TYPES && !typeOnly).map(({ from }) => from),
+      `${file.pathname}: the platform's types only by import type`,
+    ).toEqual([]);
+  }
+
+  // The law is no empty promise: the gateway's Layer names the platform's types.
+  expect(
+    files.some((file) =>
+      importsOf(withoutComments(readFileSync(file, "utf8"))).some(({ from }) => from === WORKERS_TYPES),
+    ),
+    "a product file names the platform's types",
+  ).toBe(true);
+
+  const readme = codeBlocks(readFileSync(new URL("../README.md", import.meta.url), "utf8"));
+  expect(
+    importsOf(readme)
+      .filter(({ from }) => from === "alchemy" || from.startsWith("alchemy/") || from.startsWith("@alchemy.run/"))
+      .map(({ from }) => from),
+    "the README's code blocks name no Alchemy module",
+  ).toEqual([]);
 });
