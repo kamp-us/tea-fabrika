@@ -114,19 +114,39 @@ export const sendOn =
       const inbox = inboxOf(name);
       const noProcess = new NoProcess({ process: name });
 
-      /** The name's fate once it is not down, or none when no answer came within `answer`. */
-      const settled = Effect.gen(function* () {
-        for (;;) {
-          const read = yield* readFacts(ledger, name);
-          const fate = fateOf(read.facts);
+      /** Waits on a down name's facts stream past `head` for its policy's answer: the fate once it is not down. */
+      const answered = (head: Revision) =>
+        Effect.gen(function* () {
+          let after = head;
 
-          if (fate._tag !== "down") {
-            return fate;
+          for (;;) {
+            yield* unavailable(waitOrRecheck(ledger, facts, after, settings.recheck));
+
+            const read = yield* readFacts(ledger, name);
+            const fate = fateOf(read.facts);
+
+            if (fate._tag !== "down") {
+              return fate;
+            }
+
+            after = read.head;
           }
+        });
 
-          yield* unavailable(waitOrRecheck(ledger, facts, read.head, settings.recheck));
+      /**
+       * The name's fate once it is not down, or none when no answer came within `answer`. The bound starts at the first read that finds the
+       * name down, so a slow read of a live name never counts against it.
+       */
+      const settled = Effect.gen(function* () {
+        const read = yield* readFacts(ledger, name);
+        const fate = fateOf(read.facts);
+
+        if (fate._tag !== "down") {
+          return Option.some(fate);
         }
-      }).pipe(Effect.orDie, Effect.timeoutOption(settings.answer));
+
+        return yield* Effect.timeoutOption(answered(read.head), settings.answer);
+      }).pipe(Effect.orDie);
 
       for (;;) {
         const fate = yield* settled;
