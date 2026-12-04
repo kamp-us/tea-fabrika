@@ -54,6 +54,17 @@ Handling one message. What it writes to states is kept together when it ends wel
 it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
+**Confirmed step**:
+A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
+again.
+_Avoid_: Committed, acked, done, settled
+
+**Restart**:
+A supervised process stopped by a defect starting again on its own place, under the same process
+name, by its restart policy. The step that died runs again first.
+_Avoid_: Retry, respawn, reboot
+
 **Delivery id**:
 The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
 when it arrives. A step that runs again reads the same id. It is unique among one process's messages, not across
@@ -70,13 +81,20 @@ to the step and reads none of it. A plain stream's message has none.
 _Avoid_: Headers, envelope, context, notes
 
 **Restart policy**:
-How often and how soon a stopped process starts again, given where the program is supervised.
+How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
+is supervised. It counts again from zero once a restarted process gets past the step it ran again.
 When it runs out, the process stops and waits for a person.
 _Avoid_: Retry policy, backoff
 
+**Supervised program**:
+A program given a restart policy with `Program.supervise`. It runs like its program and takes no
+more combinators.
+_Avoid_: Managed program, guarded program
+
 **Supervisor**:
 The service that records each restart and each stop of a supervised process. It does not decide
-them; the restart policy does.
+them; the restart policy does. It records the restart number, the defect's class, the wait and the
+time; never the defect's message.
 _Avoid_: Watchdog, manager
 
 **Recovery**:
@@ -86,8 +104,8 @@ _Avoid_: Replay, rebuild, restore
 
 **Journal**:
 Where a process's steps are saved, so a confirmed step never runs twice. Every process has one,
-and the app always picks its backend: memory, which is lost at a restart, or a ledger, which is
-kept. Nothing is picked by default.
+and the app always picks its backend: memory, which is lost when the app stops, or a ledger, which
+is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
 
 **Tool**:

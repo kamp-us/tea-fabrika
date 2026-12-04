@@ -18,13 +18,15 @@
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
-import { Effect, Pipeable, Result, type Schema, Stream, type Types } from "effect";
-import { partsOf, register } from "./internal/parts.ts";
-import { type Args, type InitError, type Parts, runProcess } from "./internal/process.ts";
+import { type Cause, Effect, Function, Pipeable, Result, type Schedule, type Schema, Stream, type Types } from "effect";
+import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
+import { type Policy, runSupervised } from "./internal/supervise.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
 import type { Delivery, Step } from "./Step.ts";
+import type { Supervisor } from "./Supervisor.ts";
 
 export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
@@ -39,6 +41,9 @@ declare const NoInitTypeId: unique symbol;
 
 /** Marks a clash of state names. */
 declare const ClashTypeId: unique symbol;
+
+/** Marks a supervised program, with its name, so no combinator that takes a program takes it. */
+declare const SupervisedTypeId: unique symbol;
 
 /**
  * The init slot of a program that has none.
@@ -116,14 +121,16 @@ type ErrorsIn<Eff> = Eff extends Effect.Effect<any, infer E, any> ? E : never;
 /** What a step needs from the run's caller: its services but `Step`, which the run provides to each step. */
 type StepServices<R> = Exclude<R, Step>;
 
+/** What a process shows: its outputs, without the labels the run puts on each step's end. */
+const shownOnly = (stream: ReturnType<typeof runProcess>) =>
+  stream.pipe(Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)));
+
 const build = (made: Parts): any =>
   register(
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input).pipe(
-            Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)),
-          ),
+          shownOnly(runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input)),
       Pipeable.Prototype,
     ),
     made,
@@ -141,7 +148,14 @@ export const make: {
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
 } = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({ name, hasArgs: options !== undefined, init: undefined, step: undefined, output: undefined });
+  build({
+    name,
+    hasArgs: options !== undefined,
+    input: undefined,
+    init: undefined,
+    step: undefined,
+    output: undefined,
+  });
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
@@ -167,10 +181,11 @@ export const inputs: {
     self: Program<Name, Args, never, Out, E, R, I>,
   ) => ClashOr<R | StepServices<R1>, Program<Name, Args, M["Type"], Out, E | E1, R | StepServices<R1>, I>>;
 } =
-  (_schema: Schema.Top, step: (message: any, given: any) => any) =>
+  (schema: Schema.Top, step: (message: any, given: any) => any) =>
   (self: object): any =>
     build({
       ...partsOf(self),
+      input: schema,
       step: (message, given) => {
         const made = step(message, given);
 
@@ -222,3 +237,69 @@ export const init: {
         return Effect.isEffect(made) ? made : Effect.gen(() => made);
       },
     });
+
+/**
+ * A supervised program: it runs like its program, and its stream needs the `Supervisor` too. No combinator takes it: it is given no more
+ * inputs, outputs or init, and is supervised once.
+ *
+ * @category models
+ */
+export interface Supervised<Name extends string, Args, In, Out, E, R, I> extends Pipeable.Pipeable {
+  readonly [SupervisedTypeId]: {
+    readonly name: Types.Invariant<Name>;
+    readonly args: Types.Invariant<Args>;
+    readonly in: Types.Invariant<In>;
+    readonly out: Types.Invariant<Out>;
+    readonly error: Types.Covariant<E>;
+    readonly init: Types.Invariant<I>;
+  };
+  /**
+   * Starts one supervised process, with its args when the program declares them, on an input stream of messages, each plain or handed in
+   * with `deliver`, as the program's run call takes them. Its stream needs what the program's needs, the `Supervisor`
+   * and what the restart policy uses, and its error is the input's and the init's.
+   */
+  (
+    ...args: [Args] extends [never] ? [] : [args: Args]
+  ): <E2, R2>(
+    input: Stream.Stream<In | Delivery<In>, E2, R2>,
+  ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal | Supervisor>;
+}
+
+/**
+ * What `supervise` takes: the restart policy, a `Schedule` handed each defect's whole `Cause`, as `Stream.retry` hands its Schedule each error.
+ *
+ * @category models
+ */
+export interface SuperviseOptions<RS> {
+  readonly restart: Schedule.Schedule<unknown, Cause.Cause<never>, never, RS>;
+}
+
+/**
+ * Supervises a program with a restart policy. A process that ends on a defect starts again on its own place in the journal, once the
+ * Schedule's delay has passed, and the step that died runs again first. When the Schedule ends, the stream fails with that defect's `Cause`.
+ * A typed error, the input's own failure and a stop from outside never restart anything. Each restart and each stop is a record of the
+ * `Supervisor`, and each restart is a `program.restart` span. The Schedule counts again from zero once a restarted process gets past the step it
+ * ran again. Each process counts its own restarts.
+ *
+ * @category combinators
+ */
+export const supervise: {
+  <RS>(
+    options: SuperviseOptions<RS>,
+  ): <Name extends string, Args, In, Out, E, R, I>(
+    self: Program<Name, Args, In, Out, E, R, I>,
+  ) => Supervised<Name, Args, In, Out, E, R | RS, I>;
+  <Name extends string, Args, In, Out, E, R, I, RS>(
+    self: Program<Name, Args, In, Out, E, R, I>,
+    options: SuperviseOptions<RS>,
+  ): Supervised<Name, Args, In, Out, E, R | RS, I>;
+} = Function.dual(2, (self: object, options: { readonly restart: Policy }): any => {
+  const made = partsOf(self);
+
+  return Object.assign(
+    (...args: ReadonlyArray<Args>) =>
+      (input: Stream.Stream<Message, unknown, unknown>) =>
+        shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
+    Pipeable.Prototype,
+  );
+});

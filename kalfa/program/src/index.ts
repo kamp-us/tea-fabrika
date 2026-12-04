@@ -4,10 +4,12 @@
  * **Details**
  *
  * The core on the memory journal: an init runs once before the first message, each step reads its message's delivery id and metadata, a
- * typed error of a step keeps the process going, and a defect ends it. Recovery, tools and the ledger journal come in later tickets.
+ * typed error of a step keeps the process going, a defect ends it, and a process started again on its place runs again only the step that
+ * did not end. A supervised program starts again after a defect, by its restart `Schedule`, and the `Supervisor` records each restart and
+ * stop. Tools and the ledger journal come in later tickets.
  */
 /**
- * A program: `make`, `init`, `inputs` and `outputs`, and a step's delivery: `Step`, `DeliveryId`, `Metadata` and `deliver`.
+ * A program: `make`, `init`, `inputs`, `outputs` and `supervise`, and a step's delivery: `Step`, `DeliveryId`, `Metadata` and `deliver`.
  *
  * @category programs
  */
@@ -28,3 +30,12 @@ export {
    */
   Journal,
 } from "./Journal.ts";
+
+export {
+  /**
+   * The Supervisor service, which records each restart and each stop of a supervised program. `@kalfa/program/memory` keeps them in memory.
+   *
+   * @category services
+   */
+  Supervisor,
+} from "./Supervisor.ts";

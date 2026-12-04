@@ -8,7 +8,6 @@
 // to it. A step that fails typed drops its writes and the model goes on, as the process does; a defect, a step that interrupts itself among them,
 // ends the fold.
 import { isDeepStrictEqual } from "node:util";
-import type { Store } from "@demlik/tea";
 import type { Duration } from "effect";
 import {
   Arbitrary,
@@ -18,39 +17,20 @@ import {
   ErrorReporter,
   Exit,
   Fiber,
-  Layer,
   Option,
   Predicate,
   Result,
   Schema,
   Stream,
-  Tracer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
-import { fromStore, type Saved, storeIn } from "./internal/journal.ts";
+import { between, pick } from "./laws/support.ts";
+import { recording } from "./Recording.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 212601;
 
 // ---- the small tools the generators are built from
-
-/** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
-
-/** One of the choices. */
-const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
-  between(0, choices.length - 1).pipe(
-    Arbitrary.map((index) => {
-      const found = choices[index];
-
-      if (found === undefined) {
-        throw new Error("pick drew an index outside its choices");
-      }
-
-      return found;
-    }),
-  );
 
 /** A word: a lowercase letter, then up to six letters and digits. */
 export const word: Arbitrary.Arbitrary<string> = Arbitrary.all({
@@ -525,45 +505,6 @@ export const changes = (saves: ReadonlyArray<Encoded>): ReadonlyArray<Encoded> =
   return found;
 };
 
-// ---- the recording journal: the memory journal, with a note of every save of every process it opened
-
-/** A store that notes each save before it keeps it. */
-const noting = (store: Store<Saved>, saves: Array<Saved>): Store<Saved> => ({
-  load: () => store.load(),
-  migrate: (raw) => store.migrate(raw),
-  save: (state, msg) => {
-    saves.push(state);
-
-    return store.save(state, msg);
-  },
-});
-
-/** The memory journal, and a list per opened process of every Model it saved, in order. */
-export const recording = () => {
-  const places: Array<Array<Saved>> = [];
-
-  const layer = Layer.effect(
-    Journal,
-    Effect.gen(function* () {
-      const memory = yield* Journal;
-
-      return Journal.of({
-        open: memory.open.pipe(
-          Effect.map((opened) => {
-            const saves: Array<Saved> = [];
-
-            places.push(saves);
-
-            return fromStore(noting(storeIn(opened), saves));
-          }),
-        ),
-      });
-    }),
-  ).pipe(Layer.provide(Journal.layerMemory));
-
-  return { layer, places };
-};
-
 // ---- the recording reporter: Effect's own `ErrorReporter.make`, noting each Cause it hears
 
 /** How `reasons` writes a typed error of a step. */
@@ -960,40 +901,3 @@ const twinLists = (draw: Twinning): ReadonlyArray<ReadonlyArray<Operation>> => {
 /** The steps of a run that meets a clash, then one more step that must never run. */
 export const twinSteps = (draw: Twinning): ReadonlyArray<Go> =>
   messagesFrom([...twinLists(draw), [op("plain", "set", draw.value + 1000)]]);
-
-// ---- an in-memory tracer
-
-/** A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not. */
-interface SpanRecord {
-  readonly name: string;
-  readonly spanId: string;
-  readonly parent: string | undefined;
-  readonly attributes: ReadonlyMap<string, unknown>;
-  readonly exit: Exit.Exit<unknown, unknown> | undefined;
-}
-
-/** A tracer that keeps every span it makes. */
-export const tracing = () => {
-  const made: Array<Tracer.NativeSpan> = [];
-
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-
-      made.push(span);
-
-      return span;
-    },
-  });
-
-  const spans = (): ReadonlyArray<SpanRecord> =>
-    made.map((span) => ({
-      name: span.name,
-      spanId: span.spanId,
-      parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
-      attributes: span.attributes,
-      exit: Predicate.isTagged(span.status, "Ended") ? span.status.exit : undefined,
-    }));
-
-  return { tracer, spans };
-};
