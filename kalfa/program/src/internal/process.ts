@@ -9,6 +9,7 @@ import { type Body, bufferContext, type Message, Names, runStep, StepBuffer, Ste
 export interface Parts {
   readonly name: string;
   readonly hasArgs: boolean;
+  readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
 }
@@ -20,8 +21,8 @@ const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {}
 
 /**
  * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
- * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the
- * input's alone; else a typed error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step
+ * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so no step's error reaches the
+ * stream; else a typed error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step
  * interrupted itself, which no type expects, so it is a defect too. This is Effect's own order for recovery: a defect skips the handler,
  * and an interrupt beside a typed error does not.
  */
@@ -38,10 +39,28 @@ const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<R
 };
 
 /**
- * One process of a program, as a stream: it opens its own place in the journal, boots one machine, and takes one message at a time from
- * the input. Each message is one step. When the step ends well, the outputs read the new Model and emit. A failed step folds nothing, so
- * the next message starts from the values before it, and `classify` says whether the process goes on. The stream's own error is only the
- * input's.
+ * What a failed init does to its process: the start stops, and the stream ends, with nothing reported, since nothing goes on to hear it. A
+ * defect anywhere ends it as a defect, each typed error beside it turned into one too (`Effect.orDie`), as for a step; else its typed
+ * errors fail the stream, in order, and an interrupt beside them is dropped, as a step's is; else init interrupted itself, which no type
+ * expects, so it is a defect.
+ */
+const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<never, unknown> => {
+  if (Cause.hasDies(cause)) {
+    return Effect.orDie(Effect.failCause(cause));
+  }
+
+  if (Cause.hasFails(cause)) {
+    return Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isFailReason)));
+  }
+
+  return Effect.die(new Error(`program ${program}: init interrupted itself`, { cause }));
+};
+
+/**
+ * One process of a program, as a stream: it opens its own place in the journal, boots one machine, which runs the init once when the
+ * program has one, and then takes one message at a time from the input. A failed init stops the start before the input is read. Each
+ * message is one step. When the step ends well, the outputs read the new Model and emit. A failed step folds nothing, so the next message
+ * starts from the values before it, and `classify` says whether the process goes on. The stream's own error is the input's and the init's.
  */
 export const runProcess = (
   parts: Parts,
@@ -58,16 +77,28 @@ export const runProcess = (
 
       const booting = yield* run(machine, {
         store: storeIn(opened),
-        // A report is kept, never rethrown: a library must not end the host's process. The loop below reads it once, after its step.
+        ctx: { hasInit: parts.init !== undefined },
+        // A report is kept, never rethrown: a library must not end the host's process. The run reads it once after boot, for the init, and
+        // the loop below once after each step.
         onError: (error) => {
           failure ??= Schema.is(StepFailed)(error) && Cause.isCause(error.cause) ? error.cause : Cause.die(error);
         },
         interpret: {
           step: (cmd) => stepFor(names, parts, extras, cmd),
+          init: () => initFor(names, parts, extras),
         },
       });
 
+      // Boot runs its Cmds before `ready` succeeds, so a failed init is already kept here; a good init's result is folded before the first
+      // message, which queues behind it.
       const live = yield* booting.ready.pipe(Effect.orDie);
+      const stopped = failure;
+
+      failure = undefined;
+
+      if (stopped !== undefined) {
+        return Stream.fromEffect(stopStart(parts.name, stopped));
+      }
 
       const outputs = (): Effect.Effect<ReadonlyArray<unknown>, unknown, unknown> => {
         const output = parts.output;
@@ -108,3 +139,11 @@ const stepFor = (
   extras: object,
   cmd: { readonly message: Message; readonly states: Readonly<Record<string, unknown>> },
 ) => (parts.step === undefined ? Effect.succeed({ writes: {} }) : runStep(names, parts.step, extras, cmd));
+
+const initFor = (names: Names, parts: Parts, extras: object) => {
+  const body = parts.init;
+
+  return body === undefined
+    ? Effect.succeed({ writes: {} })
+    : runStep(names, (_message, given) => body(given), extras, { message: undefined, states: {} }, "program.init");
+};
