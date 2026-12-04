@@ -3,12 +3,13 @@
  *
  * **Details**
  *
- * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor uses its own function, so every type comes from a signature. The core counts each list against the settings' limit before ordering change requests or folding check candidates. Reviews and checks arrive in host order for the exact target asked. An issue read is never too long: the core cuts it into a page of at most the limit, and says where the next page starts.
+ * An adapter fills `Reads`, one typed function for each kind of read: it never switches on a kind and never casts. Each `Read` constructor uses its own function, so every type comes from a signature. The core counts each list against the settings' limit before ordering change requests or folding check candidates. Reviews and checks arrive in host order for the exact target asked. An issue read and an issue comment read are never too long: the core cuts each into a page of at most the limit, and says where the next page starts.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import { DateTime, Effect, Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import * as Check from "./Check.ts";
+import * as Comment from "./Comment.ts";
 import { HostUnreadable, TooMany, type ReadError } from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
 import * as Issue from "./Issue.ts";
@@ -21,7 +22,15 @@ import type * as Settings from "./Settings.ts";
  *
  * @category models
  */
-export type Name = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings" | "issue" | "issues";
+export type Name =
+  | "changeRequest"
+  | "changeRequests"
+  | "reviews"
+  | "checks"
+  | "hostSettings"
+  | "issue"
+  | "issues"
+  | "issueComments";
 
 /**
  * What an adapter fills: one typed function for each kind of read. `most` lets a list read stop paging past `most` and one.
@@ -56,6 +65,12 @@ export interface Reads {
     filter: Issue.Filter,
     most: Settings.Most,
   ) => Effect.Effect<ReadonlyArray<Issue.Issue>, ReadError>;
+  /** Comments on the repository's issues that `filter` passes, oldest update first, at most `most` and one: one past `most` says the page has more. */
+  readonly issueComments: (
+    repository: RepositoryPath,
+    filter: Comment.Filter,
+    most: Settings.Most,
+  ) => Effect.Effect<ReadonlyArray<Comment.Comment>, ReadError>;
 }
 
 const ISSUE_STATE: Readonly<Record<Issue.Issue["_tag"], string>> = { Open: "open", Closed: "closed" };
@@ -244,6 +259,39 @@ export class Read<out A> {
 
         return page;
       }),
+    );
+  }
+
+  /**
+   * Reads one page of comments on a repository's issues, or on one issue, oldest update first, and where the next page starts. It never
+   * fails `TooMany`: a longer read is cut at the settings' limit. A comment on a change request, of another repository, or one the filter
+   * does not pass fails `HostUnreadable`.
+   */
+  static issueComments(repository: RepositoryPath, filter: Comment.Filter): Read<Comment.Page> {
+    return new Read(
+      "issueComments",
+      {
+        "kalfa.codehost.repository": repository,
+        ...(filter.issue === undefined ? {} : { "kalfa.codehost.issue.id": String(filter.issue) }),
+      },
+      (reads, most) =>
+        Effect.gen(function* () {
+          const items = yield* reads.issueComments(repository, filter, most);
+
+          if (items.some((each) => each.on.id.repository !== repository || !filter.matches(each))) {
+            return yield* new HostUnreadable({});
+          }
+
+          // Stable, so the host's order stands among the comments of one second.
+          const sorted = items.toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt));
+          const page = Comment.Page.cut(filter.updatedSince, sorted, most);
+          yield* Effect.annotateCurrentSpan({
+            "kalfa.codehost.count": page.comments.length,
+            "kalfa.codehost.more": Option.isSome(page.next),
+          });
+
+          return page;
+        }),
     );
   }
 }

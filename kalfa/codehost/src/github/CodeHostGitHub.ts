@@ -41,6 +41,7 @@ import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
 import * as CheckWrite from "./CheckWrite.ts";
 import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
+import * as IssueComments from "./IssueComments.ts";
 import * as Issues from "./Issues.ts";
 import {
   exactContents,
@@ -267,6 +268,15 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
   issue: (id) => Effect.andThen(guard(id.repository, ["read"]), ask(Issues.one(id))),
   issues: (repository, filter, most) =>
     Effect.andThen(guard(repository, ["read"]), ask(Issues.scan(repository, filter, most))),
+  issueComments: (repository, filter, most) =>
+    Effect.andThen(
+      guard(repository, ["read"]),
+      ask(
+        filter.issue === undefined
+          ? IssueComments.repository(repository, filter, most)
+          : IssueComments.issue(repository, filter.issue, filter, most),
+      ),
+    ),
 });
 
 /**
@@ -395,6 +405,10 @@ const hosting = (
  * update time, oldest first, 100 at a time, with `since` one second before where the page starts, and drops pull requests here.
  * After each GitHub page it asks page 1 again from the newest time seen, so an issue edited during the read moves no other one out of
  * sight; only inside one second that fills a GitHub page does it follow page numbers.
+ *
+ * A page of a repository's issue comments reads `GET /repos/{owner}/{repo}/issues/comments` by the same loop; one issue's reads
+ * `GET /repos/{owner}/{repo}/issues/{issue_number}/comments` whole, in GitHub's id order, and sorts it here. Pull request conversation
+ * comments, told by their `/pull/` page, are dropped; a 404 or 410 on one issue is no comments.
  *
  * Closing reads the pull before updating it and skips the update if it is already closed. A note failure after a successful
  * update is `WriteMayHaveApplied`, because the pull has changed; the update and note are not atomic.

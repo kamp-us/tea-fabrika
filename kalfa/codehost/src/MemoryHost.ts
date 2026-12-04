@@ -51,6 +51,7 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
+import { added, changed as commentChanged, comment as posted, readComments } from "./internal/memoryComments.ts";
 import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
@@ -137,17 +138,6 @@ export interface Access {
 }
 
 /**
- * A comment the memory host holds: its id, its target and its text, byte for byte.
- *
- * @category models
- */
-export interface HeldComment {
-  readonly id: Comment.CommentId;
-  readonly on: Comment.Target;
-  readonly text: Comment.Text;
-}
-
-/**
  * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
  * @category models
@@ -163,7 +153,7 @@ export interface Host {
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
   readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
-  readonly comments: ReadonlyArray<HeldComment>;
+  readonly comments: ReadonlyArray<Comment.Comment>;
 }
 
 /**
@@ -513,28 +503,8 @@ export const commit = (
     return [{ ...next, made: host.made + 1 }, id] as const;
   });
 
-// Why the host refuses a comment's target, or none when it holds it as the kind it names, in its repository: held as the other kind is
-// `kind`, held as neither is `missing`.
-const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missing"> => {
-  const same = (each: { readonly repository: string; readonly number: number }) =>
-    each.repository === on.id.repository && each.number === on.id.number;
-  const [held, other] = Match.valueTags(on, {
-    OnChangeRequest: ({ id }) =>
-      [HashMap.has(host.changeRequests, id), [...HashMap.keys(host.issues)].some(same)] as const,
-    OnIssue: ({ id }) => [HashMap.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
-  });
-
-  return held ? Option.none() : Option.some(other ? "kind" : "missing");
-};
-
-// Where a person opens a memory comment. `.invalid` is a name no host on the internet has.
-const linkOf = (on: Comment.Target, id: number): Comment.Link =>
-  Schema.decodeSync(Comment.Link)(
-    `https://memory.invalid/${on.id.repository}/${on._tag === "OnIssue" ? "issues" : "change-requests"}/${on.id.number}#comment-${id}`,
-  );
-
 /**
- * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`: `kind` when it is held as the other kind, `missing` when it is not held. No host is given then, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
+ * Posts a comment, and answers the host after it and the comment's id and link. The target must be held as the kind it names, in its repository, else `HostRefused`: `kind` when it is held as the other kind, `missing` when it is not held. No host is given then, so nothing changes. The comment is by the host's account, posted at `at`, and its id is one past the largest held, so it is never one already held.
  *
  * @category constructors
  */
@@ -542,21 +512,24 @@ export const comment = (
   host: Host,
   on: Comment.Target,
   text: Comment.Text,
-): Result.Result<readonly [Host, Comment.Posted], HostRefused> => {
-  const refused = refusal(host, on);
+  at: DateTime.Utc,
+): Result.Result<readonly [Host, Comment.Posted], HostRefused> => posted(host, on, text, at);
 
-  if (Option.isSome(refused)) {
-    return Result.fail(new HostRefused({ reason: refused.value }));
-  }
+/**
+ * Holds a comment, as a person posts one, by anyone at any time. It fails `BadHost` with `held` when its id is held, and `not held` when its target is not held as the kind it names, in its repository.
+ *
+ * @category constructors
+ */
+export const addComment = (host: Host, comment: Comment.Comment): Result.Result<Host, BadHost> =>
+  Result.mapError(added(host, comment), (reason) => new BadHost({ reason }));
 
-  const n = host.comments.length + 1;
-  const id = Schema.decodeSync(Comment.CommentId)(n);
-
-  return Result.succeed([
-    { ...host, comments: [...host.comments, { id, on, text }] },
-    new Comment.Posted({ id, link: linkOf(on, n) }),
-  ] as const);
-};
+/**
+ * Changes a held comment, as a person edits one: the one given replaces the held one of its id, its update time and all. It fails `BadHost` with `not held` when no comment of that id is held on that target.
+ *
+ * @category constructors
+ */
+export const changeComment = (host: Host, comment: Comment.Comment): Result.Result<Host, BadHost> =>
+  Result.mapError(commentChanged(host, comment), (reason) => new BadHost({ reason }));
 
 const openRequest = (
   host: Host,
@@ -613,6 +586,7 @@ const openRequest = (
 const closeRequest = (
   host: Host,
   { id, note }: WriteAsk<"close">,
+  at: DateTime.Utc,
 ): Result.Result<readonly [Host, ChangeRequest.Closed], NoSuchChangeRequest | ChangeRequestEnded | HostRefused> => {
   const held = HashMap.get(host.changeRequests, id);
 
@@ -630,7 +604,7 @@ const closeRequest = (
 
   return note === undefined
     ? Result.succeed([next, closed])
-    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note), ([posted]) => [posted, closed]);
+    : Result.map(comment(next, new Comment.OnChangeRequest({ id }), note, at), ([after]) => [after, closed]);
 };
 
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
@@ -769,6 +743,8 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
       }).pipe(Effect.flatMap(requireHeld)),
     issue: (id) => answering("issue", (now) => readIssue(now, id)),
     issues: (repository, filter, most) => answering("issues", (now) => readIssues(now, repository, filter, most)),
+    issueComments: (repository, filter, most) =>
+      answering("issueComments", (now) => readComments(now, repository, filter, most)),
   };
 };
 
@@ -811,12 +787,14 @@ export const layer = (
       );
 
       const comments = writerOf("comment", ({ on, text }) =>
-        SubscriptionRef.modify(
-          cell,
-          step(
-            "comment",
-            (now) => comment(now, on, text),
-            (error) => error,
+        Effect.flatMap(DateTime.now, (at) =>
+          SubscriptionRef.modify(
+            cell,
+            step(
+              "comment",
+              (now) => comment(now, on, text, at),
+              (error) => error,
+            ),
           ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
@@ -829,9 +807,11 @@ export const layer = (
       );
 
       const closes = writerOf("close", (ask) =>
-        SubscriptionRef.modify(
-          cell,
-          step("close", (now) => closeRequest(now, ask), denied),
+        Effect.flatMap(DateTime.now, (at) =>
+          SubscriptionRef.modify(
+            cell,
+            step("close", (now) => closeRequest(now, ask, at), denied),
+          ),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
