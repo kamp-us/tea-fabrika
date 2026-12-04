@@ -167,7 +167,8 @@ _Avoid_: Process id, instance id, run id
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
-answered with the reason `noproc`.
+answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
+`taken_over` reaches no link and no monitor.
 _Avoid_: Exit code, status, cause
 
 **Exit signal**:
@@ -176,18 +177,58 @@ _Avoid_: Stop request, cancel
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told.
+exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
+across the watcher's restarts and ends when that name ends.
 _Avoid_: Watch, subscription, listener
+
+**Down message**:
+The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
+name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
+process. A program gets it by listing `Process.Down` among its inputs.
+_Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
+
+**Ref**:
+The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
+apart and stop one.
+_Avoid_: Monitor id, handle, token
 
 **Link**:
 A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
 unless it traps exits. A program traps exits by listing the exit message among its inputs; `kill`
-cannot be trapped.
+cannot be trapped. A link ties two pids: it is gone when either ends, so a restarted process has
+none.
 _Avoid_: Bind, pair
 
+**Exit message**:
+What a process that traps exits reads when a linked pid ends or a signal reaches it,
+`Process.Exit`, tagged `exit`, with the pid it came from and the exit reason. The pid is left out
+when the app sent the signal.
+_Avoid_: EXIT, EXIT tuple, exit event, death notice
+
+**Trap exits**:
+To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
+message it reads, not its end. `kill` is never trapped.
+_Avoid_: Trap flag, catch, handle exits
+
 **Child**:
-A process another process started. The one that started it is its parent.
+A process another process started, or the app. Its parent is known by process name, so a parent
+that restarts still owns it.
 _Avoid_: Subprocess, worker
+
+**Child spec**:
+What a start takes: the process name, the program, its args when it has them, and its shutdown
+time.
+_Avoid_: Options, config, start params
+
+**Shutdown time**:
+How long ending a child waits for it to finish before it is killed. Five seconds unless its child
+spec says.
+_Avoid_: Grace period, timeout, deadline
+
+**Restart owed**:
+A supervised process between lives: its last life ended on a defect and its restart policy has not
+run out. Its name has no live pid.
+_Avoid_: Pending restart, backoff
 
 **Registry**:
 The list of live processes: each process name with its pid and its place.
