@@ -7,19 +7,14 @@ import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { bufferContext, isTyped, type Message, Names, runStep, StepBuffer, StepFailed } from "./step.ts";
 
 /**
- * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
- * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the
- * input's alone; else a typed error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step
- * interrupted itself, which no type expects, so it is a defect too. This is Effect's own order for recovery: a defect skips the handler,
- * and an interrupt beside a typed error does not.
+ * What a step that died does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a defect
+ * too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the input's
+ * alone; else the step interrupted itself, which no type expects, so it is a defect too. A typed error alone never reaches here: its step
+ * reports it and goes on.
  */
-const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<ReadonlyArray<never>> => {
+const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<never> => {
   if (Cause.hasDies(cause)) {
     return Effect.orDie(Effect.failCause(cause));
-  }
-
-  if (Cause.hasFails(cause)) {
-    return ErrorReporter.report(cause).pipe(Effect.as([]));
   }
 
   return Effect.die(new Error(`program ${program}: a step interrupted itself`, { cause }));
@@ -80,18 +75,20 @@ const runLife = (
       const names = new Names(parts.name);
       const extras = given(options.args, options.hasArgs);
       const messages = messagesOf(parts);
-      let failure: Cause.Cause<unknown> | undefined;
+      // How the last step ended, when it did not end well: its typed error was reported, or it died with this `Cause`.
+      let failure: { readonly _tag: "reported" } | { readonly _tag: "died"; readonly cause: Cause.Cause<unknown> } | undefined;
       let initFailure: Cause.Cause<unknown> | undefined;
       let booting = true;
       let recovered = 0;
 
       const keep = (cause: Cause.Cause<unknown>) => {
-        failure ??= cause;
+        failure ??= { _tag: "died", cause };
       };
 
       /**
-       * One step, as the engine runs it. A typed error is kept for the loop and answered as `dropped`, so the log confirms the step; any other
-       * failure dies with `StepFailed`, which holds the `Cause` whole, so the step stays unconfirmed.
+       * One step, as the engine runs it. A typed error is reported to the app's `ErrorReporter` here, before it is answered as `dropped`, so the
+       * log confirms the step only once someone heard why it failed: a stop between the two reports it again in the next life, never not at all.
+       * Any other failure dies with `StepFailed`, which holds the `Cause` whole, so the step stays unconfirmed.
        */
       const step = (cmd: { readonly message: Schema.Json; readonly states: Readonly<Record<string, Schema.Json>> }) => {
         const body = parts.step;
@@ -111,9 +108,9 @@ const runLife = (
             }
 
             if (isTyped(exit.cause)) {
-              keep(exit.cause);
+              failure ??= { _tag: "reported" };
 
-              return Effect.fail(dropped);
+              return ErrorReporter.report(exit.cause).pipe(Effect.andThen(Effect.fail(dropped)));
             }
 
             return Effect.die(new StepFailed({ cause: exit.cause }));
@@ -191,13 +188,17 @@ const runLife = (
         );
       };
 
-      /** What the last step's end shows: its outputs when it ended well, else what `classify` says. */
+      /** What the last step's end shows: its outputs when it ended well, nothing after its typed error, else what `classify` says. */
       const settle = (): Effect.Effect<ReadonlyArray<unknown>, unknown, unknown> => {
-        const cause = failure;
+        const ended = failure;
 
         failure = undefined;
 
-        return cause === undefined ? outputs() : classify(parts.name, cause);
+        if (ended === undefined) {
+          return outputs();
+        }
+
+        return ended._tag === "reported" ? Effect.succeed([]) : classify(parts.name, ended.cause);
       };
 
       const again = recovered > 0 ? Stream.fromEffect(settle()) : Stream.empty;
