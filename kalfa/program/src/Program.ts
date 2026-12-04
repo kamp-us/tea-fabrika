@@ -14,8 +14,8 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { Effect, Pipeable, type Schema, type Stream, type Types } from "effect";
-import { type Parts, partsOf, register } from "./internal/parts.ts";
-import { type Args, runProcess } from "./internal/process.ts";
+import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";

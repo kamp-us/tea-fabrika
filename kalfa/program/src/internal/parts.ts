@@ -1,5 +1,5 @@
-import type { Effect, Schema } from "effect";
-import type { Body } from "./step.ts";
+import { type Effect, Schema } from "effect";
+import type { Body, Message } from "./step.ts";
 
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
@@ -29,4 +29,23 @@ export const partsOf = (program: object): Parts => {
   }
 
   return found;
+};
+
+/** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
+export type Args = unknown;
+
+export const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
+
+/**
+ * The codec of a program's messages for the journal: a message to and from the JSON form the log keeps. A program with no inputs takes no
+ * message, so its codec only checks JSON.
+ */
+export const messagesOf = (parts: Parts) => {
+  const codec = parts.input === undefined ? Schema.Json : Schema.toCodecJson(parts.input);
+
+  return {
+    save: (message: Message): Effect.Effect<Schema.Json, unknown, unknown> =>
+      Schema.encodeUnknownEffect(codec)(message),
+    read: (json: Schema.Json): Effect.Effect<Message, unknown, unknown> => Schema.decodeUnknownEffect(codec)(json),
+  };
 };

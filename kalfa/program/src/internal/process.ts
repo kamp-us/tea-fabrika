@@ -3,13 +3,8 @@ import { Cause, Effect, ErrorReporter, Exit, Schema, Stream } from "effect";
 import { Journal, type Opened } from "../Journal.ts";
 import { storeFor } from "./journal.ts";
 import { arrival, dropped, machine } from "./machine.ts";
-import type { Parts } from "./parts.ts";
+import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { bufferContext, isTyped, type Message, Names, runStep, StepBuffer, StepFailed } from "./step.ts";
-
-/** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
-export type Args = unknown;
-
-const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
 
 /**
  * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
@@ -44,20 +39,6 @@ export const runProcess = (
       (opened) => runLife(parts, options, opened, input),
     ),
   );
-
-/**
- * The codec of a program's messages for the journal: a message to and from the JSON form the log keeps. A program with no inputs takes no
- * message, so its codec only checks JSON.
- */
-const messagesOf = (parts: Parts) => {
-  const codec = parts.input === undefined ? Schema.Json : Schema.toCodecJson(parts.input);
-
-  return {
-    save: (message: Message): Effect.Effect<Schema.Json, unknown, unknown> =>
-      Schema.encodeUnknownEffect(codec)(message),
-    read: (json: Schema.Json): Effect.Effect<Message, unknown, unknown> => Schema.decodeUnknownEffect(codec)(json),
-  };
-};
 
 /**
  * One life of a process on a place it opened. It boots one machine on the place's log, and takes one message at a time from the input: each
