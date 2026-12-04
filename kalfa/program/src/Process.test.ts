@@ -5,7 +5,6 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
-import { journalOn, memoryLedger } from "./JournalLedger.test-support.ts";
 import {
   type Bench,
   badNames,
@@ -33,6 +32,7 @@ import {
   pick,
   pidOf,
   policyOf,
+  reuseName,
   runsOf,
   SECRET,
   type Seen,
@@ -751,46 +751,21 @@ it.effect.prop(
 
 // ---- R16: a reused name starts with nothing
 
-/** The journals that keep one place per key: the keyed stand-in, and the journal on the memory Ledger. */
-const KEEPING = ["keyed", "ledger"] as const;
-
-// R16. Plant: open a child's journal under its process name alone, and the count line is red: the second process counts on from the first.
+// R16. Plant: open a child's journal under its process name alone, and the count line is red: the second process counts on from the first. The
+// same law runs on the journal on the memory Ledger in `JournalLedger.processes.test.ts`.
 it.effect.prop(
   "R16 property: a reused name starts with nothing: on a journal that keeps one place per key, a `tracker` started under a drawn name, poked a drawn number of times and ended, then started again under the same name and poked once, counts 1, with a new pid; a supervised child keeps one place across its restarts (R13)",
-  { drawn: goodNames, pokes: between(1, 3), journal: pick(KEEPING) },
-  ({ drawn, pokes, journal }) => {
-    const lab = makeLab();
+  { drawn: goodNames, pokes: between(1, 3) },
+  ({ drawn, pokes }) =>
+    Effect.gen(function* () {
+      const seen = yield* reuseName(keyedJournal, drawn, pokes);
 
-    return Effect.gen(function* () {
-      const keeping = journal === "keyed" ? keyedJournal : journalOn(yield* memoryLedger());
-
-      yield* Effect.gen(function* () {
-        const process = yield* Process;
-        const name = nameOf(drawn);
-        const first = yield* process.startChild({ name, program: tracker }, { id: "a" });
-
-        for (let poke = 0; poke < pokes; poke += 1) {
-          yield* send(name, Poke.make({ label: "first" }));
-        }
-
-        yield* until(() => notesOf(lab.bench, "first").length === pokes, "the first process counted");
-        yield* process.terminateChild(name, { id: "t" });
-
-        const second = yield* process.startChild({ name, program: tracker }, { id: "b" });
-
-        yield* send(name, Poke.make({ label: "again" }));
-        yield* until(() => notesOf(lab.bench, "again").length === 1, "the second process counted");
-
-        expect(notesOf(lab.bench, "first"), "the first process counts 1, 2, and on").toEqual(
-          Array.from({ length: pokes }, (_, index) => index + 1),
-        );
-        expect(notesOf(lab.bench, "again"), "the second process starts with nothing: it counts 1").toEqual([1]);
-        expect(second._tag === "started" && first._tag === "started" && second.pid !== first.pid, "a new pid").toBe(
-          true,
-        );
-      }).pipe(Effect.provide(servicesOf(lab, { journal: keeping })));
-    }).pipe(Effect.scoped);
-  },
+      expect(seen.first, "the first process counts 1, 2, and on").toEqual(
+        Array.from({ length: pokes }, (_, index) => index + 1),
+      );
+      expect(seen.again, "the second process starts with nothing: it counts 1").toEqual([1]);
+      expect(seen.newPid, "a new pid").toBe(true);
+    }),
   check(30),
 );
 

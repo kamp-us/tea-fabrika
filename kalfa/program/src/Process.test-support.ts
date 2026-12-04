@@ -320,6 +320,38 @@ export const untilEffect = <A, E, R>(
     return yield* Effect.die(new Error(`never happened: ${what}`));
   });
 
+/**
+ * Starts a `tracker` under `drawn` on `journal`, pokes it `pokes` times, ends it, starts it again under the same name and pokes it once: what
+ * each process counted, and whether the second got a new pid. R16 runs it on each journal that keeps one place per key.
+ */
+export const reuseName = (journal: Layer.Layer<Journal>, drawn: string, pokes: number) => {
+  const lab = makeLab();
+
+  return Effect.gen(function* () {
+    const process = yield* Process;
+    const name = nameOf(drawn);
+    const first = yield* process.startChild({ name, program: tracker }, { id: "a" });
+
+    for (let poke = 0; poke < pokes; poke += 1) {
+      yield* send(name, Poke.make({ label: "first" }));
+    }
+
+    yield* until(() => notesOf(lab.bench, "first").length === pokes, "the first process counted");
+    yield* process.terminateChild(name, { id: "t" });
+
+    const second = yield* process.startChild({ name, program: tracker }, { id: "b" });
+
+    yield* send(name, Poke.make({ label: "again" }));
+    yield* until(() => notesOf(lab.bench, "again").length === 1, "the second process counted");
+
+    return {
+      first: notesOf(lab.bench, "first"),
+      again: notesOf(lab.bench, "again"),
+      newPid: first._tag === "started" && second._tag === "started" && first.pid !== second.pid,
+    };
+  }).pipe(Effect.provide(servicesOf(lab, { journal })));
+};
+
 /** Yields `times` times, so every child fiber that can run, runs. */
 export const settle = (times = 200) => Effect.repeat(Effect.yieldNow, { times });
 
