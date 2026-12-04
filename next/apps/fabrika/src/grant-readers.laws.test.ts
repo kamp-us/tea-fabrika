@@ -277,6 +277,10 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(27000),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(mode === "sign" ? data.exit : 0)),
+                exitStatus: Effect.succeed({
+                  _tag: "Exited",
+                  code: ChildProcessSpawner.ExitCode(mode === "sign" ? data.exit : 0),
+                }),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,

@@ -113,6 +113,7 @@ const standIn = (kids: ReadonlyArray<Kid>, noted: (kid: Kid) => boolean) =>
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(value.pid),
         exitCode: Effect.never,
+        exitStatus: Effect.never,
         isRunning: Effect.succeed(true),
         kill: (options) =>
           Deferred.succeed(value.asked, options).pipe(

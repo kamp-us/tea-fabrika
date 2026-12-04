@@ -205,6 +205,7 @@ for (const mode of ["exit", "spawn"] as const) {
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(27003),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+                exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,

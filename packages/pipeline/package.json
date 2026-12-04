@@ -37,7 +37,7 @@
     "prepublishOnly": "node ../fabrika/pnpm-only.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
+    "@effect/platform-node": "catalog:old",
     "@kampus/fabrika-old": "workspace:*",
     "smol-toml": "catalog:",
     "zod": "catalog:"
@@ -46,12 +46,12 @@
     "@agentclientprotocol/sdk": "catalog:",
     "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:",
+    "@effect/opentelemetry": "catalog:old",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/exporter-trace-otlp-http": "catalog:",
     "@opentelemetry/resources": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "miniflare": "catalog:"
   },
   "peerDependenciesMeta": {
@@ -84,7 +84,7 @@
     "@agentclientprotocol/sdk": "catalog:",
     "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:",
+    "@effect/opentelemetry": "catalog:old",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/exporter-trace-otlp-http": "catalog:",
     "@opentelemetry/resources": "catalog:",
@@ -94,7 +94,7 @@
     "@stryker-mutator/instrumenter": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "fast-check": "catalog:",
     "miniflare": "catalog:",
     "typescript": "catalog:",
