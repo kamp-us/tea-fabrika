@@ -8,7 +8,7 @@
 // to it. A step that fails typed drops its writes and the model goes on, as the process does; a defect, a step that interrupts itself among them,
 // ends the fold.
 import { isDeepStrictEqual } from "node:util";
-import type { Store } from "@demlik/tea";
+import type { Journal as TextJournal } from "@demlik/tea/persistence";
 import type { Duration } from "effect";
 import {
   Arbitrary,
@@ -27,7 +27,7 @@ import {
   Tracer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
-import { fromStore, type Saved, storeIn } from "./internal/journal.ts";
+import { fromJournal, logOf, type Saved } from "./internal/journal.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 212601;
@@ -525,20 +525,41 @@ export const changes = (saves: ReadonlyArray<Encoded>): ReadonlyArray<Encoded> =
   return found;
 };
 
-// ---- the recording journal: the memory journal, with a note of every save of every process it opened
+// ---- the recording journal: the memory journal, with a note of every Model the log of every process it opened commits
 
-/** A store that notes each save before it keeps it. */
-const noting = (store: Store<Saved>, saves: Array<Saved>): Store<Saved> => ({
-  load: () => store.load(),
-  migrate: (raw) => store.migrate(raw),
-  save: (state, msg) => {
-    saves.push(state);
-
-    return store.save(state, msg);
-  },
+/** The record a line of the log holds, read only as far as a Model it commits. */
+const Line = Schema.Struct({
+  record: Schema.Struct({
+    _tag: Schema.String,
+    state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
 });
 
-/** The memory journal, and a list per opened process of every Model it saved, in order. */
+/** The Model a line commits: the first one, at the birth of the log, and one for each message the log folded. */
+const committed = (text: string): ReadonlyArray<Saved> => {
+  const line = Schema.decodeUnknownOption(Schema.fromJsonString(Line))(text);
+
+  return Option.match(line, {
+    onNone: () => [],
+    onSome: ({ record }) =>
+      (record._tag === "birth" || record._tag === "applied") && record.state !== undefined ? [record.state] : [],
+  });
+};
+
+/** A text journal that notes each Model its log commits, in order, before it keeps the line. */
+const noting = (journal: TextJournal, saves: Array<Saved>): TextJournal => ({
+  read: (stream, after) => journal.read(stream, after),
+  append: (stream, records) => {
+    for (const text of records) {
+      saves.push(...committed(text));
+    }
+
+    return journal.append(stream, records);
+  },
+  close: () => journal.close(),
+});
+
+/** The memory journal, and a list per opened process of every Model its log committed, in order. */
 export const recording = () => {
   const places: Array<Array<Saved>> = [];
 
@@ -551,10 +572,11 @@ export const recording = () => {
         open: memory.open.pipe(
           Effect.map((opened) => {
             const saves: Array<Saved> = [];
+            const log = logOf(opened);
 
             places.push(saves);
 
-            return fromStore(noting(storeIn(opened), saves));
+            return fromJournal(noting(log.journal, saves), log.key);
           }),
         ),
       });

@@ -33,9 +33,9 @@ const manifest = () =>
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; add a `./memory` export; make the package public; make `vitest` a
-// peer; make `effect` optional.
-it("P1 scenario: the manifest is a private package with the engine as its one dependency and effect its one peer, every version from the catalog, no package of this repository in any list, and the root and manifest exports, each to a file that exists", () => {
+// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; add a `./memory` export; drop the `./test` export; make the
+// package public; make `vitest` a required peer; make `effect` optional.
+it("P1 scenario: the manifest is a private package with the engine as its one dependency, effect its one required peer and the two test packages its optional peers, every version from the catalog, no package of this repository in any list, and the root, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -49,8 +49,15 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
   expect(found.name).toBe(part("@kal", "fa/program"));
   expect(found.private, "private").toBe(true);
   expect(Object.keys(found.dependencies ?? {}), "the engine is the one dependency").toEqual([part("@dem", "lik/tea")]);
-  expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
-  expect(found.peerDependenciesMeta, "and it is not optional").toBeUndefined();
+  expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test packages are the peers").toEqual([
+    part("@eff", "ect/vitest"),
+    "effect",
+    "vitest",
+  ]);
+  expect(found.peerDependenciesMeta, "the test packages are optional, and effect is not").toEqual({
+    [part("@eff", "ect/vitest")]: { optional: true },
+    vitest: { optional: true },
+  });
 
   for (const list of lists) {
     for (const [name, version] of Object.entries(list)) {
@@ -68,6 +75,7 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
   ).toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
+    "./test": "./src/ProgramTest.ts",
     "./package.json": "./package.json",
   });
 
@@ -90,17 +98,20 @@ const ENGINE_WORDS = [
   part("dis", "patch"),
   part("t", "ea"),
   part("run", "ner"),
+  part("Logged", "Store"),
+  part("eventSourced", "Store"),
+  part("memory", "Journal"),
 ];
 
-// P2. Plant: export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; export a name beside the three from the root;
-// leave `Journal` out of the root; add a `reset` to `State`'s exports.
+// P2. Plant: export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export
+// a name beside the three from the root; leave `Journal` out of the root; add a `reset` to `State`'s exports.
 it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State and Journal, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
   const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
 
   expect(files, "the public files the plan names").toEqual(
-    expect.arrayContaining(["index.ts", "Program.ts", "State.ts", "Journal.ts"]),
+    expect.arrayContaining(["index.ts", "Program.ts", "State.ts", "Journal.ts", "ProgramTest.ts"]),
   );
 
   for (const file of files) {
