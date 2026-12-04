@@ -7,15 +7,17 @@
  * - where writer A fails, after it made the folder: its lock's create is refused (`create`), its lock's write is refused
  *   (`write`), or its rename is refused (`rename`);
  * - what is in A's folder at its clean-up (CU1): a lock (`lock`), a finished file (`file`), a file of another name
- *   (`other`), an empty folder (`folder`), or nothing (`none`);
+ *   (`other`), an empty folder (`folder`), or nothing (`none`); or the folder is gone already (`gone`), or the disk leaves
+ *   it with an answer that means left (`kept`: not empty, either POSIX code, or not there), or refuses the removal
+ *   (`refused`);
  * - where writer B is at A's clean-up (CU2 and CU3): it holds its lock (`inside`), it has finished (`finished`), or it starts
  *   only after A has ended (`after`).
  *
  * Both places a set makes a folder are in every run: the repo's `.<app>/` and `$HOME/.<app>/`. Each law keeps the ids it
  * reached (slice 2's `Reach`) and fails when one is missing.
  *
- * The disk is a `Platform`: a file system and the edge that removes a folder only when it is empty. The same runner and the
- * same race run on the stand-in (`MemoryFiles.writable`) and on a real folder, each wrapped by `MemoryFiles.hooked`, so a
+ * The disk is a `Platform`. A set removes its folder with `FileSystem.remove` and no `recursive`, which takes away only an
+ * empty folder (one `rmdir` on Node). The same runner and the same race run on the stand-in (`MemoryFiles.writable`) and on a real folder, each wrapped by `MemoryFiles.hooked`, so a
  * hook can act between two calls. Nothing sleeps and nothing reads a clock: three `Deferred`s force the order.
  */
 import { expect } from "@effect/vitest";
@@ -27,14 +29,12 @@ import {
   FileSystem,
   Layer,
   Logger,
-  Path,
   References,
   Schema,
   Tracer,
 } from "effect";
 import * as PlatformError from "effect/PlatformError";
 import { Setting, SettingGroup } from "./index.ts";
-import type { Removal } from "./internal/removeEmptyDir.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   type Answer,
@@ -64,6 +64,8 @@ export const CleanupDraw = Schema.Struct({
     folder: Word,
     /** What an arriving file holds. */
     text: Held,
+    /** What the disk answers to a removal that leaves the folder: not empty (POSIX allows either code), or not there. */
+    left: Schema.Literals(["DirectoryNotEmpty", "AlreadyExists", "NotFound"]),
   }),
 });
 
@@ -76,15 +78,19 @@ export type CleanupDraw = typeof CleanupDraw.Type;
 /** Where writer A fails: its lock's create, its lock's write, or its rename is refused. */
 export type Fault = "create" | "write" | "rename";
 
-/** What is in A's folder at its clean-up, or `refused`: nothing arrives, and the disk refuses the removal itself. */
-export type Arrival = "lock" | "file" | "other" | "folder" | "none" | "refused";
+/**
+ * What is in A's folder at its clean-up; or `gone`: another writer took the empty folder away just before; or `kept`:
+ * nothing arrives and the disk answers the removal as one that leaves the folder; or `refused`: nothing arrives, and the
+ * disk refuses the removal itself.
+ */
+export type Arrival = "lock" | "file" | "other" | "folder" | "none" | "gone" | "kept" | "refused";
 
 /** Where writer B is at A's clean-up: holding its lock, finished, or not yet started. */
 export type Turn = "inside" | "finished" | "after";
 
 export const FAULTS: ReadonlyArray<Fault> = ["create", "write", "rename"];
 
-export const ARRIVALS: ReadonlyArray<Arrival> = ["lock", "file", "other", "folder", "none", "refused"];
+export const ARRIVALS: ReadonlyArray<Arrival> = ["lock", "file", "other", "folder", "none", "gone", "kept", "refused"];
 
 export const TURNS: ReadonlyArray<Turn> = ["inside", "finished", "after"];
 
@@ -138,7 +144,15 @@ export const sceneFor = (draw: CleanupDraw, site: Site, root: string, relativeRe
       // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
       _tag: draw.disk.read,
       module: "FileSystem",
-      method: "removeEmptyDir",
+      method: "remove",
+      pathOrDescriptor: dir,
+    }),
+    /** What the disk answers to a removal that leaves the folder in place: a drawn answer that means left. */
+    kept: PlatformError.systemError({
+      // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
+      _tag: draw.cleanup.left,
+      module: "FileSystem",
+      method: "remove",
       pathOrDescriptor: dir,
     }),
     faults: {
@@ -162,12 +176,14 @@ const arrivedFile = (scene: Scene, arrival: Arrival): { readonly path: string; r
       return { path: scene.other, text: scene.text };
     case "folder":
     case "none":
+    case "gone":
+    case "kept":
     case "refused":
       return undefined;
   }
 };
 
-/** Puts an arrival in A's folder, through the disk itself and never through a hook. A refusal is the failure of the removal itself. */
+/** Puts an arrival in A's folder, or takes the folder away, through the disk itself and never through a hook. `kept` and a refusal are the failure of the removal itself. */
 const arrive = (
   fs: FileSystem.FileSystem,
   scene: Scene,
@@ -182,6 +198,10 @@ const arrive = (
   switch (arrival) {
     case "folder":
       return fs.makeDirectory(scene.folder);
+    case "gone":
+      return fs.remove(scene.dir);
+    case "kept":
+      return Effect.fail(scene.kept);
     case "refused":
       return Effect.fail(scene.refused);
     default:
@@ -242,9 +262,8 @@ const planted = (fault: MemoryFiles.Fault, step: MemoryFiles.Step) =>
   (Array.isArray(fault.method) ? fault.method.some((m) => m === step.method) : fault.method === step.method) &&
   (fault.flag === undefined || fault.flag === step.flag);
 
-/** A removal of A's folder: the call whose gap another writer's file falls into. Today's code ends with `remove`, the fix with `removeEmptyDir`. */
-const removal = (dir: string, step: MemoryFiles.Step) =>
-  step.path === dir && (step.method === "removeEmptyDir" || step.method === "remove");
+/** A removal of A's folder: the call whose gap another writer's file falls into. */
+const removal = (dir: string, step: MemoryFiles.Step) => step.path === dir && step.method === "remove";
 
 /** The parts of an answer a law compares across runs: the reason, the file, the line and the message, never the text of the stack that `printed` holds. */
 export const shown = (found: Answer) =>
@@ -254,18 +273,10 @@ export const shown = (found: Answer) =>
 // One writer.
 // ---------------------------------------------------------------------------------------------
 
-/** Where a set's removal of its folder goes: through the view's own edge, or through the package's default, which is Node's `rmdir`. */
-type Edge = "view" | "default";
-
 type CleanupLog = Pick<ReturnType<(typeof Logger.formatStructured)["log"]>, "message" | "level">;
 
 /** One `set` of `value` on a disk, with its answer and the message and level of every log event. */
-export const setOn = (
-  scene: Scene,
-  view: ReturnType<typeof MemoryFiles.hooked>,
-  value: number,
-  edge: Edge = "view",
-) => {
+export const setOn = (scene: Scene, view: ReturnType<typeof MemoryFiles.hooked>, value: number) => {
   const logs: Array<CleanupLog> = [];
   const spans: Array<Tracer.NativeSpan> = [];
   const tracer = Tracer.make({
@@ -285,9 +296,7 @@ export const setOn = (
   return SettingGroup.set(scene.group, scene.setting, value, scene.file, { repo: scene.repo }).pipe(
     Effect.exit,
     Effect.map((exit) => ({ answer: answer(exit), logs: [...logs], spans })),
-    Effect.provide(
-      edge === "view" ? view.layer : Layer.merge(Layer.succeed(FileSystem.FileSystem)(view.fileSystem), Path.layer),
-    ),
+    Effect.provide(view.layer),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...scene.env } }))),
     Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
@@ -310,15 +319,13 @@ interface Cleaned {
 
 /**
  * A set into a place with no folder, on `base`: the hook fails A's planted step, and just before A removes its folder it puts
- * `arrival` in it, once, through the base disk. With `edge` set to `default` the set gets no edge of its own, so its removal
- * is the package's default, which runs Node's `rmdir` on whatever path it is given.
+ * `arrival` in it, once, through the base disk.
  */
 export const cleanup = Effect.fnUntraced(function* (
   base: MemoryFiles.Platform,
   scene: Scene,
   fault: Fault,
   arrival: Arrival,
-  edge: Edge = "view",
 ) {
   yield* prepare(base.fileSystem, scene);
 
@@ -345,7 +352,7 @@ export const cleanup = Effect.fnUntraced(function* (
     }),
   );
 
-  const ran = yield* setOn(scene, view, scene.values.a, edge);
+  const ran = yield* setOn(scene, view, scene.values.a);
   const after = yield* survey(base.fileSystem, scene.root);
 
   return { answer: ran.answer, logs: ran.logs, order, before, after } satisfies Cleaned;
@@ -356,13 +363,14 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
   const dir = scene.dir.slice(scene.root.length);
   const file = arrivedFile(scene, arrival);
 
-  // What is in the folder stays, and the folder with it. Nothing arrived, and the folder goes.
+  // What is in the folder stays, and the folder with it. Nothing arrived, and the folder goes; another writer took it, and it
+  // stays gone. A removal the disk answers as left or refuses leaves it.
   expect(found.after.files, `${label}: the files after`).toEqual(
     file === undefined ? found.before.files : { [file.path.slice(scene.root.length)]: file.text },
   );
 
   expect(found.after.folders, `${label}: the folders after`).toEqual(
-    arrival === "none"
+    arrival === "none" || arrival === "gone"
       ? found.before.folders
       : [...found.before.folders, dir, ...(arrival === "folder" ? [scene.folder.slice(scene.root.length)] : [])].sort(),
   );
@@ -376,15 +384,15 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
   }
 
   expect(
-    found.order.filter((step) => step.method === "removeEmptyDir"),
-    `${label}: one removal of the folder, with one call`,
-  ).toEqual([{ method: "removeEmptyDir", path: dir }]);
+    found.order.filter((step) => step.method === "remove" && step.path === dir),
+    `${label}: one removal of the folder, with one call and no \`recursive\``,
+  ).toEqual([{ method: "remove", path: dir }]);
 
   expect(
     found.order.filter(
       (step) =>
         step.path === dir &&
-        (step.method === "remove" || step.method === "readDirectory" || step.method === "readDirectoryEntries"),
+        (step.method === "removeEmptyDir" || step.method === "readDirectory" || step.method === "readDirectoryEntries"),
     ),
     `${label}: the folder is never listed or removed by another call`,
   ).toEqual([]);
@@ -395,23 +403,12 @@ export const holdsCleanup = (found: Cleaned, none: Answer, scene: Scene, arrival
   expect(levels, `${label}: the folder clean-up log levels`).toEqual(arrival === "refused" ? ["WARN"] : []);
 };
 
-/**
- * What a case leaves when the set's removal is the package's default edge: the folder is gone and the set fails as it fails
- * alone. The hook never sees the removal, so no call of it is counted.
- */
-export const holdsDefault = (found: Cleaned, none: Answer, label: string) => {
-  expect(found.after, `${label}: the folder the set made is gone, and nothing else changed`).toEqual(found.before);
-  expect(shown(found.answer), `${label}: the answer is the one of a failed set alone`).toEqual(shown(none));
-};
-
 // ---------------------------------------------------------------------------------------------
 // CU2: two writers on one disk, in a forced order.
 // ---------------------------------------------------------------------------------------------
 
-type RecoveryCall = "makeDirectory" | "wx";
-type Recovery =
-  | readonly [RecoveryCall, "done" | PlatformError.PlatformError["reason"]["_tag"]]
-  | readonly ["removeEmptyDir", Removal];
+type RecoveryCall = "makeDirectory" | "wx" | "remove";
+type Recovery = readonly [RecoveryCall, "done" | PlatformError.PlatformError["reason"]["_tag"]];
 
 /** What one race left: each writer's answer, every call in the order it began its work, and the disk before, between (turn `after` only) and after. */
 interface Raced {
@@ -459,23 +456,28 @@ export const race = (
     let held = false;
     let heldAtRemoval: boolean | undefined;
 
-    const removed = (path: string, result?: Removal) =>
+    // What A's removal of its folder answered, once it has done its work, whether it took the folder away or left it.
+    const removed = (path: string, result: Recovery[1]) =>
       Effect.sync(() => {
         if (path === scene.dir) {
           heldAtRemoval = held;
 
-          if (turn === "pre-lock" && result !== undefined) {
-            recovery.push(["removeEmptyDir", result]);
+          if (turn === "pre-lock") {
+            recovery.push(["remove", result]);
           }
         }
       });
 
     const watched: MemoryFiles.Platform = {
+      ...base,
       fileSystem: {
         ...base.fileSystem,
-        remove: (path, options) => base.fileSystem.remove(path, options).pipe(Effect.tap(() => removed(path))),
+        remove: (path, options) =>
+          base.fileSystem.remove(path, options).pipe(
+            Effect.tap(() => removed(path, "done")),
+            Effect.tapError((cause) => removed(path, cause.reason._tag)),
+          ),
       },
-      removeEmptyDir: (path) => base.removeEmptyDir(path).pipe(Effect.tap((result) => removed(path, result))),
     };
 
     const viewA = MemoryFiles.hooked(watched, (step) =>

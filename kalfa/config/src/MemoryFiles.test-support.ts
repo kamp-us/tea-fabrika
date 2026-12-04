@@ -378,7 +378,10 @@ export const live = (seed: LiveSeed = {}): Effect.Effect<LiveDisk> =>
 // - a write with `"wx"` fails `AlreadyExists` when anything is at the path, a link included, and a write with `"w"` goes
 //   through a link to its target;
 // - `rename` puts the old entry at the new path and replaces what was there, a link included, without following it;
-// - `remove` takes a link itself out, and `force` makes a missing path no failure;
+// - `remove` takes a link itself out, and `force` makes a missing path no failure; without `recursive` it takes an empty
+//   folder away and fails a folder that holds anything `DirectoryNotEmpty`, as effect 4.2's Node `remove` does in one
+//   `rmdir`, so a file another writer has put in the folder stays. CU4 (SettingGroup.cleanup.integration.test.ts) checks it
+//   against Node's own `remove` on a temp folder;
 // - `makeDirectory` without `recursive` fails `AlreadyExists` for a path that is there and `NotFound` for a missing parent;
 // - `realPath` follows every link and fails `NotFound` for a path that is not there;
 // - `removeEmptyDir` copies the edge of internal/removeEmptyDir.ts: an empty folder goes, a folder that holds anything and a
@@ -687,8 +690,8 @@ export const writable = (seed: Seed = {}): Writable => {
           return options?.force === true ? Effect.void : Effect.fail(failure("NotFound", "remove", path));
         }
 
-        if (held.kind === "folder" && options?.recursive !== true) {
-          return Effect.fail(failure("BadResource", "remove", path));
+        if (held.kind === "folder" && options?.recursive !== true && below(at).length > 0) {
+          return Effect.fail(failure("DirectoryNotEmpty", "remove", path));
         }
 
         for (const inside of below(at)) {
@@ -790,6 +793,8 @@ export interface Step {
   readonly path: string;
   /** For a write: `"wx"` is the exclusive create, `"w"` is any other write. */
   readonly flag?: "w" | "wx" | undefined;
+  /** For a remove: there only when it takes away what a folder holds too. */
+  readonly recursive?: true | undefined;
 }
 
 /** A file system and the edge that removes a folder only when it is empty, as one disk. A `Writable` is one. */
@@ -854,7 +859,7 @@ export const hooked = (
     ),
     remove: around(
       (path, options) => fs.remove(path, options),
-      (path) => ({ method: "remove", path }),
+      (path, options) => ({ method: "remove", path, ...(options?.recursive === true ? { recursive: true } : {}) }),
     ),
     rename: around(
       (from, to) => fs.rename(from, to),

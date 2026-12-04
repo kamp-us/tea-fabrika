@@ -1,22 +1,19 @@
-// Ticket 2014, kalfa/config (new work): CU3 and CU4 of the approved plan (.kalfa/quests/kalfa-config-cleanup-PLAN.md). CU1 and CU2
+// Ticket 2014, kalfa/config (new work): CU3 and CU4 of the approved plan (.kalfa/quests/kalfa-config-cleanup-PLAN.md), moved
+// to `FileSystem.remove` by ticket 3234 (.kalfa/quests/3200-config-npm-PLAN.md, slice 1). CU1 and CU2
 // (SettingGroup.cleanup.test.ts) run on the writable stand-in in MemoryFiles.test-support.ts, so these two check it against a
-// real temp folder through NodeServices and the product's own `removeEmptyDir`, the edge that calls Node's `rmdir`: the same
-// failed set, the same race and the same five calls must leave the same disk and give the same answers on both, and each must
-// leave what CU1 and CU2 say. They write to a temp folder, so they are integration laws and run in main's full run, never
-// narrowly on the laptop. No stand-in will do: their one job is to check Node's real `rmdir` against the stand-in.
+// real temp folder through NodeServices, whose `remove` without `recursive` is one `rmdir` on a folder: the same failed set,
+// the same race and the same calls must leave the same disk and give the same answers on both, and each must leave what CU1
+// and CU2 say. They write to a temp folder, so they are integration laws and run in main's full run, never narrowly on the
+// laptop. No stand-in will do: their one job is to check Node's real `remove` against the stand-in.
 //
 // CU3 is a property: each run draws the disk laws' draw, and on a fresh temp folder per case runs each turn of the race and
 // each of three arrivals of CU1 (a lock, a file of another name, nothing), with the fault drawn in turn so every fault is
-// reached, on the real folder and then in memory. One more case runs a failed set with nothing arriving through a layer that
-// holds the hooked file system and `Path` but no `RemoveEmptyDir`, so the package's own default edge runs Node's `rmdir` on the
-// real temp folder, and the folder must be gone: it is the one place the default is reached. CU4 is a scenario: five fixed calls, then the same five in memory.
+// reached, on the real folder and then in memory. CU4 is a scenario: six fixed calls, then the same six in memory.
 //
-// Plants, each run once and never kept, in internal/removeEmptyDir.ts. CU3: call `rm(path, { recursive: true })` in place of
-// `rmdir`: a lock that arrives or that B holds is deleted on the real folder, red; call `rm(path)` without `recursive`: Node
-// refuses every folder, so the empty folder stays on the real disk while the stand-in removes it, red. CU4: map `ENOTEMPTY` to
-// a failure: the second case fails, red; map `ENOENT` to a failure: the fourth fails, red. In MemoryFiles.test-support.ts,
-// answer `"removed"` for a folder that holds a file: the answers differ, red. The default edge (the reference's `defaultValue`
-// in the same file): answer `"left"` without calling `rmdir`: the folder a failed set made stays on the real disk, red.
+// Plants, each run once and never kept. CU3, in internal/disk.ts: call `fs.remove(path, { recursive: true })` in `unmake`: a
+// lock that arrives or that B holds is deleted on the real folder, red. CU4, in MemoryFiles.test-support.ts: fail every
+// folder `BadResource` without `recursive`, as before effect 4.2: the first answer differs, red; answer `NotFound` with
+// `force` too: the fifth differs, red; take a folder that holds anything away: the second differs, red.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -30,7 +27,6 @@ import {
   FAULTS,
   type Fault,
   holdsCleanup,
-  holdsDefault,
   holdsRace,
   race,
   sceneFor,
@@ -104,18 +100,6 @@ const arrived = (draw: CleanupDraw, fault: Fault, arrival: Arrival) =>
     }),
   );
 
-/** A failed set with nothing arriving, on a real folder, where the set gets no edge of its own: the package's default removes the folder. */
-const defaulted = (draw: CleanupDraw, fault: Fault) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { real, scene, stand } = yield* disks(draw);
-      const alone = yield* cleanup(MemoryFiles.writable(), stand, fault, "none");
-      const found = yield* cleanup(real, scene, fault, "none", "default");
-
-      holdsDefault(found, alone.answer, `repo ${fault} the default edge, the temp folder`);
-    }),
-  );
-
 // Each case is on a disk of its own, and the fault is turned in the order of the cases, so each run reaches each fault.
 it.live.prop(
   "CU3 the race on a real disk: a failed set's clean-up and two writers in a forced order leave the same files, folders, answers and calls on a real temp folder as in memory, and what CU1 and CU2 say",
@@ -124,7 +108,6 @@ it.live.prop(
     Effect.gen(function* () {
       const reach = new Reach<string>([
         "u:repo",
-        "e:default",
         ...FAULTS.map((fault) => `f:${fault}`),
         ...TURNS.map((turn) => `t:${turn}`),
         ...ARRIVALS.map((arrival) => `a:${arrival}`),
@@ -142,16 +125,13 @@ it.live.prop(
         reach.mark("u:repo", `f:${faultFor(n + TURNS.length)}`, `a:${arrival}`);
       }
 
-      yield* defaulted(draw, faultFor(ARRIVALS.length + TURNS.length));
-      reach.mark("u:repo", "e:default", `f:${faultFor(ARRIVALS.length + TURNS.length)}`);
-
       reach.done();
     }).pipe(Effect.provide(NodeServices.layer)),
   check,
 );
 
 // ---------------------------------------------------------------------------------------------
-// CU4, the stand-in's `removeEmptyDir` is the edge's
+// CU4, the stand-in's `remove` is Node's
 // ---------------------------------------------------------------------------------------------
 
 /** Five folders and files under `root`, made with file system calls only, so a real folder and the stand-in are made the same way. */
@@ -163,44 +143,54 @@ const setUp = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, root: stri
   yield* fs.writeFileString(`${root}/plain.txt`, "plain");
 });
 
-/** The five calls, in order: an empty folder, a folder with a file, a folder with an empty folder, a missing path, a file. */
-const PATHS = ["/empty", "/full", "/nested", "/gone", "/plain.txt"] as const;
+/**
+ * The six calls, in order, none `recursive`: an empty folder, a folder with a file, a folder with an empty folder, a missing
+ * path, the same with `force`, a file.
+ */
+const CALLS = [
+  { path: "/empty" },
+  { path: "/full" },
+  { path: "/nested" },
+  { path: "/gone" },
+  { path: "/gone", force: true },
+  { path: "/plain.txt" },
+] as const;
 
-const play = Effect.fnUntraced(function* (platform: MemoryFiles.Platform, root: string) {
-  yield* setUp(platform.fileSystem, root);
+const play = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, root: string) {
+  yield* setUp(fs, root);
 
   const answers: Array<string> = [];
 
-  for (const path of PATHS) {
+  for (const { path, ...options } of CALLS) {
     answers.push(
-      yield* platform.removeEmptyDir(`${root}${path}`).pipe(
+      yield* fs.remove(`${root}${path}`, options).pipe(
         Effect.match({
           onFailure: (error) => `fails ${error.reason._tag}`,
-          onSuccess: (removal) => removal,
+          onSuccess: () => "removed",
         }),
       ),
     );
   }
 
-  return { answers, left: yield* survey(platform.fileSystem, root) };
+  return { answers, left: yield* survey(fs, root) };
 });
 
-// scenario: five fixed calls on a temp folder, then the same five in memory (the reason label `fabrika/law-shape` takes for a
+// scenario: six fixed calls on a temp folder, then the same six in memory (the reason label `fabrika/law-shape` takes for a
 // check of a stand-in against the real thing).
 it.effect(
-  "CU4 scenario: on a real temp folder and in memory, `removeEmptyDir` gives the same five answers and leaves the same entries: an empty folder goes, a folder with anything in it and a missing path are left, a file fails",
+  "CU4 scenario: on a real temp folder and in memory, `remove` without `recursive` gives the same six answers and leaves the same entries: an empty folder goes, a folder with anything in it fails `DirectoryNotEmpty` and stays, a missing path fails `NotFound` unless `force`, a file goes",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const temp = yield* fs.makeTempDirectoryScoped({ prefix: "kalfa-config-cleanup-" });
       const root = yield* fs.realPath(temp);
-      const real = yield* play({ fileSystem: fs, removeEmptyDir }, root);
-      const memory = yield* play(MemoryFiles.writable(), "");
+      const real = yield* play(fs, root);
+      const memory = yield* play(MemoryFiles.writable().fileSystem, "");
 
       const wanted = {
-        answers: ["removed", "left", "left", "left", "fails BadResource"],
+        answers: ["removed", "fails DirectoryNotEmpty", "fails DirectoryNotEmpty", "fails NotFound", "removed", "removed"],
         left: {
-          files: { "/full/inside.txt": "inside", "/plain.txt": "plain" },
+          files: { "/full/inside.txt": "inside" },
           folders: ["/full", "/nested", "/nested/inner"],
         },
       };

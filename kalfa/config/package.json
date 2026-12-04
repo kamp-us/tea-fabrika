@@ -18,6 +18,7 @@
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "esbuild": "catalog:",
     "fast-check": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
