@@ -180,11 +180,10 @@ export const make = (
               for (const chunk of yield* pull) {
                 const answer = autoAnswer(chunk);
 
+                // No ping is read after the server's close: the close fails both ends' reads, and a ping in the batch of the message
+                // that leads to the close is answered before that message's event runs.
                 if (Option.isSome(answer)) {
-                  if (!accepted.closed) {
-                    yield* Effect.orDie(accepted.write(answer.value));
-                  }
-
+                  yield* Effect.orDie(accepted.write(answer.value));
                   continue;
                 }
 
