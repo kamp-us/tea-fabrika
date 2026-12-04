@@ -2,6 +2,7 @@
  * The command's half of the remote ledger over a connection: the RemoteLedger over a socket the app's gateway has already signed in.
  */
 import { Format, Transport, type Traced } from "@kalfa/transport";
+import type { Scope } from "effect";
 import {
   Cause,
   Deferred,
@@ -15,13 +16,13 @@ import {
   References,
   Result,
   Schema,
-  Scope,
   Stream,
   Tracer,
 } from "effect";
 import type { Socket } from "effect/socket";
 import type { Entry } from "../Entry.ts";
-import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
+import type { EmptyTypes } from "../Errors.ts";
+import { BadRow, type Failure, Unreachable } from "../Errors.ts";
 import * as Remote from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";

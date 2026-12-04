@@ -2,7 +2,8 @@
 // The package stands alone: it names one other package of this repository, the diagnostics package that holds the hidden cause, as a workspace dependency, and no
 // `@demlik/` package; its other dependency, the hash, is held at an exact version. Its peers are `effect`, the two test tools `/test` loads, and the one SQLite
 // driver `/sqlite` has an adapter for that is no part of Node, each of the last three optional. The driver and its types are dev dependencies at exact versions,
-// for the laws.
+// for the laws. Alchemy is no peer: `/cloudflare` reaches the platform through the platform's own module (ticket 3221, decision 0110), and Alchemy's two
+// packages are dev dependencies only, for the workerd laws' deploy.
 // The words P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,8 +68,9 @@ const ROOT_PACKAGE = part("tea-", "fabrika");
 // dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version. P1 (amended for 2087). Plant: make `better-sqlite3` a
 // required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range. P1 (amended for 2088). Plant: make
 // `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`; make the platform's types a range. P1 (amended for
+// 3221). Plant: leave `alchemy` an optional peer; leave `@alchemy.run/cloudflare` in the peers' meta; make an Alchemy dev dependency a version. P1 (amended for
 // 2090). Plant: put `@kalfa/transport` in the dependencies; make it a required peer; drop its dev dependency; drop `./transport`.
-it("P1 (amended for 2090) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional), better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as optional peers and dev dependencies and the platform's types as a dev dependency only, Transport as an optional workspace peer and a dev dependency and never a dependency, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test, /transport and the manifest, each to a file that exists, and no other package of this repository", () => {
+it("P1 (amended for 2090) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional) and nothing of Alchemy, better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as dev dependencies only and the platform's types as a dev dependency only, Transport as an optional workspace peer and a dev dependency and never a dependency, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test, /transport and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -124,18 +126,12 @@ it("P1 (amended for 2090) scenario: the manifest is a private package with two d
   expect(Object.keys(found.dependencies), "the shared test settings are no dependency").not.toContain(QUALITY);
   expect(
     Object.keys(found.peerDependencies).toSorted(),
-    "seven peers: effect, the two test tools, the SQLite driver, Alchemy's two packages for /cloudflare, and Transport for /transport",
-  ).toEqual(
-    [
-      "@alchemy.run/cloudflare",
-      "@effect/vitest",
-      TRANSPORT,
-      "alchemy",
-      "better-sqlite3",
-      "effect",
-      "vitest",
-    ].toSorted(),
-  );
+    "five peers: effect, the two test tools, the SQLite driver and Transport for /transport; nothing of Alchemy",
+  ).toEqual(["@effect/vitest", TRANSPORT, "better-sqlite3", "effect", "vitest"].toSorted());
+  expect(
+    Object.keys(found.peerDependenciesMeta ?? {}).toSorted(),
+    "the peers' meta names the four optional peers and nothing else",
+  ).toEqual(["@effect/vitest", TRANSPORT, "better-sqlite3", "vitest"].toSorted());
   expect(found.peerDependencies[TRANSPORT], "Transport, from this repository").toBe("workspace:*");
   expect(found.peerDependenciesMeta?.[TRANSPORT]?.optional, "Transport is optional: only /transport loads it").toBe(
     true,
@@ -143,11 +139,8 @@ it("P1 (amended for 2090) scenario: the manifest is a private package with two d
   expect(found.devDependencies[TRANSPORT], "and a dev dependency, for the laws").toBe("workspace:*");
   expect(Object.keys(found.dependencies), "Transport is no dependency").not.toContain(TRANSPORT);
   for (const alchemy of ["@alchemy.run/cloudflare", "alchemy"]) {
-    expect(found.peerDependencies[alchemy], `${alchemy} is a peer at the catalog's version`).toBe("catalog:");
-    expect(found.peerDependenciesMeta?.[alchemy]?.optional, `${alchemy} is optional: only /cloudflare loads it`).toBe(
-      true,
-    );
     expect(found.devDependencies[alchemy], `${alchemy} is a dev dependency at the catalog's version`).toBe("catalog:");
+    expect(Object.keys(found.dependencies), `${alchemy} is no dependency`).not.toContain(alchemy);
   }
 
   const PLATFORM_TYPES = "@cloudflare/workers-types";

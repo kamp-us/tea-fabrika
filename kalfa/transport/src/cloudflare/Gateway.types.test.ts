@@ -54,6 +54,14 @@ const mounts = (
 
   // The Cloudflare Layer is made from the object's own `ctx`, and `upgrade` gives the platform's own response.
   expectTypeOf(Hibernation.layer(state)).toEqualTypeOf<Layer.Layer<Hibernation>>();
+  // D13 (ticket 2069): the Layer asks the object for exactly the two calls it makes, and `autoRespond` sets the pair. Plant: ask for the whole
+  // `DurableObjectState` (this line red).
+  expectTypeOf(Hibernation.layer)
+    .parameter(0)
+    .toEqualTypeOf<Pick<cf.DurableObjectState, "acceptWebSocket" | "setWebSocketAutoResponse">>();
+  expectTypeOf<Hibernation["Service"]["autoRespond"]>().toEqualTypeOf<
+    (request: string, response: string) => Effect.Effect<void>
+  >();
   expectTypeOf<ReturnType<Gateway["Service"]["upgrade"]>>().toEqualTypeOf<Effect.Effect<cf.Response>>();
 
   return [Chat, raw satisfies HeldSocket];
@@ -67,7 +75,7 @@ const standIn = (): HeldSocket => ({
   deserializeAttachment: () => null,
 });
 
-it("D4a type: a plain class extending the platform's DurableObject passes its own ws to the four slots, the platform's socket and a plain object fit a slot, Hibernation.layer takes ctx, and upgrade gives the platform's Response", () => {
+it("D4a and D13 type: a plain class extending the platform's DurableObject passes its own ws to the four slots, the platform's socket and a plain object fit a slot, Hibernation.layer takes ctx as Pick<DurableObjectState, acceptWebSocket | setWebSocketAutoResponse>, and upgrade gives the platform's Response", () => {
   expectTypeOf(mounts).toBeFunction();
   expectTypeOf(standIn).toBeFunction();
 });

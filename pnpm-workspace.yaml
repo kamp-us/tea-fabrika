@@ -209,15 +209,15 @@ patchedDependencies:
   # Alchemy merged both (https://github.com/alchemy-run/alchemy/pull/3246,
   # https://github.com/alchemy-run/alchemy/pull/3240) after 2.0.0-beta.85. Drop this at the
   # release that carries them.
-  # It also adds `transactionSync` to DurableObjectStorage, the platform's own synchronous
-  # transaction, which @kalfa/ledger/cloudflare needs (tea-fabrika#2088). Not yet filed upstream:
-  # the issue's text is in https://github.com/kamp-us/tea-fabrika/pull/2831. Drop that hunk at the
-  # release that wraps transactionSync.
   '@alchemy.run/cloudflare@2.0.0-beta.85': patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
   # layerTest binds the loopback address its client dials. Fixed upstream in
   # https://github.com/Effect-TS/effect/pull/10566, closing
   # https://github.com/Effect-TS/effect/issues/10560. Drop this at the release that carries it.
   '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
+  # An Effect cell of a logged run can put an answer on the log mid-run, under the part it names,
+  # and wait until it is kept (`answerOf` from @demlik/tea/effect); a tool's saved answer needs it
+  # (https://github.com/kamp-us/demlik/issues/1060). Drop it at the release that has it.
+  '@demlik/tea@0.31.0': patches/@demlik__tea@0.31.0.patch
 
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.25.0 || 0.31.0'
