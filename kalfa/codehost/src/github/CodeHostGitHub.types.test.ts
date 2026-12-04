@@ -106,7 +106,7 @@ const layerTypes = (
   );
 
   expectTypeOf(comment).toEqualTypeOf<
-    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, GitHub.GitHub>
+    Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError, GitHub.GitHub>
   >();
 
   const commit = CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(hostCommit))).pipe(
