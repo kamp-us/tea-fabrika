@@ -24,7 +24,7 @@ import type { FileSpec, FlatSignature, History } from "./History.test-support.ts
 import * as ProcessRepository from "./ProcessRepository.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded, Subject } from "./RepositoryTest.ts";
+import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 import type { Settings } from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 

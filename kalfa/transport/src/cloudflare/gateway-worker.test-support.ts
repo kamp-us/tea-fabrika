@@ -2,18 +2,21 @@
 // writes it, that mounts the fixture app of `gateway-fixture.test-support.ts` on `serve` through the product's `Hibernation` Layer and passes
 // its own `ws` to the gateway's slots. Three sockets reach one object, told apart by the path the client connects to, `/<object>/<role>`:
 // `main` is accepted by the gateway's `upgrade` (its options ride in the query as JSON), `stranger` is accepted by the class itself and so is
-// no gateway socket, and `log` is the sink the gateway's reports are sent to, because after a sleep a slot has no other way to reach the
-// client. Bundled by Alchemy as an async Worker (ticket 3222) and run by workerd.
+// no gateway socket (raw platform tags may ride in the query as JSON, after its role), and `log` is the sink the gateway's reports are sent to,
+// because after a sleep a slot has no other way to reach the client. A plain request to `push` runs `gateway.push` from `fetch`, outside any
+// socket event (ticket 3223), and answers how it ended. Bundled by Alchemy as an async Worker (ticket 3222) and run by workerd.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { Format } from "../index.ts";
+import { Tag } from "./Connection.ts";
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import type { Report } from "./gateway-wire.test-support.ts";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
 import { route } from "./platform-wire.test-support.ts";
+import { LoosePushedText, Pushed, PushOutcome, RawTagsText, TargetText } from "./push-wire.test-support.ts";
 
 // The platform globals the Worker uses, typed by the platform.
 declare const WebSocketPair: typeof cf.WebSocketPair;
@@ -24,11 +27,30 @@ interface Env {
 }
 
 /** The options a client gave `upgrade`, as the JSON in the query says; none when the query has none. */
-const OptionsText = Schema.fromJsonString(Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean) }));
+const OptionsText = Schema.fromJsonString(
+  Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean), tags: Schema.optionalKey(Schema.Array(Tag)) }),
+);
 
 const encodeReport = Schema.encodeSync(ReportText);
 
 const decodeOptions = Schema.decodeUnknownSync(OptionsText);
+
+const decodeTarget = Schema.decodeUnknownSync(TargetText);
+
+const decodeValue = Schema.decodeUnknownSync(LoosePushedText);
+
+const decodeTags = Schema.decodeUnknownSync(RawTagsText);
+
+/** A query parameter the route needs; a request without it is no law's. */
+const required = (query: URLSearchParams, name: string): string => {
+  const value = query.get(name);
+
+  if (value === null) {
+    throw new Error(`the route needs ${name}`);
+  }
+
+  return value;
+};
 
 export class GatewayGate extends DurableObject<Env> {
   // The gateway's reports go to every `log` socket the object holds, which is how a later wake reaches the client.
@@ -60,15 +82,35 @@ export class GatewayGate extends DurableObject<Env> {
       throw new Error("the Worker sends only routes the object can read");
     }
 
-    if (found.value.role === "main") {
-      const query = new URL(request.url, "http://probe.invalid").searchParams.get("options");
-      const options = query === null ? undefined : decodeOptions(query);
+    const query = new URL(request.url, "http://probe.invalid").searchParams;
 
-      return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade(options)));
+    if (found.value.role === "main") {
+      const options = query.get("options");
+
+      return this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.upgrade(options === null ? undefined : decodeOptions(options))),
+      );
     }
 
+    if (found.value.role === "push") {
+      const to = decodeTarget(required(query, "to"));
+      const value = decodeValue(required(query, "value"));
+
+      const outcome = await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.push(to, Pushed, value)).pipe(
+          Effect.match({
+            onSuccess: (): typeof PushOutcome.Type => "ok",
+            onFailure: (error) => error.reason,
+          }),
+        ),
+      );
+
+      return new Response(outcome);
+    }
+
+    const tags = query.get("tags");
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1], [found.value.role]);
+    this.ctx.acceptWebSocket(pair[1], [found.value.role, ...(tags === null ? [] : decodeTags(tags))]);
 
     return new Response(null, { status: 101, webSocket: pair[0] });
   }

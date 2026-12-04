@@ -1,7 +1,8 @@
 import { Effect, Exit, Schema } from "effect";
 import type * as State from "../State.ts";
+import { mint } from "./delivery.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
-import { mint } from "./process.ts";
+import { mintPid } from "./process.ts";
 import { Names, runStep } from "./step.ts";
 import { Uses } from "./tool.ts";
 
@@ -51,11 +52,13 @@ export const runAlone = (
       const id = yield* mint;
       // No journal: a tool runs its `execute` once per use, with the key of this step's new delivery id, and nothing is kept.
       const uses = new Uses(parts.name, id, [], () => Effect.void);
+      // No process either: the step's process is its program, with a new pid, as a raw run call's is.
+      const self = { name: parts.name, pid: yield* mintPid };
       const stepped = yield* runStep(
         names,
         parts.step,
         given(options.args, parts.hasArgs),
-        { message: json, states: model, delivery: { id, metadata: {} }, uses },
+        { message: json, states: model, delivery: { id, metadata: {} }, uses, self },
         messages.read,
         { span: "program.step", recovered: false },
       );

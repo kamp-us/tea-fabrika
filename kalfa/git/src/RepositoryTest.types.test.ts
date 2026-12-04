@@ -6,7 +6,7 @@ import type * as Commit from "./Commit.ts";
 import type { FetchSeeded } from "./Fetch.test-support.ts";
 import type * as MemoryRepository from "./MemoryRepository.ts";
 import type { Held } from "./MemorySeed.test-support.ts";
-import type { Seeded } from "./RepositoryTest.ts";
+import type { Seeded } from "./RepositoryTest.test-support.ts";
 
 type Of<A> = Effect.Effect<A>;
 

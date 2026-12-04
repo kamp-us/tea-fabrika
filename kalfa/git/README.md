@@ -21,25 +21,23 @@ const adopt = Effect.gen(function* () {
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. To run git,
-`@kalfa/git/process` also needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, such as
-`@effect/platform-node`'s `NodeServices.layer`. `vitest` and `@effect/vitest` are optional peers, needed only by `/test`.
-
 ```sh
-npm install @kalfa/git effect@4.1.3 @effect/platform-node@4.1.3
+npm install @kalfa/git effect @effect/platform-node
 ```
+
+The package needs `effect` as a peer, 4.2 or newer. It imports only `effect`, never a Node module, and its build checks
+that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, such as
+`@effect/platform-node`'s `NodeServices.layer`, and git 2.38 or newer on the machine, 2.40 to merge.
 
 It is not on npm yet. Until its first release, pack it from a checkout of its source repository with pnpm, and install
 the archive:
 
 ```sh
 pnpm --filter @kalfa/git pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect @effect/platform-node
 ```
 
-The archive holds the package's TypeScript source today. Node does not run TypeScript inside `node_modules`, so run your
-program through a tool that compiles it, such as `tsx` or a bundler. The package has no runtime dependencies. The
-`/process` adapter needs git 2.38 or newer on the machine, and 2.40 to merge.
+The archive holds the built JavaScript, its types, and the source its maps point into.
 
 ## Entry points meant for outside use
 
@@ -54,9 +52,7 @@ program through a tool that compiles it, such as `tsx` or a bundler. The package
 | `@kalfa/git/process` | The adapter that runs the git binary on a bare repository. |
 | `@kalfa/git/memory` | The adapter that holds a repository in memory, for tests. |
 
-`@kalfa/git/test` and `@kalfa/git/test/History` hold the laws every adapter passes. They are for an adapter's author,
-not meant for outside use, and may leave the published entry points before the first release. `internal/` and test
-files are private.
+The laws every adapter passes are not published. `internal/` and test files are private.
 
 ## Documentation
 

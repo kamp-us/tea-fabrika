@@ -61,7 +61,7 @@ again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised process stopped by a defect starting again on its own place, under the same process
+A supervised process stopped by a defect starting again on its own journal, under the same process
 name, by its restart policy. The step that died runs again first.
 _Avoid_: Retry, respawn, reboot
 
@@ -94,7 +94,7 @@ _Avoid_: Managed program, guarded program
 **Supervisor**:
 The service that records each restart and each stop of a supervised process. It does not decide
 them; the restart policy does. It records the restart number, the defect's class, the wait and the
-time; never the defect's message.
+time; never the defect's message. On the ledger its records are on `supervisor/<process name>`.
 _Avoid_: Watchdog, manager
 
 **Recovery**:
@@ -167,7 +167,8 @@ _Avoid_: Process id, instance id, run id
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
-answered with the reason `noproc`.
+answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
+`taken_over` reaches no link and no monitor.
 _Avoid_: Exit code, status, cause
 
 **Exit signal**:
@@ -176,27 +177,105 @@ _Avoid_: Stop request, cancel
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told.
+exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
+across the watcher's restarts and ends when that name ends.
 _Avoid_: Watch, subscription, listener
+
+**Down message**:
+The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
+name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
+process. A program gets it by listing `Process.Down` among its inputs.
+_Avoid_: Bare "Down", which here is a name's state (see **Down**) and in the agents glossary an
+agent whose harness ended; exit notice, death message
+
+**Ref**:
+The id a monitor or a timer start answers with. A down message carries a monitor's, so a watcher
+can tell its monitors apart and stop one; a timeout carries a timer's, and a cancel names it.
+_Avoid_: Monitor id, timer id, timer ref, handle, token
 
 **Link**:
 A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
 unless it traps exits. A program traps exits by listing the exit message among its inputs; `kill`
-cannot be trapped.
+cannot be trapped. A link ties two pids: it is gone when either ends, so a restarted process has
+none.
 _Avoid_: Bind, pair
 
+**Exit message**:
+What a process that traps exits reads when a linked pid ends or a signal reaches it,
+`Process.Exit`, tagged `exit`, with the pid it came from and the exit reason. The pid is left out
+when the app sent the signal.
+_Avoid_: EXIT, EXIT tuple, exit event, death notice
+
+**Trap exits**:
+To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
+message it reads, not its end. `kill` is never trapped.
+_Avoid_: Trap flag, catch, handle exits
+
 **Child**:
-A process another process started. The one that started it is its parent.
+A process another process started, or the app. Its parent is known by process name, so a parent
+that restarts still owns it.
 _Avoid_: Subprocess, worker
 
+**Child spec**:
+What a start takes: the process name, the program, its args when it has them, and its shutdown
+time.
+_Avoid_: Options, config, start params
+
+**Shutdown time**:
+How long ending a child waits for it to finish before it is killed. Five seconds unless its child
+spec says.
+_Avoid_: Grace period, timeout, deadline
+
+**Down**:
+A supervised process name between a life's death on a defect and its restart policy's answer. It
+has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
+name.
+_Avoid_: Dying, crashed. Not the **Down message**, `Process.Down`, that a monitor delivers when a
+pid ends, and not the agents glossary's **Down**.
+
+**Restart owed**:
+A supervised process between lives: its last life ended on a defect and its restart policy has not
+run out. Its name has no live pid. A message sent to its name is kept, and the restarted process
+reads it.
+_Avoid_: Pending restart, backoff
+
+**Send**:
+Handing one message to the process started under a process name. It arrives after every earlier
+message from the same sender. A name with no live process keeps it only while a restart is owed;
+any other fails with no process.
+_Avoid_: Tell (Agents' word, built on this), post, cast, mail
+
+**No process** (`NoProcess`):
+What a send fails with when its name has no live process and no restart is owed: the name never
+started, has not started yet, ended, or ran out of restarts.
+_Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
+
 **Registry**:
-The list of live processes: each process name with its pid and its place.
+The list of live processes: each process name with its pid, its place and its program, folded from
+the facts streams.
 _Avoid_: Directory, process table, lookup
 
 **Place**:
 Where a process runs, such as one browser tab or one server. The app names its places; a program
-never reads one.
-_Avoid_: Host, node, location
+never reads one. Each `started` fact says its place.
+_Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
+
+**Process fact**:
+One of the two entries written about one pid on its facts stream: `started` when the life is ready
+(its pid, process name, program name, parent, place and journal key) and `exited` when it ends (its
+pid and exit reason). Time and sender come from the entry, never from a field.
+_Avoid_: Lifecycle event, history entry, record (the Supervisor's)
+
+**Facts stream**:
+The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
+folded from these streams, so every place reads the same list.
+_Avoid_: Registry stream, process stream, history
+
+**Journal key**:
+What a process's journal is opened under: its process name, `#` and its start's id, the same across
+a supervised child's restarts and new each time the name is started. A raw run's is its program's
+name.
+_Avoid_: Journal id, journal name, stream (the Ledger's)
 
 **Timer**:
 A process's ask to get one message at a set time. It is saved with the process's state and lives as
@@ -207,3 +286,49 @@ _Avoid_: Alarm, wake-up, deadline, schedule
 The message a timer sends when its time comes, with the timer's ref and the time it was set for. It
 never comes early. After the process was down it comes late, once.
 _Avoid_: Tick, alarm
+
+**Due**:
+A timer is due once the app's clock has reached its time. A due timer fires as the process's next
+step, or at the next start when the process is down.
+_Avoid_: Expired, elapsed, ripe
+
+**View**:
+What a page draws from one process's outputs, and the inputs it may send back, defined once per
+program with `define`. It holds no state of its own: one person's selection or scroll is the page's,
+never the program's.
+_Avoid_: Window, widget, component, tile
+
+**Page**:
+One person's open copy of a pane's view. It draws the newest `shown` entry and keeps its own presses.
+_Avoid_: Client, session, tab, viewer
+
+**Press**:
+One of the program's inputs, sent from a page and appended to the process's inbox under an id the
+page made.
+_Avoid_: Action, command, event, click
+
+**Waiting press**:
+A press of this page that no `shown` or `refused` entry has answered yet.
+_Avoid_: Pending, in flight, optimistic
+
+**Shown entry**:
+One output of a process on its output stream, listing the delivery ids it answers.
+_Avoid_: Render, frame, update, snapshot
+
+**Refused entry**:
+A step that failed with a typed error, on the same output stream, naming the press and the error's
+tag.
+_Avoid_: Error entry, rejection, failure
+
+**Refusal**:
+A refused entry for one of this page's presses, as the page shows it.
+_Avoid_: Error message, notice
+
+**Inbox admission**:
+The Ledger admission that checks each inbox append against the inputs of the program its process
+runs.
+_Avoid_: Gateway, validator, door, guard
+
+**Key row**:
+The keys a view binds to one of its inputs that carry no data.
+_Avoid_: Shortcut, binding, hotkey

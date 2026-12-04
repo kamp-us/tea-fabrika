@@ -1,7 +1,10 @@
-import { Cause, Context, Effect, type Exit, Schema } from "effect";
+import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 import type * as State from "../State.ts";
 import { Step } from "../Step.ts";
-import { type Uses, usesContext } from "./tool.ts";
+import type { Ref } from "./schemas.ts";
+import { InTool, type Self, SelfKey } from "./self.ts";
+import type { Changes, Link, Timer } from "./timers.ts";
+import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -59,6 +62,12 @@ export class StepBuffer {
   readonly writable: boolean;
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
+  /** The timers this body started and did not cancel, in start order. */
+  readonly started: Array<Timer> = [];
+  /** The refs this body canceled that it did not start. */
+  readonly canceled = new Set<Ref>();
+  /** The body's own span, read once when it begins: the link each timer it starts keeps. */
+  span: Link | undefined;
 
   constructor(names: Names, model: Readonly<Record<string, unknown>>, writable: boolean) {
     this.program = names.program;
@@ -104,6 +113,29 @@ export class StepBuffer {
     );
   }
 
+  /** Keeps a started timer for the end of the body, linked to the body's span. */
+  start(timer: { readonly ref: Ref; readonly at: number }): void {
+    this.started.push(this.span === undefined ? timer : { ...timer, link: this.span });
+  }
+
+  /** Keeps a cancel for the end of the body: a timer this body started is dropped at once, and any other ref leaves the Model then. */
+  cancel(ref: Ref): void {
+    const index = this.started.findIndex((timer) => timer.ref === ref);
+
+    if (index === -1) {
+      this.canceled.add(ref);
+    } else {
+      this.started.splice(index, 1);
+    }
+  }
+
+  /** What the body did to the timers, or nothing when it touched none. */
+  timers(): Changes | undefined {
+    return this.started.length === 0 && this.canceled.size === 0
+      ? undefined
+      : { started: [...this.started], canceled: [...this.canceled] };
+  }
+
   /** The writes in their JSON form. A value its schema cannot encode is a defect, and nothing of the step is saved. */
   encoded(): Effect.Effect<Record<string, Schema.Json>> {
     return Effect.forEach(
@@ -126,6 +158,13 @@ const bufferIn = (context: Context.Context<never>): StepBuffer => {
   }
 
   throw new Error("a state was used outside a step or an outputs run");
+};
+
+/** The buffer a timer call reaches: a step's or an init's, never an outputs run's, which writes nothing. None outside them. */
+export const timerBufferIn = (context: Context.Context<never>): StepBuffer | undefined => {
+  const found: unknown = Context.getOrUndefined(context, BufferKey);
+
+  return found instanceof StepBuffer && found.writable ? found : undefined;
 };
 
 /** One state call as a span of its own, in the span of the step or the outputs run it ran in. */
@@ -173,38 +212,63 @@ export const bufferContext = (buffer: StepBuffer): Context.Context<unknown> =>
 export type StepDelivery = Step["Service"];
 
 /**
- * The context a step gets: its buffer, its delivery under `Program.Step`, and its tool uses. An init has no delivery and no uses, so neither
- * `Program.Step` nor a tool works there.
+ * The context a step gets: its buffer, its delivery under `Program.Step`, its tool uses and the process it belongs to. An init has no
+ * delivery, no uses and no `Self`, so neither `Program.Step`, a tool nor a process call works there.
  */
 const stepContext = (
   buffer: StepBuffer,
   delivery: StepDelivery | undefined,
   uses: Uses | undefined,
+  self: Self | undefined,
 ): Context.Context<unknown> => {
   const withDelivery =
     delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
+  const withUses = uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
 
-  return uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
+  return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
 };
+
+/**
+ * A caller's context without what belongs to its step or its span: what a child it starts inherits. The child's run provides its own step
+ * keys, and its run span is a root of its own. The call's public type says the caller holds what the child needs, so the run, its types
+ * erased, takes it as all it needs.
+ */
+export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
+  Context.merge(erased, Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context));
+
+/** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
+const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
 
 /** What a program's step or outputs body is, once erased: it takes the message or nothing, and the values it is given. */
 export type Body = (input: Message, given: object) => Effect.Effect<unknown, unknown, unknown>;
 
-/** What a step starts from: the one message and the states, both in their JSON form, its delivery and its tool uses; an init has neither. */
+/**
+ * What a step starts from: the one message and the states, both in their JSON form, its delivery, its tool uses and its process; an init has
+ * none of the last three.
+ */
 interface StepInput {
   readonly message: Schema.Json;
   readonly states: Readonly<Record<string, Schema.Json>>;
   readonly delivery: StepDelivery | undefined;
   readonly uses: Uses | undefined;
+  readonly self: Self | undefined;
 }
 
-/** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
-type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
+/** What a step or an init ended with: its writes in their JSON form, and what it did to the timers, if anything. */
+interface Ended {
+  readonly writes: Record<string, Schema.Json>;
+  readonly timers?: Changes;
+}
+
+/** What a step ended with, or the `Cause` it failed with, untouched. */
+type Stepped = Exit.Exit<Ended, unknown>;
 
 /** How one run of a body is told apart: its span (`program.step` or `program.init`), and whether the run started it again from its journal. */
 interface Run {
   readonly span: "program.step" | "program.init";
   readonly recovered: boolean;
+  /** The span of the step or init that started the timer this step handles, when it is a timeout's. */
+  readonly link?: Link | undefined;
 }
 
 /**
@@ -228,13 +292,22 @@ export const runStep = (
     ...(run.recovered ? { "kalfa.program.recovered": true } : {}),
   };
 
+  const spanOf = Effect.map(Effect.currentSpan.pipe(Effect.option), (span) => {
+    buffer.span = Option.getOrUndefined(Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })));
+  });
+  const links = run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
+
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.orDie(read(input.message)).pipe(
+  return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
     Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
-    Effect.provideContext(stepContext(buffer, input.delivery, input.uses)),
+    Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
-    Effect.map((writes) => ({ writes })),
-    Effect.withSpan(run.span, { attributes }),
+    Effect.map((writes): Ended => {
+      const timers = buffer.timers();
+
+      return timers === undefined ? { writes } : { writes, timers };
+    }),
+    Effect.withSpan(run.span, { attributes, links }),
     Effect.exit,
   );
 };
