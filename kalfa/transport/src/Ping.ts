@@ -5,9 +5,11 @@
  *
  * A client that `connect` made pings at the interval the gateway named in its answer, while a chain reads its socket. The ping and the pong are two fixed frames of the format, so a platform can answer the ping by plain comparison, with no handler. A ping whose pong has not come by the next ping fails the connection, and Transport never connects again by itself.
  */
-import { Effect, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import type { Duration } from "effect";
 import type { Format } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
+import { CONNECT_WAIT } from "./internal/defaults.ts";
 import { send } from "./internal/message.ts";
 
 /**
@@ -22,6 +24,24 @@ import { send } from "./internal/message.ts";
 export class Stalled extends Schema.TaggedError<Stalled, { readonly brand: unique symbol }>()("Stalled", {
   waiting: Schema.Literals(["challenge", "answer", "pong"]),
 }) {}
+
+/**
+ * How long `connect` waits for each of the gateway's frames, the challenge and then the answer: 10 seconds unless the app provides its own.
+ *
+ * **Details**
+ *
+ * Each wait starts when its read starts, so the time the app's `make` takes never counts against it. A frame that has not come within it fails `connect` with `Stalled`.
+ *
+ * @category services
+ */
+export class ConnectWait extends Context.Reference<Duration.Duration>("@kalfa/transport/ConnectWait", {
+  defaultValue: () => Schema.decodeSync(Schema.DurationFromString)(CONNECT_WAIT),
+}) {
+  /**
+   * Layer that sets the wait, as an app does from its `transport.connect-wait` setting.
+   */
+  static readonly layer = (wait: Duration.Duration) => Layer.succeed(ConnectWait, wait);
+}
 
 // Writing `null` with no trace never fails, whatever the format: a failure here is a broken format, a defect.
 const fixed = (method: "ping" | "pong") =>

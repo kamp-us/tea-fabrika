@@ -12,8 +12,7 @@ import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import * as Connection from "./internal/connection.ts";
 import { receive, send } from "./internal/message.ts";
-import { pingFrames } from "./Ping.ts";
-import type { Stalled } from "./Ping.ts";
+import { ConnectWait, pingFrames, Stalled } from "./Ping.ts";
 
 // Transport's own refusals: the errors it makes itself, a stall among them. A failure of the socket and the app's own are not.
 const isRefusal = (error: unknown): error is FormatError | NoSharedVersion | Stalled =>
@@ -138,7 +137,7 @@ const describe = (version: number, versions: ReadonlyArray<number>, features: Re
  *
  * **Details**
  *
- * The connection is dialed once, in the caller's `Scope`, and `socket` is that open connection: a chain provided `socket` reads the frames that came in the answer's batch first and never dials again. A first frame that does not fit fails with a `FormatError`, a gateway that shares no version, or names one the client did not list, fails with `NoSharedVersion`, and the app's own failure in `make` passes through as it is. A failed `connect` closes the connection at once, with code 4000 and the error's name as the reason for Transport's own refusals, and with 1000 for the app's failure and for a socket's own. The call runs in a span `transport.connect` with a child for each step, and the hello carries the trace of its own span.
+ * The connection is dialed once, in the caller's `Scope`, and `socket` is that open connection: a chain provided `socket` reads the frames that came in the answer's batch first, pings at the interval the answer named, and never dials again. A first frame that does not fit fails with a `FormatError`, a gateway that shares no version, or names one the client did not list, fails with `NoSharedVersion`, a challenge or an answer that has not come within `ConnectWait` fails with `Stalled`, and the app's own failure in `make` passes through as it is. A failed `connect` closes the connection at once, with code 4000 and the error's name as the reason for Transport's own refusals and a stall, and with 1000 for the app's failure and for a socket's own. The call runs in a span `transport.connect` with a child for each step, and the hello carries the trace of its own span.
  *
  * @category client
  */
@@ -163,12 +162,18 @@ export const connect = Effect.fn("transport.connect")(function* <
   Socket.Socket | Format | Scope.Scope | R | C["DecodingServices"] | H["EncodingServices"] | A["DecodingServices"]
 > {
   const connection = yield* Connection.open(yield* Socket.Socket);
+  const wait = yield* ConnectWait;
+
+  // The read of one of the gateway's frames, which fails with `Stalled` when the frame has not come within the wait. The wait starts with
+  // the read, so the app's `make` never counts against it.
+  const within = (waiting: "challenge" | "answer") =>
+    Effect.timeoutOrElse(connection.next, { duration: wait, orElse: () => Effect.fail(new Stalled({ waiting })) });
   // Whether the failure is the app's own, from `make`: it closes with 1000, Transport's own refusals with 4000 and the error's name as the reason.
   let theirs = false;
 
   const connected = yield* Effect.gen(function* () {
     const challenge = yield* Effect.gen(function* () {
-      return (yield* receive("challenge")(options.challenge)(yield* connection.next)).value;
+      return (yield* receive("challenge")(options.challenge)(yield* within("challenge"))).value;
     }).pipe(Effect.withSpan("transport.connect.challenge"));
 
     yield* Effect.gen(function* () {
@@ -191,7 +196,7 @@ export const connect = Effect.fn("transport.connect")(function* <
     }).pipe(Effect.withSpan("transport.connect.hello"));
 
     return yield* Effect.gen(function* () {
-      const { value } = yield* receive("answer")(AnswerValue(options.answer))(yield* connection.next);
+      const { value } = yield* receive("answer")(AnswerValue(options.answer))(yield* within("answer"));
 
       if (Schema.is(NoSharedVersion)(value)) {
         return yield* value;

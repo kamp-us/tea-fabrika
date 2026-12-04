@@ -33,6 +33,10 @@ export {
 
 export {
   /**
+   * @category services
+   */
+  ConnectWait,
+  /**
    * @category errors
    */
   Stalled,
