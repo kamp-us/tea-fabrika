@@ -50,7 +50,9 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
 - **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile.
-  `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
+  `Journal.layerMemory` keeps steps in memory for the app's life, one log per journal key, and is lost when the app stops. So two raw
+  runs of one program under one memory journal are one process: a second run carries on the first's log, or takes it over while the
+  first still runs. `JournalLedger.layer()`, from
   `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
 ## What the run needs, and what it does not
@@ -85,7 +87,8 @@ Stream.make(1, 2).pipe(counter({ start: 10 }), Stream.runCollect, Effect.provide
 // [11, 13]
 ```
 
-- It runs **once per process**, before the first message, even when the input is empty. Two processes of one program each run their own.
+- It runs **once per process**, before the first message, even when the input is empty. Two processes of one program, under two process
+  names, each run their own.
 - It is a generator, or a function that gives an Effect, as a step is. It is handed `{ args }` when the program declares them.
 - It may **set states** and **use services**. Its services join the stream's requirements, and its states leave them, as a step's do.
   The first step reads what it wrote. A program without an init starts from each state's `defaultValue`.
@@ -195,7 +198,8 @@ A process has no stop call. It stops the way any Effect stream stops:
 
 A started process ends each pid with an exit reason, which its monitors read (see [Processes](#processes)): `shutdown` when it ended
 well after `terminateChild` asked, `normal` when it ended well and nobody asked, `killed` when it was interrupted, its shutdown time past
-or the app's scope closed, and `defect` with the error's class, never its message, when it died. A supervised pid that died on a defect
+or the app's scope closed, `defect` with the error's class, never its message, when it died, and `taken_over` when its journal was
+opened again somewhere else (see [Takeover](#takeover)). A supervised pid that died on a defect
 has its reason written at the death, before the restart policy's wait, so a kill during the wait leaves the defect on record.
 
 ## Recovery
@@ -245,12 +249,36 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   (`Unreachable`, `StorageFailed` or `BadRow`) or the last `RevisionConflict`. Nothing inside tries again: a supervised program restarts
   on the defect, by its restart policy. Code that retries checks `BadRow` first and never retries it. A save the Ledger refuses, such as
   one past its size limit, ends the process with that refusal as the defect.
-- **One name is open once.** A second open of a name still open in the same layer dies, naming the stream. Two apps on one ledger running
-  the same name are not made safe yet: that is takeover, a later ticket.
+- **A second open takes the name over.** A second open of a name still open, in the same layer or another app on the same ledger,
+  succeeds, and the first open's next save is refused with `TakenOver`. See [Takeover](#takeover).
 - **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
   the code that opened the process; no span is ever an entry on a journal stream.
 - **The entry point has three parts.** `@kalfa/program/ledger` gives `JournalLedger`, `ProcessLedger` and `SupervisorLedger`. See
   [Processes across places](#processes-across-places).
+
+## Takeover
+
+The same process can be opened in a second place: another app on the same ledger, or a second open of the same journal key. The newest
+open owns the journal, and the older copy stops at its next save.
+
+- **Every open is counted on the journal itself.** An open reads the whole log and appends an `opened` record with the next count and
+  a random id; on the ledger its entry id is `opened:<count>`. The newest open owns the journal, counted by opens and never by a clock,
+  so a clock that runs behind or ahead changes nothing. Two opens that read the same head both try count n; the Ledger keeps one, and
+  the other reads again and takes n + 1.
+- **The older copy's next save is refused.** Before every write, and after every save, the copy checks that the newest open it read is
+  its own. If not, it writes nothing and its life ends with the defect `Journal.TakenOver { key, open, newest }`. A save that was held
+  while the newer open landed conflicts, reads the log again, and is refused the same way. Nothing of a refused save is written.
+- **A taken-over process is not restarted.** A started child ends its pid with the exit reason `taken_over`. Supervise records one
+  `Supervisor.TakenOver` record, with the program, the process name, the pid and the time, and never restarts on it. No watcher gets a
+  down message, no linked pid gets an exit signal, and no `exited` fact is written: the process lives on in its new place. In the old
+  place `whereis` answers none, and a later start of the name is a fresh start. A start taken over before it was ready answers
+  `not_started` with the defect class `TakenOver`.
+- **A timer moves with the journal.** Timers live in the process's saved state, so a timer the older copy set fires once, on the newer
+  open, at its time. The older copy's fire is a save, refused like any.
+- **A stale copy cannot take it back.** A copy that wakes later, with more messages or as a new life on its old open, is refused at its
+  first save. Only a new open owns again.
+- **Two process names never take each other over.** Each child's journal key is its process name, `#` and its start.
+- The new place keeping the old pid, and sweeping the processes of a place that died, are a later ticket.
 
 ## Supervise
 
@@ -281,7 +309,7 @@ Stream.make(1, 2, 3).pipe(
   code above it sees the defect, and no timer starts it again.
 - **Each process counts its own restarts**, and counts again from zero once a restarted process gets past the step it ran again. So a
   step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
-- **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
+- **The `Supervisor` records each restart, each stop and each takeover.** It decides nothing, and has no default: the app picks it.
   `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
   order. A record holds the program's name, the process name (a raw run's is its program's), the pid of the life that died, the
   restart's number, the defect's class, the wait and the time the life stopped; never the defect's message.
@@ -547,7 +575,9 @@ const live = yield* ProcessLedger.readRegistry; // every live process: { process
 - **Every sent `started` gets its `exited`.** A life that ends while its `started` append is still out, or after one that failed but was
   kept, still gets its `exited`, so no place lists it. An `exited` whose `started` was never kept stands alone, and the fold ignores it.
 - **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
-  places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
+  places that start one name both run it, each start on its own journal key, the newer one answering `whereis`. A pid taken over writes
+  no `exited`, so the ledger lists it until the new place keeps it; that, and sweeping a dead place's processes, are
+  [a later ticket](https://github.com/kamp-us/tea-fabrika/issues/3305).
 
 ## Testing: `@kalfa/program/test`
 

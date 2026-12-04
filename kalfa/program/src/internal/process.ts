@@ -1,6 +1,18 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
-import { Cause, Clock, Deferred, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Effect,
+  ErrorReporter,
+  Exit,
+  FiberHandle,
+  Option,
+  Schema,
+  Stream,
+  type Tracer,
+} from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";

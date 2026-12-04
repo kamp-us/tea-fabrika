@@ -92,9 +92,10 @@ more combinators.
 _Avoid_: Managed program, guarded program
 
 **Supervisor**:
-The service that records each restart and each stop of a supervised process. It does not decide
-them; the restart policy does. It records the restart number, the defect's class, the wait and the
-time; never the defect's message. On the ledger its records are on `supervisor/<process name>`.
+The service that records each restart, each stop and each takeover of a supervised process. It
+does not decide them; the restart policy does, and a takeover is never restarted. It records the
+restart number, the defect's class, the wait and the time; never the defect's message. On the
+ledger its records are on `supervisor/<process name>`.
 _Avoid_: Watchdog, manager
 
 **Recovery**:
@@ -147,10 +148,16 @@ A kind of message a program lets an agent send as a tool, named when that agent'
 Nothing is opened by default, and a message that is not opened is one the agent cannot send.
 _Avoid_: Exposed input, allowed tool, person-only input
 
+**Open**:
+One opening of a process's journal, counted on the journal itself: 1, 2, and so on, each with a
+random id. The newest open owns the journal. A restart on the same open is no new open.
+_Avoid_: Session, lease, epoch
+
 **Taken over**:
 How a process ends when the same process is opened again somewhere else. The newest open owns the
-journal, counted by opens and never by clock; the older copy's next save is refused as stale, and it
-stops without a restart.
+journal, counted by opens and never by clock; the older copy's next save is refused with
+`TakenOver`, and its pid ends with the exit reason `taken_over`, without a restart, a down message
+or an exit signal.
 _Avoid_: Kicked, evicted
 
 **Process name**:
