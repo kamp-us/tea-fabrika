@@ -1,22 +1,50 @@
 /**
- * The `config` command over every group of one app: ask what its settings are now and where each came from, set or remove one in a configuration file, and print the settings' schema and reference. `@kalfa/cli` mounts it as its built-in, and an app can mount it under its own command.
+ * The `config` command over every group of one app, and the flags of one group for an app's own command. The command asks what the settings are now and where each came from, sets or removes one in a configuration file, and prints the settings' schema and reference. `@kalfa/cli` mounts it as its built-in, and an app can mount it under its own command.
  */
 import { Config, Console, Effect, type FileSystem, Option, type Path, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as Setting from "./Declaration.ts";
 import { type Group, near, unfit } from "./internal/check.ts";
+import { make as build } from "./internal/cli/flags.ts";
 import { join } from "./internal/cli/join.ts";
 import { line, listing } from "./internal/cli/listing.ts";
 import * as disk from "./internal/disk.ts";
 import { type SettingsError, stop, unread } from "./internal/error.ts";
+import type { Flags } from "./internal/flags.ts";
 import { segments } from "./internal/names.ts";
 import { textSource } from "./internal/read.ts";
 import * as references from "./internal/reference.ts";
 import * as schemas from "./internal/schema.ts";
 import { load } from "./internal/start.ts";
 import { toml } from "./internal/toml.ts";
+import { watched } from "./internal/window.ts";
 import type * as SettingGroup from "./SettingGroup.ts";
+
+export type {
+  /**
+   * One `effect/cli` flag per setting a flag may set, by setting name. A file-only setting has no key, so a record that names one does not compile, and each other key is optional.
+   *
+   * @category models
+   */
+  Flags,
+};
+
+/**
+ * One `effect/cli` flag per setting, for the app's own command: named as the setting is, as `--instance.port`, with the setting's description as its help text. A file-only setting has no flag. Hand what the handler gets to `SettingGroup.layer` as its `flags`.
+ *
+ * **Gotchas**
+ *
+ * Throws an `Error` for a setting whose name is a flag Effect's command line keeps for itself, as `help` or `version`.
+ *
+ * @category combinators
+ */
+export const flags = <App extends string, R extends ReadonlyArray<Setting.Any>>(
+  group: SettingGroup.SettingGroup<App, R>,
+): Flags<R> =>
+  // SAFETY: `build` gives one key for each setting that is not file-only, named by the setting, and the quiet window's
+  // for a group with a live setting, which is `Flags` written as a type.
+  build(watched(group.settings)) as Flags<R>;
 
 /** The configuration files, as a flag names them. */
 const FILES = ["repo", "user"] as const;
