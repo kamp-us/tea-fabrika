@@ -36,6 +36,7 @@ import { commentSuite, type CommentSubject } from "./CommentTest.ts";
 import type * as Errors from "./Errors.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
+import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.ts";
 import { issueSuite, type IssueSubject } from "./IssueTest.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
@@ -114,6 +115,12 @@ export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.ts";
 /** Runs the issue read laws, I1 to I8, and adds their IDs to the tally for this suite. */
 export const issueReads = <R>(name: string, subject: IssueSubject<R>, options: SuiteOptions): void =>
   issueSuite(name, subject, options, recordLaw(name));
+
+export { ISSUE_COMMENT_LAWS, type IssueCommentHeld, type IssueCommentSubject } from "./IssueCommentTest.ts";
+
+/** Runs the issue comment read laws, IC1 to IC7, and adds their IDs to the tally for this suite. */
+export const issueComments = <R>(name: string, subject: IssueCommentSubject<R>, options: SuiteOptions): void =>
+  issueCommentSuite(name, subject, options, recordLaw(name));
 
 export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
 

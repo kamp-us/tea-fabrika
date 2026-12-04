@@ -27,10 +27,10 @@ export const commentId = (value: number): Comment.CommentId => Schema.decodeUnkn
 
 const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
-/** A comment's link as a host might write it: on the target's page, with the id. */
+/** A comment's link as GitHub writes it: on the issue's or the pull request's page, with the id. */
 export const linkFor = (on: Comment.Target, id: number): Comment.Link =>
   Schema.decodeSync(Comment.Link)(
-    `https://host.invalid/${on.id.repository}/${on._tag === "OnIssue" ? "issues" : "pull"}/${on.id.number}#c-${id}`,
+    `https://github.com/${on.id.repository}/${on._tag === "OnIssue" ? "issues" : "pull"}/${on.id.number}#issuecomment-${id}`,
   );
 
 /** Everything a comment is made of, as plain parts. */

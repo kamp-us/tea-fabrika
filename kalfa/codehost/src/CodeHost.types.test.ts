@@ -177,6 +177,7 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
       Effect.succeed<ReadonlyArray<ChangeRequest.ChangeRequest>>([]),
     issue: () => Effect.succeed(Option.none()),
     issues: () => Effect.succeed([]),
+    issueComments: () => Effect.succeed([]),
   } satisfies Read.Reads;
 
   expectTypeOf<typeof reads>().toExtend<Read.Reads>();
