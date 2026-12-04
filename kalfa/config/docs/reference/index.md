@@ -7,8 +7,8 @@ The facts of the package, for looking up while you work. Each page mirrors one e
 | Import | Page | Holds |
 |---|---|---|
 | `@kalfa/config` | [`Setting`](setting.md) | `make`, its combinators, `DurationText`, and the setting's types. |
-| `@kalfa/config` | [`SettingGroup`](setting-group.md) | `make`, `layer`, `layerFromSnapshots`, `origins`, `snapshots`, `flags`, `edit`, `set`, `remove`, `jsonSchema`, `reference`, and their types. |
-| `@kalfa/config/Cli` | [`config`](cli.md) | The `config` command and its subcommands. |
+| `@kalfa/config` | [`SettingGroup`](setting-group.md) | `make`, `layer`, `layerFromSnapshots`, `origins`, `snapshots`, `edit`, `set`, `remove`, `jsonSchema`, `reference`, and their types. |
+| `@kalfa/config/Cli` | [`config`](cli.md) | The `config` command and its subcommands, and `flags`, one flag per setting. |
 | `@kalfa/config/JsonSchema` | [`JsonSchema`](json-schema.md) | `rule`, a check written as JSON Schema. |
 
 ## The rules every entry point shares

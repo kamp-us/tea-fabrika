@@ -1,7 +1,7 @@
 # `config`
 
 ```ts
-import { config } from "@kalfa/config/Cli";
+import { config, flags } from "@kalfa/config/Cli";
 ```
 
 ## `config(app, groups, options)`
@@ -49,3 +49,25 @@ table, or one environment variable. Two groups may share a field name.
 - Each text is built whole and printed once, so a failed run prints nothing.
 - Each run is a span `config.<subcommand>` with `kalfa.config.app`, and `kalfa.config.setting` once a typed name is
   found. No value goes in a span. `set` and `remove` also end the disk call's span, `config.set` or `config.remove`.
+
+## `flags(group)`
+
+```ts
+flags<App extends string, R extends ReadonlyArray<Setting.Any>>(group: SettingGroup.SettingGroup<App, R>): Flags<R>
+```
+
+One optional `effect/cli` text flag per setting that is not file-only, for the app's own command.
+
+- Each flag is named as its setting is, as `--service.port`, with the setting's description as its help.
+- A group with a live setting also gets `--config.watch.debounce`, the quiet window.
+- The handler gets each flag's text, or none when the person did not give it: hand that to `SettingGroup.layer` as its
+  `flags`.
+- Throws an `Error` for a setting whose name is a flag Effect's command line keeps for itself, as `help` or `version`.
+
+`flags` lives here and not on `SettingGroup`, so a Worker that imports `@kalfa/config` loads no command-line code.
+
+## Types
+
+| Type | Is |
+|---|---|
+| `Flags<R>` | The record `flags` answers: one optional flag per setting a flag may set, by setting name. A file-only setting has no key. |
