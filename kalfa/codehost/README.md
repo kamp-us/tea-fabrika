@@ -645,7 +645,8 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **A page of a repository's issue comments** reads `GET /repos/{owner}/{repo}/issues/comments` with `sort=updated`, `direction=asc`,
   `per_page=100` and `since` one second early, by the same keyset loop as issues. **One issue's** reads
   `GET /repos/{owner}/{repo}/issues/{issue_number}/comments` with `per_page=100` and `since` one second early, every page, since that list
-  takes no sort and is in id order, which an edit does not change; it sorts them here. A 404 or 410 there is no comments. GitHub lists pull
+  takes no sort and is in id order. An edit moves no comment past another there, but a comment edited past `since` during the read joins
+  the list and shifts the rest down a place, so a page edge can give one twice: it keeps one per id, the newest, and sorts them here. A 404 or 410 there is no comments. GitHub lists pull
   request conversation comments in both: a row whose `html_url` names `/pull/{n}` is dropped, `/issues/{n}` is an issue's, and either must
   match `issue_url`'s number, else `HostUnreadable`, as is a row with no `body` or a blank one. `user: null` and the `ghost` login are the
   ghost. The read needs `read` under a grant.

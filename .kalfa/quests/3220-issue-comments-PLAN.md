@@ -17,9 +17,10 @@ this one and is left out.
    change request comment read (3177's need 15, "a PR's comments are a room") needs no second class. The core checks
    every answer is `OnIssue` in the asked repository. **75% sure.**
 2. **With `issue` given, the GitHub adapter uses the per-issue route, read whole with `GitHub.pages`.** That route has no
-   `sort`: GitHub orders it by comment id. An edit does not move a comment in id order, so link pages are safe against
-   edits (unlike the repository-wide list, which needs the parent's keyset loop). The adapter reads every page since
-   `Since.at` minus one second, then sorts and cuts here. A deletion mid-read can shift one comment past a page edge,
+   `sort`: GitHub orders it by comment id and filters it by `since`. An edit moves no comment past another in id order,
+   but a comment edited past `since` mid-read joins the list and shifts every later one down a place, so a page edge can
+   give one comment twice (found in review). The adapter reads every page since `Since.at` minus one second, keeps one
+   comment per id, the newest, then sorts and cuts here. A deletion mid-read can shift one comment past a page edge,
    and a loop over one issue with thousands of comments re-reads them each page. Filtering the repository-wide list by
    issue instead would cost a read of every comment in the repository for a first read of one issue. **75% sure.**
 3. **The keyset rule and loop become generic and shared with the parent.** `Issue.Since.admits` and `Issue.Page.cut`
@@ -482,7 +483,7 @@ For `kalfa/codehost/GLOSSARY.md`, in `### Comments` (the parent's `### Issues` b
 ## Calls taken (mine, with how sure)
 
 - The full `Comment` keeps `on: Comment.Target`: 75%. Why under "Doubt first".
-- Per-issue route read whole with `GitHub.pages`, safe against edits by its id order: 75%.
+- Per-issue route read whole with `GitHub.pages`, kept one per id since an edit past `since` shifts its pages: 75%.
 - The keyset rule and loop shared with the parent, generic over the key: 75%.
 - W1 to W7 move to `CommentTest.ts` to keep `CodeHostTest.ts` under 1,000 for good: 75%.
 - Pull request conversation comments are dropped, not tagged or returned: 80%. The read is named for issues, the
