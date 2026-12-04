@@ -620,13 +620,13 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   and the source branch, is checked on this side. Paging stops once one change request past `codehost.list.most` passes the filter, so a long
   list asks no more pages than it needs before it fails `TooMany`.
 - **An issue read** is `GET /repos/{owner}/{repo}/issues/{issue_number}`. GitHub's 404 and 410 are none, and so is an answer with the
-  `pull_request` key (a pull request's number), of another number, or whose `repository_url` names another repository (letter case aside):
+  `pull_request` key (a pull request's number), of another number, or whose `repository_url` names another repository (letter case aside, under github.com's API or a GitHub Enterprise `/api/v3`):
   GitHub followed an issue moved away.
 - **A page of issues** reads `GET /repos/{owner}/{repo}/issues` with `sort=updated`, `direction=asc` and `per_page=100`, `since` one second
   before where the page starts (GitHub's description says "after"; asking early is right either way), `state` from the filter's states,
   `labels` when no label name holds a comma, and `milestone` by number. Pull requests come back in the same list and are dropped here; labels
   are checked again by exact text, since GitHub's filter ignores letter case. After each GitHub page it asks page 1 again from the newest
-  time seen, remembering the numbers of that second (keyset paging), so an issue edited during the read, which moves to the end, shifts no
+  time seen (keyset paging), keeping the rows of that second it gets again once, by number, so an issue edited during the read, which moves to the end, shifts no
   other one out of sight. It follows page numbers only while one second fills a whole GitHub page; each request goes through `GitHub.call`.
   It stops at one issue past `codehost.list.most`, or at a short GitHub page.
 - **What it reads of an issue:** its number, title, state, `state_reason`, labels (text or an object's `name`), milestone, assignees and

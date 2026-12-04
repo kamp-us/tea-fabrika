@@ -14,7 +14,7 @@ import {
 } from "./Closing.test-support.ts";
 import { between, failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
 import { CodeHost, Errors, Issue, Read } from "./index.ts";
-import { byUpdate, hereOf, issueWorlds, second } from "./Issue.test-support.ts";
+import { byUpdate, hereOf, issueIdOf, issueWorlds, openIssue, second } from "./Issue.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 
@@ -264,7 +264,8 @@ it.effect.prop(
 
 // The core's own part of I2 and I1, over stand-in adapters: whatever order an adapter answers in, the page is in update order; an
 // answer of another repository, one the filter does not pass, or one of another id, fails HostUnreadable.
-// Plant: the core skips its sort; the core skips its `matches` check; the core drops the issue id check.
+// Plant: the core skips its sort; the core skips its `matches` check; the core drops the issue id check; the core drops the
+// number half of the id check.
 it.effect.prop(
   "Read.issues sorts the adapter's answer by update time and refuses an issue the read did not ask for; Read.issue refuses another id",
   { world: issueWorlds, keys: Arbitrary.array(between(0, 999), { minLength: 24, maxLength: 24 }) },
@@ -308,10 +309,16 @@ it.effect.prop(
         expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe("HostUnreadable");
       }
 
-      const other = yield* Effect.result(answering([], Option.some(elsewhere)).get(Read.Read.issue(first.id)));
-      expect(Result.isFailure(other) ? failureWord(other.failure) : "an issue", "an answer of another id").toBe(
-        "HostUnreadable",
-      );
+      const others = [
+        ["another repository", elsewhere],
+        ["another number of the same repository", openIssue(issueIdOf(world.repository, first.id.number + 1))],
+      ] as const;
+      for (const [label, answer] of others) {
+        const other = yield* Effect.result(answering([], Option.some(answer)).get(Read.Read.issue(first.id)));
+        expect(Result.isFailure(other) ? failureWord(other.failure) : "an issue", `an answer of ${label}`).toBe(
+          "HostUnreadable",
+        );
+      }
     }),
   run,
 );

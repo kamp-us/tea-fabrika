@@ -189,9 +189,10 @@ it.effect.prop(
   property,
 );
 
-// Plant: a 410 left as `HostRefused missing`; `repository_url` not read.
+// Plant: a 410 left as `HostRefused missing`; `repository_url` not read; only a leading `/repos/` stripped from it (every GitHub
+// Enterprise address reads as none).
 it.effect.prop(
-  "GI3 the one read gives none for a 404, a 410, a pull request's number, an issue GitHub followed to another number or another repository; another letter case is the same repository; a 503 is HostUnavailable",
+  "GI3 the one read gives none for a 404, a 410, a pull request's number, an issue GitHub followed to another number or another repository; another letter case, and either API address form (github.com or GitHub Enterprise), is the same repository; a 503 is HostUnavailable",
   { world: issueWorlds },
   ({ world }) =>
     Effect.gen(function* () {
@@ -216,7 +217,25 @@ it.effect.prop(
           raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(world.other) })),
           "none",
         ],
+        [
+          "another repository, on GitHub Enterprise",
+          raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(world.other, "enterprise") })),
+          "none",
+        ],
+        [
+          "an owner that only ends in the asked one",
+          raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(`x${issue.id.repository}`) })),
+          "none",
+        ],
         ["the repository in another letter case", raw(ONE, 200, JSON.stringify(row)), "found"],
+        ...(["github.com", "enterprise"] as const).map(
+          (form) =>
+            [
+              `the repository's address on ${form}`,
+              raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(issue.id.repository, form) })),
+              "found",
+            ] as const,
+        ),
         ["a 503", raw(ONE, 503, ""), "HostUnavailable"],
       ] as const;
 
