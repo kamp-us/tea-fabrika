@@ -86,8 +86,8 @@ never a Ledger layer: the app picks one. The streams it writes are listed in [St
 | Name | Type | What it is |
 | --- | --- | --- |
 | `streamOf(name)` | `(Process.Name) => string` | A process's inbox stream, `inbox/<process name>`. |
-| `Admission` | Service of `LedgerAdmission` | The live-name admission, for the list an app hands its Ledger. |
-| `admission` | `Layer<Admission>` | Its layer. |
+| `LiveNameAdmission` | Service of `LedgerAdmission` | The live-name admission, for the list an app hands its Ledger. |
+| `admission` | `Layer<LiveNameAdmission>` | Its layer. |
 | `Slot` | Schema | Program's slot on an entry a step writes: `{ reply: { process, delivery }, at }`. |
 | `Stamp` | `LedgerMiddleware` service | Program's stamp, slot `program`. |
 | `stamp` | `Layer<Stamp>` | Its layer: the step's own process and delivery id from the caller's context, and the time from its `Clock`. |

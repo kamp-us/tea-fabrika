@@ -366,7 +366,7 @@ const isRefused = Schema.is(AdmissionRefused);
 // I7. Plant: let an entry with no `program` slot pass unchecked, and a press to a dead name is red; check `inbox` streams by `includes`, not by
 // prefix, and `x/inbox/<name>` is refused: red.
 it.effect.prop(
-  "I7 property: any writer passes the admission: for every drawn fate, a direct `RemoteLedger.append` to `inbox/<name>` is kept for live and owed, refused with `AdmissionRefused` of `InboxLedger.Admission`'s key and reason `down` for a down name and `no process` for the rest; an append to a stream not under `inbox/` is untouched",
+  "I7 property: any writer passes the admission: for every drawn fate, a direct `RemoteLedger.append` to `inbox/<name>` is kept for live and owed, refused with `AdmissionRefused` of `InboxLedger.LiveNameAdmission`'s key and reason `down` for a down name and `no process` for the rest; an append to a stream not under `inbox/` is untouched",
   { fate: pick(FATES) },
   ({ fate }) =>
     Effect.gen(function* () {
@@ -391,7 +391,7 @@ it.effect.prop(
       const reason = fate === "downYes" || fate === "downNo" ? "down" : "no process";
 
       expect(errorOf(exit), `${fate}: refused`).toEqual(
-        new AdmissionRefused({ admission: InboxLedger.Admission.key, reason }),
+        new AdmissionRefused({ admission: InboxLedger.LiveNameAdmission.key, reason }),
       );
       expect(isRefused(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined), "as AdmissionRefused").toBe(true);
     }).pipe(Effect.scoped),

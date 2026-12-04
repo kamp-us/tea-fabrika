@@ -351,7 +351,7 @@ life asks, and a nudge when a timer may be due.
 _Avoid_: Inbox (the Ledger stream), mailbox, buffer
 
 **Live-name admission**:
-Program's rule in the Ledger, `InboxLedger.Admission`, that keeps an inbox entry only while its name
+Program's rule in the Ledger, `InboxLedger.LiveNameAdmission`, that keeps an inbox entry only while its name
 is live or owed a restart, checked inside the append, so a send to a process that ended keeps
 nothing. It reads only the name's facts, never the entry's body.
 _Avoid_: Inbox admission (the view's check of the body), inbox guard, send check

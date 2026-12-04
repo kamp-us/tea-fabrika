@@ -13,7 +13,7 @@ import {
 } from "@kalfa/ledger";
 import { Cause, type Duration, Effect, ErrorReporter, Exit, Option, Queue, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
-import { Admission } from "../InboxLedger.ts";
+import { LiveNameAdmission } from "../InboxLedger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import { deliverEncoded } from "./delivery.ts";
 import { fateOf } from "./facts.ts";
@@ -138,7 +138,7 @@ export const sendOn =
         const answer = yield* ledger.append(inbox, id, { type: "message", body: message }).pipe(
           Effect.as("kept" as const),
           Effect.catch((error) => {
-            if (isRefused(error) && error.admission === Admission.key) {
+            if (isRefused(error) && error.admission === LiveNameAdmission.key) {
               return Effect.succeed(error.reason === "down" ? ("down" as const) : ("gone" as const));
             }
 

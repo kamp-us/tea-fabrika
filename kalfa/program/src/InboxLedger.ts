@@ -5,7 +5,7 @@
  * **Details**
  *
  * The inbox of a process name is the stream `inbox/<process name>`. Anyone may append to it, a page's press as well as `Process.send`, and
- * `ProcessLedger.layer` reads it as the input of the process under the name. The app lists `Admission` among its Ledger's admissions: inside
+ * `ProcessLedger.layer` reads it as the input of the process under the name. The app lists `LiveNameAdmission` among its Ledger's admissions: inside
  * each append to an inbox, it folds the name's facts on `processes/<process name>` and keeps the entry only while the name has a live process
  * or is owed a restart, so a send to a process that ended in the meantime keeps nothing. The app wraps its Ledger with `Stamp` beside its
  * other stamps: on each entry a step writes, the slot `program` holds the reply link (the process and the delivery id of the step) and the
@@ -38,8 +38,8 @@ const PASS: Result.Result<void, string> = Result.succeed(undefined);
  *
  * @category services
  */
-export class Admission extends Context.Service<Admission, LedgerAdmission.LedgerAdmission>()(
-  "@kalfa/program/ledger/InboxLedger.Admission",
+export class LiveNameAdmission extends Context.Service<LiveNameAdmission, LedgerAdmission.LedgerAdmission>()(
+  "@kalfa/program/ledger/InboxLedger.LiveNameAdmission",
 ) {}
 
 /**
@@ -47,9 +47,9 @@ export class Admission extends Context.Service<Admission, LedgerAdmission.Ledger
  *
  * @category layers
  */
-export const admission: Layer.Layer<Admission> = Layer.succeed(
-  Admission,
-  Admission.of({
+export const admission: Layer.Layer<LiveNameAdmission> = Layer.succeed(
+  LiveNameAdmission,
+  LiveNameAdmission.of({
     admit: (entry, tx) => {
       if (!entry.stream.startsWith(INBOX)) {
         return PASS;

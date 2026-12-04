@@ -35,7 +35,7 @@ it("F13 type: `ProcessLedger.layer` needs `{ place }` and gives `Process` over t
 
 // T5. Plant: make the layer need `Ledger`, and the requirement line is red; type `recheck` as a `Duration`, and the refusal compiles.
 const inbox = () => {
-  expectTypeOf<InboxLedger.Admission["Service"]>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
+  expectTypeOf<InboxLedger.LiveNameAdmission["Service"]>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
   expectTypeOf(InboxLedger.Stamp.slot).toEqualTypeOf<"program">();
   expectTypeOf<InboxLedger.Stamp["Service"]>().toEqualTypeOf<LedgerMiddleware.LedgerMiddleware>();
   expectTypeOf(
@@ -50,7 +50,7 @@ const inbox = () => {
   };
 };
 
-it("T5 type: `InboxLedger.Admission` is a `LedgerAdmission` tag; `InboxLedger.Stamp` is a `LedgerMiddleware` tag of slot `program`; `ProcessLedger.layer` with its duration-text settings still needs only the `RemoteLedger`", () => {
+it("T5 type: `InboxLedger.LiveNameAdmission` is a `LedgerAdmission` tag; `InboxLedger.Stamp` is a `LedgerMiddleware` tag of slot `program`; `ProcessLedger.layer` with its duration-text settings still needs only the `RemoteLedger`", () => {
   // type: what the compiler takes is the law; the helper runs so it is not dead code.
   inbox();
 });

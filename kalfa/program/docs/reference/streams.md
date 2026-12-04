@@ -8,7 +8,7 @@ whole, so every stream of one kind is found under its prefix, and a name with `/
 | `journal/<key>` | [`JournalLedger.layer`](./ledger.md#journalledger) | A process's saved steps: each message, answer and confirmation is one entry. The entries are the journal's own; read them through the journal. |
 | `processes/<process name>` | [`ProcessLedger.layer`](./ledger.md#processledger) | `started` and `exited` facts, one each per life, and `owed` or `ended` after a supervised death, under the ids `<tag>:<pid>`. |
 | `supervisor/<process name>` | [`SupervisorLedger.layer`](./ledger.md#supervisorledger) | `restart` and `stop` records, under the ids `restart:<pid>.<count>` and `stop:<pid>.<count>`. |
-| `inbox/<process name>` | `Process.send` on [`ProcessLedger.layer`](./ledger.md#processledger), and the app's page | A process's waiting messages, type `message`, which the process reads in order as its input. [`InboxLedger.Admission`](./ledger.md#inboxledger) keeps an entry only while the name is live or owed a restart, and [`InboxAdmission`](./view.md#the-inbox-admission) only when its body decodes with the inputs of the program the name runs. |
+| `inbox/<process name>` | `Process.send` on [`ProcessLedger.layer`](./ledger.md#processledger), and the app's page | A process's waiting messages, type `message`, which the process reads in order as its input. [`InboxLedger.LiveNameAdmission`](./ledger.md#inboxledger) keeps an entry only while the name is live or owed a restart, and [`InboxAdmission`](./view.md#the-inbox-admission) only when its body decodes with the inputs of the program the name runs. |
 
 The journal key of a raw run call is its program's name. A started child's is its process name, `#` and its start.
 

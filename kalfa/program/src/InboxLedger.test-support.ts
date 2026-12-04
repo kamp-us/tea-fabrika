@@ -52,7 +52,9 @@ export { between, pick };
 
 /** One memory ledger with Program's live-name admission in its list, built in the law's scope. */
 export const admittingLedger = Effect.map(
-  Layer.build(MemoryLedger.layer(undefined, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission))),
+  Layer.build(
+    MemoryLedger.layer(undefined, [InboxLedger.LiveNameAdmission]).pipe(Layer.provide(InboxLedger.admission)),
+  ),
   (built) => Context.get(built, RemoteLedger),
 );
 

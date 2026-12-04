@@ -13,7 +13,7 @@ import { Process } from "@kalfa/program";
 import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
 
 // The Ledger runs Program's live-name admission on every append, beside the app's other admissions.
-const ledger = MemoryLedger.layer(defaults, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission));
+const ledger = MemoryLedger.layer(defaults, [InboxLedger.LiveNameAdmission]).pipe(Layer.provide(InboxLedger.admission));
 
 // Program's stamp fills its own slot on each entry a step writes, beside the app's other stamps.
 const stamped = LedgerMiddleware.wrap(InboxLedger.Stamp).pipe(Layer.provide(InboxLedger.stamp), Layer.provide(ledger));
@@ -24,7 +24,7 @@ const place = Layer.mergeAll(
 ).pipe(Layer.provide(stamped));
 ```
 
-- List `InboxLedger.Admission` beside any other admission, such as the view's `InboxAdmission` from
+- List `InboxLedger.LiveNameAdmission` beside any other admission, such as the view's `InboxAdmission` from
   [How to check inbox appends](./check-inbox-appends.md). The two check different things: the view's checks the body,
   this one checks that the name can still read it.
 - An app that leaves the admission out gets the right answers except when a process ends during a send, and a page's
