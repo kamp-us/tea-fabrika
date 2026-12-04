@@ -8,6 +8,7 @@ import * as Gateways from "@kalfa/transport/cloudflare/memory";
 import {
   Cause,
   Context,
+  Deferred,
   type Duration,
   Effect,
   Layer,
@@ -29,8 +30,8 @@ import { layer as commandLayer } from "../transport/Remote.ts";
 import type { SignIn } from "../transport/SignIn.ts";
 import { wired } from "../transport/Wire.test-support.ts";
 import { readers } from "./Channel.test-support.ts";
-import { gateway, type Plain } from "./internal/connections.ts";
-import { objectLayer } from "./internal/ledger.ts";
+import { gateway, type Plain, pushWake } from "./internal/connections.ts";
+import { objectLayer, Pushes } from "./internal/ledger.ts";
 import { type Admissions, type Calls, serve } from "./LedgerObject.ts";
 import type { StandIn } from "./Storage.test-support.ts";
 
@@ -118,14 +119,26 @@ export const connected = <
     const world = readers();
     const settings = options.settings ?? defaults;
     const admissions = options.admissions;
+    // As the class joins its Waker: a wake for a connection's reader is pushed through the gateway, once it is there, in the wake of the write.
+    const held = yield* Deferred.make<MemoryGateway>();
+    const pushes = Layer.succeed(
+      Pushes,
+      Pushes.of({
+        push: (id, wake) =>
+          Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushWake(built, id, wake))),
+      }),
+    );
+    const services = Layer.merge(world.waker, pushes);
     const context = yield* Layer.build(
       admissions === undefined
-        ? objectLayer(standIn.state, settings).pipe(Layer.provide(world.waker))
+        ? objectLayer(standIn.state, settings).pipe(Layer.provide(services))
         : objectLayer(standIn.state, settings, admissions.list).pipe(
-            Layer.provide(Layer.merge(admissions.layer, world.waker)),
+            Layer.provide(Layer.merge(admissions.layer, services)),
           ),
     ).pipe(Effect.orDie);
     const object = yield* Gateways.make(gateway(signIn).pipe(Layer.provide(Layer.succeedContext(context))));
+
+    yield* Deferred.succeed(held, object);
 
     const calls = yield* serve.pipe(Effect.provideContext(context));
 
@@ -180,6 +193,35 @@ export const signedIn = (
       answer: hello.answer,
       close: (code: number) => Effect.ignore(writer.write(new Socket.CloseEvent(code))),
     };
+  });
+
+/**
+ * A client connected to `object` that signs in with `signIn`'s own schemas, its proof made from the challenge by `prove`, and the command's half on the
+ * `app` log over the connection, built whatever the answer was: a refused client's calls reach nothing. For a sign-in of another package, such as
+ * Identity's.
+ */
+export const signedInWith = <C extends Plain, P extends Plain, A extends Plain>(
+  object: MemoryGateway,
+  signIn: SignIn<C, P, A>,
+  prove: (challenge: C["Type"]) => P["Type"],
+): Effect.Effect<{ readonly answer: A["Type"]; readonly ledger: RemoteLedger["Service"] }, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const socket = yield* object.connect();
+    const hello = yield* Transport.connect({
+      versions: [1],
+      features: [],
+      challenge: signIn.challenge,
+      hello: { schema: signIn.proof, make: (challenge: C["Type"]) => Effect.succeed(prove(challenge)) },
+      answer: signIn.answer,
+    }).pipe(Effect.provideService(Socket.Socket, socket), Effect.provide(Format.layerJsonRpc), Effect.orDie);
+    const ledger = Context.get(
+      yield* Layer.build(commandLayer("app", { recheck: "1 hour" }).pipe(Layer.provide(wired(hello.socket)))).pipe(
+        Effect.orDie,
+      ),
+      RemoteLedger,
+    );
+
+    return { answer: hello.answer, ledger };
   });
 
 // ---- a raw client end, frames by hand

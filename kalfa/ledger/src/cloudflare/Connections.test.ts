@@ -1,7 +1,7 @@
-// S3 to S7 and S10 to S14, the Ledger object's connections (ticket 2091): the object's gateway, built as the class builds it, on Transport's stand-in
+// S3 to S15, the Ledger object's connections (ticket 2091): the object's gateway, built as the class builds it, on Transport's stand-in
 // Durable Object over the stand-in storage. A client signs in with the hello, then speaks the remote ledger's wire through the command's half, or frames by
-// hand. Without 3223's push to one connection, a far wait that parks is answered at its recheck: S8, S9 and the pushed wake come with that push. They run
-// in Node on every pull request, on the live clock, since a call that never answers is what most of them look for.
+// hand. A far wait that parks is answered by a Wake pushed to its connection alone (S7 to S9). They run in Node on every pull request, on the live clock,
+// since a call that never answers is what most of them look for.
 import type * as cf from "@cloudflare/workers-types";
 import { expect, it, vi } from "@effect/vitest";
 import { Format } from "@kalfa/transport";
@@ -250,8 +250,8 @@ it.live.prop(
 
 // ---- S5: the suites through the class
 
-// S5. Plant: answer a ready wait with `after` in place of the head (W1 of the wait laws is red in the halves; here the suite's read laws stay); save
-// `Opened` with no log check (S14 is red). The wait laws run here once 3223's push lands (S8): a parked wait answers only at its recheck until then.
+// S5. Plant: a read ignores its after (A3 is red); push no Wake (the waits laws hang: the suite's clock never reaches a recheck). 40 runs, not 100: B4
+// through the gateway takes about 220 s at 100 runs on a busy laptop.
 const throughClass: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
     Layer.unwrap(
@@ -267,6 +267,7 @@ const throughClass: LedgerTest.RemoteSubject<Failure> = {
 const suiteOptions = { runs: 40, timeout: 300_000 };
 
 LedgerTest.suite("S5 the class through a signed-in connection", throughClass, suiteOptions);
+LedgerTest.waits("S5 the class through a signed-in connection", throughClass, suiteOptions);
 LedgerTest.streams("S5 the class through a signed-in connection", throughClass, suiteOptions);
 
 // ---- S6: admissions
@@ -344,13 +345,13 @@ it.live.prop(
 
 // ---- S7: a far wait holds nothing
 
-/** (c), without the push: who appends past a parked far wait. */
+/** (c): who appends past a parked far wait. */
 const WAKERS = ["the same connection", "another connection", "a program's stub", "a transaction"] as const;
 
 // S7. Plant: run the wait as `ledger.wait` inside the frame handler (the next frame never runs: the read on the same connection hangs); hand a
-// connection's wake to the app's Waker (it reaches the program readers' Waker).
+// connection's wake to the app's Waker (it reaches the program readers' Waker, and no Wake is pushed: the wait hangs, its recheck an hour away).
 it.live.prop(
-  "S7 a far wait that is not ready holds nothing: it parks one row for the connection's reader; on the same connection an append, a read and a list answer while it waits; then, for each waker of (c), an append past it ends the wait once, at its recheck, with a revision past its after; and no wake for a connection's reader reaches the app's Waker",
+  "S7 a far wait that is not ready holds nothing: it parks one row for the connection's reader; on the same connection an append, a read and a list answer while it waits; then, for each waker of (c), an append past it ends the wait once, through the pushed Wake with a recheck of an hour, with a revision past its after; and no wake for a connection's reader reaches the app's Waker",
   { head: between(0, 3), id: word },
   ({ head, id }) =>
     Effect.gen(function* () {
@@ -358,7 +359,7 @@ it.live.prop(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const { object, standIn, ledger, world, calls } = yield* fresh;
-            const client = yield* signedIn(object, "waiter", "50 millis");
+            const client = yield* signedIn(object, "waiter", "1 hour");
             const stream = "w/s";
 
             for (let at = 1; at <= head; at += 1) {
@@ -433,6 +434,109 @@ it.live.prop(
   run(100),
 );
 
+// ---- S8, S9: the pushed wake
+
+// S8. Plant: keep a connection's waits in a Map in the gateway's memory in place of parked rows (a sleep drops the Map: no Wake is pushed, and the wait,
+// its recheck an hour away, hangs).
+it.live.prop(
+  "S8 a parked far wait answers after the object sleeps 1 to 3 times, when another connection or a program's stub appends past it: the Wake is pushed to the waiting connection, with a recheck of an hour",
+  { sleeps: between(1, 3), head: between(0, 3), byStub: Arbitrary.boolean },
+  ({ sleeps, head, byStub }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { object, standIn, world, calls } = yield* fresh;
+        const client = yield* signedIn(object, "sleeper", "1 hour");
+        const stream = "s8/s";
+
+        for (let at = 1; at <= head; at += 1) {
+          yield* send(client.ledger, stream, `h-${at}`, { type: "T", body: {} });
+        }
+
+        const waiting = yield* Effect.forkChild(client.ledger.wait(stream, Revision.make(head)));
+
+        expect(yield* soon(() => connectionRows(standIn).length === 1), "the wait parked").toBe(true);
+
+        for (let slept = 0; slept < sleeps; slept += 1) {
+          yield* object.sleep;
+        }
+
+        if (byStub) {
+          const wire = yield* channel(calls, world);
+          const program = yield* Effect.provide(
+            Effect.service(RemoteLedger),
+            stub(wire.namespace, "app").pipe(Layer.provide(wire.readers.reader("program-8"))),
+          );
+
+          yield* send(program, stream, "past", { type: "T", body: {} });
+        } else {
+          const other = yield* signedIn(object, "other");
+
+          yield* send(other.ledger, stream, "past", { type: "T", body: {} });
+        }
+
+        const answer = yield* within(Fiber.join(waiting));
+
+        expect(
+          answer !== "hung" && Exit.isSuccess(answer) ? answer.value : answer,
+          "the wait answers past its after",
+        ).toBe(head + 1);
+      }),
+    ),
+  run(50),
+);
+
+/** Whether a raw client read a `Wake` for this stream. */
+const wokenOn = (client: RawClient, stream: string): boolean =>
+  client.frames.some(
+    (frame) =>
+      frame.method === "value" &&
+      Predicate.hasProperty(frame.value, "_tag") &&
+      frame.value._tag === "Wake" &&
+      Predicate.hasProperty(frame.value, "stream") &&
+      frame.value.stream === stream,
+  );
+
+// S9. Plant: route a wake by `reader.startsWith("@")` (a program reader named with an @ is pushed to no one and never reaches the app's Waker); push to
+// every connection in place of the one whose reader it is (the connection whose wait is not due reads a Wake).
+it.live.prop(
+  "S9 a wake for a connection's reader is pushed to that connection only and never reaches the app's Waker; a wake for any other reader of (d) reaches the app's Waker only, and no connection reads a Wake for it",
+  { program: word, at: between(0, 1) },
+  ({ program, at }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { object, world, calls, ledger, standIn } = yield* fresh;
+        const reader = Arr.getUnsafe([`program-${program}`, `@${program}`], at);
+        const stream = "s9/s";
+        const due = yield* rawSignedIn(object, "due");
+        const notDue = yield* rawSignedIn(object, "not-due");
+
+        yield* due.send("value", { _tag: "Open", log: "app" });
+        yield* notDue.send("value", { _tag: "Open", log: "app" });
+        yield* due.send("value", { _tag: "Wait", ref: 1, stream, after: 0 });
+        yield* notDue.send("value", { _tag: "Wait", ref: 1, stream, after: 5 });
+        expect(yield* soon(() => connectionRows(standIn).length === 2), "both connections parked").toBe(true);
+
+        // The program reader parks through the object's own wait call, as its stub sends it.
+        yield* Effect.promise(() => calls.wait({ stream, after: 0, reader }));
+        yield* Effect.orDie(
+          ledger.transaction((tx) => tx.append(stream, EntryId.make("one"), { type: "T", body: {} })),
+        );
+
+        expect(yield* soon(() => wokenOn(due, stream)), "the due connection reads its Wake").toBe(true);
+        expect(
+          yield* soon(() => world.handed.some((wake) => wake.reader === reader)),
+          "the program reader's wake reaches the app's Waker",
+        ).toBe(true);
+        expect(wokenOn(notDue, stream), "the connection whose wait is not due reads no Wake").toBe(false);
+        expect(
+          world.handed.map((wake) => wake.reader),
+          "only the program reader's wake reaches the app's Waker",
+        ).toEqual([reader]);
+      }),
+    ),
+  run(100),
+);
+
 // ---- S10: the reserved reader
 
 /** (d): reader names. */
@@ -462,8 +566,12 @@ it.effect.prop(
           const built = yield* Effect.exit(Layer.build(Reader.layer(each.name)));
 
           if (each.reserved) {
-            expect(defectText(exit), `${each.id}: the wait call dies naming the reader`).toContain(each.name);
-            expect(defectText(built), `${each.id}: Reader.layer dies naming the reader`).toContain(each.name);
+            expect(defectText(exit) ?? "no defect", `${each.id}: the wait call dies naming the reader`).toContain(
+              each.name,
+            );
+            expect(defectText(built) ?? "no defect", `${each.id}: Reader.layer dies naming the reader`).toContain(
+              each.name,
+            );
           } else {
             expect(Exit.isSuccess(exit) ? exit.value._tag : exit, `${each.id}: the wait call parks`).toBe("Parked");
             expect(Exit.isSuccess(built), `${each.id}: Reader.layer builds`).toBe(true);

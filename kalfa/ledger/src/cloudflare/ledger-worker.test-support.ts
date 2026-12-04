@@ -9,7 +9,7 @@
 //                       (`thrower`, `hanger`, `spinner`, else a caller object), as `wakerOf` routes it.
 //   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { admissions, waker })` (C10).
 //   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C10).
-//   LedgerConnections   the class `LedgerObject` gives with the admission and a test sign-in: it takes WebSockets (C11 to C13, ticket 2091). Its
+//   LedgerConnections   the class `LedgerObject` gives with the admission and a test sign-in: it takes WebSockets (C11 to C14, ticket 2091). Its
 //                       sign-in lets in a hello whose proof echoes the challenge, and answers the client's name.
 //   LedgerLawCallers    a program's object and a reader: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a
 //                       real object call. A wait runs whole inside it, parked as this object's `Reader` with a recheck of 1 hour, so only a wake ends it;
@@ -230,7 +230,7 @@ const connectionsClasses = new Map<number, ReturnType<typeof connectionsClass>>(
 
 /**
  * The class `LedgerObject` gives with a sign-in, for the limit the object's name asks for (`limit-<n>/...`, as the suites draw one): the platform binds one
- * class, and an app's class has one limit, so this one makes the app's class for its limit and hands it every slot (C11 to C13).
+ * class, and an app's class has one limit, so this one makes the app's class for its limit and hands it every slot (C11 to C14).
  */
 export class LedgerConnections extends DurableObject<Env> {
   readonly #object: Sockets;

@@ -1,9 +1,9 @@
-// C2 to C13, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221 and 2091), through Alchemy's local dev, with the plain module Worker of
+// C2 to C14, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221 and 2091), through Alchemy's local dev, with the plain module Worker of
 // `ledger-worker.test-support.ts`, its classes bound in `env`. Since 2089 a wait runs whole inside a caller object, parked as that object's reader, and only
 // a wake that crossed two real object calls ends it. The Node side holds `stub` itself, handed a namespace that posts the wire to a caller object of the
 // Worker (`http-calls.test-support.ts`), which answers over its own stub of a Ledger object: so every call crosses a real object call inside workerd, and
 // the shared suites run unchanged. Since 2091 the class also takes a real WebSocket from Node, signs it in and serves the remote ledger's wire on it
-// (C11 to C13). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
+// (C11 to C14). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import {
   Array as Arr,
   Clock,
   Console,
+  type Duration,
   Context,
   Effect,
   Exit,
@@ -408,14 +409,17 @@ it.live(
   180_000,
 );
 
-// ---- C11 to C13: the class's own connections
+// ---- C11 to C14: the class's own connections
 
 /** What the Worker's test sign-in reads and answers. */
 const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
 const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
 
 /** The command's half over a real WebSocket to the LedgerConnections object `object`, signed in with the test sign-in, for the scope. */
-const connection = (object: string): Effect.Effect<RemoteLedger["Service"], never, Scope.Scope> =>
+const connection = (
+  object: string,
+  recheck: Duration.Input = "20 seconds",
+): Effect.Effect<RemoteLedger["Service"], never, Scope.Scope> =>
   Effect.gen(function* () {
     const { origin } = yield* Effect.orDie(inWorld(Effect.service(Deployed)));
     const url = `${origin.replace(/^http/u, "ws")}/connect/${encodeURIComponent(object)}`;
@@ -430,19 +434,23 @@ const connection = (object: string): Effect.Effect<RemoteLedger["Service"], neve
 
     expect(hello.answer, "the sign-in let the client in").toEqual({ _tag: "In", name: "node" });
 
-    return Context.get(yield* Layer.build(commandLayer("app").pipe(Layer.provide(wired(hello.socket)))), RemoteLedger);
+    return Context.get(
+      yield* Layer.build(commandLayer("app", { recheck }).pipe(Layer.provide(wired(hello.socket)))),
+      RemoteLedger,
+    );
   }).pipe(
     // A connection that would not open is a fault of the set-up, not an answer of the Ledger.
     Effect.orDie,
   );
 
-// C11. Plant: forget to forward `webSocketMessage` to the gateway (no frame is ever read: the hello times out). The waits suite runs here once the push to
-// one connection lands (C14): without it a parked far wait answers only at its recheck, which the suite's clock never reaches.
+// C11. Plant: forget to forward `webSocketMessage` to the gateway (no frame is ever read: the hello times out). The waits suite ends a parked far wait
+// through the pushed Wake, since the suite's clock never reaches a recheck.
 const throughConnection: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) => Layer.effect(RemoteLedger, connection(fresh(settings.limits.bytes, "c11"))),
 };
 
 LedgerTest.suite("C11 the class through a real WebSocket", throughConnection, suiteOptions);
+LedgerTest.waits("C11 the class through a real WebSocket", throughConnection, suiteOptions);
 LedgerTest.streams("C11 the class through a real WebSocket", throughConnection, suiteOptions);
 
 // C12. Plant: build a program class's layer in the Ledger class's constructor (a Thrower's object would stop it starting: every call fails Unreachable).
@@ -510,4 +518,33 @@ it.live.prop(
       }),
     ),
   run(3),
+);
+
+// C14. Plant: keep a connection's waits in a Map in memory in place of parked rows (the object sleeps and forgets it: no Wake, and the recheck is an hour
+// away, so the wait hangs).
+it.live(
+  "C14 scenario: on workerd, a far wait parks on the class's connection, the object is left 12 seconds so it sleeps, another connection appends past it, and the wait answers through the pushed Wake, with a recheck of an hour",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: one sleep on real workerd; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c14");
+        const waiter = yield* connection(object, "1 hour");
+        const waiting = yield* Effect.forkChild(waiter.wait("c14/s", Revision.make(0)));
+
+        yield* Effect.sleep("12 seconds");
+
+        const writer = yield* connection(object);
+
+        expect(
+          answerKind(yield* Effect.exit(writer.append("c14/s", EntryId.make("past"), { type: "T", body: {} }))),
+          "the append",
+        ).toBe("placed");
+        expect(
+          yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds"), Effect.orDie),
+          "the wait answers through the pushed Wake",
+        ).toBe(1);
+      }),
+    ),
+  180_000,
 );
