@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit, Layer, Option, References, Result, type Tracer } from "effect";
 import type { Entry, NewEntry } from "../Entry.ts";
-import * as Errors from "../Errors.ts";
+import type * as Errors from "../Errors.ts";
 import {
   abandonStep,
   abandons,
