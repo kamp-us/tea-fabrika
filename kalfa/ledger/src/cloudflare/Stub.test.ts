@@ -445,9 +445,9 @@ const traceparentOf = (span: Tracer.Span | undefined): string | undefined =>
 const spanTexture = { word: textBetween(NAME_CHARS, 8, 16), texture: answerTexture };
 
 // S7. Plant: put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn; leave `traceparent`
-// out of the record (the object's span is no child); decode `traceparent` with a strict schema (a bad one dies the call).
+// out of the record (the object's span is no child), for each of append, read, wait and list; decode `traceparent` with a strict schema (a bad one dies the call).
 it.effect.prop(
-  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child through the record's traceparent; with tracing off no traceparent is sent; a traceparent that is not W3C's leaves the object's span a root and the call answers as usual; a read's span ends when its stream ends, a wait's covers every turn, and no stub span holds a stream, id, type, body or metadata",
+  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child through the record's traceparent, for an append, a read, a wait and a list; with tracing off no traceparent is sent; a traceparent that is not W3C's leaves the object's span a root and the call answers as usual; a read's span ends when its stream ends, a wait's covers every turn, and no stub span holds a stream, id, type, body or metadata",
   spanTexture,
   ({ word, texture }) =>
     Effect.gen(function* () {
@@ -482,6 +482,25 @@ it.effect.prop(
           const objectSpans = () =>
             watch.spans.filter((span) => span.name === "ledger.append" && span.kind !== "client");
           const sentAppends = () => wire.sent.filter((each) => each.method === "append").map((each) => each.record);
+          const objectSpansOf = (call: string) =>
+            watch.spans.filter((span) => span.name === `ledger.${call}` && span.kind !== "client");
+
+          /** The Ledger object's own spans for `call` since `since` are all children of the stub's last span for it, through the record's traceparent. */
+          const expectChildren = (call: "read" | "wait" | "streams", since: number) => {
+            const client = lastClient(`ledger.${call}`);
+            const record = wire.sent.filter((each) => each.method === call).at(-1)?.record;
+            const made = objectSpansOf(call).slice(since);
+
+            expect(made.length, `a ${call}: the Ledger object made its own span`).toBeGreaterThan(0);
+            expect(
+              made.map((span) => Option.getOrUndefined(span.parent)?.spanId),
+              `a ${call}: the Ledger object's spans are the stub span's children`,
+            ).toEqual(made.map(() => client?.spanId));
+            expect(
+              Predicate.hasProperty(record, "traceparent") ? record.traceparent : undefined,
+              `a ${call}: the record carries the stub span's traceparent`,
+            ).toBe(traceparentOf(client));
+          };
 
           expect(
             objectSpans().some((span) => Option.getOrUndefined(span.parent)?.spanId === parent?.spanId),
@@ -543,6 +562,7 @@ it.effect.prop(
 
           // A read: its span is open while its lines come, and ends with the stream.
           const before = clientSpans("ledger.read").length;
+          const objectReadsBefore = objectSpansOf("read").length;
           const open: Array<string> = [];
 
           yield* Stream.runForEach(ledger.read(stream, Revision.make(0)), () =>
@@ -553,6 +573,7 @@ it.effect.prop(
           expect(open, "the read's span is open while its lines come").toEqual(["Started"]);
           expect(clientSpans("ledger.read").length - before, "one read, one span").toBe(1);
           expectSpan("a read", "read", undefined);
+          expectChildren("read", objectReadsBefore);
 
           // A wait over three turns: one span.
           for (const turn of waitTurns({ ...texture, nones: 2 })) {
@@ -565,8 +586,18 @@ it.effect.prop(
           expect(clientSpans("ledger.wait").length - waitsBefore, "a wait of three turns, one span").toBe(1);
           expectSpan("a wait", "wait", undefined);
 
+          // A wait the Ledger object answers: the stream has an entry past revision 0, so its first turn answers it.
+          const objectWaitsBefore = objectSpansOf("wait").length;
+
+          yield* ledger.wait(stream, Revision.make(0));
+          expectSpan("a wait the object answers", "wait", undefined);
+          expectChildren("wait", objectWaitsBefore);
+
+          const objectListsBefore = objectSpansOf("streams").length;
+
           yield* Stream.runCollect(ledger.streams("ci/"));
           expectSpan("a list", "streams", undefined);
+          expectChildren("streams", objectListsBefore);
 
           const texts = watch.spans.filter((span) => span.kind === "client").map(spanText);
 
