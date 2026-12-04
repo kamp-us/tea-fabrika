@@ -2,7 +2,7 @@
 // `Storage.test-support.ts`. A wait answers at once, Ready or Parked; a parked one is one row and nothing running; a write that kept an entry past it hands
 // its reader one wake, in the background, and never waits on it. They run in Node on every pull request; the real platform runs C7 and C8.
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, Effect, Exit, Fiber, Inspectable, Layer, Scheduler, Schema, Stream } from "effect";
+import { Arbitrary, Array as Arr, Effect, Exit, Fiber, Inspectable, Layer, Scheduler, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -13,7 +13,12 @@ import {
   defectText,
   ledgerAttributes,
   NAME_CHARS,
+  needles,
+  quoting,
+  recording,
+  secretTexture,
   SEED,
+  showsAny,
   spanText,
   textBetween,
   watching,
@@ -297,13 +302,15 @@ const lookingAt = (standIn: () => StandIn, seen: Array<Seen>): Layer.Layer<Waker
   );
 
 // P5. Plant: sweep inside the write's own transactionSync and hand the wakes out from inside it (a break at commit sends a wake for an entry not kept); let
-// the sweep's failure reach the append (StorageFailed from a write that was kept).
+// the sweep's failure reach the append (StorageFailed from a write that was kept); put the sweep's cause on its ledger.wake span (the secret shows).
 it.effect.prop(
-  "P5 a wake runs only after its entry is kept: each wake's Waker finds its entry in the storage; with a break armed in the write, no wake goes out and the rows are kept; with a break armed in the sweep, the write answers as it would without one, no wake goes out, the rows are kept, and one ledger.wake span with no reader says the sweep's failure",
-  { texture: parksTexture, stream: between(0, POOL.length - 1) },
-  ({ texture, stream }) =>
+  "P5 a wake runs only after its entry is kept: each wake's Waker finds its entry in the storage; with a break armed in the write, no wake goes out and the rows are kept; with a break armed in the sweep that throws a value quoting a secret, the write answers as it would without one, no wake goes out, the rows are kept, one ledger.wake span with no reader says the sweep's failure, and no span or log line holds the secret",
+  { texture: parksTexture, stream: between(0, POOL.length - 1), secret: secretTexture },
+  ({ texture, stream, secret }) =>
     Effect.gen(function* () {
       const watch = yield* watching;
+      const log = recording();
+      const thrown = quoting(secret);
 
       for (const [n, kind] of WRITES.entries()) {
         const each = { kind, stream, size: 1 + (n % 3), n };
@@ -372,7 +379,7 @@ it.effect.prop(
               const label = `${kind}, a break in the sweep at ${Inspectable.toStringUnknown(point)}`;
               const spans = watch.spans.length;
 
-              standIn.arm(point, new Error("the storage broke"));
+              standIn.arm(point, thrown);
 
               const exit = yield* Effect.exit(write(ledger, each));
 
@@ -392,9 +399,14 @@ it.effect.prop(
                 `${label}: one ledger.wake span says the sweep's failure, with no reader`,
               ).toEqual([["StorageFailed", undefined]]);
             }),
-          ).pipe(Effect.withTracer(watch.tracer));
+          ).pipe(Effect.withTracer(watch.tracer), Effect.provide(log.layer));
         }
       }
+
+      expect(
+        showsAny([...watch.spans.map(spanText), ...log.lines], needles(secret)),
+        "no span or log line holds the sweep's secret",
+      ).toEqual([]);
     }),
   // 20, not 100: each run builds a world for every break point of every write class, about 80 builds a run.
   run(20),
@@ -713,9 +725,10 @@ const BAD_READERS: ReadonlyArray<{ readonly id: string; readonly call: Record<st
   { id: "no reader", call: {} },
 ];
 
-// P9. Plant: take Schema.String for the reader with no name check (a row with reader "" is kept).
+// P9. Plant: take Schema.String for the reader with no name check (a row with reader "" is kept); drop the object's own reader guard in `wait` (the
+// object's own ParkedWaits keeps a row with reader "").
 it.effect.prop(
-  "P9 guards: a served wait whose reader is no name, or whose call is not the wire's shape, dies naming the call; an after that is no revision dies naming after; a stream no append would take answers Parked and keeps no row; none of them changes what a later read or wait answers",
+  "P9 guards: a served wait whose reader is no name, or whose call is not the wire's shape, dies naming the call; the object's own ParkedWaits.wait with a reader that is no name dies naming reader; an after that is no revision dies naming after; a stream no append would take answers Parked and keeps no row; none of them changes what a later read or wait answers, and the next write still wakes a good reader",
   { texture: parksTexture },
   ({ texture }) =>
     Effect.scoped(
@@ -735,6 +748,16 @@ it.effect.prop(
 
           expect(answerKind(exit), `${bad.id}: dies`).toBe("defect");
           expect(defectText(exit), `${bad.id}: the defect names the call`).toContain("wait");
+        }
+
+        for (const bad of BAD_READERS) {
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a reader sent past its type, as a caller from JavaScript may
+          const exit = yield* Effect.exit(parked.wait(bad.call["reader"] as string, "a/b", Revision.make(0)));
+
+          expect(answerKind(exit), `${bad.id} through the object's own wait: dies`).toBe("defect");
+          expect(defectText(exit), `${bad.id} through the object's own wait: the defect names reader`).toContain(
+            "reader",
+          );
         }
 
         for (const after of BAD_AFTERS) {
@@ -777,7 +800,91 @@ it.effect.prop(
             ? { _tag: "Ready", revision: headsIn(standIn).get("a/b") }
             : { _tag: "Parked" },
         );
+
+        const woken = standIn.wakes().length;
+        const head = headsIn(standIn).get(OUTSIDE) ?? 0;
+
+        expect(yield* parked.wait("runner-9", OUTSIDE, Revision.make(head)), "a good reader parks").toEqual({
+          _tag: "Parked",
+        });
+        yield* ledger.append(OUTSIDE, EntryId.make("after-the-guards"), { type: "T", body: {} });
+        yield* backgroundDone(standIn);
+        expect(standIn.wakes().slice(woken), "the next write wakes the good reader").toEqual([
+          { reader: "runner-9", stream: OUTSIDE, revision: head + 1 },
+        ]);
       }),
     ),
+  run(50),
+);
+
+// ---- P10: a row that does not read back
+
+/** What P10 draws: rows whose reader is no name, each on a stream of the pool at an offset from its head, planted past the platform. */
+const badRowsTexture = Arbitrary.array(Arbitrary.all({ stream: between(0, POOL.length - 1), offset: between(0, 3) }), {
+  minLength: 1,
+  maxLength: 3,
+});
+
+// P10. Plant: decode every due row inside the sweep's transaction and let one that does not decode fail it (the whole sweep rolls back and no good reader is
+// woken again); keep a row that did not decode (it is due again at every write).
+it.effect.prop(
+  "P10 a row that does not read back never stops a wake: with rows whose reader is no name planted in the table beside the parks of (a), every write of (b) wakes exactly the good rows it passes, takes out each bad row it passes, and leaves for each one ledger.wake span with error.type BadRow and no reader",
+  { texture: parksTexture, writes: writesTexture, bad: badRowsTexture },
+  ({ texture, writes, bad }) =>
+    Effect.gen(function* () {
+      const watch = yield* watching;
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const standIn = yield* standInScoped();
+          const { ledger, parked, model } = yield* parkedWorld(standIn, texture);
+          const badRows = new Map<string, number>();
+
+          for (const each of bad) {
+            const stream = Arr.getUnsafe(POOL, each.stream);
+            const after = Math.max(0, (headsIn(standIn).get(stream) ?? 0) + each.offset - 1);
+
+            standIn.plant({ reader: "", stream, after });
+            badRows.set(stream, Math.min(badRows.get(stream) ?? after, after));
+          }
+
+          for (const each of writesOf(writes)) {
+            const before = standIn.wakes().length;
+            const spans = watch.spans.length;
+
+            yield* Effect.exit(write(ledger, each));
+            yield* backgroundDone(standIn);
+
+            const label = `write ${each.n}, ${each.kind}`;
+            const heads = headsIn(standIn);
+            const due = [...badRows].filter(([stream, after]) => (heads.get(stream) ?? 0) > after);
+
+            for (const [stream] of due) {
+              badRows.delete(stream);
+            }
+
+            const badSpans = watch.spans
+              .slice(spans)
+              .filter((span) => span.name === "ledger.wake" && span.attributes.get("error.type") === "BadRow");
+
+            expect(sortedRows(standIn.wakes().slice(before)), `${label}: the good rows' wakes`).toEqual(
+              sortedRows(model.woken(heads)),
+            );
+            expect(badSpans.length, `${label}: one BadRow span per bad row it passed`).toBe(due.length);
+            expect(
+              badSpans.map((span) => span.attributes.get("kalfa.ledger.reader")),
+              `${label}: no reader on a BadRow span`,
+            ).toEqual(due.map(() => undefined));
+            expect(parkedIn(standIn), `${label}: the rows left`).toEqual(
+              sortedRows([...model.held(), ...[...badRows].map(([stream, after]) => ({ reader: "", stream, after }))]),
+            );
+
+            if (each.n % 3 === 2) {
+              yield* parkAll(parked, standIn, texture, model);
+            }
+          }
+        }),
+      ).pipe(Effect.withTracer(watch.tracer));
+    }),
   run(50),
 );

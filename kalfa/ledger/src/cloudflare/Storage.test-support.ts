@@ -41,6 +41,8 @@ export interface StandIn {
   readonly rows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
   /** Every row of the parked waits' table, by reader and stream, read past the platform. */
   readonly parked: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  /** Writes one row of the parked waits' table past the platform, keeping the lower `after`, as a broken build could have left it. */
+  readonly plant: (row: { readonly reader: string; readonly stream: string; readonly after: number }) => void;
   /** The `exec` and `transactionSync` calls since the last arming or reset. */
   readonly counted: () => { readonly execs: number; readonly transactions: number };
   /** The text of each `exec` since the last arming or reset, in order. */
@@ -194,6 +196,11 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
         )
         .all(),
     parked: () => db.prepare("SELECT reader, stream, after FROM ledger_parked ORDER BY reader, stream").all(),
+    plant: (row) => {
+      db.prepare(
+        "INSERT INTO ledger_parked (reader, stream, after) VALUES (?, ?, ?) ON CONFLICT (reader, stream) DO UPDATE SET after = min(after, excluded.after)",
+      ).run(row.reader, row.stream, row.after);
+    },
     counted: () => ({ execs, transactions }),
     queries: () => [...queries],
     background: async () => {

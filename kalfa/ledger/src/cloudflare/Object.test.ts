@@ -180,7 +180,10 @@ const faultWorld = <A, E>(
     }),
   );
 
-/** What an operation did itself on a clean run: the sweep of parked waits after a write is P5's, since a throw there never fails the write (ticket 2089). */
+/**
+ * What an operation did itself on a clean run. The sweep of parked waits after a write is P5's, since a throw there never fails the write: P5 throws this
+ * law's kind of secret at each of the sweep's break points and checks that no span or log line holds it (ticket 2089).
+ */
 const ownCount = (standIn: StandIn) => {
   const queries = standIn.queries();
   const sweep = queries.findIndex((query) => query.includes("ledger_parked"));
