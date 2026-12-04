@@ -5,28 +5,46 @@ types (`@cloudflare/workers-types`) and nothing of any other Cloudflare library.
 2026-04-07 or later.
 
 ```ts
-import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve } from "@kalfa/transport/cloudflare";
+import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve, Tag, Target } from "@kalfa/transport/cloudflare";
 import type { Connection, HeldSocket } from "@kalfa/transport/cloudflare";
 ```
 
 ## `Gateway`
 
-The service a Durable Object class mounts: one slot for each thing the platform calls.
+The service a Durable Object class mounts: one slot for each thing the platform calls, and `push`.
 
-| Slot                                         | Shape              | Called from the class's                                  |
-| -------------------------------------------- | ------------------ | -------------------------------------------------------- |
-| `upgrade(options?)`                          | `Effect<Response>` | `fetch`, once the app has routed and checked the request |
-| `webSocketMessage(ws, message)`              | `Effect<void>`     | `webSocketMessage`                                       |
-| `webSocketClose(ws, code, reason, wasClean)` | `Effect<void>`     | `webSocketClose`                                         |
-| `webSocketError(ws, error)`                  | `Effect<void>`     | `webSocketError`                                         |
+| Slot                                         | Shape                                              | Called from the class's                                             |
+| -------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------- |
+| `upgrade(options?)`                          | `Effect<Response>`                                 | `fetch`, once the app has routed and checked the request            |
+| `push(to, schema, value)`                    | `Effect<void, FormatError, S["EncodingServices"]>` | any method outside a socket event: an RPC method, an alarm, `fetch` |
+| `webSocketMessage(ws, message)`              | `Effect<void>`                                     | `webSocketMessage`                                                  |
+| `webSocketClose(ws, code, reason, wasClean)` | `Effect<void>`                                     | `webSocketClose`                                                    |
+| `webSocketError(ws, error)`                  | `Effect<void>`                                     | `webSocketError`                                                    |
 
-- `upgrade` accepts a new socket through `Hibernation` and gives the `101` response to return from `fetch`. Its one
-  option, `traceFrames: false`, runs that connection's frames with the tracer off. An option that is not there dies
-  before any socket is accepted.
+- `upgrade` accepts a new socket through `Hibernation` and gives the `101` response to return from `fetch`. Its
+  options: `traceFrames: false` runs that connection's frames with the tracer off, and `tags` gives it up to 9 distinct
+  `Tag`s (a repeat counts once), set once. An option that is not there, or more than 9 distinct tags, dies before any
+  socket is accepted.
+- The platform stores a connection's tags as `t:<tag>`, after its own id as `c:<id>`, so an app's tag never reaches a
+  connection by its id. `ctx.getTags(ws)` on a gateway socket shows these forms.
 - Each slot takes the platform's own socket as a `HeldSocket`. The socket may be the same object for each event of one
   wake, or a new one, so the gateway never keys on a socket's identity.
 - No slot fails: a handler's failure closes its connection, and the platform never sees it. `upgrade` dies, and so does
   not return, on an option that is not there or when the platform refuses the socket (see `Hibernation`).
+
+### `push(to, schema, value)`
+
+Sends one value, as one frame, to every open connection the `Target` picks.
+
+- The value is written once, as the notification `Transport.encode` writes, carrying the trace of the push's own
+  span. A value the schema refuses fails the push with a `FormatError` of `value`, and no frame is sent.
+- It asks the platform for the sockets with the target's tag on every call (`Hibernation`'s `find`), so it finds them
+  after a sleep. It keeps nothing in memory.
+- It skips a socket the gateway did not accept or whose state it cannot read, a connection that is closing, and, for a
+  `connection` target, a socket whose own state holds another id. It closes none of them.
+- A send that throws is dropped, and the rest still get the frame.
+- It takes no connection's lock, so a held `frame` handler does not hold it up.
+- A `Target` a cast lets through, which the schema refuses, makes it die.
 
 ## `serve(options)`
 
@@ -64,15 +82,18 @@ What a handler is given for one socket. It is a small record of calls, built aga
 | `note`                  | `Effect<Option<N>, NoteError>` | Reads the note. `Option.none()` until the first `save`.                                     |
 | `save(note)`            | `Effect<void, NoteError>`      | Writes the note. On failure the note before stays.                                          |
 
-A connection can be reached only from inside its own handlers.
+A connection is reached from inside its own handlers, or by a [`push`](#pushto-schema-value) to its id or a tag it
+carries.
 
 ## Values
 
-| Export         | Schema of                                                      | Refuses            |
-| -------------- | -------------------------------------------------------------- | ------------------ |
-| `CloseCode`    | A code a socket may be closed with: 1000, or 3000 to 4999      | Every other number |
-| `CloseReason`  | The reason of a close: at most 123 bytes of UTF-8              | A longer string    |
-| `ConnectionId` | The id of one connection, a branded string made by the gateway | Any non-string     |
+| Export         | Schema of                                                                           | Refuses                                 |
+| -------------- | ----------------------------------------------------------------------------------- | --------------------------------------- |
+| `CloseCode`    | A code a socket may be closed with: 1000, or 3000 to 4999                           | Every other number                      |
+| `CloseReason`  | The reason of a close: at most 123 bytes of UTF-8                                   | A longer string                         |
+| `ConnectionId` | The id of one connection, a branded string made by the gateway                      | Any non-string                          |
+| `Tag`          | A word a push picks a connection by: 1 to 254 bytes of UTF-8                        | The empty string, and 255 bytes or more |
+| `Target`       | Who a push goes to: `tag` (`{ tag: Tag }`) or `connection` (`{ id: ConnectionId }`) | Any other shape                         |
 
 `NoteError` is on [errors](./errors.md#noteerror).
 
@@ -81,13 +102,18 @@ with `Schema.decodeUnknownEffect(CloseCode)`.
 
 ## `Hibernation`
 
-The service that accepts a socket the object may sleep with: `upgrade: Effect<readonly [Response, HeldSocket]>`, and
-sets the object's auto-response: `autoRespond: (request: string, response: string) => Effect<void>`.
+The service that accepts a socket the object may sleep with, finds the sockets it holds, and sets the object's
+auto-response: `upgrade: (tags) => Effect<readonly [Response, HeldSocket]>`,
+`find: (tag) => Effect<ReadonlyArray<HeldSocket>>` and `autoRespond: (request: string, response: string) => Effect<void>`.
+`upgrade` and `find` take the platform's raw tags; the gateway makes and checks them.
 
-- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx`: it uses `acceptWebSocket` and
-  `setWebSocketAutoResponse` only. `upgrade` makes a
-  `WebSocketPair`, hands its server end to `ctx.acceptWebSocket`, and gives a `101` response holding the client end.
-- A `ctx` that refuses the socket, at the platform's limit of sockets for one object, throws, and `upgrade` dies.
+- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx`: it uses `acceptWebSocket`,
+  `getWebSockets` and `setWebSocketAutoResponse` only. `upgrade` makes a `WebSocketPair`, hands its server end to
+  `ctx.acceptWebSocket` with the tags, and gives a `101` response holding the client end. `find` is
+  `ctx.getWebSockets(tag)`.
+- A `ctx` that refuses the socket throws, and `upgrade` dies: at the platform's limit of sockets for one object, or of
+  tags (read in order: any entry once 10 distinct are held, a repeat too, or one over 256 bytes of UTF-8).
+- `find` lists a socket until its close or error event has run, so a socket it gives may be closing.
 - The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that arrives
   before any frame can.
 - The stand-in's Layer is made by [`@kalfa/transport/cloudflare/memory`](./cloudflare-memory.md).

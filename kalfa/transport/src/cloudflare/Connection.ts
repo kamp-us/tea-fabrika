@@ -64,6 +64,50 @@ export const CloseReason = Schema.String.check(
  */
 export type CloseReason = typeof CloseReason.Type;
 
+/** The most bytes of UTF-8 an app's tag holds: the platform's 256, less the two of the gateway's `t:` prefix. */
+const TAG_BYTES = 254;
+
+/**
+ * Schema for a tag: a word the app gives a connection at `upgrade`, so a push can pick it later. It is 1 to 254 bytes of UTF-8.
+ *
+ * **Details**
+ *
+ * The platform stores it as `t:<tag>`, beside the connection's own `c:<id>`, so an app's tag never reaches a connection by its id.
+ *
+ * @category models
+ */
+export const Tag = Schema.String.check(
+  Schema.makeFilter((tag: string) => {
+    const bytes = encoder.encode(tag).length;
+
+    return bytes >= 1 && bytes <= TAG_BYTES;
+  }),
+).pipe(Schema.brand("@kalfa/transport/Tag"));
+
+/**
+ * A tag a connection carries.
+ *
+ * @category models
+ */
+export type Tag = typeof Tag.Type;
+
+/**
+ * Schema for who a push goes to: every open connection that carries a tag, or the one connection with an id.
+ *
+ * @category models
+ */
+export const Target = Schema.TaggedUnion({
+  tag: { tag: Tag },
+  connection: { id: ConnectionId },
+});
+
+/**
+ * Who a push goes to.
+ *
+ * @category models
+ */
+export type Target = typeof Target.Type;
+
 /**
  * A note that could not be saved or read, and why.
  *

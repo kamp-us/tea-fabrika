@@ -10,14 +10,14 @@ import { Context, Effect, Layer, type Scope } from "effect";
 import { fromJournal, memoryText } from "./internal/journal.ts";
 
 /**
- * The key of an opened place. It is named by this package's own files only, so no code outside it can write a place by hand.
+ * The key of an opened journal. It is named by this package's own files only, so no code outside it can write one by hand.
  *
  * @category models
  */
 export declare const OpenedTypeId: unique symbol;
 
 /**
- * One process's place in a journal. It is opaque: only this package reads it.
+ * One process's opened journal. It is opaque: only this package reads it.
  *
  * @category models
  */
@@ -26,7 +26,7 @@ export interface Opened {
 }
 
 /**
- * The journal service. Every process opens its own place, under its name.
+ * The journal service. Every process opens its own journal, under its journal key.
  *
  * @category services
  */
@@ -34,15 +34,16 @@ export class Journal extends Context.Service<
   Journal,
   {
     /**
-     * Opens the place of the process named `name`, for as long as the scope lasts. What one name's place holds, and whether two opens of one name
-     * share it, is the journal's to say.
+     * Opens the journal under `key`, for as long as the scope lasts. A raw run call's key is its program's name; a started child's is its process
+     * name, `#` and its start, the same across a supervised child's restarts and new each time the name is started. What one key's journal
+     * holds, and whether two opens of one key share it, is the journal's to say.
      */
-    readonly open: (name: string) => Effect.Effect<Opened, never, Scope.Scope>;
+    readonly open: (key: string) => Effect.Effect<Opened, never, Scope.Scope>;
   }
 >()("@kalfa/program/Journal") {
   /**
-   * A journal in memory: each open is a new, empty place, whatever the name, and all of it is lost when the app stops. A process started again on
-   * a place it opened recovers from it.
+   * A journal in memory: each open is a new, empty journal, whatever the key, and all of it is lost when the app stops. A process started again
+   * on a journal it opened recovers from it.
    */
   static readonly layerMemory: Layer.Layer<Journal> = Layer.sync(Journal, () => {
     const text = memoryText();

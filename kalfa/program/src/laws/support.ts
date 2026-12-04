@@ -503,16 +503,20 @@ interface Life {
   readonly exit: Exit.Exit<void, unknown>;
 }
 
-/** A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not. */
+/**
+ * A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not; `links` are the ids of the spans it links
+ * to.
+ */
 interface SpanRecord {
   readonly name: string;
   readonly spanId: string;
   readonly parent: string | undefined;
   readonly attributes: ReadonlyMap<string, unknown>;
+  readonly links: ReadonlyArray<string>;
   readonly exit: Exit.Exit<unknown, unknown> | undefined;
 }
 
-/** A tracer that keeps every span it makes. */
+/** A tracer that keeps every span it makes, in the order made. */
 export const tracing = () => {
   const made: Array<Tracer.NativeSpan> = [];
 
@@ -532,6 +536,7 @@ export const tracing = () => {
       spanId: span.spanId,
       parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
       attributes: span.attributes,
+      links: span.links.map((link) => link.span.spanId),
       exit: Predicate.isTagged(span.status, "Ended") ? span.status.exit : undefined,
     }));
 

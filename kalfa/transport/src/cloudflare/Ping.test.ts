@@ -10,7 +10,7 @@ import { between, SEED } from "../Transport.test-support.ts";
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import type { Report } from "./gateway-wire.test-support.ts";
-import { memoryWorld } from "./GatewayLaws.test-support.ts";
+import { memoryWorld } from "./GatewayWorld.test-support.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
 import { pingLaws } from "./PingLaws.test-support.ts";
 import { clientOn } from "./Platform.test-support.ts";
