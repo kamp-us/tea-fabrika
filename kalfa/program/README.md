@@ -445,7 +445,7 @@ const lander = Program.make("lander").pipe(
 - **`Process.monitor(name)`** binds a monitor to the name's live pid and answers a ref. When that pid ends, the watcher gets one down
   message with the ref, the process name, the pid and its exit reason, after every message that pid put in its mailbox. A restart is a
   new pid, so a monitor fires at a supervised death; monitor again to watch the next life. A name with no live pid, never started,
-  ended, starting or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
+  ended, starting, down or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
 - **A monitor belongs to the watcher's process name.** It lasts across the watcher's restarts and ends when that name ends, so a new
   process under a reused name gets no old down message. Inside a step the call is a tool: a step run again gets its first ref and makes
   no second monitor.
