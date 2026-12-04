@@ -1,10 +1,12 @@
-// The laws every journal passes (J1 to J6, and J10), seen through a program: a process cut off and started again on the place it opened runs
+// The laws every journal passes (J1 to J6, J10 and J12), seen through a program: a process cut off and started again on the place it opened runs
 // again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a defect at
-// its first read; places do not mix; a recovered step's span says so; and an init that did not end well runs again, once. A journal's own test file calls `suite` with its layer. Each law builds the
+// its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; and a step run again reads its first delivery. A journal's own test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
+import { labelled } from "../internal/process.ts";
 import { Journal, type Opened } from "../Journal.ts";
+import { deliver } from "../Step.ts";
 import {
   after,
   before,
@@ -13,6 +15,7 @@ import {
   cut,
   defectFor,
   defectOf,
+  delivering,
   diedWith,
   draws,
   FIRST,
@@ -27,6 +30,7 @@ import {
   refusals,
   rest,
   runsOf,
+  sendings,
   SEED,
   shown,
   startings,
@@ -396,6 +400,48 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             expect(second.outputs, "the second life shows each new step's values").toEqual(shown(next, from));
             expect(yield* kept(opened), "and keeps them").toEqual(after(next, from));
             expect(Exit.isSuccess(second.exit), "the second life ends well").toBe(true);
+          }),
+        ),
+      check,
+    );
+    // J12. Plant: give a recovered step empty metadata, and (n) is red; give it a new delivery id, and (n) is red.
+    it.effect.prop(
+      "J12 property: a step run again reads its first delivery: after a cut inside step k, delivered with a drawn id and metadata or plain with an id made when it arrived, the second life's run of step k reads the same delivery id and metadata equal to what was handed in, its span names that id, and its output or its refusal answers that id",
+      { draw: draws, sent: sendings },
+      ({ draw, sent }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opened = yield* place(made);
+            const world = yield* makeWorld;
+            const reads: Parameters<typeof delivering>[1] = [];
+            const program = labelled(delivering(world, reads));
+            const first = before(draw);
+            const k = subject(draw, first.length, sent.refused ? "waitFail" : "wait");
+            const next = later(draw, k.id + 1);
+            const lifeTwo = tracing();
+
+            yield* cut(program, world, opened, [
+              ...first,
+              sent.delivered ? deliver(k, { id: sent.id, metadata: sent.metadata }) : k,
+            ]);
+
+            const second = yield* live(program, opened, next, lifeTwo);
+            const [once, again] = reads.filter((read) => read.id === k.id);
+            const [step] = lifeTwo.spans().filter((span) => span.name === "program.step");
+
+            expect(once?.delivery.id, "the first run reads the id handed in, or one made when it arrived").toBe(
+              sent.delivered ? sent.id : once?.delivery.id,
+            );
+            expect(again?.run, "step k ran again").toBe(2);
+            expect(again?.delivery.id, "and read the same delivery id").toBe(once?.delivery.id);
+            expect(again?.delivery.metadata, "and metadata equal to what was handed in").toEqual(
+              sent.delivered ? sent.metadata : {},
+            );
+            expect(step?.attributes.get("kalfa.program.delivery"), "its span names that id").toBe(once?.delivery.id);
+            expect(second.outputs[0], "its output or its refusal answers that id").toMatchObject({
+              _tag: sent.refused ? "refused" : "shown",
+              answers: once?.delivery.id,
+            });
           }),
         ),
       check,

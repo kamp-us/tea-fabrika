@@ -24,6 +24,7 @@ import { type Saved, storeFor } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
 import * as State from "../State.ts";
+import { type Delivery, DeliveryId, Metadata, Step } from "../Step.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 212901;
@@ -75,10 +76,10 @@ type Op = typeof Op.Type;
 
 /**
  * How a step ends: well; with a typed error every time (`fail`) or on its first run only (`failOnce`); with a defect every time (`die`) or on
- * its first run only (`dieOnce`); or, on its first run, by telling the law it waits and waiting for a stop from outside (`wait`), and well on
- * any later run.
+ * its first run only (`dieOnce`); or, on its first run, by telling the law it waits and waiting for a stop from outside, and on any later run
+ * well (`wait`) or with a typed error (`waitFail`).
  */
-const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait"]);
+const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait", "waitFail"]);
 
 type Ending = typeof Ending.Type;
 
@@ -154,6 +155,10 @@ const end = (world: World, message: Move, run: number): Effect.Effect<void, Refu
       return run === 1 ? Effect.die(defectFor(message.id)) : Effect.void;
     case "wait":
       return run === 1 ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never)) : Effect.void;
+    case "waitFail":
+      return run === 1
+        ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never))
+        : Effect.fail(new Refused({ id: message.id }));
   }
 };
 
@@ -224,6 +229,29 @@ export const starting = (world: World, start: Move, name = "counting") =>
   Program.make(name).pipe(
     Program.init(() => act(world, name, start, plainCount)),
     Program.inputs(Move, (message) => act(world, name, message, plainCount)),
+    Program.outputs(Totals, function* () {
+      return { count: yield* Count, text: yield* Text, when: (yield* When).getTime() };
+    }),
+  );
+
+/** What one run of a step's body read as its delivery: which message, which run, and the delivery id and metadata. */
+interface Read {
+  readonly id: number;
+  readonly run: number;
+  readonly delivery: Step["Service"];
+}
+
+/** The counting program whose body first reads its delivery with `Program.Step` and notes it in `reads`. */
+export const delivering = (world: World, reads: Array<Read>, name = "counting") =>
+  Program.make(name).pipe(
+    Program.inputs(Move, (message) =>
+      Effect.gen(function* () {
+        const delivery = yield* Step;
+
+        reads.push({ id: message.id, run: (world.runs.get(keyOf(name, message.id)) ?? 0) + 1, delivery });
+        yield* act(world, name, message, plainCount);
+      }),
+    ),
     Program.outputs(Totals, function* () {
       return { count: yield* Count, text: yield* Text, when: (yield* When).getTime() };
     }),
@@ -347,6 +375,39 @@ export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
   same: pick([true, false]),
 });
 
+/** A delivery id's alphabet: letters, digits, `_`, `.`, `:` and `-`. */
+const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-"];
+
+/** How the message a law cuts arrives: handed in with a drawn id and metadata, or plain, with an id made when it arrives; and how its second run ends. */
+interface Sending {
+  readonly delivered: boolean;
+  readonly id: DeliveryId;
+  /** Made by `JSON.parse`, as the code that reads an inbox makes it, so `__proto__` is an own key. */
+  readonly metadata: Metadata;
+  readonly refused: boolean;
+}
+
+export const sendings: Arbitrary.Arbitrary<Sending> = Arbitrary.all({
+  delivered: pick([true, false]),
+  id: Arbitrary.array(pick(ALPHABET), { minLength: 1, maxLength: 40 }),
+  drawn: Arbitrary.schema(Schema.Record(Schema.String, Schema.Json)),
+  proto: Arbitrary.schema(Schema.Json),
+  refused: pick([true, false]),
+}).pipe(
+  Arbitrary.map(({ delivered, id, drawn, proto, refused }) => {
+    const slots: ReadonlyArray<readonly [string, Schema.Json]> = [...Object.entries(drawn), ["__proto__", proto]];
+
+    return {
+      delivered,
+      id: Schema.decodeUnknownSync(DeliveryId)(id.join("")),
+      metadata: Schema.decodeUnknownSync(Metadata)(
+        JSON.parse(`{${slots.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`),
+      ),
+      refused,
+    };
+  }),
+);
+
 /** How an init ends in its first life: well, cut off while it runs, with a typed error, or with a defect; well on any later run. */
 export const startings: Arbitrary.Arbitrary<"ok" | "wait" | "failOnce" | "dieOnce"> = pick([
   "ok",
@@ -417,7 +478,10 @@ export const outside = (draw: Draw, id: number): Move =>
 // ---- running a life
 
 /** A program's run call, applied: its error is a failed init's. */
-type Run = (input: Stream.Stream<Move>) => Stream.Stream<unknown, unknown, Journal>;
+type Run = (input: Stream.Stream<Sent>) => Stream.Stream<unknown, unknown, Journal>;
+
+/** What a law hands a process: a plain message, or one delivered with its id and metadata. */
+export type Sent = Move | Delivery<Move>;
 
 /** The journal a second life gets: one whose open hands back the place the first life opened. */
 const on = (opened: Opened): Layer.Layer<Journal> =>
@@ -487,7 +551,7 @@ const observed = <A, E, R>(
 };
 
 /** One life of a process on a place, to its end: the input ends, or a step ends the process. */
-export const live = (run: Run, opened: Opened, messages: ReadonlyArray<Move>, traced?: Tracing) =>
+export const live = (run: Run, opened: Opened, messages: ReadonlyArray<Sent>, traced?: Tracing) =>
   Effect.gen(function* () {
     const outputs: Array<unknown> = [];
     const heard: Array<Cause.Cause<unknown>> = [];
@@ -519,7 +583,7 @@ export const cut = (
   run: Run,
   world: World,
   opened: Opened,
-  messages: ReadonlyArray<Move>,
+  messages: ReadonlyArray<Sent>,
   traced?: Tracing,
   released: Effect.Effect<void> = Effect.void,
 ) =>
