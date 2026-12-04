@@ -1,8 +1,7 @@
-// Ticket 1840, kalfa/config (new work): F2 to F12 of the approved plan (.kalfa/quests/kalfa-config-flags-PLAN.md), for
-// `SettingGroup.flags` and the `flags` option of `SettingGroup.layer`, read through the package's root entry (index.ts).
-// Written before the code. Ticket 2055 (.kalfa/quests/t2055-PLAN.md) moved `flags` to `@kalfa/config/Cli` (Cli.ts), so
-// the root loads no command-line code; the laws call `Cli.flags` and are otherwise as they were. F1, the type law, is
-// in SettingGroup.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6, R1) stay as they are: none passes `flags`.
+// Ticket 1840, kalfa/config: F2 to F12 of the approved plan (.kalfa/quests/kalfa-config-flags-PLAN.md), for `flags`
+// (in `@kalfa/config/Cli` since ticket 2055) and the `flags` option of `SettingGroup.layer`, through the root entry.
+// Written before the code. F1, the type law, is in SettingGroup.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6,
+// R1) stay as they are: none passes `flags`.
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):
 // - `Cli.flags(group)` gives one optional text flag per setting that is not file-only, named as the setting is,
@@ -14,7 +13,6 @@
 //   variable's text. Its origin is `{ _tag: "flag", name: "--<name>" }`. A refused text stops the start with one
 //   `invalid` error, however good the other sources are; an empty text is a value. A flag for a file-only setting,
 //   which only a hand-built record holds, stops the start with `scope`. Flags are read after both files are checked.
-//
 // Every law is a property over generated inputs, in memory; F10 is a scenario, as the plan says. The files live in
 // MemoryFiles.test-support.ts. F4 runs Effect's own parser, `Command.runWith`, on the in-memory services its doc names.
 import { describe, expect, it } from "@effect/vitest";
@@ -1300,8 +1298,7 @@ const OneWord = Schema.Union([Word, Schema.Literals(KEPT)]);
 
 const Fresh = Word.check(Schema.makeFilter((text) => !KEPT.includes(text)));
 
-// Plant: (l) drop the check, so a setting named `help` gets a flag the runner never passes on. Ticket 2055: (m) drop
-// the check in internal/cli/flags.ts; (n) make its `kept()` give an empty set.
+// Plant: (l) drop the check, so a setting named `help` gets a flag the runner never passes on.
 it.effect.prop(
   "F12 `flags` throws an `Error` naming a setting whose name is one of the runner's own flags or aliases, and makes the flags of any other one-word name",
   { app: Word, word: OneWord, fresh: Fresh },
