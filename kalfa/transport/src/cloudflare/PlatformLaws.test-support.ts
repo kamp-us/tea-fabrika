@@ -288,7 +288,7 @@ export const platformLaws = <R>(
 
           expect(big.body, "big: a value over 16384 bytes of JSON is refused as a write").toEqual({
             refused: "write",
-            alchemy: true,
+            kalfa: true,
           });
           expect(
             (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
@@ -299,7 +299,7 @@ export const platformLaws = <R>(
 
           expect(fn.body, "function: a value holding a function is refused as a write").toEqual({
             refused: "write",
-            alchemy: true,
+            kalfa: true,
           });
           yield* sleepIf(true);
           expect(
@@ -315,7 +315,7 @@ export const platformLaws = <R>(
             again: { value: afterMutated },
           });
 
-          // A schema that refuses what it is given: a failed encode is Alchemy's `encode`, a stored value the read schema refuses is its
+          // A schema that refuses what it is given: a failed encode is the wrapper's `encode`, a stored value the read schema refuses is its
           // `decode`, and a refused write keeps the value before.
           const whole = yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n }));
 
@@ -327,8 +327,8 @@ export const platformLaws = <R>(
 
           expect(
             (yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n + 0.5 }))).body,
-            "encode: a number the schema refuses fails as an encode, an Alchemy error",
-          ).toEqual({ refused: "encode", alchemy: true });
+            "encode: a number the schema refuses fails as an encode, kalfa's own error",
+          ).toEqual({ refused: "encode", kalfa: true });
           expect(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
             "encode: and the value before is kept",
@@ -337,8 +337,8 @@ export const platformLaws = <R>(
           yield* ask(world, session, GateCommand.cases.put.make({ value: seed.text }));
           expect(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
-            "decode: a stored value the read schema refuses fails as a decode, an Alchemy error",
-          ).toEqual({ refused: "decode", alchemy: true });
+            "decode: a stored value the read schema refuses fails as a decode, kalfa's own error",
+          ).toEqual({ refused: "decode", kalfa: true });
 
           // A read built before a write and run after it sees the write: the platform reads when the effect runs, not when it is made.
           const early = yield* ask(world, session, GateCommand.cases.getBuiltBeforePut.make({ value: nested }));
@@ -347,7 +347,7 @@ export const platformLaws = <R>(
             seen: nested,
           });
 
-          // An empty attachment is a missing one: Alchemy reads null and undefined as `missing`, and a value written after them is read.
+          // An empty attachment is a missing one: the wrapper reads null and undefined as `missing`, and a value written after them is read.
           const empties: ReadonlyArray<readonly [string, typeof GateCommand.Type]> = [
             ["null", GateCommand.cases.put.make({ value: null })],
             ["undefined", GateCommand.cases.putUndefined.make({})],
@@ -360,7 +360,7 @@ export const platformLaws = <R>(
             expect(
               (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
               `${id}: reads back as missing`,
-            ).toEqual({ refused: "missing", alchemy: true });
+            ).toEqual({ refused: "missing", kalfa: true });
             yield* ask(world, session, GateCommand.cases.put.make({ value: nested }));
             expect(
               (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
@@ -372,10 +372,11 @@ export const platformLaws = <R>(
     check,
   );
 
-  // M2. Plant: keep the built Layer through `sleep`: the wake token stays after a sleep, the first check is red; give the same socket
-  // object to each event: `fresh` is false from the second event, the second check is red.
+  // M2. Plant: keep the built Layer through `sleep`: the wake token stays after a sleep, the first check is red. It says nothing of a socket's
+  // identity: real workerd hands a class the same `ws` object for the events of one wake (seen in ticket 3222), and Alchemy's wrapper was new
+  // for each event, so no rule of identity holds of the platform's held socket.
   tester.prop(
-    "M2 property: after each sleep memory and Layers are built again, every open socket stays open with its attachment, and a socket's identity is new for each event",
+    "M2 property: after each sleep memory and Layers are built again, every open socket stays open with its attachment",
     { seeds: draws(sleeps) },
     ({ seeds }) =>
       each(seeds, (world, seed) =>
@@ -410,8 +411,6 @@ export const platformLaws = <R>(
                 `frame ${frame}: the wake token is new exactly when the object slept before it`,
               ).toBe(slept[frame]);
             }
-
-            expect(reply.fresh, `frame ${frame}: the socket is new to the gateway for each event`).toBe(true);
           }
 
           expect(Deferred.isDoneUnsafe(session.client.ended), "the socket stays open through every sleep").toBe(false);
@@ -694,7 +693,7 @@ export const platformLaws = <R>(
 
             const reply = yield* ask(world, stranger, GateCommand.cases.get.make({}));
 
-            expect(reply.body, "a stranger has no attachment").toEqual({ refused: "missing", alchemy: true });
+            expect(reply.body, "a stranger has no attachment").toEqual({ refused: "missing", kalfa: true });
           }
 
           yield* Effect.orDie(stranger.client.close(1000, ""));
@@ -751,7 +750,7 @@ export const limitLaws = <R>(
           expect(
             (yield* ask(world, session, GateCommand.cases.put.make({ value: `${exact}${pad}` }))).body,
             `${unit}: one byte more is refused`,
-          ).toEqual({ refused: "write", alchemy: true });
+          ).toEqual({ refused: "write", kalfa: true });
           expect(
             (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
             `${unit}: and the value before is kept`,
