@@ -15,7 +15,7 @@ import {
   EntryId,
   EntryName,
   type EmptyTypes,
-  type Failure,
+  Failure,
   type Refusal,
   RemoteLedger,
   Revision,
@@ -82,12 +82,12 @@ const decodeName = Schema.decodeUnknownOption(Name);
 
 const TYPES = ["started", "exited"] as const;
 
+const isFailure = Schema.is(Failure);
+
 /** A Ledger failure is `ProgramUnavailable` with it as the reason; a refusal is a defect with itself, since no call of this module expects one. */
 const unavailable = <A, R>(effect: Effect.Effect<A, Refusal | Failure | EmptyTypes, R>) =>
   Effect.catch(effect, (error) =>
-    error._tag === "Unreachable" || error._tag === "StorageFailed" || error._tag === "BadRow"
-      ? Effect.fail(new ProgramUnavailable({ reason: error }))
-      : Effect.die(error),
+    isFailure(error) ? Effect.fail(new ProgramUnavailable({ reason: error })) : Effect.die(error),
   );
 
 /** Appends one fact to its process's stream, with no expected revision: one place writes one pid's facts, and the id makes a resend safe. */
@@ -96,23 +96,30 @@ const append = (ledger: RemoteLedger["Service"], process: Name, fact: facts.Fact
     Effect.asVoid,
   );
 
-/** Every fact on a stream, in order. A body no fact schema reads dies with an `Error` that names the stream. */
-const factsOn = (ledger: RemoteLedger["Service"], stream: string) =>
+/**
+ * Every fact on the facts stream of `process`, in order. A body no fact schema reads, or a `started` that names another process, dies with an
+ * `Error` that names the stream: the stream's name and the fact must agree.
+ */
+const factsOn = (ledger: RemoteLedger["Service"], process: Name, stream: string = streamOf(process)) =>
   unavailable(Stream.runCollect(ledger.read(stream, Revision.make(0), { types: TYPES }))).pipe(
     Effect.flatMap((entries) =>
       Effect.forEach(entries, (entry) =>
         Option.match(decodeFact(entry.body), {
           onNone: () =>
             Effect.die(new Error(`the facts stream ${stream} holds an entry no fact reads, at ${entry.revision}`)),
-          onSome: Effect.succeed,
+          onSome: (fact) =>
+            fact._tag === "started" && fact.process !== process
+              ? Effect.die(
+                  new Error(`the facts stream ${stream} holds a started of ${fact.process}, at ${entry.revision}`),
+                )
+              : Effect.succeed(fact),
         }),
       ),
     ),
   );
 
 /** The live process of a name, folded from its facts stream. */
-const whereisOn = (ledger: RemoteLedger["Service"], name: Name) =>
-  Effect.map(factsOn(ledger, streamOf(name)), facts.whereisFrom);
+const whereisOn = (ledger: RemoteLedger["Service"], name: Name) => Effect.map(factsOn(ledger, name), facts.whereisFrom);
 
 /**
  * Every child in this place, run as `Process.layerMemory` runs them, with the facts of each life on the Ledger. `whereis` folds the name's
@@ -137,7 +144,7 @@ export const layer = (options: { readonly place: Place }): Layer.Layer<Process, 
 
 /**
  * Every live process on the ledger: lists the streams under `processes/`, folds each, and gives them sorted by process name. A stream whose name
- * is no process name, or that holds an entry no fact reads, dies with an `Error` that names it.
+ * is no process name, or that holds an entry no fact reads or a `started` of another process, dies with an `Error` that names it.
  *
  * @category reads
  */
@@ -152,7 +159,7 @@ export const readRegistry: Effect.Effect<ReadonlyArray<Registered>, ProgramUnava
         onNone: () => Effect.die(new Error(`the stream ${stream} is under ${PREFIX} but names no process`)),
         onSome: Effect.succeed,
       });
-      const where = facts.whereisFrom(yield* factsOn(ledger, stream));
+      const where = facts.whereisFrom(yield* factsOn(ledger, process, stream));
 
       if (Option.isSome(where)) {
         live.push({ process, ...where.value });

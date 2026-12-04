@@ -7,7 +7,7 @@
  * run's records go under its program's name, since it has no process name. A Ledger failure is reported to Effect's `ErrorReporter` as
  * `ProgramUnavailable`, with the failure as its `reason`, and the restart goes on: a lost record never costs a restart.
  */
-import { child, EntryId, EntryName, RemoteLedger } from "@kalfa/ledger";
+import { child, EntryId, EntryName, Failure, RemoteLedger } from "@kalfa/ledger";
 import { Cause, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { ProgramUnavailable } from "./JournalLedger.ts";
 import { Entry, Supervisor } from "./Supervisor.ts";
@@ -22,6 +22,8 @@ export const streamOf = (process: string): string => `supervisor/${process}`;
 /** A record's id: its tag, then its pid and its count, as `restart:<pid>.3`. */
 const idOf = (entry: Entry): EntryId =>
   child(EntryName.make(entry._tag), EntryId.make(`${entry.pid}.${entry.restarts}`));
+
+const isFailure = Schema.is(Failure);
 
 const encodeEntry = Schema.encodeSync(Schema.toCodecJson(Entry));
 
@@ -39,7 +41,7 @@ export const layer: Layer.Layer<Supervisor, never, RemoteLedger> = Layer.effect(
         ledger.append(streamOf(entry.process), idOf(entry), { type: entry._tag, body: encodeEntry(entry) }).pipe(
           Effect.asVoid,
           Effect.catch((error) =>
-            error._tag === "Unreachable" || error._tag === "StorageFailed" || error._tag === "BadRow"
+            isFailure(error)
               ? ErrorReporter.report(Cause.fail(new ProgramUnavailable({ reason: error })))
               : Effect.die(error),
           ),

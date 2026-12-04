@@ -444,8 +444,10 @@ const live = yield* ProcessLedger.readRegistry; // every live process: { process
   that life, so a plain child answers `not_started` and a supervised one restarts. An `exited` or a Supervisor record that fails is
   reported to Effect's `ErrorReporter`, and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies
   with it.
-- **A broken entry is loud.** A stream under `processes/` whose name is no process name, or an entry no fact schema reads, ends
-  `readRegistry` and `whereis` with a defect naming the stream.
+- **A broken entry is loud.** A stream under `processes/` whose name is no process name, an entry no fact schema reads, or a `started`
+  that names another process than its stream ends `readRegistry` and `whereis` with a defect naming the stream.
+- **Every sent `started` gets its `exited`.** A life that ends while its `started` append is still out, or after one that failed but was
+  kept, still gets its `exited`, so no place lists it. An `exited` whose `started` was never kept stands alone, and the fold ignores it.
 - **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
   places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
 
