@@ -37,10 +37,10 @@ import type { StandIn } from "./Storage.test-support.ts";
 // ---- the test sign-in
 
 /** What a test client proves: a name, and the challenge it echoes. */
-export const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
+const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
 
 /** What a test client reads after its hello: in, under its name, or out. */
-export const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
 
 /** A name the test sign-in refuses: one that starts with this. */
 export const REFUSED = "refused";
@@ -91,7 +91,7 @@ export const testSignIn = () => {
 // ---- the object
 
 /** One Ledger object that takes connections, on the stand-in: its gateway's object, its Ledger, and the program readers its app's Waker reaches. */
-export interface Connected {
+interface Connected {
   readonly object: MemoryGateway;
   readonly ledger: Ledger["Service"];
   readonly remote: RemoteLedger["Service"];
@@ -145,8 +145,10 @@ export const helloAs = (name: string) =>
   });
 
 /** One client end of the object, its socket as the stand-in gives it: what a law closes by hand. */
-export interface Client {
+interface Client {
   readonly socket: Socket.Socket;
+  /** What the sign-in answered. */
+  readonly answer: typeof Said.Type;
   /** The command's half over the signed-in connection. */
   readonly ledger: RemoteLedger["Service"];
   /** Closes the connection from the client's end with this code. */
@@ -154,7 +156,11 @@ export interface Client {
 }
 
 /** A client connected to `object`, signed in as `name` with the test sign-in, and the command's half on the `app` log over it, for the scope. */
-export const signedIn = (object: MemoryGateway, name: string, recheck: Duration.Input = "1 hour") =>
+export const signedIn = (
+  object: MemoryGateway,
+  name: string,
+  recheck: Duration.Input = "1 hour",
+): Effect.Effect<Client, never, Scope.Scope> =>
   Effect.gen(function* () {
     const socket = yield* object.connect();
     const hello = yield* helloAs(name).pipe(
@@ -179,7 +185,7 @@ export const signedIn = (object: MemoryGateway, name: string, recheck: Duration.
 // ---- a raw client end, frames by hand
 
 /** How the connection ended, as the client's end read it: the code and the reason of the close. */
-export interface Ended {
+interface Ended {
   readonly code: number;
   readonly reason: string;
 }
