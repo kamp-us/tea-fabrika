@@ -2,7 +2,7 @@
 // life's `started` and `exited` to `processes/<process name>`; `whereis` and `readRegistry` fold those streams, so a second place answers alike.
 // They run in memory on every pull request, on `@kalfa/ledger/memory`, through the stand-in of `JournalLedger.test-support.ts`.
 import { expect, it } from "@effect/vitest";
-import { BadRow, RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
+import { BadRow, EntryId, RemoteLedger, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Cause, Effect, ErrorReporter, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { keptRecords, runEnd, SUPERVISED_ENDS } from "./Facts.test-support.ts";
 import { Journal, Program } from "./index.ts";
@@ -370,4 +370,47 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   check(50),
+);
+
+// ---- F1, amended: the read takes the four facts
+
+// F1's ledger half, amended. Plant: leave `owed` out of the fact union or the read's types, and `readRegistry` dies on the owed stream: red.
+it.effect("F1 scenario, amended: `readRegistry` reads `exited { down }`, `owed` and `ended`, and lists the same live processes: a live name, one owed a restart and one ended after a no, and only the live one is listed", () =>
+  Effect.gen(function* () {
+    // scenario: three fixed streams; the fold over every list is F15's.
+    const ledger = yield* memoryLedger();
+    const services = Layer.mergeAll(Journal.layerMemory, keptRecords().layer, placeOn(ledger, "a"));
+    const process = yield* serviceOf(services);
+    const answer = yield* process
+      .startChild({ name: nameOf("a:0"), program: kid, args: calm("a") }, { id: "s" })
+      .pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, makeLab().layer, SupervisorMemory.layer)));
+    const write = (name: string, id: string, body: Schema.Json) =>
+      Effect.orDie(
+        ledger.append(`processes/${name}`, EntryId.make(id), { type: (body as { _tag: string })._tag, body }),
+      );
+    const started = (name: string, pid: string) => ({
+      _tag: "started",
+      pid,
+      process: name,
+      program: "kid",
+      place: "b",
+      journal: `${name}#k`,
+    });
+    const down = (pid: string) => ({ _tag: "exited", pid, reason: { _tag: "defect", class: "Crash" }, down: true });
+
+    yield* write("b:0", "started:p-b", started("b:0", "p-b"));
+    yield* write("b:0", "exited:p-b", down("p-b"));
+    yield* write("b:0", "owed:p-b", { _tag: "owed", pid: "p-b" });
+    yield* write("c:0", "started:p-c", started("c:0", "p-c"));
+    yield* write("c:0", "exited:p-c", down("p-c"));
+    yield* write("c:0", "ended:p-c", { _tag: "ended", pid: "p-c" });
+
+    const registry = yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, ledger));
+
+    expect(
+      registry.map((one) => one.process),
+      "only the live name",
+    ).toEqual(["a:0"]);
+    expect(answer._tag, "the live one started").toBe("started");
+  }).pipe(Effect.scoped),
 );
