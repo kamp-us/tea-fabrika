@@ -397,7 +397,7 @@ const keeper = Program.make("keeper").pipe(
 ```
 
 - **A link ties two pids**, both ways, once: a second link is nothing, and so is a link to oneself. `link` answers `linked` with the
-  live pid, or `noproc` at once for a name with no live process: never started, ended, owed a restart, or still in its init. `unlink`
+  live pid, or `noproc` at once for a name with no live process: never started, ended, down, owed a restart, or still in its init. `unlink`
   unties both ways; an Exit already in a mailbox stays. A link belongs to a pid, so it is gone when either pid ends: a restarted process
   has none.
 - **When a pid ends, each linked pid gets its exit signal**, with the reason it ended: `normal`, `shutdown`, `killed`, or `defect` with
