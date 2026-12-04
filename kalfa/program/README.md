@@ -460,6 +460,56 @@ const lander = Program.make("lander").pipe(
 - Each call is one span, `program.monitor` or `program.demonitor`, with `kalfa.program.caller` and `kalfa.program.ref`; a monitor's also
   has `kalfa.program.process`, the target.
 
+## Timers
+
+A process sets a timer on itself, from a step or its init, and gets one `Process.Timeout` message when the time comes.
+
+```ts
+import { Effect, Schema } from "effect";
+import { Process, Program, State } from "@kalfa/program";
+
+const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Finite });
+const Waiting = State.make("waiting", { schema: Schema.Array(Process.Ref), defaultValue: () => [] });
+
+const reminder = Program.make("reminder").pipe(
+  Program.init(() => Effect.asVoid(Process.startTimer("1 hour"))),
+  // Process.Timeout is listed among the inputs, or the program's run call does not compile.
+  Program.inputs(Schema.Union([Nudge, Process.Timeout]), (message) =>
+    Effect.gen(function* () {
+      if (message._tag === "nudge") {
+        const ref = yield* Process.startTimer(message.after); // millis, "5 minutes", a Duration, or a DateTime
+        yield* Waiting.update((refs) => [...refs, ref]);
+        return;
+      }
+      // { _tag: "timeout", ref, at }: `at` is the point the timer was set for, never the time it fired.
+      yield* Waiting.update((refs) => refs.filter((ref) => ref !== message.ref));
+    }),
+  ),
+);
+```
+
+- **Start.** `Process.startTimer(when)` takes a point, a `DateTime`, or a length from now, and answers the timer's ref, a `Process.Ref`, the same kind a monitor answers. A negative,
+  infinite or `NaN` length is a defect: `a timer's length must be finite and not negative`. A point already past fires at once.
+- **Fixed once.** In a step the start is a use the core declares, `program.startTimer`, so its ref and its point are kept on the
+  journal: a step run again gets both back, though the clock moved. In an init, which has no uses, the timer is minted at the call and
+  kept with the init's writes; an init cut before its end runs again and starts one timer, not two.
+- **Cancel.** `Process.cancelTimer(ref)` ends one of the process's own timers. A ref that already fired, was canceled or never was
+  changes nothing.
+- **Kept with the state.** A timer joins the process's state when its step ends well and is dropped with the step's writes when it fails
+  typed; a cancel is the same. A process holds many timers; a new one never replaces an old one, and none repeats.
+- **Listing the Timeout.** Both calls need `Program.Listed<Process.Timeout>`, which `Program.inputs` removes when its schema takes a
+  `Process.Timeout`, and `Program.init` too when the inputs came first. A program built past the types that does not take a `Timeout`
+  dies when its timer fires. A `Timeout` that arrives through the input stream is a plain message and touches no timer.
+- **When it fires.** Each life sleeps on the app's `Clock` until its earliest timer, and runs every due timer as one step, earliest
+  first, ties in start order, under the delivery id `timer:<ref>`. It never fires early. A timer that fell due while the process was
+  down fires late, once, as the first step of the next life, before any new message. A timeout step cut and run again handles the same
+  timeout. A supervised restart keeps the timers; a name started again under `Process.layerMemory` has a new journal key, so none.
+- **Where.** Only a step or an init sets or cancels a timer, on its own process: neither call takes a name or a pid, and anywhere else
+  it is a defect: `a timer was set outside a step or an init`.
+- **Spans.** Each start is a `program.startTimer` span and each cancel a `program.cancelTimer` span. A timeout's `program.step` span
+  links to the span of the step or the init that started its timer, by ids kept with the timer, so the link holds in a later life.
+- **Testing.** A law moves time with `TestClock.adjust`; nothing waits on real time.
+
 ## Processes across places
 
 ```ts

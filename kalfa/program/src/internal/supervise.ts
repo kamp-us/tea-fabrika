@@ -1,6 +1,7 @@
 import { Cause, Clock, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type Tracer } from "effect";
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor } from "../Supervisor.ts";
+import { inboxOf } from "./inbox.ts";
 import type { Args, Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
@@ -12,28 +13,6 @@ import type { Message } from "./step.ts";
  * no typed error, since the run turns each one beside a defect into a defect, so the public type hands it as `Cause<never>`.
  */
 export type Policy = Schedule.Schedule<unknown, Cause.Cause<unknown>, never, unknown>;
-
-/**
- * The input of one process, pulled once, one message at a time, and read by each of its lives in turn. A life that dies holds no message the
- * next one cannot get: the one it was on is in the journal, and the rest are still in the pull. It notes when the input failed on its own,
- * since what feeds a process is not the process, and its failure restarts nothing.
- */
-const share = (input: Stream.Stream<Message, unknown, unknown>) =>
-  Effect.map(Stream.toPull(Stream.rechunk(input, 1)), (pull) => {
-    let failed = false;
-
-    const watched = pull.pipe(
-      Effect.tapCause((cause) =>
-        Effect.sync(() => {
-          if (!Pull.isDoneCause(cause)) {
-            failed = true;
-          }
-        }),
-      ),
-    );
-
-    return { stream: Stream.fromPull(Effect.succeed(watched)), failed: () => failed };
-  });
 
 /**
  * What each life of a process did: how many bodies, init or step, began in it, and the span of the last one. Bodies run one at a time, and one
@@ -72,9 +51,8 @@ class Watch {
 const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
- * One supervised process, as a stream: it opens one journal under its journal key and pulls its input once, then lives one life after another
- * on them, each with a new pid. A life that
- * ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
+ * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one inbox, then lives one life
+ * after another on them, each with a new pid. A life that ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
@@ -92,7 +70,7 @@ export const runSupervised = (
     Effect.gen(function* () {
       const supervisor = yield* Supervisor;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
-      const shared = yield* share(input);
+      const inbox = yield* inboxOf(input);
       const watch = new Watch(parts);
       let step = yield* Schedule.toStep(policy);
       let restarts = 0;
@@ -102,13 +80,13 @@ export const runSupervised = (
           Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
             watch.begin();
 
-            return runLife(watch.parts, options, opened, shared.stream, {
+            return runLife(watch.parts, options, opened, inbox, {
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
               link: hooks.link,
             }).pipe(
               Stream.catchCause((cause) => {
-                if (!Cause.hasDies(cause) || shared.failed()) {
+                if (!Cause.hasDies(cause) || inbox.failed()) {
                   return Stream.failCause(cause);
                 }
 
