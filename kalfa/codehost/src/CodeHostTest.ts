@@ -49,6 +49,8 @@ import type * as Errors from "./Errors.ts";
 import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
+import { recordLaw } from "./internal/lawTally.ts";
+import { issueSuite, type IssueSubject } from "./IssueTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
@@ -80,16 +82,7 @@ export interface SuiteOptions {
   readonly timeout: number;
 }
 
-/** The laws that finished a run, by the name the suite was given: a runner's own file checks that every one of them ran. */
-const finished = new Map<string, Set<string>>();
-
-const recordLaw = (name: string) => (id: string) =>
-  Effect.sync(() => {
-    finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
-  });
-
-/** The ids of the laws of the suite named `name` that have run to their end, in order. */
-export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.get(name) ?? [])].toSorted();
+export { lawsRun } from "./internal/lawTally.ts";
 
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
@@ -106,6 +99,7 @@ export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options:
   grantSuite(name, subject, options, recordLaw(name));
 
 export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
+export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
 export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>
@@ -116,6 +110,12 @@ export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
 export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
   reviewCheckSuite(name, subject, options, recordLaw(name));
+
+export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.ts";
+
+/** Runs the issue read laws, I1 to I8, and adds their IDs to the tally for this suite. */
+export const issueReads = <R>(name: string, subject: IssueSubject<R>, options: SuiteOptions): void =>
+  issueSuite(name, subject, options, recordLaw(name));
 
 export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
 

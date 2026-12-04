@@ -2,7 +2,7 @@
 // the file-only setting, read through the package's root entry (index.ts). Written before the code. FO5 (a live file-only
 // setting) is in SettingGroup.live.test.ts and FO6 (the mark in the type) in SettingGroup.types.test.ts. B10 and F8, which
 // held the old case of a variable that names a file-only setting, are changed in SettingGroup.test.ts and
-// SettingGroup.flags.test.ts.
+// Cli.flags.test.ts.
 //
 // What the code does, as these laws hold it to (the plan's "The stop"):
 // - A file-only setting is never read from the environment, and a variable that names it stops the start: one
