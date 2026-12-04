@@ -1,4 +1,4 @@
-// P1, P2 and R1's README half: what the package's own files say. It stands alone (decision on small libraries usable alone):
+// P1, P2, P4 and R1's docs half: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names one other package of this repository, the settings engine, and no other, it reads GitHub's types from one pinned
 // package and logs in as an App through another, and no file in it names the repository. They read the package's own files and the workspace file
 // at head, and ask git which files are the package's, so they run on every pull request. The words P2 looks for are written in pieces, so this file
@@ -24,6 +24,7 @@ const root = join(import.meta.dirname, "..");
 const workspaceFile = join(root, "..", "..", "pnpm-workspace.yaml");
 
 const Manifest = Schema.Struct({
+  files: Schema.Array(Schema.String),
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
@@ -123,6 +124,10 @@ it("P1 scenario: the manifest has two dependencies, the settings engine and auth
   expect(version, "the catalog names the types package").toBeDefined();
   expect(version, "an exact version, no range mark").toMatch(/^\d+\.\d+\.\d+$/);
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
+  expect(
+    read(join(root, "docs", "reference", "types.md")).match(/\d+\.\d+\.\d+/gu),
+    "the types reference names only that version",
+  ).toEqual([version, version]);
   expect(catalogVersion("auth-app"), "auth-app is pinned exact, at the version the login's cast names").toBe("8.3.1");
 });
 
@@ -163,22 +168,36 @@ it("P2 scenario: no file of the package names this repo or its records, in any l
   expect(hits).toEqual([]);
 });
 
-// R1, the README's half. Plant: leave one route out of the README's list, and that route is named in the failure.
-it("R1 scenario: the README carries each route that is checked only at run time", () => {
-  // scenario: the package's own README at head, and the list R1 pins in Octokit.types.test.ts; no generated input says what a README holds.
+// R1, the docs' half. Plant: leave one route out of the types reference's list, and that route is named in the failure.
+it("R1 scenario: the docs carry each route that is checked only at run time", () => {
+  // scenario: the package's own types reference at head, and the list R1 pins in Octokit.types.test.ts; no generated input says what a page holds.
+  const page = read(join(root, "docs", "reference", "types.md"));
+
+  expect(RUN_TIME_ONLY.filter((route) => !page.includes(route))).toEqual([]);
+});
+
+const KINDS = ["tutorials", "how-to", "reference", "explanation"];
+
+// P4 (ticket 3211). Plant: delete docs/explanation/index.md, and its path is in the failure; drop "docs" from the manifest's
+// `files`, and the tarball line fails; delete the README's link to the reference, and that link is in the failure.
+it("P4 scenario: docs/ holds the four kinds, each with an index the README links, and ships in the tarball", () => {
+  // scenario: the package's own manifest, README and docs at head; no generated input says what a package ships.
+  const indexes = KINDS.map((kind) => `docs/${kind}/index.md`);
   const readme = read(join(root, "README.md"));
 
-  expect(RUN_TIME_ONLY.filter((route) => !readme.includes(route))).toEqual([]);
+  expect(indexes.filter((index) => !existsSync(join(root, index)))).toEqual([]);
+  expect(indexes.filter((index) => !readme.includes(`(./${index})`))).toEqual([]);
+  expect(manifest().files, "docs/ ships in the tarball").toContain("docs");
 });
 
 /** The source files of the package, tests and test support left out. */
 const sources = (): ReadonlyArray<string> =>
   files().filter((path) => path.startsWith("src/") && !path.endsWith(".test.ts") && !path.endsWith(".test-support.ts"));
 
-// P3, widened in 1945 to the four reasons and in 2661 to LoginFailed. Plant: add a reason class named `Unreachable` to the union,
+// P3, widened in 1945 to the four reasons in 2661 to LoginFailed, and in 1952 to GraphQLErrors. Plant: add a reason class named `Unreachable` to the union,
 // and a reason of that tag is read; write the word in a source file; leave `Unavailable` or `LoginFailed` out of the union, and
 // its reason is refused.
-it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, Undecodable or LoginFailed and nothing else, and no source file names Unreachable", () => {
+it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, Undecodable, LoginFailed or GraphQLErrors and nothing else, and no source file names Unreachable", () => {
   // scenario: the module's own Schema and the package's source at head; no generated input says which tags a union holds.
   const clientError = new GitHub.GitHubError({
     operation: "GET /zen",
@@ -220,6 +239,14 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, 
   });
 
   expect(accepted(encode(loginFailed)), "a login that failed").toBe(true);
+  expect(
+    accepted({
+      ...encode(clientError),
+      operation: "ReadNode",
+      reason: { _tag: "GraphQLErrors", errors: [{ message: "mock refusal", path: ["node", 1] }] },
+    }),
+    "a GraphQL error envelope",
+  ).toBe(true);
 
   for (const tag of ["Unreachable", "Timeout", "NotFound", "RateLimited", "KeyRefused"]) {
     const foreign = Schema.TaggedStruct(tag, { status: Schema.Int, message: Schema.String }).make({

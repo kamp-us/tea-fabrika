@@ -16,6 +16,9 @@ then into a build in the app. It ends with:
 - one docs-only pull request, and a walk in chat that ends in a yes or a no;
 - on a yes, the build plan the same day, as a quest.
 
+The steps run in order. A brief that asks for a bolder result puts that ambition into the principles
+and the designs; it never skips a step or brings a design before its principles.
+
 `.kalfa/kalfa.toml` says where each record kind lives and what goes in it. A study writes a
 `research`, a `guidelines` and a `quests` record, and its settled check reads the `decisions`,
 `glossary` and `guidelines` records.
@@ -33,12 +36,15 @@ Every design, prototype and page in the study follows them.
   follow it, and ask nobody about it again.
 - Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one
   already leans.
+- **Look at the baseline:** shoot today's screens for the area, or read the shots of its last
+  guideline round, and write what they already do well. A design that is weaker than today's
+  screens on any point fails, however new it looks.
 - **Name the scope in one line:** which program or part the study changes. The chassis (the top
   bar, the bottom line, each tile's title bar, the desk) stays as it is unless the study is about
   the chassis. A change the study seems to need outside its scope becomes a question for the owner.
 
-**Done when** the scope line is written and you can list, with a link each, what is decided, what is
-leaned, and what nobody has touched.
+**Done when** the scope line is written, the baseline's strengths are listed with their shots, and
+you can list, with a link each, what is decided, what is leaned, and what nobody has touched.
 
 ### 2. Read the makers
 

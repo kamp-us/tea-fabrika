@@ -28,7 +28,6 @@ import {
   processSteps,
   quietProgram,
   reasons,
-  recording,
   SEED,
   stepsProgram,
   twinnings,
@@ -38,6 +37,7 @@ import {
   word,
   writingOutputs,
 } from "./Program.test-support.ts";
+import { recording } from "./Recording.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

@@ -1,6 +1,6 @@
-// O1 to O6, the Ledger object's laws on the stand-in storage (ticket 2088): `LedgerCloudflare.layer` over the platform's storage as
-// `Storage.test-support.ts` stands in for it, and `serve` over that ledger. They run in Node on every pull request. The real platform runs the same layer
-// in `Laws.integration.test.ts`.
+// O1 to O6, the Ledger object's laws on the stand-in storage (tickets 2088 and 3221): `LedgerCloudflare.layer` over the platform's own storage as
+// `Storage.test-support.ts` stands in for it, with nothing of Alchemy's around it, and `serve` over that ledger, whose calls answer promises. They run in
+// Node on every pull request. The real platform runs the same layer in `Laws.integration.test.ts`.
 //
 // O3, an admission given to `layer` runs inside the append, is O1's `admissions` and `admissionSpans` runs: its plant breaks those.
 import { expect, it } from "@effect/vitest";
@@ -54,6 +54,7 @@ import {
   type Operation,
   WRITES,
 } from "../Sqlite.test-support.ts";
+import { bodyLines } from "./Channel.test-support.ts";
 import { type AppendCall, Appended, Line, Name, Waited } from "./internal/wire.ts";
 import * as LedgerObject from "./LedgerObject.ts";
 import { type BreakPoint, objectServices, type StandIn, standInScoped } from "./Storage.test-support.ts";
@@ -65,7 +66,7 @@ const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_0
 const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(settings: Settings, admissions?: A) =>
   Layer.unwrap(
     Effect.map(standInScoped(), (standIn) =>
-      LedgerObject.layer(settings, admissions).pipe(Layer.provide(objectServices(standIn))),
+      LedgerObject.layer(standIn.state, settings, admissions).pipe(Layer.provide(objectServices(standIn))),
     ),
   );
 
@@ -161,9 +162,9 @@ const faultWorld = <A, E>(
   Effect.scoped(
     Effect.gen(function* () {
       const standIn = yield* standInScoped();
-      const layer = LedgerObject.layer(defaults, [CHARGES[0]]).pipe(
-        Layer.provide(chargesLayer),
+      const layer = LedgerObject.layer(standIn.state, defaults, [CHARGES[0]]).pipe(
         Layer.provide(objectServices(standIn)),
+        Layer.provide(chargesLayer),
       );
 
       return yield* Effect.gen(function* () {
@@ -179,6 +180,17 @@ const faultWorld = <A, E>(
       }).pipe(Effect.provide(layer));
     }),
   );
+
+/**
+ * What an operation did itself on a clean run. The sweep of parked waits after a write is P5's, since a throw there never fails the write: P5 throws this
+ * law's kind of secret at each of the sweep's break points and checks that no span or log line holds it (ticket 2089).
+ */
+const ownCount = (standIn: StandIn) => {
+  const queries = standIn.queries();
+  const sweep = queries.findIndex((query) => query.includes("ledger_parked"));
+
+  return { execs: sweep === -1 ? queries.length : sweep, transactions: standIn.counted().transactions };
+};
 
 /** Every break point of an operation that made `execs` execs and `transactions` transactions on a clean run. */
 const breakPoints = (counted: { readonly execs: number; readonly transactions: number }): ReadonlyArray<BreakPoint> => [
@@ -207,8 +219,8 @@ const renderings = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
   ];
 };
 
-// O2. Plant: rethrow `exit.cause` as a new `Error(String(...))` in the adapter (the core's `Failed` mark is lost: a defect, not StorageFailed); let
-// `transactionSync`'s die be a success (the closure's throw is lost and the step's appends are kept).
+// O2. Plant: rethrow the platform's throw as a new `Error(String(...))` in the adapter (the core's `Failed` mark is lost: a defect, not StorageFailed);
+// swallow `transactionSync`'s throw in the adapter (the closure's throw is lost and the step's appends are kept).
 it.effect.prop(
   "O2 a storage that throws: a throw at each exec, as transactionSync begins and at its commit, of each operation of (f), fails the call with StorageFailed holding the thrown value itself as its hidden cause, keeps nothing (charges included), lets the next append take the next place, and no span, log line or rendering of the failure holds the secret",
   { texture: faultTexture },
@@ -227,7 +239,7 @@ it.effect.prop(
               true,
             );
 
-            return standIn.counted();
+            return ownCount(standIn);
           }),
         );
 
@@ -295,7 +307,9 @@ const built = (settings: Settings) =>
         Effect.scoped(
           Effect.gen(function* () {
             const ledger = Context.get(
-              yield* Layer.build(LedgerObject.layer(settings).pipe(Layer.provide(objectServices(standIn)))),
+              yield* Layer.build(
+                LedgerObject.layer(standIn.state, settings).pipe(Layer.provide(objectServices(standIn))),
+              ),
               RemoteLedger,
             );
 
@@ -369,7 +383,9 @@ it.effect(
           const standIn = yield* standInScoped("UTF-16le");
 
           return yield* Effect.exit(
-            Effect.scoped(Layer.build(LedgerObject.layer(defaults).pipe(Layer.provide(objectServices(standIn))))),
+            Effect.scoped(
+              Layer.build(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
+            ),
           );
         }),
       );
@@ -477,7 +493,7 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
 
     const append = (name: string, call: typeof AppendCall.Encoded) =>
       Effect.gen(function* () {
-        const raw = yield* Effect.exit(calls.append(call));
+        const raw = yield* Effect.exit(Effect.promise(() => calls.append(call)));
 
         expect(Exit.isSuccess(raw), `${name}: serve answers as data, never through the error channel`).toBe(true);
 
@@ -553,7 +569,7 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
     ];
 
     for (const call of reads) {
-      const lines = Arr.fromIterable(yield* Stream.runCollect(calls.read(call)));
+      const lines = yield* bodyLines(yield* Effect.promise(() => calls.read(call)));
       const served = yield* linesOf(lines, decodeLine);
       const twin = yield* Effect.exit(
         Stream.runCollect(
@@ -574,25 +590,25 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
       });
     }
 
-    // A wait on a stream that holds an entry answers at once on both; one that never grows is S8's, with turns short enough to wait out.
+    // A wait on a stream that holds an entry answers at once on both, Ready; one that never grows is parked, P1's.
     for (const stream of STREAMS) {
       if ((yield* Stream.runCollect(memory.read(stream, Revision.make(0)))).length === 0) {
         continue;
       }
 
       const twin = yield* Effect.exit(Effect.asSome(memory.wait(stream, Revision.make(0))));
-      const raw = yield* calls.wait({ stream, after: 0 });
+      const raw = yield* Effect.promise(() => calls.wait({ stream, after: 0, reader: "r" }));
       const served = yield* Schema.decodeUnknownEffect(Waited)(raw).pipe(Effect.orDie);
 
       pairs.push({
         name: `wait ${stream}`,
-        served: compared(Exit.map(served, Option.getOrNull)),
+        served: compared(Exit.map(served, (waited) => (waited._tag === "Ready" ? waited.revision : null))),
         memory: compared(Exit.map(twin, Option.getOrNull)),
       });
     }
 
     for (const prefix of ["", "a", "zz"]) {
-      const lines = Arr.fromIterable(yield* Stream.runCollect(calls.streams({ prefix })));
+      const lines = yield* bodyLines(yield* Effect.promise(() => calls.streams({ prefix })));
       const served = yield* linesOf(lines, decodeName);
       const twin = yield* Effect.exit(Stream.runCollect(memory.streams(prefix)));
 
@@ -623,7 +639,8 @@ const BAD_CALLS = [
   { call: "streams", value: { prefix: 7 } },
 ] as const;
 
-// O5. Plant: answer a refusal through the error channel (Alchemy's envelope) and not as data, so the stub would see Unreachable.
+// O5. Plant: reject the promise for a refusal and not answer it as data, so the stub would see Unreachable; answer a call past the wire's shape with a
+// line and not a rejection.
 it.effect.prop(
   "O5 serve: a call it can read answers what the RemoteLedger answers, as the wire writes it (the same Placed, refusal, failure, entries and names) and always as data, and a call that is not the wire's shape dies naming the call",
   { texture: serveTexture },
@@ -640,13 +657,9 @@ it.effect.prop(
       const calls = yield* LedgerObject.serve.pipe(Effect.provide(onStandIn(defaults)));
 
       for (const bad of BAD_CALLS) {
-        const exit = yield* Effect.exit(
-          bad.call === "append" || bad.call === "wait"
-            ? // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
-              calls[bad.call](bad.value as never)
-            : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
-              Stream.runCollect(calls[bad.call](bad.value as never)),
-        );
+        // A rejection is a defect here, and an answer of any kind a success: the call must reject.
+        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
+        const exit = yield* Effect.exit(Effect.promise(() => calls[bad.call](bad.value as never)));
 
         expect(answerKind(exit), `${bad.call} ${JSON.stringify(bad.value)}: dies`).toBe("defect");
         expect(defectText(exit), `${bad.call} ${JSON.stringify(bad.value)}: the defect names the call`).toContain(
@@ -666,17 +679,19 @@ it.effect(
         // scenario: one append and one read on a storage armed to throw; the secret is fixed text no answer may carry.
         const standIn = yield* standInScoped();
         const calls = yield* LedgerObject.serve.pipe(
-          Effect.provide(LedgerObject.layer(defaults).pipe(Layer.provide(objectServices(standIn)))),
+          Effect.provide(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
         );
         const secret = "s3cr3t-at-the-storage";
 
         standIn.arm({ at: "begin" }, new Error(secret));
 
-        const appended = yield* calls.append({ stream: "a", id: "x", type: "T", body: "{}", metadata: "{}" });
+        const appended = yield* Effect.promise(() =>
+          calls.append({ stream: "a", id: "x", type: "T", body: "{}", metadata: "{}" }),
+        );
 
         standIn.arm({ at: "exec", n: 1 }, new Error(secret));
 
-        const lines = Arr.fromIterable(yield* Stream.runCollect(calls.read({ stream: "a", after: 0 })));
+        const lines = yield* bodyLines(yield* Effect.promise(() => calls.read({ stream: "a", after: 0 })));
 
         expect(JSON.stringify([appended, lines]), "no answer holds the thrown text").not.toContain(secret);
         expect(answerKind(yield* Schema.decodeUnknownEffect(Appended)(appended).pipe(Effect.orDie)), "the append").toBe(

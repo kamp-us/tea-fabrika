@@ -145,6 +145,45 @@ it.effect(
     }),
 );
 
+it.effect.prop(
+  "P4: exact pull grants accept only the raw pull write scope and revoke a refused token",
+  { drawn: legacyGrantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn, legacyActions);
+      const actions = ["open", "close"] as const;
+      const ask = AccessGrant.ask(world.repository, actions, { proof: StandInProof });
+      const options = { exactComment: false, exactPullRequests: true };
+      const exact = { pull_requests: "write" };
+      const metadata = { ...exact, metadata: "read" };
+
+      for (const permissions of [exact, metadata]) {
+        const { answer, now } = yield* grantWith(world, ask, false, {
+          options,
+          token: (written) => ({ ...written, permissions }),
+        });
+        expect(Result.getOrUndefined(answer)?.given).toMatchObject({ repository: world.repository, actions });
+        expect(now.sent.map(({ route }) => route)).toEqual(STEPS);
+        expect(now.sent.find(({ route }) => route === TOKEN_ROUTE)?.body).toEqual({
+          repositories: [world.repository.slice(world.repository.indexOf("/") + 1)],
+          permissions: exact,
+        });
+      }
+
+      const partialRead = ["contents", "issues", "checks", "statuses"];
+      const extra = partialRead[drawn.add % partialRead.length] ?? "contents";
+      const { answer, now } = yield* grantWith(world, ask, false, {
+        options,
+        token: (written) => ({ ...written, permissions: { ...metadata, [extra]: "read" } }),
+      });
+      expect(seen(answer)).toBe("HostUnreadable");
+      expect(now.sent.map(({ route }) => route)).toEqual([...STEPS.slice(0, 2), REVOKE_ROUTE]);
+      expect(now.handed).toHaveLength(1);
+      expect(now.revoked.map(Redacted.value)).toEqual(now.handed.map(Redacted.value));
+    }),
+  RUNS,
+);
+
 // ---------------------------------------------------------------------------------------------------------
 // P2: each class of token answer
 // ---------------------------------------------------------------------------------------------------------

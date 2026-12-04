@@ -3,8 +3,9 @@
 A program is a named piece of work with named states, run as a stream of messages. This is the core: one process is one stream, on the
 memory journal. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no other package of this repository, no Node module and no telemetry. The engine under it never shows: no name of it is
-exported, and only `src/internal/` imports it.
+The core imports no other package of this repository, no Node module and no telemetry. Only the ledger entry point,
+`@kalfa/program/ledger`, imports `@kalfa/ledger`: its service, its types and its errors, never a Ledger layer. The engine under it never
+shows: no name of it is exported, and only `src/internal/` imports it.
 
 ## A program, written as a person who knows Effect writes it
 
@@ -40,14 +41,17 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   handed `{ args }`, typed by the schema, and the program is called with that value. A program with no args takes none.
 - **`Program.inputs(schema, step)`** says what the program reads. The step is a generator, or a function that gives an Effect. It
   runs once for each message. A program has one `inputs`.
+- **`Program.init(body)`** says what runs once when a process starts, before its first message. It is optional, and a program has at
+  most one. See [Init](#init).
 - **`Program.outputs(schema, output)`** says what it shows: one generator that only reads states, and returns a value of the schema. Show
   several things as one struct. A `set`, an `update`, another service or a typed failure inside it does not compile. A program has one
   `outputs`. A program with none emits nothing.
 - **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
-- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which is lost when the process ends.
+- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile.
+  `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
+  `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
 ## What the run needs, and what it does not
 
@@ -56,6 +60,87 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
 
 Each process opens its own place in the journal, so one declaration used by two processes, or by two programs, gives each its own value.
 A process takes one message at a time, and each message is one step.
+
+## Init
+
+```ts
+class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()("NoToken", {}) {}
+
+const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
+
+const counter = Program.make("counter", { args: Schema.Struct({ start: Schema.Finite }) }).pipe(
+  Program.init(function* ({ args }) {
+    if (args.start < 0) return yield* new NoToken(); // a failure stops the start
+    yield* Seen.set(args.start); // the first step reads it
+  }),
+  Program.inputs(Schema.Finite, function* (n) {
+    yield* Seen.update((s) => s + n);
+  }),
+  Program.outputs(Schema.Finite, function* () {
+    return yield* Seen;
+  }),
+);
+
+Stream.make(1, 2).pipe(counter({ start: 10 }), Stream.runCollect, Effect.provide(Journal.layerMemory));
+// [11, 13]
+```
+
+- It runs **once per process**, before the first message, even when the input is empty. Two processes of one program each run their own.
+- It is a generator, or a function that gives an Effect, as a step is. It is handed `{ args }` when the program declares them.
+- It may **set states** and **use services**. Its services join the stream's requirements, and its states leave them, as a step's do.
+  The first step reads what it wrote. A program without an init starts from each state's `defaultValue`.
+- **No output follows it.** The first output comes after the first step, as for a program without one.
+- **A failure stops the start.** No step runs, nothing is shown, and nothing is reported or saved. A typed error fails the stream with
+  init's typed errors, in order, so the stream's error type is the input's and init's (`E2 | NoToken` above). A defect, a typed error
+  beside one, a write its schema cannot encode or a clash of state names ends it as a defect, as for a step. An init that interrupts
+  itself ends it with the defect `program <program>: init interrupted itself`.
+- A hard stop during init interrupts it, as it would a step.
+
+## A step's delivery id and metadata
+
+Each message a step handles has a **delivery id** and **metadata**. The step reads them with `yield* Program.Step`:
+
+```ts
+const Refresh = Schema.TaggedStruct("refresh", {});
+
+const board = Program.make("board").pipe(
+  Program.inputs(Refresh, function* () {
+    const step = yield* Program.Step;
+
+    step.id; // "press-7f3a": the inbox entry id that was handed in
+    step.metadata; // { identity: { ... } }: carried to the step, never read by the program
+  }),
+);
+
+// The code that reads an inbox hands each entry in with its own id and metadata.
+Stream.make(
+  Program.deliver(Refresh.make({}), { id: Program.DeliveryId.make("press-7f3a"), metadata: { identity: {} } }),
+).pipe(board(), Stream.runDrain, Effect.provide(Journal.layerMemory));
+
+// A plain stream needs nothing: each message gets a new id when it arrives, and metadata {}.
+Stream.make(Refresh.make({})).pipe(board(), Stream.runDrain, Effect.provide(Journal.layerMemory));
+```
+
+- **Only a step can read it.** The run provides `Program.Step` to each step, so a step that reads it adds nothing to the stream's
+  requirements. An init that reads it leaves `Program.Step` in them, so the run does not compile until someone provides it. An output
+  cannot read it at all. Code outside a program that reads it does not compile without `Effect.provideService(Program.Step, ...)`.
+- **`Program.deliver(message, { id, metadata })`** hands a message in with its delivery id and metadata. The run call takes plain
+  messages and deliveries in one stream. Leave out `id` and the message gets a new one; leave out `metadata` and it is `{}`.
+- **A delivery id** (`Program.DeliveryId`) is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the Ledger entry id's shape, so an inbox
+  entry id is one as it is. A new id is a random UUID, made when the message arrives, from Effect's `WebCrypto` reference. An id that is
+  no delivery id, sent past the types, ends the process with the defect
+  `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`.
+- **Metadata** (`Program.Metadata`) is a record of JSON values in named slots that other packages own, such as `identity`. The step
+  reads the same object that was handed in; the program reads none of it and puts none of it on a span. Metadata that is no record of
+  JSON values, sent past the types, ends the process with the defect
+  `program <program>: a delivery's metadata must be a record of JSON values`.
+- The id and metadata ride with the message on the journal, so a step that runs again reads the ones its first run read.
+- The program does not drop a message whose id it has seen: two deliveries with one id are two steps. Telling a resend apart is the
+  inbox reader's job.
+- A step's **typed error** is reported with that step's `Program.Step` in the reporting fiber's context, for logs. Do not use a reporter
+  to record which message failed: `ErrorReporter.make` hears one error object once, so a second step that fails with the same object
+  is never heard. Inside this package, the run gives each step that did not die, in order, as shown (its output) or refused (its
+  `Cause`), with the step's delivery id, so the code that writes what a process answered has one stream to read.
 
 ## Two states of one name
 
@@ -71,7 +156,8 @@ A failed step keeps none of its writes and shows nothing. What happens next depe
 
 - **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
   the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
-  `ErrorReporter.layer`. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's alone.
+  `ErrorReporter.layer`, with the failed step's `Program.Step` in the reporting fiber's context. The public stream has no errors of
+  its own, and the stream's error is the input's and the init's, never a step's.
 - **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's reasons, in
   order, and nothing is reported. A typed error beside a defect in one `Cause` is a defect too: it becomes a defect that holds the same
   error value, as `Effect.orDie` does. So the stream's `Cause` holds no typed error of the step, and a `Stream.mapError` or
@@ -107,8 +193,334 @@ A process has no stop call. It stops the way any Effect stream stops:
 - **Time limit:** put `Effect.timeout` around the run. When it runs out, the process stops as in a hard stop, and the run fails with
   `Cause.TimeoutError`.
 
+A started process ends each pid with an exit reason, which its monitors read (see [Processes](#processes)): `shutdown` when it ended
+well after `terminateChild` asked, `normal` when it ended well and nobody asked, `killed` when it was interrupted, its shutdown time past
+or the app's scope closed, and `defect` with the error's class, never its message, when it died. A supervised pid that died on a defect
+has its reason written at the death, before the restart policy's wait, so a kill during the wait leaves the defect on record.
+
+## Recovery
+
+Each process keeps its steps in its place in the journal. A message is written before its step runs, and the step's end after: its
+writes, or its typed error. A step whose end the journal holds is a confirmed step, and it never runs again. A typed error is reported
+before its step is confirmed.
+
+A process started again on the place it opened goes on from what its place holds. It gets the last kept values, and runs again only the
+step that has no end there: one cut off by a hard stop, or one that ended on a defect. That step runs before any new message, and then
+the process shows its end once, as any step's: its output, its typed error, reported as it ended, or its defect, which ends the process
+again. Nothing is replayed from the start. An init that was cut off or failed is not confirmed either, so the next start runs it again.
+
+- A step can run again after its writes were kept, if the process stopped between keeping them and confirming the step. The writes of
+  the first run stand, and the second run's are not kept. In the same way, a typed error can be reported twice, but never not at all.
+- States and messages are saved in their JSON form, `Schema.toCodecJson` of their schema, so a `Date` is saved as text and read back as
+  a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
+  when the process starts.
+
+## The journal on the ledger
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import { JournalLedger } from "@kalfa/program/ledger";
+
+Stream.make(Lookup.make({ user: "octocat" })).pipe(
+  github(),
+  Stream.runDrain,
+  Effect.provide(JournalLedger.layer()), // was: Effect.provide(Journal.layerMemory)
+  Effect.provide(MemoryLedger.layer()), // any layer that gives the RemoteLedger
+);
+```
+
+- **The swap is one line.** The program does not change. The layer asks only for the `RemoteLedger`, so it runs the same over a
+  connection as in memory, and a layer that gives the full `Ledger` gives it too.
+- **One process, one stream.** The process named `github` keeps its journal on the Ledger stream `journal/github`: the kind first, then
+  the name whole, so every journal is found under `journal/`, and a name with `/` in it lands on no other process's stream. Until process
+  names come, a process's name is its program's name.
+- **Each save is one entry.** A step's message, its answer and its confirmation are each one entry, appended with the revision the
+  journal just read, so nothing before it is ever written again. An entry's id is a fixed name for its kind and the key of what it
+  saves, never the process's name, so a save sent twice is kept once, and a step that runs again appends under the same ids.
+- **A conflict is read again.** When the stream moved under a save, the journal reads it again and decides again, and the step's code
+  never sees it. `JournalLedger.layer({ conflicts })` bounds how many conflicts in a row one save takes; the default is 5. A conflict on a
+  stream with one writer is the journal's own save that landed with its answer lost, which one read settles.
+- **A failed Ledger ends the process.** When the Ledger cannot be reached, its storage fails, or it hands back a row it cannot read, or
+  a save meets the bound, the process ends with the defect `ProgramUnavailable`. Its `reason` is the Ledger's own failure
+  (`Unreachable`, `StorageFailed` or `BadRow`) or the last `RevisionConflict`. Nothing inside tries again: a supervised program restarts
+  on the defect, by its restart policy. Code that retries checks `BadRow` first and never retries it. A save the Ledger refuses, such as
+  one past its size limit, ends the process with that refusal as the defect.
+- **One name is open once.** A second open of a name still open in the same layer dies, naming the stream. Two apps on one ledger running
+  the same name are not made safe yet: that is takeover, a later ticket.
+- **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
+  the code that opened the process; no span is ever an entry on a journal stream.
+- **The entry point has three parts.** `@kalfa/program/ledger` gives `JournalLedger`, `ProcessLedger` and `SupervisorLedger`. See
+  [Processes across places](#processes-across-places).
+
+## Supervise
+
+```ts
+import { Effect, Schedule, Stream } from "effect";
+import { Journal, Program } from "@kalfa/program";
+import { SupervisorMemory } from "@kalfa/program/memory";
+
+const supervised = counter.pipe(
+  Program.supervise({ restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]) }),
+); // or Program.supervise(counter, { restart })
+
+Stream.make(1, 2, 3).pipe(
+  supervised({ start: 10 }),
+  Stream.runCollect,
+  Effect.provide(Journal.layerMemory),
+  Effect.provide(SupervisorMemory.layer), // the Supervisor, and the records a test reads
+);
+```
+
+- **A defect restarts the process.** It starts again on its own place in the journal, once the Schedule's delay has passed, so the step
+  that died runs again first and nothing confirmed runs twice. The input is read once, one message at a time, so a restart loses no
+  message and sends none twice. A message handed in with `deliver` keeps its delivery id across a restart. The Schedule is handed the
+  `Cause` the life died with, whole.
+- **A typed error never restarts anything.** Neither does the input's own failure, typed or a defect, nor a hard stop, one during the
+  Schedule's wait among them. Each ends the stream as it would with no supervision.
+- **When the Schedule ends**, the process stops and waits for a person: the stream fails with that defect's `Cause`, unchanged, so the
+  code above it sees the defect, and no timer starts it again.
+- **Each process counts its own restarts**, and counts again from zero once a restarted process gets past the step it ran again. So a
+  step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
+- **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
+  `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
+  order. A record holds the program's name, the process name (a raw run's is its program's), the pid of the life that died, the
+  restart's number, the defect's class, the wait and the time the life stopped; never the defect's message.
+- **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
+
+## Tools
+
+A tool is outside work a step does, such as posting a comment. It is declared once, with its schemas and its `execute`, and a step
+yields it like any Effect. Its answer is kept on the journal, so a step that runs again gets the answer back and the work is not done
+again.
+
+```ts
+import { Context, Effect, Schema } from "effect";
+import { Program, Tool } from "@kalfa/program";
+
+class Conversation extends Context.Service<Conversation, {
+  readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked>;
+}>()("app/Conversation") {}
+
+const PostReply = Tool.make("PostReply", {
+  parameters: Schema.Struct({ thread: Schema.String, text: Schema.String }),
+  success: Comment, // Schema.Void when left out
+  error: ThreadLocked, // Schema.Never when left out
+  execute: ({ thread, text }, key) => Effect.flatMap(Effect.service(Conversation), (c) => c.post(thread, text, key)),
+});
+// PostReply({ thread, text }): Effect.Effect<Comment, ThreadLocked, Conversation>
+
+const helper = Program.make("helper").pipe(
+  Program.inputs(Ask, function* (ask) {
+    const comment = yield* PostReply({ thread: ask.thread, text: `on it: ${ask.text}` });
+  }),
+);
+```
+
+- **Uses.** Each time a step yields a tool is one use. A step's uses are numbered from 1 in the order they start, so a step that runs
+  again numbers them the same way, two side by side included.
+- **The key.** `execute` gets the use's key: `tool-<n>:<delivery id>`, or `tool-<n>.h:` and the base64url SHA-256 of the delivery id
+  when that is longer than 255 characters. It is a Ledger entry id as it is, the same each time that use runs, and different for every
+  other use in the process. Outside work that writes under it gets a resend, not a second write. The delivery id is unique within one
+  process, not across processes, and so is the key.
+- **Answers.** The first time a use runs, its success, or a typed error the tool lists, is kept on the journal before the use ends, in
+  its JSON form with the tool's name and parameters. A step that runs again after a stop gets each kept answer back in order, and
+  `execute` does not run. A defect or an interrupt keeps nothing, so that use runs again with the same key.
+- **Changes between lives.** A step run again that uses another tool where its first run used a kept one, or whose kept answer no longer
+  fits the tool's schema, is a defect at that use.
+- **Where.** A tool works only in a step. In an init, an output or plain code it is a defect: `tool <name> was used outside a step`.
+- **Testing.** A test fakes a tool by providing the service its `execute` requires: `step(helper, ask)` with
+  `Effect.provideService(Conversation, fake)`. A tool has no layer of its own.
+## Processes
+
+```ts
+import { Effect, Layer, Schema } from "effect";
+import { Journal, Process, Program } from "@kalfa/program";
+
+const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
+
+const boss = Program.make("boss").pipe(
+  Program.inputs(Spawn, function* ({ n }) {
+    // In a step, each call is a tool: a step run again gets the first answer and starts nothing new.
+    const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
+    const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`)); // Option of { pid, place, program }
+  }),
+);
+
+// Outside a program, the plain service takes an id; a repeat with the same id gets the first answer.
+Effect.flatMap(Process, (process) =>
+  process.startChild({ name: Process.Name.make("boss"), program: boss }, { id: "start-boss" }),
+).pipe(Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory)));
+```
+
+- **A process name** is one or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`,
+  `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. `Process.Name` checks it. Two processes of one program run side by side
+  under two names, each with its own states: a child's journal is opened under its process name, `#` and its start. A supervised
+  child keeps that one key across its restarts. A name started again gets a new key, so it begins with nothing, and its own calls get
+  no answer the old process kept.
+- **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
+  start answers `already_present`.
+- **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when
+  the name is held with no live pid; or `not_started` with why, when its init failed, `error` for a typed error or `defect`, each named
+  by its class, never its message. After `not_started` the name is free. The child runs with the services of the call that started it,
+  and its `program.run` span is a root, linked to the call's span.
+- **`terminateChild`** ends the caller's own child: its input ends, so the step in flight finishes, and after its shutdown time, five
+  seconds unless the child spec says, it is killed. It answers once the child has ended. A name the caller did not start fails
+  `NotChild`. A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
+  when its parent ends. A kill while a restart is owed ends the name: no new life, and no restart record.
+- **`Process.layerMemory()`** runs every child in one place, in memory, named `memory` unless the app passes `{ place }`. No program
+  reads its place.
+- **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
+- Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
+  `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
+
+### Links and exit signals
+
+```ts
+const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
+
+// Listing Process.Exit among the inputs is the trap. There is no trap flag.
+const keeper = Program.make("keeper").pipe(
+  Program.inputs(Schema.Union([Watch, Process.Exit]), function* (message) {
+    if (message._tag === "watch") {
+      const answer = yield* Process.link(message.name); // linked { pid } | noproc
+      return;
+    }
+    // message: { _tag: "exit", pid?, reason }: a linked pid ended, or a `shutdown` came, and keeper lives on.
+  }),
+);
+
+// Anyone, in a step or from the app, sends an exit signal to a pid.
+//   yield* Process.exit(pid, "shutdown")  // a process that traps reads an Exit; any other ends as `shutdown`
+//   yield* Process.exit(pid, "kill")      // ends it at once as `killed`, even when it traps
+```
+
+- **A link ties two pids**, both ways, once: a second link is nothing, and so is a link to oneself. `link` answers `linked` with the
+  live pid, or `noproc` at once for a name with no live process: never started, ended, owed a restart, or still in its init. `unlink`
+  unties both ways; an Exit already in a mailbox stays. A link belongs to a pid, so it is gone when either pid ends: a restarted process
+  has none.
+- **When a pid ends, each linked pid gets its exit signal**, with the reason it ended: `normal`, `shutdown`, `killed`, or `defect` with
+  the error's class. A process that traps exits reads `Process.Exit { pid, reason }` as its next message, saved in its journal first, as
+  any message is. One that does not trap ends with the same reason, and tells its own links in turn; a partner's `normal` changes
+  nothing. No process in one memory place ends `normal` today: a child's input ends only through `terminateChild`, which is `shutdown`.
+- **A supervised process that dies of a defect tells its links before its restart wait**, then lives again on a new pid with no links.
+  A supervised process that a signal ends is not restarted: that is a stop from outside, as `terminateChild` is.
+- **`exit(pid, signal)`** sends `shutdown` or `kill`. It answers once the signal is sent, not once the process ended. A pid that is not
+  live, an old pid of a restarted name among them, gets nothing. The Exit carries the sender's pid, and none when the app sent it.
+- **In a step**, `Process.link` and `Process.unlink` are plain calls on the step's own pid, run again with the step: a step run again on a
+  new pid links that pid, which is the true link. `Process.exit` is a tool, so a step run again sends nothing twice. Outside a step,
+  the plain `link` and `unlink` take the caller, which must be a process this place runs, else the call is a defect. The plain `exit`
+  takes an id, as `startChild` does, and any caller or none: it does not check the sender's pid, which only goes on the Exit.
+- **`startChild` links nothing.** A parent that wants its child to end with it links the child right after the start, in the same step.
+  An unlinked child outlives its parent, and a new parent under a reused name owns it.
+- **Nothing checks who may link or signal.** A guard pipes onto the call, as onto a start.
+- Each call is one span: `program.link` with `kalfa.program.process`, the target name; `program.unlink` and `program.exit` with
+  `kalfa.program.pid`, the target pid; each with `kalfa.program.caller` when a process called; `program.exit` with
+  `kalfa.program.signal`.
+
+### Monitors
+
+```ts
+const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
+
+const lander = Program.make("lander").pipe(
+  // A watcher lists the down message among its inputs, as any other message.
+  Program.inputs(Schema.Union([Watch, Process.Down]), function* (message) {
+    if (message._tag === "watch") {
+      const ref = yield* Process.monitor(message.name); // a tool: a step run again gets the same ref
+      return;
+    }
+    // { _tag: "down", ref, process, pid, reason: normal | shutdown | killed | defect { class } }
+    // or { _tag: "down", ref, process, reason: { _tag: "noproc" } }, with no pid
+  }),
+);
+```
+
+- **`Process.monitor(name)`** binds a monitor to the name's live pid and answers a ref. When that pid ends, the watcher gets one down
+  message with the ref, the process name, the pid and its exit reason, after every message that pid put in its mailbox. A restart is a
+  new pid, so a monitor fires at a supervised death; monitor again to watch the next life. A name with no live pid, never started,
+  ended, starting or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
+- **A monitor belongs to the watcher's process name.** It lasts across the watcher's restarts and ends when that name ends, so a new
+  process under a reused name gets no old down message. Inside a step the call is a tool: a step run again gets its first ref and makes
+  no second monitor.
+- **The watcher must list `Process.Down`.** A process whose inputs do not take every down message, or a raw run call, which has no
+  name in the table, dies at the `monitor` call. The watched process is never told.
+- **`Process.demonitor(ref)`** stops the caller's monitor, so its down message never comes. A ref that fired or never was does nothing;
+  another watcher's ref is a defect. A down message already in the mailbox stays there.
+- Outside a program, the plain service takes the watcher as `caller` and an id: `process.monitor(name, { id, caller })` and
+  `process.demonitor(ref, { caller })`. The app has no mailbox, so it cannot monitor.
+- Each call is one span, `program.monitor` or `program.demonitor`, with `kalfa.program.caller` and `kalfa.program.ref`; a monitor's also
+  has `kalfa.program.process`, the target.
+
+## Processes across places
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+
+// Each app or tab names its own place; all of them share one ledger.
+const tab1 = Layer.mergeAll(
+  ProcessLedger.layer({ place: Process.Place.make("tab-1") }),
+  SupervisorLedger.layer,
+  JournalLedger.layer(),
+);
+
+// In any place on the same ledger, even one that runs nothing of `tracker:1`:
+const where = yield* Effect.flatMap(Process, (process) => process.whereis(Process.Name.make("tracker:1")));
+const live = yield* ProcessLedger.readRegistry; // every live process: { process, pid, place, program }, sorted by name
+```
+
+- **The swap is one line.** `ProcessLedger.layer({ place })` runs the place's children exactly as `Process.layerMemory()` does. The
+  place is required, so two apps never share one by default.
+- **Two facts per life.** When a life is ready, the stream `processes/<process name>` gets a `started` fact: its pid, process name,
+  program name, parent (the process that started it, by name and pid, left out when the app did), place, and journal key. When the life
+  ends, it gets an `exited` fact: its pid and its exit reason, `normal`, `shutdown`, `killed` or `defect` with its class. Time and sender
+  are never fields: the entry says them, and args stay in the journal.
+- **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
+- **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live pid, unless its
+  pid has an `exited`. `readRegistry` lists every stream under `processes/`.
+- **The Supervisor's records go on `supervisor/<process name>`**, each under its tag, its pid and its count, as `restart:<pid>.2`.
+- **A failed Ledger is `ProgramUnavailable`,** with the Ledger's failure as its `reason`, never tried again. A `started` that fails ends
+  that life, so a plain child answers `not_started` and a supervised one restarts. An `exited` or a Supervisor record that fails is
+  reported to Effect's `ErrorReporter`, and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies
+  with it.
+- **A broken entry is loud.** A stream under `processes/` whose name is no process name, an entry no fact schema reads, or a `started`
+  that names another process than its stream ends `readRegistry` and `whereis` with a defect naming the stream.
+- **Every sent `started` gets its `exited`.** A life that ends while its `started` append is still out, or after one that failed but was
+  kept, still gets its `exited`, so no place lists it. An `exited` whose `started` was never kept stands alone, and the fold ignores it.
+- **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
+  places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
+
+## Testing: `@kalfa/program/test`
+
+The test entry point imports Vitest, so only tests import it.
+
+- **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
+  never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
+  a recovered step's span says so and it reads its first delivery id and metadata, an init that did not end well runs again, and a
+  tool's kept answer, a typed error among them, names its tool and parameters and is given back and not done again. A journal's own test file calls it with a function that
+  builds a fresh layer.
+- **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
+  journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
+  step's do.
+
+```ts
+import { Journal } from "@kalfa/program";
+import { step, suite } from "@kalfa/program/test";
+
+suite("memory journal", { journal: () => Journal.layerMemory });
+
+const after = yield* step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, 3]] });
+after.read(Seen); // 4
+```
+
 ## Spans
 
-Each process, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`, `program.step`,
-`program.outputs`, `program.read`, `program.set` and `program.update`. They carry `kalfa.program.name`, and a state call carries
-`kalfa.program.state`. No span holds a state value or a message.
+Each process, init, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`,
+`program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
+run's and ends before the first step's starts. They carry `kalfa.program.name`, a state call carries `kalfa.program.state`, and a step
+carries `kalfa.program.delivery`, its delivery id. The span of an init or a step a process ran again when it started again also carries
+`kalfa.program.recovered: true`. Each restart of a supervised process is a `program.restart` span with `kalfa.program.restarts` and
+`kalfa.program.defect`, the defect's class, linked to the span of the last init or step of the life before; each life has its own
+`program.run`. Each tool use makes a span named with the tool's name, a child of its step's, which carries `kalfa.program.name`,
+`kalfa.program.tool`, `kalfa.program.delivery` and `kalfa.program.key`; a use whose answer was given back also carries
+`kalfa.program.saved: true`. No span holds a state value, a message, metadata, a tool's parameters or its answer.

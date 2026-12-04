@@ -52,6 +52,21 @@ export const unsignable = (pkcs8: string, how: "body" | "text"): string => {
 export const windows = (text: string): ReadonlyArray<string> =>
   Array.from({ length: Math.max(0, text.length - 15) }, (_, at) => text.slice(at, at + 16));
 
+export const encodings = (mark: string): ReadonlyArray<string> => {
+  const bytes = Buffer.from(mark);
+  return [
+    mark,
+    JSON.stringify(mark).slice(1, -1),
+    encodeURIComponent(mark),
+    bytes.toString("base64"),
+    bytes.toString("base64url"),
+    bytes.toString("hex"),
+  ];
+};
+
+export const keyWindowsOf = (pem: string): ReadonlySet<string> =>
+  new Set([...encodings(pemBody(pem)).flatMap(windows), ...encodings(pem).slice(1).flatMap(windows)]);
+
 /** A JWT's claims, and whether its RS256 signature verifies with `publicPem`; none for a text that is no JWT. */
 export const readJwt = (
   jwt: string,
@@ -317,10 +332,10 @@ export const askers = Arbitrary.array(Arbitrary.all({ name: askerName, token }),
 /** The repositories a draw asks on: this one among them. */
 export const REPOSITORIES = ["kamp-us/tea-fabrika", "kamp-us/other", "o/r"] as const;
 
-/** (b) An ask: a repository and one to four actions, repeats allowed. */
+/** (b) A valid bare grant: a repository and one to four bare actions, repeats allowed. Push belongs to the typed commit ask. */
 export const wanted = Arbitrary.all({
   repository: pick(REPOSITORIES),
-  actions: Arbitrary.array(pick(ACTIONS), { minLength: 1, maxLength: 4 }),
+  actions: Arbitrary.array(pick(ACTIONS.filter((action) => action !== "push")), { minLength: 1, maxLength: 4 }),
 });
 
 /** An instant on the app's clock, in milliseconds since 1970: after 1970 and before any grant the stand-in gives runs out (2099). */

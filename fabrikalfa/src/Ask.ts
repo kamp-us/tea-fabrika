@@ -1,5 +1,6 @@
 /**
- * The grant route, `POST /grants`: an asker uses a bearer token to ask for an access grant, a CI_CONFIG write, or an issue comment.
+ * The grant route, `POST /grants`: an asker uses a bearer token to ask for an access grant, a CI_CONFIG write, an issue comment,
+ * a change request write, or a host commit.
  *
  * **Details**
  *
@@ -7,8 +8,8 @@
  * from the env at each request. The token's hash is compared with each in constant time. A request with no token, an unknown one, or one
  * whose asker's secret is unset, empty or not 64 hex digits answers 401; a body that is no ask answers 400. Neither keeps a record or asks
  * anything: there is no one, or nothing, to record. Any other method answers 405 with `allow: POST`. The answer is `{ records }`: 200 for a
- * grant or a completed write, 403 for a refusal, 502 when the host or the login failed, and 503 when the key is missing or the ledger, the relationships or
- * Secrets could not be used. The grant itself is never shown.
+ * grant or a completed write, 403 for a refusal, 409 if the commit's branch tip does not match, 502 when the host or the login failed,
+ * and 503 when the key is missing or the ledger, the relationships or Secrets could not be used. The grant itself is never shown.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
 import { WorkerVersion } from "@kalfa/secrets/cloudflare";
@@ -17,9 +18,11 @@ import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
 import * as Hex from "effect/encoding/Hex";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Comment from "./Comment.ts";
 import * as ConfigVariable from "./ConfigVariable.ts";
 import * as Grant from "./Grant.ts";
+import * as HostCommit from "./HostCommit.ts";
 import { AskId, Record, ResolveVariable } from "./Record.ts";
 import * as RepositoryVariable from "./RepositoryVariable.ts";
 import * as Settings from "./Settings.ts";
@@ -34,6 +37,7 @@ const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeWanted = Schema.decodeUnknownOption(Grant.Wanted);
 const decodeResolve = Schema.decodeUnknownOption(ResolveVariable, { onExcessProperty: "error" });
 const decodeComment = Schema.decodeUnknownOption(Comment.Wanted, { onExcessProperty: "error" });
+const decodeCommit = Schema.decodeUnknownOption(HostCommit.Wanted, { onExcessProperty: "error" });
 const decodeSet = Schema.decodeUnknownOption(ConfigVariable.Set, { onExcessProperty: "error" });
 
 const encodeAnswer = Schema.encodeSync(Schema.toCodecJson(Schema.Struct({ records: Schema.Array(Record) })));
@@ -78,6 +82,8 @@ const answer = (outcome: Grant.Outcome) =>
     Failed: ({ why, records }) => grantAnswer(why.reason === "key_missing" ? 503 : 502, records),
     Variable: ({ reply }) => variableAnswer(reply),
     Comment: ({ reply }) => grantAnswer(reply.code, reply.records),
+    ChangeRequest: ({ reply }) => grantAnswer(reply.code, reply.records),
+    Commit: ({ reply }) => grantAnswer(reply.code, reply.records),
   });
 
 /**
@@ -129,6 +135,24 @@ export const serve = Effect.gen(function* () {
     const wanted = decodeComment(input);
     if (Option.isNone(wanted)) return status(400);
     return yield* Grant.commentOnIssue(asker.value, wanted.value).pipe(
+      Effect.map(answer),
+      Effect.catch(() => Effect.succeed(status(503))),
+    );
+  }
+
+  if (Predicate.isTagged(input, "OpenChangeRequest") || Predicate.isTagged(input, "CloseChangeRequest")) {
+    const wanted = ChangeRequest.decode(input);
+    if (Option.isNone(wanted)) return status(400);
+    return yield* Grant.writeChangeRequest(asker.value, wanted.value).pipe(
+      Effect.map(answer),
+      Effect.catch(() => Effect.succeed(status(503))),
+    );
+  }
+
+  if (Predicate.isTagged(input, "CommitOnBranch")) {
+    const wanted = decodeCommit(input);
+    if (Option.isNone(wanted)) return status(400);
+    return yield* Grant.commitOnBranch(asker.value, wanted.value).pipe(
       Effect.map(answer),
       Effect.catch(() => Effect.succeed(status(503))),
     );

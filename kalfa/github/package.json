@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rslib build",
+    "build": "vitest run src/GitHubGraphQL.document.test.ts && rslib build",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
@@ -23,6 +23,7 @@
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "graphql": "16.15.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -31,7 +32,8 @@
   },
   "files": [
     "dist",
-    "!dist/.rsbuild"
+    "!dist/.rsbuild",
+    "docs"
   ],
   "exports": {
     ".": "./src/GitHub.ts",

@@ -6,6 +6,7 @@ import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
+import { GrantRecord, STREAM } from "./Record.ts";
 
 const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
 
@@ -46,6 +47,13 @@ const worldOf = (
 const askNow = (drawn: Draw, world: World.World) =>
   Effect.andThen(TestClock.setTime(drawn.at), World.ask(world, askerOf(drawn), drawn.wanted));
 
+const encodeGrantRecord = Schema.encodeSync(Schema.toCodecJson(GrantRecord));
+const expectGrantRows = (run: World.Run) => {
+  expect(run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body }))).toEqual(
+    run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })),
+  );
+};
+
 /**
  * What every record of an ask must say of itself: the asker, the clock's instant, and its `for`. An action's decision names the asker, the
  * action and the asked repository; the fetch's names the app, `fetch` and the key; a grant's names the repository and the asked actions, each
@@ -53,7 +61,8 @@ const askNow = (drawn: Draw, world: World.World) =>
  */
 const expectPinned = (run: World.Run, drawn: Draw) => {
   const asker = askerOf(drawn);
-  const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.includes(action));
+  const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.some((wanted) => wanted === action));
+  expectGrantRows(run);
 
   for (const record of run.records) {
     expect(record.asker, record._tag).toBe(asker.name);
@@ -86,6 +95,72 @@ const allowed = (drawn: Draw): ReadonlyArray<Law.Row> => {
     Law.FETCHER,
   ];
 };
+
+it.effect.prop(
+  "H0: a bare grant with a typed write action stops before checks, keeps, key access or GitHub; other bare grants still work",
+  { drawn: draw },
+  ({ drawn: input }) =>
+    Effect.gen(function* () {
+      const repository = Law.REPOSITORIES[0];
+      const { actions } = input.wanted;
+      const drawn = { ...input, wanted: { repository, actions } };
+      const asker = askerOf(drawn);
+      const grantWorld = worldOf(drawn, [
+        ...allowed(drawn),
+        Law.holds(asker.name, "push", repository),
+        { subject: `asker:${asker.name}`, relation: "variable_writer", object: `repository:${repository}` },
+      ]);
+      let keyReads = 0;
+      const world = {
+        ...grantWorld,
+        env: {
+          ...grantWorld.env,
+          get GITHUB_APP_KEY() {
+            keyReads += 1;
+            return Law.keyAt(drawn.key).pkcs8;
+          },
+        },
+      };
+      const post = (asked: ReadonlyArray<string>) =>
+        World.send(world, {
+          method: "POST",
+          authorization: `Bearer ${asker.token}`,
+          body: JSON.stringify({ repository, actions: asked }),
+        });
+
+      for (const write of ["push", "putRepositoryVariable"]) {
+        for (const asked of [
+          [write],
+          ...Array.from({ length: actions.length + 1 }, (_, at) => [
+            ...actions.slice(0, at),
+            write,
+            ...actions.slice(at),
+          ]),
+        ]) {
+          const run = yield* post(asked);
+          const label = asked.join(", ");
+
+          expect(run.status, label).toBe(400);
+          expect(run.reads, label).toBe(0);
+          expect(run.appends, label).toBe(0);
+          expect(run.entries, label).toEqual([]);
+          expect(keyReads, label).toBe(0);
+          expect(run.seen, label).toEqual([]);
+        }
+      }
+
+      const granted = yield* post(actions);
+      expect(granted.status).toBe(200);
+      expect(granted.records.at(-1)).toMatchObject({
+        _tag: "Granted",
+        for: { repository, actions: Law.ACTIONS.filter((action) => actions.some((wanted) => wanted === action)) },
+        given: { gives: Law.givesOf(actions) },
+      });
+      expect(keyReads).toBeGreaterThan(0);
+      expect(granted.seen.map(({ route }) => route)).toContain(Law.TOKEN_ROUTE);
+    }),
+  runs(10, 50),
+);
 
 // Plants: build the proof with `actions: ask.actions` (an ask with open dies in the core); keep `Granted` before the grant answers.
 it.effect.prop(
@@ -372,6 +447,7 @@ it.effect.prop(
       const tags = [...gives.map(() => "Decided"), "Decided", "GrantFailed"];
 
       expect(missing.status, missing.body).toBe(503);
+      expectGrantRows(missing);
       expect(missing.records.map((record) => record._tag)).toEqual(tags);
       expect(missing.records.at(-1)).toMatchObject({ why: { reason: "key_missing" } });
       expect(missing.seen).toEqual([]);
@@ -380,6 +456,7 @@ it.effect.prop(
       const login = yield* World.ask(worldOf(drawn, allowed(drawn), { key: bad }), asker, drawn.wanted);
 
       expect(login.status, login.body).toBe(502);
+      expectGrantRows(login);
       expect(login.records.map((record) => record._tag)).toEqual(tags);
       expect(login.records.at(-1)).toMatchObject({ why: { reason: "login" } });
       expect(World.leaks(login, Law.windows(Law.pemBody(bad)))).toEqual([]);

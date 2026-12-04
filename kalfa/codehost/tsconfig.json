@@ -7,6 +7,10 @@
         "name": "@effect/language-service",
         "overrides": [
           {
+            "include": ["src/github/**/*.ts"],
+            "options": { "allowedExperimentalApis": ["effect/graphql"] }
+          },
+          {
             "include": ["**/*.ts"],
             "options": {
               "diagnosticSeverity": {

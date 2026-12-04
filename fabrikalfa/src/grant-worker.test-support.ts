@@ -5,27 +5,52 @@ import * as GitHubTest from "@kalfa/github/test";
 // key and an asker's hash, which the test sets before it loads this module. It is bundled by Alchemy and run by workerd with no Node
 // compatibility, so it imports nothing of Node's.
 import { RemoteLedger, Revision } from "@kalfa/ledger";
-import { stub } from "@kalfa/ledger/cloudflare";
-import { Effect, Stream } from "effect";
+import { Reader, stub } from "@kalfa/ledger/cloudflare";
+import { Effect, Layer, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { gitData, workerdCommit } from "./commit-answers.test-support.ts";
 import {
   APP_ID,
   ASKER_BINDING,
   answers,
+  COMMENT_ROUTE,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
   issueAnswers,
   KEY_VARIABLE,
+  pullAnswers,
   REPOSITORY,
   seenBy,
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
+  WORKER_PULL,
 } from "./github-answers.test-support.ts";
-import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
+import { Fabrikalfa, program, records, RecordsLive } from "./worker.ts";
 
+const commits = gitData({
+  commits: [workerdCommit.parent],
+  branches: [[workerdCommit.branch, workerdCommit.parent]],
+  made: workerdCommit.next,
+});
+
+const pulls = pullAnswers(WORKER_PULL);
 const github = GitHubTest.httpClient([
   ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
-  ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77"),
+  ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77").map(
+    (answer): GitHubTest.Answer =>
+      answer.route === COMMENT_ROUTE
+        ? {
+            ...answer,
+            reply: (request) =>
+              (Number(request.params["issue_number"]) === WORKER_PULL.number
+                ? (pulls.find(({ route }) => route === COMMENT_ROUTE) ?? answer)
+                : answer
+              ).reply(request),
+          }
+        : answer,
+  ),
+  ...pulls.filter(({ route }) => route !== COMMENT_ROUTE),
+  ...commits.answers,
   {
     route: VARIABLE_ROUTE,
     reply: () => ({
@@ -52,7 +77,7 @@ export default Fabrikalfa.make(
   },
   Effect.gen(function* () {
     const app = yield* program(github.layer);
-    const ledger = stub(yield* Records.from(Fabrikalfa), "fabrikalfa");
+    const ledger = stub(yield* records, "fabrikalfa").pipe(Layer.provide(Reader.layer("fabrikalfa-laws")));
 
     return {
       fetch: Effect.gen(function* () {

@@ -32,7 +32,8 @@ The id one ask's records share: each record is kept under a child of it.
 _Avoid_: request id, correlation id, trace id
 
 **Grant route**:
-`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, or an issue comment. The answer is the ask's records.
+`POST /grants` on the fabrikalfa Worker: an asker asks for an access grant, a CI_CONFIG write, an issue comment, a change request write, or a host commit.
+A change request ask opens a draft from a branch in the same repository or closes a change request with a note. A host commit ask only moves an existing fabrikalfa throwaway branch. The answer is the ask's records.
 _Avoid_: token endpoint, login route
 
 
@@ -44,3 +45,8 @@ _Avoid_: token log, config dump
 **Comment write record**:
 A ledger fact about an attempt to post an issue comment. It names the issue and holds the comment link or the reason the attempt failed.
 _Avoid_: comment body, audit event
+
+
+**Commit write record**:
+A ledger fact for an ask that reached the host commit writer. It names the branch and requested old commit, and records the new commit or the reason the write failed.
+_Avoid_: author log, audit event

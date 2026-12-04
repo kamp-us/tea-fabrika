@@ -2,11 +2,12 @@
 // commands and reports what the platform did to it. It is its own file because the real Worker bundles it
 // (`platform-gateway-worker.test-support.ts`), and a Worker bundle holds no test tool. It imports packages, the product's two
 // services and the wire words only.
-import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
 import { Cause, Effect, Exit, Latch, Layer, Predicate, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
+import { attach } from "./internal/attachment.ts";
+import type { Attached, AttachmentError } from "./internal/attachment.ts";
 import { GateCommand, GateCommandText, GateReport, GateReportText } from "./platform-gate-wire.test-support.ts";
 import { Attachment } from "./platform-wire.test-support.ts";
 
@@ -15,7 +16,8 @@ type Json = typeof Schema.Json.Type;
 
 type Report = typeof GateReport.Type;
 
-type SlotSocket = Parameters<Gateway["Service"]["webSocketMessage"]>[0];
+/** A slot's socket, through kalfa's wrapper: what the laws call on it. */
+type SlotSocket = Attached;
 
 /** The attachment `answerClose` stores: the sign, read in the close event, that this gateway answers the client's close with its own. */
 const Answering = Schema.Struct({ answerClose: Schema.Literal(true) });
@@ -33,8 +35,6 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
       const hibernation = yield* Hibernation;
       const wake = yield* (yield* SecureRandom.SecureRandom).uuidV4();
       const latch = yield* Latch.make(false);
-      // The platform wraps the socket anew for each event, so no socket is seen twice: this is what the law reads of it.
-      const seen = new WeakSet<object>();
       let seq = 0;
       let active = 0;
       // How many `close()` calls of this gateway are running now. The platform's close event is an event of its own, so it never comes
@@ -66,7 +66,7 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
       const say = (socket: SlotSocket, text: typeof GateReport.Type) =>
         Effect.flatMap(Effect.orDie(Schema.encodeEffect(GateReportText)(text)), (encoded) => socket.send(encoded));
 
-      // What `send` threw, as the defect Alchemy's `Effect.sync` makes of it.
+      // What `send` threw, as the defect the wrapper's `Effect.sync` makes of it.
       const thrownName = (cause: Cause.Cause<never>): string => {
         const found = Cause.findDefect(cause);
 
@@ -77,25 +77,25 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
         upgrade: (options) =>
           Effect.gen(function* () {
             yield* report(GateReport.cases.Upgraded.make({ wake, options: options ?? null }));
-            const [response] = yield* hibernation.upgrade;
+            // The tags go to the platform as they were given: no prefix, no check, so the platform's own rules are what a law sees.
+            const [response] = yield* hibernation.upgrade(options?.tags ?? []);
 
             return response;
           }),
-        webSocketMessage: (socket, message) =>
+        webSocketMessage: (held, message) =>
           Effect.gen(function* () {
+            const socket = attach(held);
             const at = (seq += 1);
-            const fresh = !seen.has(socket);
-            seen.add(socket);
             active += 1;
 
             const command = yield* Schema.decodeUnknownEffect(GateCommandText)(message).pipe(Effect.orDie);
 
-            const answer = (body: Json) =>
-              say(socket, GateReport.cases.Reply.make({ wake, seq: at, fresh, active, body }));
+            const answer = (body: Json) => say(socket, GateReport.cases.Reply.make({ wake, seq: at, active, body }));
 
-            const refusal = (error: WebSocketAttachmentError): Json => ({
+            // `kalfa` says the refusal is kalfa's own error, not the platform's throw or another library's error.
+            const refusal = (error: AttachmentError): Json => ({
               refused: error.reason,
-              alchemy: error instanceof WebSocketAttachmentError,
+              kalfa: Predicate.isTagged(error, "AttachmentError"),
             });
 
             const stored = (value: Json | object | undefined) =>
@@ -200,6 +200,18 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
                   (frame) => socket.send(frame),
                   { concurrency: 1, discard: true },
                 ),
+              find: ({ tag }) =>
+                Effect.gen(function* () {
+                  const found = yield* hibernation.find(tag);
+                  const kept = yield* Effect.forEach(found, (held) =>
+                    Effect.match(attach(held).getAttachment(Schema.Json), {
+                      onSuccess: (value): Json => value,
+                      onFailure: (): Json => null,
+                    }),
+                  );
+
+                  yield* answer({ found: found.length, kept });
+                }),
               close: ({ code, reason }) => closed(code, reason, false),
               closeTwice: ({ code, reason }) => closed(code, reason, true),
             }).pipe(
@@ -210,8 +222,9 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
               ),
             );
           }),
-        webSocketClose: (socket, code, reason, wasClean) =>
+        webSocketClose: (held, code, reason, wasClean) =>
           Effect.gen(function* () {
+            const socket = attach(held);
             const attachment = yield* attachmentHeld(socket);
 
             yield* report(GateReport.cases.CloseEvent.make({ wake, code, reason, wasClean, attachment, closing }));
@@ -222,9 +235,11 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
               yield* Effect.exit(closeSocket(socket, code, ""));
             }
           }),
-        webSocketError: (socket) =>
+        // The raw gateway pushes nothing: a law of the platform's rules lists sockets with `find`.
+        push: () => Effect.die(new Error("the raw gateway does not push")),
+        webSocketError: (held) =>
           Effect.gen(function* () {
-            yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(socket) }));
+            yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(attach(held)) }));
           }),
       });
     }),

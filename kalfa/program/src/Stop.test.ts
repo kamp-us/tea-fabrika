@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal } from "./index.ts";
+import { tracing } from "./laws/support.ts";
 import {
   beforeEnd,
   changes,
@@ -16,7 +17,6 @@ import {
   okSteps,
   SEED,
   stepsProgram,
-  tracing,
   typedSteps,
   waitingStep,
 } from "./Program.test-support.ts";

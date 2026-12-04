@@ -170,7 +170,7 @@ export const within = <A>(
       ...answered,
       entries,
       records: entries
-        .filter((entry) => entry.stream === STREAM && entry.type !== "CommentWritten")
+        .filter((entry) => entry.stream === STREAM && ["Decided", "Granted", "GrantFailed"].includes(entry.type))
         .map((entry) => decodeRecord(entry)),
       seen: seenBy(github),
       appends: count.n,

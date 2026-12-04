@@ -1,6 +1,5 @@
 /**
- * The client for GitHub's REST API: declare an operation by its route text, and let the compiler hold it to GitHub's
- * own description.
+ * The client for GitHub: declare a REST route checked against GitHub's description, or a native Effect GraphQL operation.
  *
  * **Details**
  *
@@ -10,22 +9,13 @@
  * list as a Stream of pages. The package never logs and imports no Node module.
  */
 import type { Redacted } from "effect";
-import {
-  Cause,
-  Context,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Option,
-  Predicate,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import type * as Check from "./internal/Check.ts";
+import * as graphql from "./internal/graphql.ts";
+import { inCallSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
+
+import { GraphQL } from "effect/graphql";
 
 /**
  * A route text GitHub's description has, in its own spelling: the method, a space, then the path with its `{name}` parts.
@@ -118,7 +108,7 @@ const split = (text: string): { readonly method: Method; readonly path: string }
  *
  * The route text must be one the description has, and the compiler refuses a typo in it. Each query key, payload key and
  * answer field the caller declares must be one the description has, with values it takes. A part checked at run time
- * only is named in the README. The call throws when a route text carries a method GitHub has not got, which only a
+ * only is named in the docs' types reference. The call throws when a route text carries a method GitHub has not got, which only a
  * caller that skipped the types can write.
  *
  * **Example** (Declaring the check runs of a commit)
@@ -226,6 +216,18 @@ export interface Request {
   readonly accept?: string;
 }
 
+/** The encoded GraphQL POST and the static metadata needed by the sender. */
+export interface GraphQLRequest {
+  readonly name: string;
+  readonly kind: "query" | "mutation";
+  readonly body: {
+    readonly query: string;
+    readonly operationName: string;
+    readonly variables: Schema.JsonObject;
+  };
+  readonly auth: Extract<Auth, { readonly _tag: "Login" | "Token" }>;
+}
+
 /**
  * What the `GitHub` service answers: the status, the headers with lowercase names, and the body as GitHub sent its text.
  *
@@ -325,8 +327,22 @@ export class LoginFailed extends Schema.TaggedError<LoginFailed, { readonly bran
   cause: Schema.Defect(),
 }) {}
 
+/** GitHub returned one or more GraphQL errors, even if the reply also carried data. */
+export class GraphQLErrors extends Schema.TaggedError<GraphQLErrors, { readonly brand: unique symbol }>()(
+  "GraphQLErrors",
+  {
+    errors: Schema.NonEmptyArray(
+      Schema.Struct({
+        type: Schema.optionalKey(Schema.String),
+        message: Schema.String,
+        path: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Int]))),
+      }),
+    ),
+  },
+) {}
+
 /**
- * Why a call failed, named by the route text.
+ * Why a call failed, named by the route text or the GraphQL operation.
  *
  * **Details**
  *
@@ -337,7 +353,7 @@ export class LoginFailed extends Schema.TaggedError<LoginFailed, { readonly bran
  */
 export class GitHubError extends Schema.TaggedError<GitHubError, { readonly brand: unique symbol }>()("GitHubError", {
   operation: Schema.String,
-  reason: Schema.Union([ClientError, ServerError, Unavailable, Undecodable, LoginFailed]),
+  reason: Schema.Union([ClientError, ServerError, Unavailable, Undecodable, LoginFailed, GraphQLErrors]),
 }) {}
 
 /**
@@ -377,7 +393,7 @@ export class RateLimited extends Schema.TaggedError<RateLimited, { readonly bran
  *
  * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
  * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often a watch
- * asks again.
+ * asks again. `sendGraphQL` is optional so hand-built REST services still work.
  *
  * @category services
  */
@@ -385,6 +401,7 @@ export class GitHub extends Context.Service<
   GitHub,
   {
     readonly send: (request: Request) => Effect.Effect<Reply, GitHubError | RateLimited>;
+    readonly sendGraphQL?: (request: GraphQLRequest) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly poll: Duration.Duration;
   }
 >()("@kalfa/github/GitHub") {}
@@ -627,27 +644,13 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
 });
 
-const run = Effect.fnUntraced(function* (
-  op: AnyRoute,
-  given: CallInput,
-  options?: { readonly token?: Redacted.Redacted<string> },
-) {
-  const answer = yield* Deferred.make<unknown, GitHubError | RateLimited>();
-  const work = Effect.gen(function* () {
-    yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
-    return (yield* read(op, yield* prepare(op, given, options))).value;
-  });
-
-  // The span reports success or failure without keeping the caller's value or cause.
-  yield* Effect.uninterruptibleMask((restore) =>
+const run = (op: AnyRoute, given: CallInput, options?: { readonly token?: Redacted.Redacted<string> }) =>
+  inCallSpan(
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(restore(work));
-      yield* Deferred.done(answer, exit);
-      if (Exit.isFailure(exit)) return yield* Effect.failCause(Cause.empty);
-    }).pipe(Effect.withSpan("github.call"), Effect.exit, Effect.asVoid),
+      yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+      return (yield* read(op, yield* prepare(op, given, options))).value;
+    }),
   );
-  return yield* Deferred.await(answer);
-});
 
 /**
  * Calls a declared operation: fills its path, encodes its query and payload, sends the request through the `GitHub` service
@@ -655,7 +658,7 @@ const run = Effect.fnUntraced(function* (
  *
  * **When to use**
  *
- * Use to call an operation declared with `route`, from any program that has a `GitHub` Layer.
+ * Use to call a REST route or a native GraphQL query or mutation, from a program that has a `GitHub` Layer.
  *
  * **Details**
  *
@@ -666,17 +669,31 @@ const run = Effect.fnUntraced(function* (
  * no value is put in it. The span keeps its success or failure status, not the value or failure cause. On a rate-limited
  * reply the live client and the fake add its status. On a call that gives up on a limit, the span also keeps `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when recognized) of the last limit; and
  * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
- * only when it happened.
+ * only when it happened. GraphQL takes variables directly and adds only the static operation name and kind.
  *
  * @category calls
  */
-// SAFETY: `run` reads a route and its input as the loose types they have under every route; `Input`, `Success` and
-// `Services` name what each route's declared parts make of them, and `route` checked those parts when it was made.
-export const call = run as <Op extends AnyRoute>(
-  op: Op,
-  input: Input<Op>,
-  options?: CallOptions<Op>,
-) => Effect.Effect<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
+// Each overload names the types of the Schemas the selected runner uses, or the REST input declared by `route`.
+export const call = ((
+  op: AnyRoute | GraphQL.Any,
+  input: unknown,
+  options?: { readonly token?: Redacted.Redacted<string> },
+) =>
+  // Effect supplies the declaration and its Schemas, not a second client. Only this sender owns the login and typed failures.
+  GraphQL.isOperation(op) ? graphql.run(op, input, options) : run(op, input as CallInput, options)) as {
+  <Op extends graphql.Operation>(
+    op: Op,
+    variables: GraphQL.Variables<Op>,
+    options?: { readonly token?: Redacted.Redacted<string> },
+  ): Effect.Effect<GraphQL.Result<Op>, GitHubError | RateLimited, GitHub | GraphQL.Services<Op>>;
+  <Op extends AnyRoute>(
+    op: Op,
+    input: Input<Op>,
+    options?: CallOptions<Op>,
+  ): Effect.Effect<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
+};
+
+export { GraphQL } from "effect/graphql";
 
 /**
  * What `pages` takes beside the route: nothing for one GET route with a declared answer and no 2xx without a body, and a
@@ -822,8 +839,8 @@ export const pages = paged as <Op extends AnyRoute>(
 ) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
- * What the live Layer logs in as: `Login.Token` holds a plain token, `Login.App` the App, and `Login.Installation` one
- * installation of it.
+ * What the live Layer logs in as: `Login.Token` holds a plain token, `Login.Injected` holds none (the app's HTTP client adds the
+ * credential), `Login.App` the App, and `Login.Installation` one installation of it.
  *
  * @category models
  */

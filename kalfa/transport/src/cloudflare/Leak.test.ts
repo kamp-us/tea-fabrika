@@ -1,4 +1,3 @@
-import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
 import { expect, it } from "@effect/vitest";
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 // X7 to X10 [secrets] (the plan's X1 to X4, renumbered because the core's Leak.test.ts holds those ids): a connection can hold a person's secret in a note, a frame, a close reason or an attachment, so the gateway shows none of it in a
@@ -19,18 +18,9 @@ import {
 } from "../Transport.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
 import type { Script } from "./gateway-wire.test-support.ts";
-import {
-  ask,
-  connected,
-  echo,
-  encodeNote,
-  endedWith,
-  memoryWorld,
-  NO_OPEN,
-  send,
-  tell,
-} from "./GatewayLaws.test-support.ts";
-import type { World } from "./GatewayLaws.test-support.ts";
+import { ask, connected, echo, encodeNote, endedWith, NO_OPEN, send, tell } from "./GatewayLaws.test-support.ts";
+import { memoryWorld } from "./GatewayWorld.test-support.ts";
+import type { World } from "./GatewayWorld.test-support.ts";
 import { NoteError } from "./index.ts";
 
 /** The generator `secretFlows`, class (l): nine made-up secrets, one for each place a flow puts one, and a number to tell them apart. */
@@ -293,10 +283,11 @@ it.live.prop(
   { arbitrary: { seed: SEED, runs: 150 } },
 );
 
-// X9. Plant: write `cause` as `Schema.Defect()`: the JSON text holds the decode error's message, which quotes the stale note, red; keep Alchemy's error
-// unwrapped as `cause`: `String` shows it, red; put the note's text in a `message` field: red.
+// X9. Plant: write `cause` as `Schema.Defect()`: the JSON text holds the decode error's message, which quotes the stale note, red; keep kalfa's error
+// unwrapped as `cause`: `String` shows it, red; put the note's text in a `message` field: red; put the raw thrown error in the cause: the
+// "kalfa's own error" check is red.
 it.live.prop(
-  "X9 property: [secrets] a NoteError holds no secret in any form, writes its cause as the placeholder, and holds Alchemy's error as a hidden cause",
+  "X9 property: [secrets] a NoteError holds no secret in any form, writes its cause as the placeholder, and holds kalfa's own AttachmentError as a hidden cause",
   { drawn: secretFlows },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -339,8 +330,8 @@ it.live.prop(
         ).toBe(Hidden.placeholder);
         expect(Redacted.isRedacted(error.cause), `${error.reason}: its cause is hidden`).toBe(true);
         expect(
-          Redacted.isRedacted(error.cause) && Redacted.value(error.cause) instanceof WebSocketAttachmentError,
-          `${error.reason}: and is Alchemy's own error`,
+          Redacted.isRedacted(error.cause) && Predicate.isTagged(Redacted.value(error.cause), "AttachmentError"),
+          `${error.reason}: and is kalfa's own AttachmentError`,
         ).toBe(true);
       }
 

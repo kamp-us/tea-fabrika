@@ -5,16 +5,23 @@
 // edits. Each law makes, from each draw, one input for every class it names, so every class is reached in every run.
 import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
-import { Arbitrary, Deferred, Effect, Predicate, Queue, Schema } from "effect";
+import { Arbitrary, Deferred, Effect, Exit, Predicate, Queue, Schema } from "effect";
 import type { Scope, Duration } from "effect";
 import type { Socket } from "effect/socket";
 import { between, pick, SEED, wellFormedText, word } from "../Transport.test-support.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
-import { GateCommand, GateCommandText, GateReport, GateReportText } from "./platform-gate-wire.test-support.ts";
+import {
+  GateCommand,
+  GateCommandText,
+  GateReport,
+  GateReportText,
+  RawOptions,
+} from "./platform-gate-wire.test-support.ts";
 import { rawGateway } from "./platform-gateway.test-support.ts";
 import { Attachment } from "./platform-wire.test-support.ts";
 import { clientOn, CLOSE_CLASSES, closesFrom, platformCloses, SERVER_CLOSE_EVENT } from "./Platform.test-support.ts";
 import type { Client } from "./Platform.test-support.ts";
+import { ofBytes } from "./PushLaws.test-support.ts";
 
 /** A JSON value: what an attachment or a body holds in these laws. */
 type Json = typeof Schema.Json.Type;
@@ -38,8 +45,11 @@ export interface World {
   readonly maxSleeps: number;
   /** How long a law waits for a reply that must come. */
   readonly patience: Duration.Input;
-  /** One client connecting, as the app's route would call `gateway.upgrade(options)`. */
-  readonly open: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<Session, never, Scope.Scope>;
+  /** One client connecting, as the app's route would call `gateway.upgrade(options)`; the raw gateway hands `tags` to the platform as they are. */
+  readonly open: (options?: {
+    readonly traceFrames?: boolean;
+    readonly tags?: ReadonlyArray<string>;
+  }) => Effect.Effect<Session, never, Scope.Scope>;
   /** A socket accepted outside the gateway, with no attachment of its own. */
   readonly stranger: Effect.Effect<Session, never, Scope.Scope>;
   /** The object sleeps: its memory and Layers are dropped and built again on the next event. */
@@ -49,6 +59,9 @@ export interface World {
   /** The platform reports the socket broken (an error event). Only the stand-in can say it. */
   readonly drop?: (session: Session) => Effect.Effect<void>;
 }
+
+/** Options as the raw gateway is given them: tags under the gateway's brand, with none of its checks. */
+const rawOptions = Schema.decodeUnknownSync(RawOptions);
 
 /** The stand-in as a world: a fresh one for each run, its reports kept in one queue the test reads. */
 export const memoryWorld: Effect.Effect<World, never, Scope.Scope> = Effect.gen(function* () {
@@ -72,7 +85,8 @@ export const memoryWorld: Effect.Effect<World, never, Scope.Scope> = Effect.gen(
     kind: "stand-in",
     maxSleeps: 3,
     patience: "2 seconds",
-    open: (options) => Effect.flatMap(gateway.connect(options), session),
+    open: (options) =>
+      Effect.flatMap(gateway.connect(options === undefined ? undefined : rawOptions(options)), session),
     stranger: Effect.flatMap(gateway.stranger, session),
     sleep: gateway.sleep,
     // The stand-in runs its events as fibers in this process: letting them all run is enough.
@@ -198,6 +212,20 @@ const UPGRADE_OPTIONS: ReadonlyArray<{ readonly traceFrames?: boolean } | undefi
   { traceFrames: false },
 ];
 
+/** What one draw of (m) holds: 1 to 10 words for distinct raw tags, where the widths of a long tag start, and a word that marks a run. */
+interface RawTagSeed {
+  readonly words: ReadonlyArray<string>;
+  readonly start: number;
+  readonly mark: string;
+}
+
+/** The generator (m): the parts every raw tag list is built from. */
+const rawTags: Arbitrary.Arbitrary<RawTagSeed> = Arbitrary.all({
+  words: Arbitrary.array(word, { minLength: 1, maxLength: 10 }),
+  start: between(0, 3),
+  mark: word,
+});
+
 // ---- the suite
 
 /** How a suite runs: how many runs a law gets, how many draws each run holds, and whether the draws run side by side. */
@@ -288,7 +316,7 @@ export const platformLaws = <R>(
 
           expect(big.body, "big: a value over 16384 bytes of JSON is refused as a write").toEqual({
             refused: "write",
-            alchemy: true,
+            kalfa: true,
           });
           expect(
             (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
@@ -299,7 +327,7 @@ export const platformLaws = <R>(
 
           expect(fn.body, "function: a value holding a function is refused as a write").toEqual({
             refused: "write",
-            alchemy: true,
+            kalfa: true,
           });
           yield* sleepIf(true);
           expect(
@@ -315,7 +343,7 @@ export const platformLaws = <R>(
             again: { value: afterMutated },
           });
 
-          // A schema that refuses what it is given: a failed encode is Alchemy's `encode`, a stored value the read schema refuses is its
+          // A schema that refuses what it is given: a failed encode is the wrapper's `encode`, a stored value the read schema refuses is its
           // `decode`, and a refused write keeps the value before.
           const whole = yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n }));
 
@@ -327,8 +355,8 @@ export const platformLaws = <R>(
 
           expect(
             (yield* ask(world, session, GateCommand.cases.putWhole.make({ value: seed.n + 0.5 }))).body,
-            "encode: a number the schema refuses fails as an encode, an Alchemy error",
-          ).toEqual({ refused: "encode", alchemy: true });
+            "encode: a number the schema refuses fails as an encode, kalfa's own error",
+          ).toEqual({ refused: "encode", kalfa: true });
           expect(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
             "encode: and the value before is kept",
@@ -337,8 +365,8 @@ export const platformLaws = <R>(
           yield* ask(world, session, GateCommand.cases.put.make({ value: seed.text }));
           expect(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
-            "decode: a stored value the read schema refuses fails as a decode, an Alchemy error",
-          ).toEqual({ refused: "decode", alchemy: true });
+            "decode: a stored value the read schema refuses fails as a decode, kalfa's own error",
+          ).toEqual({ refused: "decode", kalfa: true });
 
           // A read built before a write and run after it sees the write: the platform reads when the effect runs, not when it is made.
           const early = yield* ask(world, session, GateCommand.cases.getBuiltBeforePut.make({ value: nested }));
@@ -347,7 +375,7 @@ export const platformLaws = <R>(
             seen: nested,
           });
 
-          // An empty attachment is a missing one: Alchemy reads null and undefined as `missing`, and a value written after them is read.
+          // An empty attachment is a missing one: the wrapper reads null and undefined as `missing`, and a value written after them is read.
           const empties: ReadonlyArray<readonly [string, typeof GateCommand.Type]> = [
             ["null", GateCommand.cases.put.make({ value: null })],
             ["undefined", GateCommand.cases.putUndefined.make({})],
@@ -360,7 +388,7 @@ export const platformLaws = <R>(
             expect(
               (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
               `${id}: reads back as missing`,
-            ).toEqual({ refused: "missing", alchemy: true });
+            ).toEqual({ refused: "missing", kalfa: true });
             yield* ask(world, session, GateCommand.cases.put.make({ value: nested }));
             expect(
               (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
@@ -372,10 +400,11 @@ export const platformLaws = <R>(
     check,
   );
 
-  // M2. Plant: keep the built Layer through `sleep`: the wake token stays after a sleep, the first check is red; give the same socket
-  // object to each event: `fresh` is false from the second event, the second check is red.
+  // M2. Plant: keep the built Layer through `sleep`: the wake token stays after a sleep, the first check is red. It says nothing of a socket's
+  // identity: real workerd hands a class the same `ws` object for the events of one wake (seen in ticket 3222), and Alchemy's wrapper was new
+  // for each event, so no rule of identity holds of the platform's held socket.
   tester.prop(
-    "M2 property: after each sleep memory and Layers are built again, every open socket stays open with its attachment, and a socket's identity is new for each event",
+    "M2 property: after each sleep memory and Layers are built again, every open socket stays open with its attachment",
     { seeds: draws(sleeps) },
     ({ seeds }) =>
       each(seeds, (world, seed) =>
@@ -410,8 +439,6 @@ export const platformLaws = <R>(
                 `frame ${frame}: the wake token is new exactly when the object slept before it`,
               ).toBe(slept[frame]);
             }
-
-            expect(reply.fresh, `frame ${frame}: the socket is new to the gateway for each event`).toBe(true);
           }
 
           expect(Deferred.isDoneUnsafe(session.client.ended), "the socket stays open through every sleep").toBe(false);
@@ -694,7 +721,7 @@ export const platformLaws = <R>(
 
             const reply = yield* ask(world, stranger, GateCommand.cases.get.make({}));
 
-            expect(reply.body, "a stranger has no attachment").toEqual({ refused: "missing", alchemy: true });
+            expect(reply.body, "a stranger has no attachment").toEqual({ refused: "missing", kalfa: true });
           }
 
           yield* Effect.orDie(stranger.client.close(1000, ""));
@@ -704,6 +731,157 @@ export const platformLaws = <R>(
             GateReport.guards.CloseEvent(event) ? [event.code, event.attachment] : [event._tag],
             "a stranger's close event reaches the slot, with no attachment",
           ).toEqual([1000, Attachment.cases.gone.make({})]);
+          yield* world.settle;
+        }),
+      ),
+    fewer,
+  );
+
+  /** Lists the sockets the platform holds with a raw tag, asked on `session`: how many, and what each one's attachment holds. */
+  const find = (world: World, session: Session, tag: string) =>
+    Effect.map(ask(world, session, GateCommand.cases.find.make({ tag })), ({ body }) => body);
+
+  // M7. Plant, in the stand-in: count raw entries, not distinct ones: the 12 entries with their repeats before the 10th distinct are refused,
+  // red on the stand-in (workerd keeps the law honest); count distinct tags only: the repeat after the 10th distinct is taken, red; count
+  // characters, not bytes: the 129 characters of two bytes are taken, red; never take a closed socket off the list:
+  // it is still listed after its close event, red; keep the list in the wake's memory: after a sleep nothing is listed, red; never take a
+  // socket off the list after its error event (the stand-in's `drop`, as G15 uses it): it is still listed, red.
+  tester.prop(
+    "M7 property: a socket accepted with raw tags is listed by find for each of them, once, on every wake; 10 distinct tags of 256 bytes are taken, and 12 entries whose repeats come before the 10th distinct; an 11th distinct tag, any entry after the 10th distinct (a repeat too), a tag of 257 bytes, or 129 characters of two bytes throws at accept and no socket is accepted; a socket is no longer listed once its close event has run, or, on the stand-in, its error event",
+    { seeds: draws(rawTags) },
+    ({ seeds }) =>
+      each(seeds, (world, seed) =>
+        Effect.gen(function* () {
+          const probe = yield* world.open();
+          const named = [...new Set(seed.words)].map((each, index) => `m${index}:${each}`);
+          const long = Array.from({ length: 10 }, (_, index) => `${index}${ofBytes(255, seed.start + index)}`);
+          const tenWords = Array.from({ length: 10 }, (_, index) => `r${index}:${seed.mark}`);
+
+          const lists: ReadonlyArray<{ readonly id: string; readonly given: ReadonlyArray<string> }> = [
+            { id: `${named.length} distinct words`, given: named },
+            { id: "10 distinct tags of 256 bytes", given: long },
+            // workerd reads the list in order and refuses any entry once it holds 10 distinct tags, so the repeats come first.
+            {
+              id: "12 entries with 10 distinct, the repeats before the 10th",
+              given: [tenWords[0] ?? "", ...tenWords.slice(0, 2), tenWords[1] ?? "", ...tenWords.slice(2)],
+            },
+          ];
+
+          const held: Array<{ readonly id: string; readonly session: Session; readonly tags: ReadonlyArray<string> }> =
+            [];
+
+          for (const [index, { id, given }] of lists.entries()) {
+            const session = yield* world.open({ tags: given });
+
+            expect(
+              (yield* ask(world, session, GateCommand.cases.put.make({ value: { mark: index } }))).body,
+              `${id}: taken`,
+            ).toEqual({
+              stored: true,
+            });
+            held.push({ id, session, tags: [...new Set(given)] });
+          }
+
+          const listedOnce = (when: string) =>
+            Effect.forEach(held, ({ id, tags }, index) =>
+              Effect.forEach(tags, (tag) =>
+                Effect.map(find(world, probe, tag), (body) => {
+                  expect(body, `${id}, ${when}: find lists the socket for each of its tags, once`).toEqual({
+                    found: 1,
+                    kept: [{ mark: index }],
+                  });
+                }),
+              ),
+            );
+
+          yield* listedOnce("in the wake it was accepted in");
+
+          if (world.maxSleeps > 0) {
+            yield* world.sleep;
+            yield* listedOnce("after a sleep");
+          }
+
+          const refused: ReadonlyArray<{ readonly id: string; readonly given: ReadonlyArray<string> }> = [
+            {
+              id: "11 distinct tags",
+              given: [`x0:${seed.mark}`, ...Array.from({ length: 10 }, (_, index) => `y${index}:${seed.mark}`)],
+            },
+            { id: "a tag of 257 bytes", given: [`x1:${seed.mark}`, ofBytes(257, seed.start)] },
+            { id: "129 characters of two bytes (258 bytes)", given: [`x2:${seed.mark}`, "é".repeat(129)] },
+            {
+              id: "a repeat after the 10th distinct tag",
+              given: [
+                `x3:${seed.mark}`,
+                ...Array.from({ length: 9 }, (_, index) => `z${index}:${seed.mark}`),
+                `x3:${seed.mark}`,
+              ],
+            },
+          ];
+
+          for (const [index, { id, given }] of refused.entries()) {
+            const exit = yield* Effect.exit(world.open({ tags: given }));
+
+            expect(Exit.isFailure(exit), `${id}: the accept throws`).toBe(true);
+            expect(yield* find(world, probe, `x${index}:${seed.mark}`), `${id}: and no socket is accepted`).toEqual({
+              found: 0,
+              kept: [],
+            });
+          }
+
+          const [first] = held;
+
+          if (first !== undefined) {
+            yield* Effect.orDie(first.session.client.close(1000, ""));
+
+            let event: Report | undefined;
+
+            while (event === undefined) {
+              const report = yield* nextReport(world, first.session);
+
+              event = GateReport.guards.CloseEvent(report) ? report : undefined;
+            }
+
+            yield* world.settle;
+
+            for (const tag of first.tags) {
+              expect(
+                yield* find(world, probe, tag),
+                "once its close event has run, the socket is no longer listed",
+              ).toEqual({
+                found: 0,
+                kept: [],
+              });
+            }
+          }
+
+          // An error event: only the stand-in can make one, as with G15.
+          if (world.drop !== undefined) {
+            const tag = `e:${seed.mark}`;
+            const broken = yield* world.open({ tags: [tag] });
+
+            expect(yield* find(world, probe, tag), "a socket about to break is listed").toEqual({
+              found: 1,
+              kept: [null],
+            });
+
+            yield* world.drop(broken);
+
+            let errored: Report | undefined;
+
+            while (errored === undefined) {
+              const report = yield* nextReport(world, broken);
+
+              errored = GateReport.guards.ErrorEvent(report) ? report : undefined;
+            }
+
+            yield* world.settle;
+
+            expect(
+              yield* find(world, probe, tag),
+              "once its error event has run, the socket is no longer listed",
+            ).toEqual({ found: 0, kept: [] });
+          }
+
           yield* world.settle;
         }),
       ),
@@ -751,7 +929,7 @@ export const limitLaws = <R>(
           expect(
             (yield* ask(world, session, GateCommand.cases.put.make({ value: `${exact}${pad}` }))).body,
             `${unit}: one byte more is refused`,
-          ).toEqual({ refused: "write", alchemy: true });
+          ).toEqual({ refused: "write", kalfa: true });
           expect(
             (yield* ask(world, session, GateCommand.cases.get.make({}))).body,
             `${unit}: and the value before is kept`,

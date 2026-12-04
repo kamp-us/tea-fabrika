@@ -55,8 +55,8 @@ other passes never read Markdown. Fix a lint finding in the code, never by switc
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
 On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,
-`lint:boundaries`); the merge queue and main run them. So a green pull request does not prove `pnpm lint`: run it
-yourself before you call a code change done.
+`lint:boundaries`); the merge queue and main run all but `lint:dead`, which runs after merge in main's scheduled run.
+So a green pull request does not prove `pnpm lint`: run it yourself before you call a code change done.
 
 ## This repo is public
 

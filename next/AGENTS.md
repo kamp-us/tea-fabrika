@@ -1,6 +1,9 @@
 # next/
 
-The new version of fabrika, built on [kalfa's small libraries](../.kalfa/decisions/0047-kalfa-is-small-libraries-usable-alone.md).
+The new version of fabrika. libfabrika came before kalfa's glossaries and today imports only `@kalfa/config`
+(and `@kalfa/quality` in tests), so its words often differ from kalfa's. The [build order](../.kalfa/research/fabrika-family-direction.md) is kalfa's
+[small libraries](../.kalfa/decisions/0047-kalfa-is-small-libraries-usable-alone.md) first, then fabrikalfa on them,
+then `next/` taking what it needs.
 The [root map](../AGENTS.md) holds for all of it; this page adds the rules that hold only here. It is
 the lab until a person opens it for real work, so it may be rough. "No rough first versions" in the
 root map applies from then on.

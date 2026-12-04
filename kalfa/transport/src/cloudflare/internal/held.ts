@@ -3,12 +3,12 @@
  *
  * What `serve` keeps in a socket's attachment: the connection's id, whether its frames are traced, whether it is closing, how many frames it handled, and its note.
  */
-import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Function, Schema } from "effect";
 import type { Effect } from "effect";
+import type { Attached, AttachmentError } from "./attachment.ts";
 
 /** The two calls of a held socket that the attachment needs. */
-type AttachedSocket = Pick<Cloudflare.WebSocket, "getAttachment" | "setAttachment">;
+type AttachedSocket = Pick<Attached, "getAttachment" | "setAttachment">;
 
 /**
  * The attachment as the gateway's own state reads it: the note is any JSON, since the gateway does not know its schema here and a note it cannot read is no reason to refuse the connection.
@@ -56,10 +56,8 @@ export const read = (socket: AttachedSocket) => socket.getAttachment(State);
  *
  * @internal
  */
-export const write = (
-  socket: AttachedSocket,
-  state: typeof State.Type,
-): Effect.Effect<void, Cloudflare.WebSocketAttachmentError> => socket.setAttachment(State, state);
+export const write = (socket: AttachedSocket, state: typeof State.Type): Effect.Effect<void, AttachmentError> =>
+  socket.setAttachment(State, state);
 
 /**
  * Reads the attachment with the note under the app's schema.
@@ -79,5 +77,4 @@ export const writeNote = <A, RD, RE>(
   note: Schema.Codec<A, unknown, RD, RE>,
   state: Omit<typeof State.Type, "note">,
   value: A,
-): Effect.Effect<void, Cloudflare.WebSocketAttachmentError, RE> =>
-  socket.setAttachment(Held(note), { ...state, note: value });
+): Effect.Effect<void, AttachmentError, RE> => socket.setAttachment(Held(note), { ...state, note: value });

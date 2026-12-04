@@ -1,4 +1,4 @@
-// G1 to G12 on real workerd: the same suite the stand-in runs on every pull request (`Gateway.test.ts`), run against the fixture app on `serve`
+// G1 to G12, and the push laws U1 to U8 (ticket 3223), on real workerd: the same suite the stand-in runs on every pull request (`Gateway.test.ts`), run against the fixture app on `serve`
 // mounted in a Durable Object by `gateway-worker.test-support.ts`, through Alchemy's local dev. It is an integration law: it starts workerd and
 // binds a port on 127.0.0.1, so the laptop refuses it by its name and it runs in the lead's proof run and on main's full run. Its point is that the
 // stand-in keeps the platform's rules, so no stand-in could replace it. The suite registers G9 first: it is the first proof that real workerd lets a
@@ -17,8 +17,11 @@ import { Socket } from "effect/socket";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import { gatewayLaws } from "./GatewayLaws.test-support.ts";
-import type { Session, World } from "./GatewayLaws.test-support.ts";
+import type { Session, World } from "./GatewayWorld.test-support.ts";
+import { pingLaws } from "./PingLaws.test-support.ts";
 import { clientOn, freePort } from "./Platform.test-support.ts";
+import { PushOutcome, TargetText } from "./push-wire.test-support.ts";
+import { pushLaws } from "./PushLaws.test-support.ts";
 
 /** How long the object is left alone: the platform says 10 seconds with no event (R0 saw 12 enough), and this is 12. */
 const IDLE = "12 seconds";
@@ -48,13 +51,12 @@ const deployed = Layer.effect(
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "g-" });
     const port = yield* freePort;
 
-    // Alchemy and the Worker's module read these three variables themselves, so this file is the one place that writes them.
+    // Alchemy reads these two variables itself, so this file is the one place that writes them.
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        const saved = [process.env.ALCHEMY_HOME, process.env.GATEWAY_PORT, process.env.DO_NOT_TRACK] as const;
+        const saved = [process.env.ALCHEMY_HOME, process.env.DO_NOT_TRACK] as const;
 
         process.env.ALCHEMY_HOME = path.join(home, "alchemy");
-        process.env.GATEWAY_PORT = String(port);
         process.env.DO_NOT_TRACK = "1";
 
         return saved;
@@ -63,8 +65,7 @@ const deployed = Layer.effect(
         Effect.sync(() => {
           for (const [key, value] of [
             ["ALCHEMY_HOME", saved[0]],
-            ["GATEWAY_PORT", saved[1]],
-            ["DO_NOT_TRACK", saved[2]],
+            ["DO_NOT_TRACK", saved[1]],
           ] as const) {
             if (value === undefined) {
               delete process.env[key];
@@ -83,12 +84,19 @@ const deployed = Layer.effect(
     const { ArtifactStore, createArtifactStore } = yield* load(() => import("alchemy/Artifacts"));
     const Interaction = yield* load(() => import("alchemy/Interaction"));
     const { AuthProvidersLive } = yield* load(() => import("alchemy/Auth/Registry"));
-    const fixture = yield* load(() => import("./gateway-worker.test-support.ts"));
 
+    // A plain async Worker: its module's default export routes, and its plain class is bound by name (ticket 3222).
     const stack = Alchemy.Stack(
       "gateway-gate",
       { providers: Cloudflare.providers(), state: Alchemy.localState() },
-      fixture.GateHost.pipe(Effect.asVoid, Effect.provide(fixture.default)),
+      Effect.asVoid(
+        Cloudflare.Worker("GatewayGateHost", {
+          main: path.join(import.meta.dirname, "gateway-worker.test-support.ts"),
+          env: { GATES: Cloudflare.DurableObject("GatewayGate") },
+          dev: { host: "127.0.0.1", port, strictPort: true },
+          compatibility: { date: "2026-10-12" },
+        }),
+      ),
     );
 
     yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
@@ -157,6 +165,17 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
     open: (options) =>
       session(options === undefined ? "main" : `main?options=${encodeURIComponent(JSON.stringify(options))}`),
     stranger: session("stranger"),
+    accept: (tags) => session(`stranger?tags=${encodeURIComponent(JSON.stringify(tags))}`),
+    // A plain request the class's `fetch` answers by pushing, outside any socket event.
+    push: (to, value) =>
+      HttpClient.get(
+        `${base.replace(/^ws/u, "http")}/push?to=${encodeURIComponent(Schema.encodeSync(TargetText)(to))}&value=${encodeURIComponent(JSON.stringify(value))}`,
+      ).pipe(
+        Effect.flatMap((response) => response.text),
+        Effect.flatMap(Schema.decodeUnknownEffect(PushOutcome)),
+        Effect.provide(FetchHttpClient.layer),
+        Effect.orDie,
+      ),
     sleep: Effect.sleep(IDLE),
     settle: Effect.sleep(SETTLE),
     watch: (effect) => effect,
@@ -165,4 +184,7 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
 
 layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("G1 to G12 on real workerd", (it) => {
   gatewayLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+  pushLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+  // G18 (ticket 2069): the platform answers the ping, awake and asleep, and no handler sees it. One run, in the same deploy.
+  pingLaws(it.effect, () => workerd, { runs: 1 });
 });

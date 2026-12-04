@@ -1,9 +1,11 @@
 /**
- * What the live Layer logs in as: a plain token, the App itself, or one installation of the App.
+ * What the live Layer logs in as: a plain token, no token at all (the app's HTTP client adds the credential), the App itself, or
+ * one installation of the App.
  *
  * **Details**
  *
- * A plain token is held, never checked: the live Layer reads it when a call is sent. An App or an installation is checked
+ * A plain token is held, never checked: the live Layer reads it when a call is sent. `Injected` holds nothing, and its requests
+ * go with no `Authorization` header. An App or an installation is checked
  * when the Layer is built, and `@octokit/auth-app` signs the App's JWT and asks, keeps and renews the installation's token.
  * The key is PKCS#8 PEM text, handed in as a `Redacted`: the package never reads it from a file or a store.
  */
@@ -15,6 +17,18 @@ import { Data, type Redacted, Schema } from "effect";
  * @category models
  */
 export class Token extends Data.TaggedClass("Token")<{ readonly token: Redacted.Redacted<string> }> {}
+
+/**
+ * No token at all: the app's own HTTP client, such as one that goes through an outbound proxy, adds the credential. Nothing
+ * checks it when the Layer is built. A request goes with no `Authorization` header, unless a call brings its own token.
+ *
+ * **Details**
+ *
+ * An `auth: "app"` route dies under it, as under a plain token: it holds no key to sign as the App with.
+ *
+ * @category models
+ */
+export class Injected extends Data.TaggedClass("Injected") {}
 
 /** An App id or an installation id: a whole number above 0, as GitHub gives them. */
 const Id = Schema.Int.check(Schema.isGreaterThan(0));
@@ -132,8 +146,8 @@ export class Installation extends Schema.TaggedClass<Installation, { readonly br
 ) {}
 
 /**
- * What the live Layer logs in as: a plain token, the App, or one installation of it.
+ * What the live Layer logs in as: a plain token, no token (`Injected`), the App, or one installation of it.
  *
  * @category models
  */
-export type Login = Token | App | Installation;
+export type Login = Token | Injected | App | Installation;

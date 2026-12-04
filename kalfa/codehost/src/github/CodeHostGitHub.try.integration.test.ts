@@ -6,7 +6,7 @@ import { Path } from "@kalfa/git/Tree";
 // key. No agent holds it, and nothing in CI runs this file: the package's `test` script leaves out `*.integration.test.*`, and the
 // package has no `test:integration` script. With the two key variables unset, the whole file skips.
 //
-// From the repo root, once (the key is the App's private key as PKCS#8 text; kalfa/github/README.md says how to convert it):
+// From the repo root, once (the key is the App's private key as PKCS#8 text; kalfa/github/docs/how-to/log-in-as-an-app.md says how to convert it):
 //
 //   KALFA_TRY_APP_ID=<the App's id> \
 //   KALFA_TRY_APP_KEY="$(cat <path to the App's PKCS#8 key file>)" \

@@ -9,10 +9,16 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { routes, workerdCommit } from "./commit-answers.test-support.ts";
 import {
   ASKER_BINDING,
   COMMENT_ROUTE,
+  CLOSE_PULL_ROUTE,
+  GET_PULL_ROUTE,
   ISSUE_ROUTE,
+  LIST_PULLS_ROUTE,
+  POST_PULL_ROUTE,
+  TOKEN_ROUTE,
   APP_ID,
   HASH_VARIABLE,
   INSTALLATION_TOKEN,
@@ -20,6 +26,7 @@ import {
   REPOSITORY,
   UPDATE_VARIABLE_ROUTE,
   VARIABLE_ROUTE,
+  WORKER_PULL,
 } from "./github-answers.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import * as Settings from "./Settings.ts";
@@ -32,7 +39,7 @@ class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique
 const load = <A>(module: () => Promise<A>) =>
   Effect.orDie(Effect.tryPromise({ try: module, catch: (cause) => new LoadFailed({ cause }) }));
 
-/** The settings the Worker starts with: one asker, `law`, who may read the repository, and the app's fetcher row. */
+/** The test Worker's settings: one asker with repository permissions and the app's fetcher row. */
 const settingsOf = (token: string) =>
   Law.tomlOf({
     appId: APP_ID,
@@ -40,6 +47,9 @@ const settingsOf = (token: string) =>
     rows: [
       Law.holds("law", "read", REPOSITORY),
       Law.holds("law", "comment", REPOSITORY),
+      Law.holds("law", "open", REPOSITORY),
+      Law.holds("law", "close", REPOSITORY),
+      Law.holds("law", "push", REPOSITORY),
       { subject: "asker:law", relation: "variable_writer", object: `repository:${REPOSITORY}` },
       Law.FETCHER,
     ],
@@ -231,7 +241,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         Effect.gen(function* () {
           const before = (yield* seenNow).length;
           const kept = kinds(yield* ledgerNow).length;
-          const answer = yield* call("POST", "/grants", { repository: REPOSITORY, actions: ["open"] });
+          const answer = yield* call("POST", "/grants", { repository: `${REPOSITORY}-other`, actions: ["open"] });
           const entries = yield* ledgerNow;
 
           expect(answer.status, answer.body).toBe(403);
@@ -251,7 +261,7 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
           const { pair, token } = yield* Deployed;
           const answers = [
             yield* call("POST", "/grants", { repository: REPOSITORY, actions: ["read"] }),
-            yield* call("POST", "/grants", { repository: REPOSITORY, actions: ["open"] }),
+            yield* call("POST", "/grants", { repository: `${REPOSITORY}-other`, actions: ["open"] }),
           ];
           const entries = JSON.stringify(yield* ledgerNow);
           const jwts = (yield* seenNow).flatMap((each) =>
@@ -328,6 +338,108 @@ layer(Layer.mergeAll(deployed, FetchHttpClient.layer), { excludeTestServices: tr
         expect(refused.status, refused.body).toBe(403);
         expect((yield* seenDetails).slice(before)).toEqual(seen);
         expect(kinds(yield* ledgerNow).slice(kept + 4)).toEqual([["Decided", "refused"]]);
+      }),
+    );
+    it.effect("P5 scenario: workerd opens one draft, finds it again, and closes with a note", () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const entries = Effect.map(ledgerNow, (rows) => rows.filter(({ stream }) => stream === "fabrikalfa/records"));
+        const start = (yield* entries).length;
+        const { repository, source, target, number } = WORKER_PULL;
+        const on = { repository, number };
+        const open = { _tag: "OpenChangeRequest", repository, source, target, title: "Synthetic Workerd draft" };
+        const close = { _tag: "CloseChangeRequest", on, note: "  **fixture close** 漢字\n" };
+        const replies = yield* Effect.forEach([open, open, close], (input) => call("POST", "/grants", input));
+        expect(replies.map(({ status }) => status)).toEqual([200, 200, 200]);
+        const rows = (yield* entries).slice(start);
+        const attempts = rows.filter(
+          ({ type }) => type === "ChangeRequestOpenAttempt" || type === "ChangeRequestCloseAttempt",
+        );
+        expect(attempts.map(({ body }) => body)).toEqual([
+          ...[0, 1].map(() =>
+            expect.objectContaining({
+              for: { repository, source, target },
+              result: { _tag: "FoundOrOpened", id: on, state: "Draft" },
+            }),
+          ),
+          expect.objectContaining({ for: on, result: { _tag: "Closed" } }),
+        ]);
+        for (const [index, answer] of replies.entries()) {
+          expect(JSON.parse(answer.body)).toEqual({
+            records: rows.slice(index * 5, (index + 1) * 5).map(({ body }) => body),
+          });
+          for (const text of [open.title, close.note, INSTALLATION_TOKEN]) {
+            expect(answer.body).not.toContain(JSON.stringify(text).slice(1, -1));
+          }
+        }
+        const seen = (yield* seenDetails).slice(before);
+        const pulls = seen.filter(({ route }) => ![...Law.APP_ROUTES, Law.USER_ROUTE].includes(route));
+        expect(pulls.map(({ route, token }) => [route, token])).toEqual(
+          [
+            LIST_PULLS_ROUTE,
+            POST_PULL_ROUTE,
+            Law.REVOKE_ROUTE,
+            LIST_PULLS_ROUTE,
+            Law.REVOKE_ROUTE,
+            GET_PULL_ROUTE,
+            CLOSE_PULL_ROUTE,
+            COMMENT_ROUTE,
+            Law.REVOKE_ROUTE,
+          ].map((route) => [route, INSTALLATION_TOKEN]),
+        );
+        expect(seen.filter(({ route }) => route === TOKEN_ROUTE).map(({ body }) => JSON.parse(body))).toEqual(
+          replies.map(() => ({ repositories: [repository.split("/")[1]], permissions: { pull_requests: "write" } })),
+        );
+        expect(pulls.find(({ route }) => route === COMMENT_ROUTE)?.body).toBe(JSON.stringify({ body: close.note }));
+      }),
+    );
+
+    it.effect("W scenario: a signed host commit moves its throwaway ref and keeps the result in Workerd", () =>
+      Effect.gen(function* () {
+        const before = (yield* seenDetails).length;
+        const kept = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").length;
+        const { branch, parent, next, changes, message } = workerdCommit;
+        const written = yield* call("POST", "/grants", {
+          _tag: "CommitOnBranch",
+          repository: REPOSITORY,
+          on: { _tag: "OnBranch", branch, parent },
+          changes,
+          message,
+        });
+        expect(written.status, written.body).toBe(200);
+        const entries = (yield* ledgerNow).filter((entry) => entry.stream === "fabrikalfa/records").slice(kept);
+        expect(entries.map((entry) => entry.type)).toEqual(["Decided", "Decided", "Granted", "CommitWritten"]);
+        expect(entries.at(-1)?.body).toMatchObject({
+          asker: "law",
+          for: { repository: REPOSITORY, branch, old: parent },
+          result: { _tag: "Committed", next },
+        });
+        expect(JSON.parse(written.body)).toEqual({ records: entries.map((entry) => entry.body) });
+
+        const seen = (yield* seenDetails).slice(before);
+        expect(seen.slice(Law.APP_ROUTES.length).map(({ route, token }) => [route, token])).toEqual(
+          [
+            Law.USER_ROUTE,
+            routes.commit,
+            routes.tree,
+            routes.blob,
+            routes.writeTree,
+            routes.writeCommit,
+            routes.ref,
+            routes.move,
+            Law.REVOKE_ROUTE,
+          ].map((route) => [route, INSTALLATION_TOKEN]),
+        );
+        const request = (route: string) => seen.find((entry) => entry.route === route);
+        expect(request(Law.TOKEN_ROUTE)?.body).toBe(
+          JSON.stringify({ repositories: [REPOSITORY.split("/")[1]], permissions: { contents: "write" } }),
+        );
+        expect(JSON.parse(request(routes.writeCommit)?.body ?? "{}")).toMatchObject({ message, parents: [parent] });
+        expect(request(routes.move)).toMatchObject({
+          path: `/repos/${REPOSITORY}/git/refs/${encodeURIComponent(`heads/${branch}`)}`,
+          body: JSON.stringify({ sha: next, force: false }),
+        });
+        expect(written.body).not.toContain(INSTALLATION_TOKEN);
       }),
     );
   },

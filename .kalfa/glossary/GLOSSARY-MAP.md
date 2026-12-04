@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-two exist so
-far: fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-three exist so
+far: Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -68,8 +68,12 @@ moves the line here if it does.
   severity, the alerts that open and resolve it, its fixes, and paging the people who run it.
 - **Secrets** ([`kalfa/secrets/GLOSSARY.md`](../../kalfa/secrets/GLOSSARY.md)): a value few may read, known to others only by its name;
   fetched, or used to sign without leaving.
-- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room of
-  a chat app someone else runs, or in a pull request's comments, the comments under a line of code included.
+- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
+  of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
+  app's own rooms.
+- **Rooms** ([`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md)):
+  Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
+  they are doing. The path waits on mapping Fabrika's own words, and may move.
 - **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
   repository, ref, commit, push, rebase. Not GitHub.
 - **Code hosting** ([`kalfa/codehost/GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md)): what a remote host adds on top of git: a proposal
@@ -195,8 +199,14 @@ words are ours. The client names no operation: each entry point declares the Git
   words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a room, and the comments
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
-- **An app's own rooms are not Conversation's.** Rooms with members who join, leave and fork belong to the app that
-  has them. Conversation is only the way to chat apps someone else runs.
+- **Fabrika's rooms implement Conversation and add membership and fork.** libfabrika is one more Conversation
+  provider, beside each chat app's, and lives in libfabrika: a kalfa package imports no app, so an app plugs its own
+  rooms in from outside. Rooms is built from Conversation's words, the way Code hosting is built from Source
+  control's. A fork's starting talk is not new talk: only lines said after the fork reach Conversation.
+- **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
+  human or agent into the project.
+- **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
+  relayed message, such as someone answering in a chat app, need not be a member.
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
   hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
   (file, line, commit).
@@ -260,6 +270,11 @@ words are ours. The client names no operation: each entry point declares the Git
   human getting back in after losing every device.
 - **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
   waiting build getting a free slot **seating**.
+- **Tag** means two things: in Shared names, the kind of a value, its `_tag`; in Transport, a word the app gives a
+  connection so a push can pick it. They meet in a push's target: `Target.cases.tag.make({ tag })` is the value of
+  kind `tag` that holds a Transport tag. Read the case name as the kind and the field as the Transport tag.
+- **Push** means two things: in Source control, changing one ref on a remote; in Transport, the gateway sending one
+  value to the open connections a tag or an id picks. Neither context says it for the other's act.
 
 ## Open clashes
 
@@ -267,3 +282,5 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
+- **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
+  message a monitor sends.

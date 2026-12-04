@@ -1,0 +1,156 @@
+# Values
+
+The values the reads and writes take and answer. Each is a module of `@kalfa/codehost`'s root. Every class is a Schema
+class, equal to another by its fields, unless the page says otherwise. The commit ids, branch names and paths are
+`@kalfa/git`'s own `CommitId`, `Ref.BranchName` and `Tree.Path`.
+
+## `RepositoryPath`
+
+`RepositoryPath.RepositoryPath` is a branded string such as `acme/board`: two parts or more, split by `/`.
+
+- No part is empty, `.` or `..`.
+- No part holds white space (anything `\s` matches under the `u` flag, U+FEFF among them), `#`, `:`, a control
+  character (U+0000 to U+001F, U+007F to U+009F) or a lone surrogate.
+- It is kept exactly as written, letter case included, and compared as exact text. An adapter builds each id from the
+  path it was asked, never from the host's own spelling.
+
+`repository:` and a path is always a valid object name for a permission check.
+
+## `HostAccount`
+
+`HostAccount.HostAccount` is `{ id, name }`: a name the host knows, a person's or a bot's. `id` is a
+`HostAccount.AccountId`, a whole number above 0. Two accounts are equal when their ids are; `name` is only shown.
+
+## `Author`
+
+Who opened a change request. `Author.Author` is one of:
+
+- `Author.Account({ account })`: a host account.
+- `Author.Ghost`: the author the host no longer has. It holds nothing, so nothing can be granted, mentioned or sent to
+  it. `Author.ghost` is the one value; every ghost is equal.
+
+## `ChangeRequest`
+
+| Export | Is |
+|---|---|
+| `ChangeNumber` | A whole number above 0, branded. Not an `IssueNumber`. |
+| `ChangeRequestId` | `{ repository, number }`. |
+| `SourceBranch` | `{ repository: Option<RepositoryPath>, name: BranchName }`. `ref` gives `refs/heads/<name>`. The repository is none when it is gone; it encodes as `null`. |
+| `Draft`, `Open`, `Closed` | `{ id, source, target, newest, title, description, author }`, told apart by `_tag`. |
+| `Merged` | The same fields and `mergedAs`, the commit it was merged as. |
+| `ChangeRequest` | The Schema of the four. |
+| `State` | `"Draft" \| "Open" \| "Merged" \| "Closed"`. |
+| `Filter` | `{ states?, source?, author? }`, and `matches(changeRequest)`. |
+| `OpenAsk` | `{ source: { repository, name }, target, title, description, draft }`. |
+| `ClosingIssues` | `{ id, issues: ReadonlyArray<IssueId> }`. `ClosingIssues.of(id, issues)` sorts by path then number and drops repeats. |
+
+- `target` is a branch of the id's repository. `newest` is the source branch's newest commit.
+- `description` is the empty text when the host has none.
+- `Filter.matches` passes a change request when its state is listed or none are; its source equals the filter's (the
+  same repository, or both gone, and the same name) or none is given; and its author equals the filter's (the same
+  account by id, or both the ghost) or none is given.
+
+## `Issue`
+
+| Export | Is |
+|---|---|
+| `IssueNumber` | A whole number above 0, branded. Not a `ChangeNumber`. |
+| `IssueId` | `{ repository, number }`. |
+| `Label` | A non-empty branded string, compared as exact text. |
+| `MilestoneNumber` | A whole number above 0, branded. |
+| `Milestone` | `{ number, title }`. The number says which; the title is only shown. |
+| `Open` | `{ id, title, labels, milestone: Option<Milestone>, assignees: ReadonlyArray<HostAccount>, createdAt, updatedAt }`. |
+| `Closed` | The same fields, and `closedAs` and `closedAt`. |
+| `ClosedAs` | `"Completed" \| "NotPlanned" \| "Duplicate"`. |
+| `Issue` | The Schema of the two. |
+| `State` | `"Open" \| "Closed"`. |
+| `Since` | `{ at, given }`: where a read starts. |
+| `Filter` | `{ states?, labels?, milestone?, updatedSince? }`, and `matches(issue)`. |
+| `Page` | `{ issues, next: Option<Since> }`. |
+
+- Labels and assignees are in host order. An issue holds no body and no author.
+- `Since.from(at)` starts a first read: every issue updated at or after `at`. `since.admits(issue)` is true for an
+  issue updated after `at`, or exactly at `at` and not in `given`.
+- `Filter.matches` passes an issue when its state is listed or none are; it has every label, by exact text, or none are
+  named; its milestone has this number or none is named; and `updatedSince` admits it or there is none.
+- `Page.cut(from, sorted, most)` is the one rule the core and every host share: the first `most` of the sorted, admitted
+  issues, and `next` only when one more was there. `next.at` is the last given issue's time, and `next.given` the
+  numbers of every given issue of that time, joined with `from.given` when the time did not move.
+
+## `Comment`
+
+| Export | Is |
+|---|---|
+| `Text` | A branded string with a character outside Unicode's White_Space property. Kept byte for byte, never trimmed, no length limit. |
+| `OnChangeRequest` | `{ id: ChangeRequestId }`. |
+| `OnIssue` | `{ id: IssueId }`. |
+| `Target` | The Schema of the two. |
+| `CommentId` | A whole number above 0, branded. |
+| `Link` | An `https://` address with no white space, branded. |
+| `Posted` | `{ id, link }`: what a comment write gets back. |
+| `Comment` | `{ id, on, link, author, text, createdAt, updatedAt }`: a comment as a read gives it. |
+| `Since` | `{ at, given }`: where a comment read starts. |
+| `Filter` | `{ issue?, updatedSince }`, and `matches(comment)`. |
+| `Page` | `{ comments, next: Option<Since> }`. |
+
+- A comment's `author` is an `Author`: the ghost when the host no longer has the account. `updatedAt` equals
+  `createdAt` until an edit.
+- `Since` is the issue read's rule with the comment's id in place of the issue number: `Since.from(at)` starts a first
+  read, and `since.admits(comment)` is true for a comment updated after `at`, or exactly at `at` and not in `given`.
+- `Filter.matches` passes a comment on an issue, on the issue numbered `issue` when it is given, that `updatedSince`
+  admits. `issue` is a number, not an id: the repository is the read's own. `updatedSince` is required.
+- `Page.cut(from, sorted, most)` is the same cut as `Issue.Page.cut`, keyed by comment id.
+
+## `HostCommit`
+
+| Export | Is |
+|---|---|
+| `OnBranch` | `{ branch, parent }`: the branch is at `parent` now, and moves to the new commit. |
+| `NewBranch` | `{ branch, parent }`: the branch does not exist yet, and is made at the new commit. |
+| `Branch` | The Schema of the two. |
+| `Changes` | Git's `Edit`: `ReadonlyMap<Path, Uint8Array \| "absent">`. |
+| `Message` | A non-empty string with no NUL, kept byte for byte. |
+| `HostCommit` | `{ repository, on, changes, message }`. |
+| `Failure` | `NoSuchCommit \| NotAFile \| PathInTheWay \| NoChange \| RefMoved \| RefInTheWay`. |
+
+The rule every host follows is in [writes](Write.md#the-host-commit-rule).
+
+## `Check`
+
+| Export | Is |
+|---|---|
+| `CheckName` | A branded string, exact text. |
+| `CheckState` | `"Pending" \| "Passed" \| "Failed" \| "None"`. |
+| `CheckPost` | `{ name, state }`: what to put on a commit. |
+| `Check` | `{ name, state }`: a check on the commit asked about. |
+| `CheckSet` | `{ checks }`: one check for each exact name, sorted by name. |
+| `Tally` | `{ passed, failed, pending, none, missing }`, each a list of names. |
+| `postCheck` | See [writes](Write.md#checkpostcheck). |
+
+- Waiting on a person is `Pending`. A check the host gave up on is `None`, not a missing name.
+- `CheckSet.from(checks)` takes candidates oldest first and keeps the last of each name.
+- `checkSet.tally(names)` sorts only the asked names into the five buckets, each keeping the ask's order and repeats.
+  `missing` holds the names with no check at all.
+
+## `Review`
+
+| Export | Is |
+|---|---|
+| `Approve` | `{ reviewer: HostAccount, commit }`: an approval at the commit reviewed. |
+| `AskForChanges` | `{ reviewer, commit }`: a request for changes at the commit reviewed. |
+| `Review` | The Schema of the two. |
+| `ReviewList` | `{ reviews }`: every answered review still present, oldest first. |
+
+`reviewList.newestPerReviewer()` answers the last review of each reviewer, by numeric account id, in id order. A new
+commit or another reviewer's approval does not clear a request for changes.
+
+## `HostSettings`
+
+| Export | Is |
+|---|---|
+| `HostSettings` | `{ mergeCommit, squash, rebase, defaultBranch, deleteSourceBranch, autoMerge }`. `defaultBranch` is a branch name, the rest booleans. |
+| `Field` | One of the six field names. |
+| `Patch` | The same fields, each optional. |
+
+`hostSettings.differences(patch)` names each field the patch holds whose value differs, in the order above. It writes
+nothing. Decoding either Schema drops fields it does not know.
