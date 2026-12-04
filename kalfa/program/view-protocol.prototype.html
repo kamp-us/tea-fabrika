@@ -61,7 +61,8 @@
     <b>What this tries:</b> (1) a page draws the <b>newest output entry</b> only, never replays; (2) the door (the gateway in the
     Ledger's object) checks a press against the program's inputs before it appends; (3) every output entry says <b>which presses it answers</b>;
     (4) a press the program refuses becomes a <b>refused entry</b> on the same output stream; (5) only an input with no fields can have a key;
-    (6) no view-only state in v1, so a selection is shared, like tmux.
+    (6) <b>decided:</b> each person's view is their own, like a normal web app. A selection lives in that page's URL, never
+    in the program, so a click sends nothing to the server.
   </p>
 
   <section>
@@ -87,6 +88,7 @@
           <button data-a='{"t":"crash"}'>Runner crashes (memory lost)</button>
           <button data-a='{"t":"alarm"}'>The alarm asks for a refresh</button>
           <button data-a='{"t":"github"}'>On GitHub: issue #12 closes, #15 opens</button>
+          <button data-a='{"t":"hostDown"}'>GitHub stops / starts answering</button>
         </div>
       </div>
       <div class="card">
@@ -110,11 +112,10 @@
 const Protocol = (() => {
   // --- The board program, as @kalfa/program would declare it --------------------------------
   // inputs:  refresh {}            (sent by the alarm, and by a key)
-  //          select  { issue }     (sent by a click)
-  // outputs: { columns, selected }
+  // outputs: { columns }
+  // A selection is not here: it is each page's own, in its URL.
   const inputs = {
     refresh: { fields: {} },
-    select: { fields: { issue: "number" } },
   };
   // A key may name an input only when that input has no fields: a key carries no data.
   const viewKeys = { refresh: ["r"] };
@@ -133,26 +134,24 @@ const Protocol = (() => {
 
   // The program's step. A typed failure is a refusal the program chose.
   const programStep = (journal, input, host) => {
-    if (input._tag === "refresh") return { ok: true, journal: { ...journal, cards: host.issues.map((i) => ({ ...i })) } };
-    if (!journal.cards.some((c) => c.n === input.issue)) return { ok: false, reason: "NotOnBoard", detail: `#${input.issue} is not on the board` };
-    return { ok: true, journal: { ...journal, selected: input.issue } };
+    if (host.down) return { ok: false, reason: "HostUnavailable" };
+    return { ok: true, journal: { ...journal, cards: host.issues.map((i) => ({ ...i })) } };
   };
   const programOutputs = (journal) => ({
     columns: ["Todo", "Doing", "Done"].map((name) => ({ name, issues: journal.cards.filter((c) => c.col === name).map((c) => c.n) })),
-    selected: journal.selected,
   });
   // The view's words for a refused press (the view's `refused`).
   const refusedWords = (input, reason) =>
-    reason === "NotOnBoard" ? `Can't select #${input.issue}: it's not on the board any more.` : `Refused: ${reason}`;
+    reason === "HostUnavailable" ? `Couldn't refresh: GitHub didn't answer. The board shows the last good read.` : `Refused: ${reason}`;
 
-  const page = () => ({ open: false, view: null, drawnFrom: null, pending: [], notice: null });
+  const page = () => ({ open: false, view: null, drawnFrom: null, pending: [], notice: null, url: { issue: null } });
 
   const initial = () => ({
-    host: { issues: [ { n: 10, col: "Todo" }, { n: 11, col: "Doing" }, { n: 12, col: "Todo" }, { n: 13, col: "Done" } ] },
+    host: { down: false, issues: [ { n: 10, col: "Todo" }, { n: 11, col: "Doing" }, { n: 12, col: "Todo" }, { n: 13, col: "Done" } ] },
     ledger: {
       inbox: [],      // inbox/board-1: presses, in order
       outputs: [],    // outputs/board-1: shown and refused entries
-      journal: { cards: [], selected: null, readUpTo: 0 }, // journal/board-1: the confirmed states
+      journal: { cards: [], readUpTo: 0 }, // journal/board-1: the confirmed states
     },
     runner: { awake: false, memory: null },
     pages: { deniz: page(), ece: page() },
@@ -245,7 +244,15 @@ const Protocol = (() => {
           : `${names[a.who]} opened the page. The output stream is empty, so the pane shows "nothing yet".`);
       }
       case "close": return say({ ...s, pages: { ...s.pages, [a.who]: page() } }, `${names[a.who]} closed the page. Anything still waiting is forgotten by the page, not by the ledger.`);
-      case "click": return press(s, a.who, { _tag: "select", issue: a.issue }, `clicked #${a.issue}`);
+      case "click": {
+        const p = s.pages[a.who];
+        if (!p.open) return say(s, `${names[a.who]}'s page is closed: nothing to click.`);
+        const onBoard = p.view && p.view.columns.some((c) => c.issues.includes(a.issue));
+        if (!onBoard) return say(s, `${names[a.who]} tried #${a.issue}: their page doesn't show it, so there's nothing to click. Nothing was sent.`);
+        return say({ ...s, pages: { ...s.pages, [a.who]: { ...p, url: { issue: a.issue } } } },
+          `${names[a.who]} clicked #${a.issue}: their URL is now ?issue=${a.issue}. Nothing was sent. Nobody else's page changed.`);
+      }
+      case "hostDown": return say({ ...s, host: { ...s.host, down: !s.host.down } }, s.host.down ? "GitHub answers again." : "GitHub stops answering.");
       case "key": {
         if (frameKeys[a.key]) return say(s, `${names[a.who]} pressed "${a.key}": the frame owns that key (${frameKeys[a.key]}). The pane never sees it.`);
         const tag = Object.keys(viewKeys).find((t) => viewKeys[t].includes(a.key));
@@ -286,7 +293,7 @@ const fpButtons = (who) => [
   ['Press "r"', { t: "key", who, key: "r" }],
   ['Press "x"', { t: "key", who, key: "x" }],
   ["Send a forged frame (delete-all)", { t: "forge", who, raw: { _tag: "deleteAll" } }],
-  ["Send select with no issue", { t: "forge", who, raw: { _tag: "select" } }],
+  ["Send a forged select frame", { t: "forge", who, raw: { _tag: "select", issue: 10 } }],
 ];
 
 const btn = (label, action, cls = "") => `<button class="${cls}" data-a='${JSON.stringify(action)}'>${esc(label)}</button>`;
@@ -296,8 +303,9 @@ const pageCard = (who, label) => {
   if (!p.open) return `<div class="card"><h3>${label}</h3><div class="closed">Page closed.</div></div>`;
   const v = p.view;
   const board = v ? `<div class="cols">${v.columns.map((c) => `<div class="col"><b>${c.name}</b>${c.issues.map((n) =>
-      `<div class="issue ${v.selected === n ? "sel" : ""}">#${n}</div>`).join("") || '<span class="muted">empty</span>'}</div>`).join("")}</div>
-      <div class="muted" style="font-size:12px;margin-top:4px">drawn from ${p.drawnFrom}</div>`
+      `<div class="issue ${p.url.issue === n ? "sel" : ""}">#${n}</div>`).join("") || '<span class="muted">empty</span>'}</div>`).join("")}</div>
+      <div class="muted" style="font-size:12px;margin-top:4px">drawn from ${p.drawnFrom} · URL: ${p.url.issue ? "?issue=" + p.url.issue : "(no selection)"}
+      ${p.url.issue && !v.columns.some((c) => c.issues.includes(p.url.issue)) ? ` · <span class="notice">#${p.url.issue} is no longer on the board</span>` : ""}</div>`
     : `<div class="muted">Nothing yet: no output entry exists.</div>`;
   return `<div class="card"><h3>${label}</h3>${board}
     ${p.pending.length ? `<div class="pending">Waiting for: ${p.pending.join(", ")}</div>` : ""}
@@ -307,7 +315,7 @@ const pageCard = (who, label) => {
 const entry = (e) => {
   const cls = state.fresh.includes(e.id) ? "new" : "";
   if (e.input && e.by) return `<li class="${cls}">${e.id} · ${e.by} · ${e.input._tag}${e.input.issue ? " #" + e.input.issue : ""}</li>`;
-  if (e._tag === "shown") return `<li class="${cls}">${e.id} · shown · answers ${e.answers.join(", ")} · selected ${e.data.selected ?? "none"}</li>`;
+  if (e._tag === "shown") return `<li class="${cls}">${e.id} · shown · answers ${e.answers.join(", ")} · ${e.data.columns.flatMap((c) => c.issues).map((n) => "#" + n).join(" ")}</li>`;
   return `<li class="${cls}">${e.id} · refused · press ${e.press} · ${e.reason}</li>`;
 };
 
@@ -331,7 +339,7 @@ const render = () => {
       <table><tr><th>Key</th><th>Owner</th><th>Does</th></tr>
       ${Object.entries(Protocol.frameKeys).map(([k, v]) => `<tr><td>${esc(k)}</td><td>the frame</td><td>${v}</td></tr>`).join("")}
       ${Object.entries(Protocol.viewKeys).map(([t, ks]) => `<tr><td>${ks.join(", ")}</td><td>the board's view</td><td>press ${t}</td></tr>`).join("")}
-      <tr><td class="muted">(none)</td><td>the board's view</td><td class="muted">select can't have a key: it carries an issue number (keyAllowed("select") = ${Protocol.keyAllowed("select")})</td></tr>
+      <tr><td class="muted">(any)</td><td>the page</td><td class="muted">moving the selection: the page's own, never a press</td></tr>
       </table></div>`;
   $("fp-deniz").innerHTML = fpButtons("deniz").map(([l, a]) => btn(l, a)).join("");
   $("fp-ece").innerHTML = fpButtons("ece").map(([l, a]) => btn(l, a)).join("");
@@ -340,24 +348,27 @@ const render = () => {
 
 // --- Guided walkthroughs ---------------------------------------------------------------------
 const scenarios = [
-  { name: "1. A click, end to end", text: "Both people open the page. Nothing is drawn yet, so the alarm asks for a first refresh. Then Deniz clicks an issue. Watch: the click is only a waiting press until the runner wakes; then one output entry answers it, and both pages redraw.",
+  { name: "1. A press, end to end", text: "Both people open the page. Nothing is drawn yet, so the alarm asks for a first refresh. Then Deniz presses r. Watch: the press only waits until the runner wakes; then one output entry answers it, and both pages redraw.",
     steps: [["Deniz opens the page", { t: "open", who: "deniz" }], ["Ece opens the page", { t: "open", who: "ece" }], ["The alarm asks for a refresh", { t: "alarm" }],
-      ["The runner wakes", { t: "wake" }], ["Deniz clicks #10", { t: "click", who: "deniz", issue: 10 }], ["The runner wakes", { t: "wake" }]] },
-  { name: "2. Selection is shared", text: "There is no view-only state in v1, so \"selected\" is the program's state. Watch: when Ece clicks, Deniz's selection moves too. Is that what you want, like tmux, or should each person keep their own?",
+      ["The runner wakes", { t: "wake" }], ['Deniz presses "r"', { t: "key", who: "deniz", key: "r" }], ["The runner wakes", { t: "wake" }]] },
+  { name: "2. My view is mine", text: "Decided: each person's selection is their own, in their page's URL. Watch: Deniz and Ece select different issues, nothing is written to the ledger, and neither page moves the other's selection.",
     steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Ece opens", { t: "open", who: "ece" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }],
-      ["Deniz clicks #10", { t: "click", who: "deniz", issue: 10 }], ["Ece clicks #11", { t: "click", who: "ece", issue: 10 + 1 }], ["Runner wakes", { t: "wake" }]] },
-  { name: "3. The program refuses", text: "Deniz's page still shows #12. Meanwhile #12 closes on GitHub and a refresh is queued first. Deniz clicks #12 anyway. Watch: the door lets it in (it is a real input), the program fails it with NotOnBoard, and a refused entry comes back. Only Deniz sees the words.",
+      ["Deniz clicks #10", { t: "click", who: "deniz", issue: 10 }], ["Ece clicks #11", { t: "click", who: "ece", issue: 11 }]] },
+  { name: "3. My selected issue goes away", text: "Deniz has #12 selected. Then #12 closes on GitHub and a refresh runs. Watch: Deniz's URL still says ?issue=12, and the page itself says it's no longer on the board. The program never knew Deniz picked it.",
+    steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }], ["Deniz clicks #12", { t: "click", who: "deniz", issue: 12 }],
+      ["#12 closes on GitHub", { t: "github" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }]] },
+  { name: "4. The program refuses", text: "GitHub stops answering and Deniz presses r. Watch: the door lets it in (refresh is a real input), the step fails with HostUnavailable, and a refused entry comes back. Only Deniz sees the words; the board keeps the last good read.",
     steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Ece opens", { t: "open", who: "ece" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }],
-      ["#12 closes on GitHub", { t: "github" }], ["Alarm: refresh", { t: "alarm" }], ["Deniz clicks #12 (still on their screen)", { t: "click", who: "deniz", issue: 12 }], ["Runner wakes", { t: "wake" }]] },
-  { name: "4. The door refuses", text: "Someone sends frames by hand. Watch: a tag the program lacks, or a select with no issue, never reaches the inbox. Nothing is written, so it can't fill the ledger.",
-    steps: [["Ece opens", { t: "open", who: "ece" }], ["Ece sends deleteAll", { t: "forge", who: "ece", raw: { _tag: "deleteAll" } }], ["Ece sends select with no issue", { t: "forge", who: "ece", raw: { _tag: "select" } }]] },
-  { name: "5. Runner crashes mid-way", text: "Deniz presses r and the runner is down. Watch: the press waits in the inbox, Deniz's page says it is waiting, and when the runner comes back it reads from where the journal says and answers it. Nothing is lost or run twice.",
+      ["GitHub stops answering", { t: "hostDown" }], ['Deniz presses "r"', { t: "key", who: "deniz", key: "r" }], ["Runner wakes", { t: "wake" }]] },
+  { name: "5. The door refuses", text: "Someone sends frames by hand. Watch: a tag the program lacks, even the old select, never reaches the inbox. Nothing is written, so it can't fill the ledger.",
+    steps: [["Ece opens", { t: "open", who: "ece" }], ["Ece sends deleteAll", { t: "forge", who: "ece", raw: { _tag: "deleteAll" } }], ["Ece sends a select frame", { t: "forge", who: "ece", raw: { _tag: "select", issue: 10 } }]] },
+  { name: "6. Runner crashes mid-way", text: "Deniz presses r and the runner is down. Watch: the press waits in the inbox, Deniz's page says it is waiting, and when the runner comes back it reads from where the journal says and answers it. Nothing is lost or run twice.",
     steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }], ["Runner crashes", { t: "crash" }],
       ['Deniz presses "r"', { t: "key", who: "deniz", key: "r" }], ["Runner wakes again", { t: "wake" }]] },
-  { name: "6. Late joiner", text: "Several outputs pile up while Ece's page is closed. Watch: when Ece opens, the page reads only the newest shown entry. It does not replay the history.",
-    steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }], ["Deniz clicks #10", { t: "click", who: "deniz", issue: 10 }],
-      ["Runner wakes", { t: "wake" }], ["Deniz clicks #11", { t: "click", who: "deniz", issue: 11 }], ["Runner wakes", { t: "wake" }], ["Ece opens", { t: "open", who: "ece" }]] },
-  { name: "7. Keys", text: "Watch who answers each key. \"x\" belongs to the frame (close the pane), so the pane never hears it. \"r\" is the board's own row. Select has no key at all, because a key carries no issue number.",
+  { name: "7. Late joiner", text: "Several outputs pile up while Ece's page is closed. Watch: when Ece opens, the page reads only the newest shown entry. It does not replay the history.",
+    steps: [["Deniz opens", { t: "open", who: "deniz" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }], ["Deniz presses \"r\"", { t: "key", who: "deniz", key: "r" }],
+      ["Runner wakes", { t: "wake" }], ["Alarm: refresh", { t: "alarm" }], ["Runner wakes", { t: "wake" }], ["Ece opens", { t: "open", who: "ece" }]] },
+  { name: "8. Keys", text: "Watch who answers each key. \"x\" belongs to the frame (close the pane), so the pane never hears it. \"r\" is the board's own row. A key can only send an input that carries no data.",
     steps: [["Deniz opens", { t: "open", who: "deniz" }], ['Deniz presses "x"', { t: "key", who: "deniz", key: "x" }], ['Deniz presses "r"', { t: "key", who: "deniz", key: "r" }], ["Runner wakes", { t: "wake" }]] },
 ];
 let current = 0, at = 0;
