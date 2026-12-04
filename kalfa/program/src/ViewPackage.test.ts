@@ -46,17 +46,37 @@ const importsOf = (text: string): ReadonlyArray<{ readonly from: string; readonl
     found[2] === undefined ? [] : [{ from: found[2], typeOnly: found[1] !== undefined }],
   );
 
+/** Every file of this repository `start` reaches through run-time imports, repo-relative: `import type` and `export type` lines are not followed. */
+const reachedFrom = (start: string): ReadonlyArray<string> => {
+  const seen = new Set<string>([start]);
+  const queue = [start];
+
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    for (const { from, typeOnly } of importsOf(readFileSync(join(repo, file), "utf8"))) {
+      const next = join(file, "..", from);
+
+      if (!typeOnly && from.startsWith(".") && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  return [...seen];
+};
+
 const VIEW_RULE = part("kalfa-program", "-view");
 
 const LEDGER_RULE = part("kalfa-program", "-ledger");
 
 const REACT = part("re", "act");
 
-// V13. Plant: import `Revision` from the Ledger as a value, and the type-only line is red; import `ProcessLedger.ts`, and the ledger-rule line
+// V13. Plant: import `Revision` from the Ledger as a value, and the type-only line is red; import the Ledger at run time in
+// `internal/streams.ts`, and the reached line is red; import `ProcessLedger.ts`, and the ledger-rule line
 // is red; import the drawing library in `ViewDefine.ts`, and the outside line is red; drop `admissions` from the entry, and the exports line
 // is red.
 it.effect(
-  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; the manifest maps `./view` to `./src/view.ts`, and the entry exports exactly its thirteen names",
+  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; no file the entry reaches through run-time imports imports the Ledger or the drawing library at run time or is a file of the ledger entry point; the manifest maps `./view` to `./src/view.ts`, and the entry exports exactly its thirteen names",
   () =>
     // scenario: the files at head, read as text; no generated input says what a file imports.
     Effect.gen(function* () {
@@ -86,6 +106,24 @@ it.effect(
           `${file} imports no file of the ledger entry point`,
         ).toEqual([]);
         expect(new RegExp(`\\b${REACT}\\b`, "i").test(text), `${file} names no drawing library`).toBe(false);
+      }
+
+      const reached = reachedFrom("kalfa/program/src/view.ts");
+
+      expect(reached, "the walk reaches the core files the view uses").toEqual(
+        expect.arrayContaining(["kalfa/program/src/ViewAdmission.ts", "kalfa/program/src/internal/streams.ts"]),
+      );
+
+      for (const file of reached) {
+        const runTime = importsOf(readFileSync(join(repo, file), "utf8")).filter(({ typeOnly }) => !typeOnly);
+
+        expect(
+          runTime.filter(({ from }) => from === LEDGER || from.startsWith(`${LEDGER}/`) || from === REACT),
+          `${file}, reached from the entry, imports neither the Ledger nor the drawing library at run time`,
+        ).toEqual([]);
+        expect(ledgerFiles.has(file), `${file}, reached from the entry, is no file of the ledger entry point`).toBe(
+          false,
+        );
       }
 
       const manifest = Schema.decodeUnknownSync(

@@ -17,7 +17,11 @@ const FACT_PROGRAMS = ["board", "watch", "quiet", "stranger"] as const;
 type FactProgram = (typeof FACT_PROGRAMS)[number];
 
 /** (c) The kinds of facts history a name may have. */
-const HISTORIES = ["none", "started", "reused", "ended", "unreadable"] as const;
+/**
+ * `unreadable` is one entry no fact reads; `mixed` hides one between two good `started` facts, so a reader that skips it would still find a
+ * program. Either refuses: a facts stream that does not read names no program (fail closed).
+ */
+const HISTORIES = ["none", "started", "reused", "ended", "unreadable", "mixed"] as const;
 
 type History = (typeof HISTORIES)[number];
 
@@ -34,11 +38,12 @@ const histories: Arbitrary.Arbitrary<Facts> = Arbitrary.all({
   second: pick(FACT_PROGRAMS),
 });
 
-/** The program the newest `started` of a history names, or none. */
+/** The program the admission finds for a history: its newest `started`, or none when it has none or holds an entry no fact reads. */
 export const newestProgram = (facts: Facts): Option.Option<FactProgram> => {
   switch (facts.kind) {
     case "none":
     case "unreadable":
+    case "mixed":
       return Option.none();
     case "started":
     case "ended":
@@ -84,6 +89,11 @@ export const writeFacts = (ledger: Service, name: string, facts: Facts) =>
         return;
       case "unreadable":
         yield* ledger.append(stream, EntryId.make("s-1"), { type: "started", body: { started: "not a fact" } });
+        return;
+      case "mixed":
+        yield* write("s-1", started(1, facts.first));
+        yield* ledger.append(stream, EntryId.make("s-bad"), { type: "started", body: { started: "not a fact" } });
+        yield* write("s-2", started(2, facts.second));
         return;
     }
   }).pipe(Effect.orDie);

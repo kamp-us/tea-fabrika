@@ -36,9 +36,10 @@ const isRefused = Schema.is(AdmissionRefused);
 
 // V7. Plant: answer `Result.void` always; decode with `Schema.Unknown`; pick the first listed program instead of the named one; take the
 // oldest `started` (red on the reused name); check every stream (red on `journal/`); test the prefix without the slash (red on `inboxes/`);
-// drop the timeout step (red on the `timeout` body); let a name with no `started` in.
+// drop the timeout step (red on the `timeout` body); let a name with no `started` in; skip an entry no fact reads (red on the mixed
+// history).
 it.effect.prop(
-  "V7 property: on the memory ledger with `admissions(programs)`, for every drawn list of programs, facts history (c) and name, an append of every body kind (b) to every stream kind (d) is placed exactly when the stream is not under `inbox/`, or the newest `started` names a listed program whose inputs codec reads the body and the body is no timeout; every refusal is `AdmissionRefused` keyed `@kalfa/program/view/InboxAdmission`, and the stream's head does not move",
+  "V7 property: on the memory ledger with `admissions(programs)`, for every drawn list of programs, facts history (c) and name, an append of every body kind (b) to every stream kind (d) is placed exactly when the stream is not under `inbox/`, or every entry of the facts stream reads as a fact and the newest `started` names a listed program whose inputs codec reads the body and the body is no timeout; every refusal is `AdmissionRefused` keyed `@kalfa/program/view/InboxAdmission`, and the stream's head does not move",
   { drawn: cases },
   ({ drawn }) =>
     Effect.gen(function* () {

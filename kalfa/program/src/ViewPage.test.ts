@@ -132,14 +132,20 @@ it.effect.prop(
 const encodeInput = Schema.encodeSync(Schema.toCodecJson(BoardInputs));
 
 // V15. Plant: mint from a module-wide counter shaped as a UUID, and the id line is red; call `crypto.randomUUID()` outside the reference,
-// and the id line is red; keep the raw input as the body, and the body line is red on a `snooze` (its date stays a date).
+// and the id line is red; keep the raw input as the body, and the body line is red on a `snooze` (its date stays a date); keep each view's parts
+// in a table keyed by the view object, and a spread copy dies.
 it.effect.prop(
-  "V15 property: for every drawn input of the board and every drawn run of random bytes, `press(view, input)` under `WebCrypto.layer` of those bytes has the UUID made from them as its id, the input itself, and the input's JSON form as its body",
-  { inputs: Arbitrary.array(Arbitrary.schema(BoardInputs), { minLength: 1, maxLength: 20 }), chunks: byteDraws },
-  ({ inputs, chunks }) =>
+  "V15 property: for every drawn input of the board, every drawn run of random bytes, and the view or a spread copy of it, `press(view, input)` under `WebCrypto.layer` of those bytes has the UUID made from them as its id, the input itself, and the input's JSON form as its body",
+  {
+    inputs: Arbitrary.array(Arbitrary.schema(BoardInputs), { minLength: 1, maxLength: 20 }),
+    chunks: byteDraws,
+    copied: pick([false, true] as const),
+  },
+  ({ inputs, chunks, copied }) =>
     Effect.gen(function* () {
+      const pressing = copied ? { ...view } : view;
       const pressable = inputs.slice(0, chunks.length);
-      const pressed = yield* Effect.forEach(pressable, (input) => ProgramView.press(view, input)).pipe(
+      const pressed = yield* Effect.forEach(pressable, (input) => ProgramView.press(pressing, input)).pipe(
         Effect.provide(WebCrypto.layer(knownCrypto(chunks))),
       );
 

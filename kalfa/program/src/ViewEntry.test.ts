@@ -8,7 +8,7 @@ import { Board, board, boardJson, boards, check, deliveryIds, pick } from "./Vie
 const view = ProgramView.define(board, { render: () => null });
 
 /** (e) The kinds of output entry body a page may hear. */
-const KINDS = ["shown", "unfit", "bad-answers", "refused", "unknown-tag", "null"] as const;
+const KINDS = ["shown", "unfit", "bad-answers", "refused", "bad-refused", "unknown-tag", "null"] as const;
 
 type Kind = (typeof KINDS)[number];
 
@@ -26,6 +26,7 @@ const bodies = Arbitrary.all({
       unfit: { _tag: "shown", answers: drawn.answers, value: { columns: "none", drawn: "not a date" } },
       "bad-answers": { _tag: "shown", answers: [...drawn.answers, "has a space"], value: boardJson(drawn.value) },
       refused: { _tag: "refused", answers: drawn.one, error: drawn.error },
+      "bad-refused": { _tag: "refused", answers: `${drawn.one} with a space`, error: drawn.error },
       "unknown-tag": { _tag: "drawn", answers: drawn.answers, value: boardJson(drawn.value) },
       null: null,
     };
@@ -35,9 +36,10 @@ const bodies = Arbitrary.all({
 );
 
 // V6. Plant: decode `value` with `Schema.Json`, and the shown line is red (the date stays text); accept an `answers` item without the
-// `DeliveryId` check, and the bad-answers line is red; fill `data` with `Schema.Unknown`, and the data lines are red.
+// `DeliveryId` check, and the bad-answers line is red; accept a `refused` whose `answers` is any text, and the bad-refused line is red; fill
+// `data` with `Schema.Unknown`, and the data lines are red.
 it.effect.prop(
-  "V6 property: for every drawn output entry body, `decodeEntry` of a `shown` whose value is a board's JSON form gives that board, a `refused` gives itself, and a `shown` whose value the outputs schema refuses, an `answers` item that is no delivery id, an unknown tag and `null` each give a failure; `view.data` is the outputs' JSON codec, both ways",
+  "V6 property: for every drawn output entry body, `decodeEntry` of a `shown` whose value is a board's JSON form gives that board, a `refused` gives itself, and a `shown` whose value the outputs schema refuses, an `answers` item that is no delivery id, a `refused` whose `answers` is no delivery id, an unknown tag and `null` each give a failure; `view.data` is the outputs' JSON codec, both ways",
   { drawn: bodies },
   ({ drawn }) =>
     Effect.sync(() => {
