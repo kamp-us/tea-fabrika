@@ -57,6 +57,8 @@ const Head = Schema.Struct({ rev: Rev, arrivedAt: Schema.Int });
 
 const Last = Schema.Struct({ pos: Rev });
 
+const StreamHead = Schema.Struct({ rev: Rev, pos: Rev });
+
 /** A stream's newest rev, 0 when it is empty. */
 const Top = Schema.Struct({ rev: Rev });
 
@@ -90,6 +92,8 @@ const decodeRing = Schema.decodeUnknownSync(Ring);
 const decodeHead = Schema.decodeUnknownSync(Head);
 
 const decodeLast = Schema.decodeUnknownSync(Last);
+
+const decodeStreamHead = Schema.decodeUnknownSync(StreamHead);
 
 const decodeTop = Schema.decodeUnknownSync(Top);
 
@@ -387,14 +391,21 @@ export const ledgerStore = (
     });
 
     return yield* atomic((now) => {
-      const { head, lag } = behind(stream, after);
-
+      const last = Option.getOrUndefined(
+        Option.map(
+          one(`SELECT rev, pos FROM entries WHERE stream = ? ORDER BY rev DESC LIMIT 1`, stream),
+          decodeStreamHead,
+        ),
+      );
       const entries = Arr.map(
         sql.exec(`SELECT * FROM entries WHERE stream = ? AND rev > ? ORDER BY rev LIMIT ?`, stream, after, PAGE),
         (row) => decodeRow(row),
       );
 
-      return { head, lag, entries, at: now() };
+      const first = entries[0];
+      const lag = first === undefined || last === undefined ? 0 : last.pos - first.pos + 1;
+
+      return { head: last?.rev ?? 0, lag, entries, at: now() };
     }).pipe(
       Effect.tap(({ head, lag, entries, at }) =>
         Effect.annotateCurrentSpan({

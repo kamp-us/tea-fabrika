@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/**/*.ts"],
+            "options": { "allowedExperimentalApis": ["effect/graphql"] }
+          },
+          {
+            "include": ["**/*.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "unnecessaryArrowBlock": "error",
+                "preferUnsafeConstructor": "error",
+                "unnecessaryEffectGen": "error",
+                "runOfExitToRunExit": "error",
+                "effectSucceedWithVoid": "error",
+                "schemaNumber": "error",
+                "schemaClassMissingBrand": "error",
+                "instanceOfSchema": "error"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

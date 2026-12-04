@@ -57,7 +57,7 @@ const GO: readonly Ticket[] = [ticket(), ticket({ prs: [{ url: "P", state: "open
 
 /** Tickets it stops: no plan read, no criteria, criteria it would guess at, closed, merged. */
 const STOP: readonly Ticket[] = [
-  (({ plan: _, ...rest }) => rest)(ticket()),
+  (({ plan: _plan, ...rest }) => rest)(ticket()),
   ticket({ criteria: null }),
   ticket({ criteria: [] }),
   ticket({ state: "closed" }),

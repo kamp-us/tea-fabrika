@@ -2,8 +2,8 @@
  * How deep a test run goes (decision 0535), and the only reader of `FABRIKA_TEST_DEPTH` (decision
  * 0538). A pull request and the merge queue run `fast`; the 3-hour schedule sets
  * `FABRIKA_TEST_DEPTH=full` and runs `full`. A law over real IO reads its case count here, never as a
- * number of its own, and lint holds that (`fabrika/runs-from-depth`). Anything else that has a fast
- * form and a full form, such as an in-memory layer beside a real one, reads `depth`.
+ * number of its own. Anything else that has a fast form and a full form, such as an in-memory layer
+ * beside a real one, reads `depth`.
  */
 import * as Schema from "effect/Schema";
 

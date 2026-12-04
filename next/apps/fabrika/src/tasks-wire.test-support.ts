@@ -13,7 +13,6 @@ export class Project extends RealProject {
     super(...args);
     const target = Schema.decodeSync(Schema.NonEmptyString)(new.target.selected);
     this.ctx.blockConcurrencyWhile(() =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: object startup enters Effect once
       Effect.runPromise(
         Effect.scoped(
           Tasks.use((tasks) =>

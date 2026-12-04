@@ -34,9 +34,9 @@ export interface Verdict {
   readonly text: string;
 }
 
-/** The marker line: `review-code: PASS @ <head> — <reason>`, as fabrika's ship verb and this repo's ship stage read it. */
+/** The marker line: `review-code: PASS @ <head> \u2014 <reason>`, as fabrika's ship verb and this repo's ship stage read it. */
 export const markerOf = (v: Verdict): string =>
-  `${v.kind}: ${v.verdict === "pass" ? "PASS" : "FAIL"} @ ${v.head} — ${v.reason.replace(/\s+/g, " ").trim()}`;
+  `${v.kind}: ${v.verdict === "pass" ? "PASS" : "FAIL"} @ ${v.head} \u2014 ${v.reason.replace(/\s+/g, " ").trim()}`;
 
 /** The whole comment. */
 export const commentOf = (v: Verdict): string => `${markerOf(v)}\n\n${v.text}`;

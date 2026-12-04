@@ -21,8 +21,8 @@ const files = ["a.txt", "dir/b.txt", "dir/sub/c.txt", "space name.txt", "link"] 
 
 const targets = ["a.txt", "dir", "../outside", "/absent/target"] as const;
 
-// Ops 17 to 20 write, add and commit in one cell, so most sessions hold a chain of commits.
-const cell = fc.record({ op: fc.nat({ max: 20 }), pick: fc.nat(), flag: fc.boolean() });
+// Ops 19 to 22 write, add and commit in one cell, so most sessions hold a chain of commits.
+const cell = fc.record({ op: fc.nat({ max: 22 }), pick: fc.nat(), flag: fc.boolean() });
 
 const tape = fc.array(cell, { minLength: 1, maxLength: 24 });
 
@@ -91,21 +91,37 @@ const session = (
       });
 
       /** Records the exit code, and the output when `data` says how to read it. */
-      const step = Effect.fnUntraced(function* (
+      const record = Effect.fnUntraced(function* (
         cwd: string,
         args: ReadonlyArray<string>,
         data?: "commits" | "objects",
       ) {
         const { code, out } = yield* git(cwd, args);
+        const command = `git ${Function.pipe(Arr.join(args, " "), Str.replaceAll(root, "<root>"))}`;
         transcript.push(
-          `git ${Function.pipe(Arr.join(args, " "), Str.replaceAll(root, "<root>"))} => ${code}${data === undefined ? "" : ` ${data === "commits" ? named(out) : out}`}`,
+          `${command} => ${code}${data === undefined ? "" : ` ${data === "commits" ? named(out) : out}`}`,
         );
 
-        return out;
+        return { command, code, out };
       });
 
-      yield* step(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
-      yield* step(root, ["clone", origin, repo]);
+      const step = (cwd: string, args: ReadonlyArray<string>, data?: "commits" | "objects") =>
+        Effect.map(record(cwd, args, data), ({ out }) => out);
+
+      const setup = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>, expected?: string) {
+        const { command, code, out } = yield* record(cwd, args, expected === undefined ? undefined : "objects");
+        const at = Function.pipe(cwd, Str.replaceAll(root, "<root>"));
+        expect(code, `setup in ${at}: ${command} exited ${code}`).toBe(0);
+        if (expected !== undefined) expect(out, `setup in ${at}: ${command}`).toBe(expected);
+      });
+
+      yield* setup(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
+      yield* setup(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, repo]);
+      yield* setup(repo, ["config", "--local", "remote.origin.url", origin]);
+      yield* setup(repo, ["config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+      for (const cwd of [origin, repo]) {
+        yield* setup(cwd, ["rev-parse", "--show-object-format"], `${format}\n`);
+      }
       yield* fs.makeDirectory(path.join(root, "outside"));
 
       for (const [n, { op, pick, flag }] of cells.entries()) {
@@ -128,7 +144,7 @@ const session = (
         } else if (op === 5) {
           yield* step(repo, flag ? ["commit", "-q", "-m", `c${n}`] : ["commit", "-q", "--allow-empty", "-m", `c${n}`]);
           yield* step(repo, ["rev-parse", "HEAD"], "commits");
-        } else if (op >= 17 && file !== "link") {
+        } else if (op >= 19 && file !== "link") {
           yield* fs.makeDirectory(path.dirname(at), { recursive: true });
           yield* fs.remove(at, { recursive: true, force: true });
           yield* fs.writeFileString(at, `text ${n}`);
@@ -182,6 +198,25 @@ const session = (
             ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"],
             "objects",
           );
+        } else if (op === 17) {
+          // Three paths in the order picked, some absent: git lists what it finds in tree order.
+          yield* step(
+            repo,
+            [
+              "ls-tree",
+              "-z",
+              "HEAD",
+              "--",
+              ...Arr.map([0, 2, 3], (k) => files[(pick + k * (flag ? 1 : 4)) % files.length]!),
+            ],
+            "objects",
+          );
+        } else if (op === 18) {
+          yield* step(
+            repo,
+            ["rev-parse", "--show-object-format", "--path-format=absolute", "--git-common-dir"],
+            "objects",
+          );
         } else if (op === 16) {
           const listed = yield* step(repo, ["ls-tree", "-z", "HEAD", "--", file], "objects");
           const id = /^[0-7]+ blob ([0-9a-f]+)\t/.exec(listed)?.[1];
@@ -218,6 +253,52 @@ const session = (
   ).pipe(Effect.provide(services));
 
 describe("0535 memory git contract", () => {
+  for (const [format, branch, width] of [
+    ["sha1", "stable", 40],
+    ["sha256", "a", 64],
+  ] as const) {
+    it.effect.runIf(GitLaws.realOnly)(`scenario: unborn ${format} session`, () =>
+      Effect.gen(function* () {
+        const cells = [{ op: 18, pick: 0, flag: false }];
+        if (format === "sha256") cells.push({ op: 0, pick: 0, flag: false });
+        cells.push(
+          { op: 10, pick: 3, flag: false },
+          { op: 12, pick: 0, flag: false },
+          { op: 13, pick: 0, flag: false },
+        );
+        const commitAt = cells.length;
+        cells.push({ op: 19, pick: 0, flag: false }, { op: 6, pick: 0, flag: false }, { op: 16, pick: 0, flag: false });
+        const text = `text ${commitAt}`;
+
+        for (const { name, services } of GitLaws.gits) {
+          const transcript = yield* session(services, format, branch, cells);
+          expect(transcript, name).toContain(
+            `git rev-parse --show-object-format --path-format=absolute --git-common-dir => 0 ${format}\n<root>/repo/.git\n`,
+          );
+          expect(transcript, name).toContain("git rev-parse --verify HEAD^{commit} => 128 ");
+          expect(transcript, name).toContain("git ls-remote --symref -- origin HEAD => 0 ");
+          expect(transcript, name).toContain(
+            "git config --local --no-includes --get remote.origin.url => 0 <root>/origin.git\n",
+          );
+          expect(transcript, name).toContain("git add -A => 0");
+          expect(transcript, name).toContain(`git commit -q -m c${commitAt} => 0`);
+          expect(transcript, name).toContain(`git push -q origin ${branch} => 0`);
+
+          const blob = transcript.find((row) => row.startsWith("git cat-file blob "));
+          const id = /^git cat-file blob ([0-9a-f]+) => /.exec(blob ?? "")?.[1] ?? "";
+          expect(id, `${name} blob ID`).toHaveLength(width);
+          expect(blob, name).toBe(`git cat-file blob ${id} => 0 ${text}`);
+          expect(transcript, name).toContain(`disk a.txt: file 644 ${text}`);
+          expect(transcript, name).toContain(`git ls-tree -z HEAD -- a.txt => 0 100644 blob ${id}\ta.txt\0`);
+          expect(transcript.slice(-2), name).toEqual([
+            "git rev-parse HEAD => 0 C1\n",
+            `git ls-remote --symref -- <root>/origin.git HEAD => 0 ref: refs/heads/${branch}\tHEAD\nC1\tHEAD\n`,
+          ]);
+        }
+      }),
+    );
+  }
+
   it.runIf(GitLaws.realOnly)(
     "every generated session answers alike on memory git and real git: codes, ids, trees and the files on disk",
     () => {

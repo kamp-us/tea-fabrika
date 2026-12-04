@@ -34,12 +34,13 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import * as fc from "fast-check";
+import type { DownBody, RestartedBody } from "../processes/RestartReason.test-support.ts";
 import { ProcessId } from "../ProcessId.ts";
 import type { Client, ClientMsg, NameFold, Pending } from "./Client.ts";
 import { clientMachineFor, foldName, resolveName, sendable } from "./Client.ts";
 import { apply, diff } from "./Patch.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -330,10 +331,8 @@ describe("L4: client letters (p1)", () => {
           );
 
           expect(out).toEqual(expected);
-          expect(Arr.map(out, (p) => p.n)).toEqual([...Arr.map(out, (p) => p.n)].sort((a, b) => a - b));
-          expect(Arr.map(next.pending, (p) => p.n)).toEqual(
-            [...Arr.map(next.pending, (p) => p.n)].sort((a, b) => a - b),
-          );
+          expect(Arr.map(out, (p) => p.n)).toEqual(Arr.map(out, (p) => p.n).sort((a, b) => a - b));
+          expect(Arr.map(next.pending, (p) => p.n)).toEqual(Arr.map(next.pending, (p) => p.n).sort((a, b) => a - b));
 
           if (firstDating >= 0 && Arr.some(next.pending.slice(firstDating), (p) => p._tag === "ready")) {
             blocked++;
@@ -780,6 +779,7 @@ const EXITS = [
   { _tag: "crashed", phase: "interrupted" },
 ] as const;
 
+// Independent facts, including unpaired downs, exercise the page fold, not a supervisor timeline.
 const fact = fc.record({
   tag: fc.constantFrom("started", "restarted", "exited", "exited", "down"),
   writer: fc.constantFrom("brain", "brain:p18", "brain", "SHA256:person"),
@@ -799,9 +799,12 @@ const stream = (facts: ReadonlyArray<typeof fact extends fc.Arbitrary<infer F> ?
 
     const body = Match.value(f.tag).pipe(
       Match.when("started", () => ({ process: f.pid, name: f.name, program: "fabrika/checklist", hash: "h" })),
-      Match.when("restarted", () => ({ process: f.pid, after: f.after, name: f.name, reason: "crashed", build: "h" })),
+      Match.when(
+        "restarted",
+        () => ({ process: f.pid, after: f.after, name: f.name, reason: "restart", build: "h" }) satisfies RestartedBody,
+      ),
       Match.when("exited", () => ({ process: f.pid, reason: f.reason })),
-      Match.orElse(() => ({ process: f.pid, reason: "too_many", crashes: 1, until: 0 })),
+      Match.orElse(() => ({ process: f.pid, reason: "step", crashes: 1, until: 0 }) satisfies DownBody),
     );
 
     return { _tag: f.tag, by: f.writer, id: `${f.tag}:${rev}`, rev, arrivedAt: rev, body };

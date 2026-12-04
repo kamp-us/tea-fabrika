@@ -10,8 +10,24 @@ A remote that adds change requests, reviews, checks, rules and access grants on 
 _Avoid_: GitHub, forge, server, platform
 
 **Host account**:
-A name the host knows, a person's or the bot's. Identity says which human or agent is behind it.
+A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
+when their ids are. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
+
+**Gone**:
+The repository a change request's source branch was in, once the host no longer has it. The host still answers the
+change request, and the repository is an empty `Option`. Gone is no failure, and not a refusal.
+_Avoid_: deleted, unknown, missing (a refusal's reason), null, removed
+
+**Author**:
+Who opened a change request: a host account, or the ghost.
+_Avoid_: creator, opener, owner, user
+
+**Ghost**:
+The author of a change request whose account the host no longer has. It holds no name, id or login, so nothing can be
+granted, mentioned or sent to it. Every ghost is the same ghost. On GitHub, a deleted author and GitHub's own `ghost`
+account both read as it.
+_Avoid_: deleted user, gone author, no author, unknown, anonymous, null
 
 **Repository path**:
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
@@ -23,9 +39,18 @@ _Avoid_: slug, full name, owner/repo
 A request on the host to bring the commits of one branch into another. Delivery uses the same word for the same thing.
 _Avoid_: pull request, PR, merge request, proposal
 
+**Change request id**:
+The repository path and the number the host gave a change request. Other packages name a change request by it.
+_Avoid_: PR number, ref, key, change id
+
+**Read**:
+A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, a check set, or the
+issues change requests close.
+_Avoid_: query, request, fetch
+
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
-branch does.
+branch does. Its repository may be gone; the host still names the branch.
 _Avoid_: head, head branch, feature branch
 
 **Target branch**:
@@ -53,7 +78,8 @@ A change request its author does not yet call done.
 _Avoid_: work in progress, WIP
 
 **Open**:
-A change request that is not a draft and is neither merged nor closed.
+A change request that is not a draft and is neither merged nor closed. An issue is open or closed too, with no draft and
+no merge.
 _Avoid_: active, pending, ready
 
 **Merged**:
@@ -64,12 +90,16 @@ _Avoid_: landed, done, shipped, accepted
 
 **Closed**:
 A change request that ended without the host marking it merged. One that landed as new commits, as a rebase makes
-them, ends closed.
+them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
-Ending a change request that the host did not mark merged.
+Ending a change request without merging it. A Closed request can still get a note.
 _Avoid_: cancel, abandon, decline
+
+**Open or find**:
+Get a live change request for an exact source repository and branch, or open one when none exists.
+_Avoid_: upsert, reopen, create or update
 
 ### Reviews
 
@@ -77,6 +107,14 @@ _Avoid_: cancel, abandon, decline
 One person's or agent's answer on a change request at one commit: approve or ask for changes. Talk with no answer is
 Conversation's. An answer the host took back is no review.
 _Avoid_: comment review, LGTM, sign-off
+
+**Review list**:
+The change request's answered, not-dismissed reviews in host order.
+_Avoid_: review comments, votes, review events
+
+**Reviewer**:
+The host account that gave a review, the same account by numeric id.
+_Avoid_: by, login as identity
 
 **Approve**:
 A review that says yes. Delivery reads its approval from one; which later commits it still covers is Delivery's carry
@@ -103,6 +141,22 @@ A named mark the host keeps on one commit, saying whether something passed there
 checks, and our own programs may post one.
 _Avoid_: check run, status, status check, commit status, build, job
 
+**Check name**:
+The exact text a host gives a check for a caller to ask for it.
+_Avoid_: job id, status context
+
+**Check set**:
+The newest check of each exact name on one repository commit.
+_Avoid_: check history, required checks
+
+**Tally**:
+The partition of the caller's check names by their state or absence.
+_Avoid_: gate, requiredness, overall status
+
+**Missing** (check):
+No check with that name in the set, distinct from None.
+_Avoid_: skipped, neutral, none
+
 **Pending**:
 A check with no answer yet, one that waits on a person included.
 _Avoid_: queued, in progress, running, yellow
@@ -124,6 +178,111 @@ _Avoid_: neutral, skipped, canceled, stale
 Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
+**Check post**:
+The name and state supplied to put a check on a commit.
+_Avoid_: status payload, check run request
+
+### Writes
+
+**Host commit**:
+A commit the host makes on a branch from an edit, with the branch moved to it only if the branch is where the caller
+saw it, or made when the caller says it is new. A Worker makes its commits this way, since it cannot run git.
+_Avoid_: push, upload, save, commit through the API, remote commit
+
+**Write**:
+An ask that changes something on the host, as a value. It can make a host commit, post a comment, open a change
+request, close one, or post a check. It may fail as any write does, and
+only "may have applied" means something may have changed.
+_Avoid_: mutation, command, action (an access grant's word), request
+
+**Commit writer**:
+The service that makes host commits on one host. A host that makes none gives no commit writer, so a program that commits over it does
+not compile. An app records host commits by wrapping it.
+_Avoid_: committer, writer (one for every kind), commits service
+
+**Comment writer**:
+The service that posts comments on one host, as the commit writer makes host commits.
+_Avoid_: commenter, poster, writer (one for every kind), comments service
+
+**Open writer**:
+The service that opens change requests on one host.
+_Avoid_: opener, generic writer
+
+**Close writer**:
+The service that closes change requests and can post a note on one host.
+_Avoid_: closer, generic writer
+
+**Post check writer**:
+The service that posts checks on one host.
+_Avoid_: generic writer, status publisher
+
+**May have applied**:
+A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
+_Avoid_: unknown, timeout, maybe failed, partial
+
+**Refused**:
+The host's no. It always says why, by one reason: the login was not taken (`login`); the access grant does not open
+it (`grant`) or its time is up (`expired`); it is not there as far as this login can see (`missing`); the target is
+there as the other kind (`kind`); the host answered about another number (`moved`); the repository is held under
+another letter case (`letter_case`); or the host refused it for a reason of its own, kept hidden (`denied`).
+_Avoid_: forbidden, rejected, blocked, error code, reason code
+
+Source control's words (edit, branch, ref, commit, parent) are used as they are. `RefMoved` keeps its Source control
+meaning; there is no new word for the lease.
+
+### Comments
+
+**Comment**:
+Text a host account posts on a change request or an issue, which the host shows under it with its author, its own id and
+link, and when it was posted and last edited. Posting the same text again posts a second comment.
+_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+
+**Posted comment**:
+What a comment write gets back: the new comment's id and link, and nothing else. A read gives the whole comment.
+_Avoid_: receipt, comment ref, comment handle, comment result
+
+**Issue comment**:
+A comment on an issue. A comment on a change request is not one, though GitHub lists both under "issue comments".
+_Avoid_: PR comment, conversation comment, review comment (Reviews')
+
+**Comment page**:
+One page of a comment read: at most the list limit of comments, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, thread, comment list (a list is whole)
+
+### Issues
+
+**Issue**:
+A numbered item on a repository where people track work, that is not a change request. Some hosts number issues and
+change requests in one list; these words never assume so.
+_Avoid_: ticket (Tracker's), task, bug, GitHub issue
+
+**Issue page**:
+One page of an issue read: at most the list limit of issues, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, result set, issue list (a list is whole)
+
+**Since**:
+Where an issue read or a comment read starts: a time, and the items updated exactly then that an earlier page already
+gave. A first read starts from a time alone.
+_Avoid_: cursor, offset, page number, token, checkpoint, bookmark
+
+**Closed as**:
+Why an issue was closed: completed, not planned, or a duplicate. An issue closed before the host kept a reason reads as
+completed.
+_Avoid_: state reason, resolution, close reason
+
+**Milestone**:
+A named goal on a repository that issues are grouped under, the same one as another when its number is; its title is
+only shown.
+_Avoid_: sprint, release, version, target
+
+**Closing issue**:
+An issue a change request closes when the host merges it: its description names the issue with a closing word, or a person
+linked the two on the host. It may sit in another repository. Only the host's own list counts; this package never reads a
+description for it.
+_Avoid_: linked issue, fixed issue, resolved issue, closing reference, development link
+
 ### Rules and settings
 
 **Ref rule**:
@@ -136,21 +295,59 @@ A limit in a host's rule that these words cannot say. It is shown with its ref r
 _Avoid_: unknown rule, extra, other
 
 **Host setting**:
-Any other value the host keeps for a repository, such as which merge styles it offers.
+A value the host keeps for one repository, separate from Configuration and ref rules. `HostSettings` is the closed view of
+six settings: three merge offers (merge commit, squash and rebase), the default branch, source branch deletion after merge,
+and host auto-merge. The read gives all six valid values or fails. It never guesses a missing value.
 _Avoid_: repo settings, config, option
+
+**Host settings patch**:
+The supplied values to compare with one repository's host settings. Omitted fields ask for nothing. Comparing the patch writes nothing.
+_Avoid_: config overlay, update request, write
+
+**Default branch**:
+The branch name the host designates as default for that repository.
+_Avoid_: main (unless that is its name), target branch, head ref
+
+**Host auto-merge**:
+The repository setting that allows the host itself to merge a change request.
+_Avoid_: Delivery landing, merge queue, armed change request
+
+**Repository variable**:
+A named string that repository workflows can read.
+_Avoid_: secret, environment variable, host setting
 
 ### Access
 
 **Access grant**:
-A short-lived credential the host gives one host account, limited to some repositories and some actions. The request
-for one is signed with a signing key from Secrets.
-_Avoid_: token, installation token, access token, credential, key
+A short-lived credential the host gives one host account, limited to one repository and some actions. GitHub
+calls its kind an installation token; that word is said only where GitHub's own thing is meant.
+_Avoid_: token, access token, credential, key, grant (Identity's word)
 
 **Action**:
 One thing an access grant lets its holder do: read, push, open a change request, close one, post a check, comment, put a ref
-rule, put host settings. A grant says which actions it really opens.
+rule, put host settings, or put a repository variable. A grant says what the host opens. GitHub's repository Variables
+write permission includes reading and changing repository variables.
 _Avoid_: permission, scope
+
+**Gives**:
+What a host opens for an ask: the asked actions and every one it cannot give apart from them, known before it is asked. The
+permission check and the record cover all of it.
+_Avoid_: closure, implied actions, scope, extra
 
 **Expires**:
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
+
+**Revoke**:
+To end an access grant's secret at the host before it expires, so the host takes it no more. The core revokes every answer it refuses,
+or that an interrupt keeps from the caller, at once; a grant it gives is not revoked here.
+_Avoid_: cancel, delete, invalidate, expire, kill
+
+**Wider**:
+An access grant that opens an action outside what the host gives for the ask. It is refused unless `codehost.grant.wider`
+allows it, and it never opens another repository.
+_Avoid_: broader, extra, over-scoped, escalated
+
+**Narrower**:
+An access grant that does not open every action that was asked. It is always refused.
+_Avoid_: partial, reduced, degraded

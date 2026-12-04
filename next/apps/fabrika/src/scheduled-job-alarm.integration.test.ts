@@ -71,7 +71,7 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
       yield* Effect.sync(noTracking);
       const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
       const { build } = yield* Effect.promise(() => import("./build.ts"));
-      const { localInstance } = yield* Effect.promise(() => import("./local-instance.ts"));
+      const { SuiteRoot } = yield* Effect.promise(() => import("../e2e/suite-root.test-support.ts"));
       const { raw, line: founder, fingerprint } = yield* SshsigTest.identity;
       yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
       const module = path.join(home, "beat.ts");
@@ -94,7 +94,7 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
           port: held.port,
         });
 
-        const instance = yield* localInstance(built, options);
+        const { instance } = yield* SuiteRoot.instance(built, options);
 
         const from: From = {
           by: fingerprint,

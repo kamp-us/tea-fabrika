@@ -116,8 +116,6 @@
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
-              "oxlint-plugins/**/*.ts",
-              "oxlint-plugins/**/*.mjs",
               "next/packages/tuval/**/*.ts",
               "next/packages/tuval/**/*.tsx",
               "next/packages/vitest/**/*.ts",
@@ -152,8 +150,7 @@
           },
           // E0 of the Effect-check sweep (0565): every check with 0 hits in `next/` and our
           // tooling on 2026-11-15, at error there, so a new hit fails the typecheck. A slice
-          // that brings another check to zero adds its own entry below, and
-          // `oxlint-plugins/effect-checks.test.ts` fails if a folder stops ending at error.
+          // that brings another check to zero adds its own entry below.
           {
             "include": [
               "next/**/*.ts",
@@ -164,8 +161,6 @@
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
-              "oxlint-plugins/**/*.ts",
-              "oxlint-plugins/**/*.mjs",
               "stylelint.config.ts"
             ],
             "options": {
@@ -257,7 +252,6 @@
           // here fails there until someone adds it on purpose, with the reason in the pull request.
           // The setting replaces the base list for the files an entry matches, so each slice that
           // locks another folder adds its glob to this entry and keeps one list.
-          // `oxlint-plugins/effect-checks.test.ts` keeps the folders.
           {
             "include": [
               ".agents/**/*.ts",
@@ -276,9 +270,7 @@
               "next/packages/tuval/**/*.ts",
               "next/packages/tuval/**/*.tsx",
               "next/packages/vitest/**/*.ts",
-              "next/programs/tezgah/**/*.ts",
-              "oxlint-plugins/**/*.ts",
-              "oxlint-plugins/**/*.mjs"
+              "next/programs/tezgah/**/*.ts"
             ],
             "options": {
               "allowedUnstableApis": [
@@ -321,7 +313,7 @@
           },
           // The lead tooling imports tea 0.27.0 itself and today's agent runner, which runs on
           // tea 0.25.0 (0217), so one program holds both; no tea value crosses between them.
-          // Goes with ticket 1065. `oxlint-plugins/duplicate-packages.test.ts` holds its scope.
+          // Goes with ticket 1065.
           {
             "include": [".agents/**/*.ts"],
             "options": { "allowedDuplicatedPackages": ["@demlik/tea"] }

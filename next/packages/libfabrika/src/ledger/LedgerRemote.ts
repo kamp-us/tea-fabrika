@@ -32,7 +32,6 @@ export const layer = (stub: LedgerCalls, caller: { readonly reader: string }): L
       ...short({ [STREAM]: stream, [tag("reader")]: caller.reader }),
     });
     const fail = (cause: unknown) => new LedgerError({ reason: "unreachable", cause });
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
     const io = Effect.tryPromise({ try: () => Reflect.apply(stub[name], stub, args), catch: fail });
 
     return yield* io.pipe(

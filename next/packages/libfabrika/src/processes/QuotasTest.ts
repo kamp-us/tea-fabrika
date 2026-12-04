@@ -30,6 +30,7 @@ import { MailFailure, ProgramMail } from "./ProgramMail.ts";
 import * as ProgramMailLedger from "./ProgramMailLedger.ts";
 import { Quotas } from "./Quotas.ts";
 import * as QuotasSql from "./QuotasSql.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 export interface Store {
   readonly sql: Sql;
@@ -84,7 +85,6 @@ const recovery = {
 };
 
 const rows = (sql: Sql) =>
-  // oxlint-disable-next-line fabrika/no-ledger-sql -- Independent SQL oracle checks committed rows and transaction rollback (Q3/Q4).
   sql.exec("SELECT * FROM entries ORDER BY rev").map((row) => Schema.decodeUnknownSync(Row)(row));
 
 const bytes = (e: Entry) => new TextEncoder().encode(JSON.stringify(Schema.encodeSync(Entry)(e))).length;
@@ -473,9 +473,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                       id: `again:${process}`,
                       name,
                       after: process,
-                      reason: "shutdown",
+                      reason: "restart",
                       code: { program: PROGRAM, hash: "test" },
-                    }),
+                    } satisfies RestartRequest),
                     { ...from(), by: BRAIN },
                   ),
                 ),

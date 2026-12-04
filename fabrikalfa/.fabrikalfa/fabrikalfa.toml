@@ -1,0 +1,48 @@
+# fabrikalfa's settings, read at deploy by alchemy.run.ts and carried to the Worker as a snapshot (src/Settings.ts).
+# Every fabrikalfa setting here is repo-file-only: a change is a reviewed pull request.
+
+[github-app]
+# The App id, from the App's settings page. It is not secret. The deploy stops while it is missing.
+id = 5640348
+
+# Who may ask, by name, and the Worker secret that holds the SHA-256 of their token as 64 lowercase hex digits.
+# The secret is set with Wrangler (runbook: .kalfa/runbooks/deploy-fabrikalfa.md); the token stays with the asker.
+[[askers]]
+name = "owner"
+token-sha256 = "ASKER_OWNER_SHA256"
+
+# The owner may read this repository.
+[[relationships]]
+subject = "asker:owner"
+relation = "reader"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
+relation = "pusher"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
+relation = "commenter"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
+relation = "opener"
+object = "repository:kamp-us/tea-fabrika"
+
+[[relationships]]
+subject = "asker:owner"
+relation = "closer"
+object = "repository:kamp-us/tea-fabrika"
+
+# The app may fetch its own key.
+[[relationships]]
+subject = "app:fabrikalfa"
+relation = "fetcher"
+object = "secret:github/app-key"
+
+# The App's key lives in the Worker secret GITHUB_APP_KEY, as PKCS#8 PEM text.
+[secrets.routes]
+"github/app-key" = { store = "cloudflare", item = "GITHUB_APP_KEY" }

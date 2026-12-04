@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/scheduled.yaml:
+    ignore:
+      # GitHub accepts concurrency's `queue` key (scheduled.yaml runs on main), but actionlint 1.7.12 does not know it yet.
+      - 'unexpected key "queue" for "concurrency" section'

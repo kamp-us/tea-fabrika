@@ -224,6 +224,49 @@
       ]
     },
     {
+      "name": "next-runner-world",
+      "layer": 7,
+      "paths": [
+        "next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts",
+        "next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerManualRestart.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerCheckpointReads.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerPhase.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerSupervision.test-support.ts",
+        "next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts"
+      ],
+      "imports": [
+        "next-runtime",
+        "next-runtime-coordination",
+        "next-id-test-support",
+        "next-ledger",
+        "next-processes",
+        "next-settings",
+        "next-telemetry",
+        "next-shared",
+        "next-vitest"
+      ]
+    },
+    {
+      "name": "next-runner-stuck",
+      "layer": 7,
+      "paths": [
+        "next/packages/libfabrika/src/runtime/RunnerStuck.test-support.ts",
+        "next/packages/libfabrika/src/runtime/RunnerBootedStuck.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerStepStuck.laws.test.ts"
+      ],
+      "imports": [
+        "next-runtime",
+        "next-runtime-coordination",
+        "next-ledger",
+        "next-processes",
+        "next-settings",
+        "next-shared",
+        "next-vitest"
+      ]
+    },
+    {
       "name": "next-runtime",
       "layer": 6,
       "paths": ["next/packages/libfabrika/src/runtime", "next/packages/libfabrika/src/Testing.ts"],
@@ -414,16 +457,124 @@
       "imports": ["next-telemetry", "next-shared", "kalfa-config"]
     },
     {
+      "name": "kalfa-codehost-github",
+      "layer": 3,
+      "paths": ["kalfa/codehost/src/github"],
+      "imports": ["kalfa-codehost", "kalfa-github", "kalfa-git"]
+    },
+    {
+      "name": "kalfa-ci-github",
+      "layer": 3,
+      "paths": ["kalfa/ci/src/github"],
+      "imports": ["kalfa-ci", "kalfa-github", "kalfa-config", "kalfa-git"]
+    },
+    {
+      "name": "kalfa-github",
+      "layer": 2,
+      "paths": ["kalfa/github/src"],
+      "imports": ["kalfa-config"]
+    },
+    {
+      "name": "kalfa-cli",
+      "layer": 2,
+      "paths": ["kalfa/cli/src"],
+      "imports": ["kalfa-diagnostics"]
+    },
+    {
+      "name": "kalfa-ci-docs-only",
+      "layer": 0,
+      "paths": ["kalfa/ci/src/DocsOnly.ts"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-ci",
+      "layer": 2,
+      "paths": ["kalfa/ci/src"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"]
+    },
+    {
+      "name": "kalfa-secrets-permissions",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Guard*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-permissions"]
+    },
+    {
+      "name": "kalfa-program-ledger",
+      "layer": 2,
+      "paths": [
+        "kalfa/program/src/ledger.ts",
+        "kalfa/program/src/JournalLedger*.ts",
+        "kalfa/program/src/ProcessLedger*.ts",
+        "kalfa/program/src/SupervisorLedger*.ts",
+        "kalfa/program/src/internal/ledger*.ts"
+      ],
+      "imports": ["kalfa-program", "kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-secrets-ledger",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Ledger*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-secrets-cloudflare",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/CloudflareStore*.ts"],
+      "imports": ["kalfa-secrets"]
+    },
+    {
+      "name": "kalfa-secrets",
+      "layer": 2,
+      "paths": ["kalfa/secrets/src"],
+      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-codehost",
+      "layer": 2,
+      "paths": ["kalfa/codehost/src"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics"]
+    },
+    {
       "name": "next-telemetry",
       "layer": 1,
       "paths": ["next/packages/libfabrika/src/telemetry"],
       "imports": ["next-shared"]
     },
     {
+      "name": "kalfa-config-cli",
+      "layer": 2,
+      "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
+      "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
+    },
+    {
+      "name": "kalfa-permissions",
+      "layer": 2,
+      "paths": ["kalfa/permissions/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-identity",
+      "layer": 2,
+      "paths": ["kalfa/identity/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-transport",
+      "layer": 2,
+      "paths": ["kalfa/transport/src"],
+      "imports": ["kalfa-diagnostics", "kalfa-config"]
+    },
+    {
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
-      "imports": ["next-vitest"]
+      "imports": ["kalfa-diagnostics", "next-vitest"]
+    },
+    {
+      "name": "kalfa-ledger",
+      "layer": 1,
+      "paths": ["kalfa/ledger/src"],
+      "imports": ["kalfa-diagnostics"]
     },
     {
       "name": "next-id-test-support",
@@ -452,6 +603,30 @@
       "name": "next-vitest",
       "layer": 0,
       "paths": ["next/packages/vitest"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-diagnostics",
+      "layer": 0,
+      "paths": ["kalfa/diagnostics/src"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-git",
+      "layer": 0,
+      "paths": ["kalfa/git/src"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-markdown",
+      "layer": 0,
+      "paths": ["kalfa/markdown/src"],
+      "imports": []
+    },
+    {
+      "name": "kalfa-program",
+      "layer": 0,
+      "paths": ["kalfa/program/src"],
       "imports": []
     },
     {
@@ -499,7 +674,25 @@
       "paths": ["packages/fabrika/src/program"]
     }
   ],
-  "roots": ["next/packages/libfabrika/src", "next/packages/tuval/src", "next/packages/vitest/src", "kalfa/config/src"],
+  "roots": [
+    "next/packages/libfabrika/src",
+    "next/packages/tuval/src",
+    "next/packages/vitest/src",
+    "kalfa/ci/src",
+    "kalfa/cli/src",
+    "kalfa/codehost/src",
+    "kalfa/config/src",
+    "kalfa/diagnostics/src",
+    "kalfa/git/src",
+    "kalfa/github/src",
+    "kalfa/identity/src",
+    "kalfa/ledger/src",
+    "kalfa/markdown/src",
+    "kalfa/permissions/src",
+    "kalfa/program/src",
+    "kalfa/secrets/src",
+    "kalfa/transport/src"
+  ],
   "testFiles": ["**/*.test.ts", "**/*.test.tsx"],
   "allowed": [
     {

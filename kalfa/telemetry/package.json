@@ -1,0 +1,45 @@
+{
+  "name": "@kalfa/telemetry",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Keep finished Effect spans, with an in-memory store and shared laws for stores.",
+  "scripts": {
+    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./ledger": "./src/Ledger.ts",
+    "./memory": "./src/MemoryStore.ts",
+    "./test": "./src/StoreTest.ts"
+  },
+  "dependencies": {
+    "@kalfa/ledger": "workspace:*"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

@@ -44,7 +44,7 @@ import * as StartsTest from "../settings/StartsTest.ts";
 import { mailLayer, wakeups } from "./mail.ts";
 import { type Env, ProjectService, projectLayer } from "./runtime.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   request: {},
@@ -87,7 +87,6 @@ it.effect("R1: RPC refusals keep their reason; failed transport and undecodable 
       let wakes = 0;
 
       // SAFETY: this mail layer calls only PROJECT's `mail` and PROCESS's `mailed`, the two methods doubled here.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: fake RPC handles supply only the methods this layer calls
       const env = {
         PROJECT: {
           getByName: () => ({
@@ -235,7 +234,6 @@ for (const flow of [
         const wakes: Array<{ readonly traceId: string; readonly spanId: string } | undefined> = [];
 
         // SAFETY: the traced mail path calls PROJECT's `mail` and PROCESS's `mailed` and nothing else on the env.
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: fake RPC handles supply only the methods this layer calls
         const env = {
           PROJECT: {
             getByName: () => ({
@@ -357,7 +355,6 @@ it.effect(
         const woken: Array<unknown> = [];
 
         // SAFETY: the cap law reaches only PROJECT's `mail` and the keyed PROCESS `mailed`, both doubled below.
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: fake RPC handles supply only the methods this layer calls
         const env = {
           PROJECT: {
             getByName: () => ({
@@ -505,7 +502,6 @@ const project = Effect.fnUntraced(function* () {
   const values = new Map<string, unknown>();
 
   // SAFETY: the Project under test reads its name, SQL, key-value storage and tail exports, as given here.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node fixture implements the platform members Project reads; only workerd can construct a full DurableObjectState
   const ctx = {
     id: { name: "project-test" },
     storage: {
@@ -527,7 +523,6 @@ const project = Effect.fnUntraced(function* () {
   const descriptors = new Map<string, Pick<Descriptor, "id" | "name" | "build" | "program">>();
 
   // SAFETY: this composition calls only configure, descriptor, msg, swap and mailed on PROCESS, and CONNECTION's ring and notify.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node binding doubles implement only the RPC methods this composition calls, without workerd's nominal brands
   const env = {
     INSTANCE: Formatter.formatJson(START),
     PROJECT: { getByName: () => ({}) },
@@ -679,7 +674,6 @@ it.effect(
         const traces: Array<unknown> = [];
 
         // SAFETY: the process mail path calls only PROCESS's `getByName`, the one binding this double has.
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: fake RPC handles supply only the methods this layer calls
         const env = {
           PROCESS: {
             getByName: (object: string) => {

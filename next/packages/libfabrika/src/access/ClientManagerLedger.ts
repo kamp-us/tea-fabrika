@@ -3,97 +3,37 @@
  *
  * **Details**
  *
- * Every call reads the whole stream from the start and folds it, so the view is always what the
- * log says now. Entries whose tag is not a membership event are skipped, and an entry that does
- * not decode fails the call with a `LedgerError` of reason `bad_row`.
+ * Every call reads and folds the committed entries after the last confirmed rev. Unknown tags are
+ * skipped. An entry with a known tag that does not decode fails with `bad_row`.
  */
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Iterable from "effect/Iterable";
 import * as Layer from "effect/Layer";
-import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
-import { type Entry, fromHere, lineFor, valueFor } from "../ledger/Log.ts";
+import { fromHere, lineFor } from "../ledger/Log.ts";
 import type { From } from "../processes/Mailbox.ts";
 import type { Rev } from "../Rev.ts";
 import { short } from "../telemetry/Trace.ts";
-import type { Access, Folded, Reason } from "./Access.ts";
+import type { Access, Reason } from "./Access.ts";
 import { eventId, MemberEvent, members, signedBy, subject } from "./Access.ts";
 import { allows, EMPTY } from "./AccessFold.ts";
-
-import * as Arr from "effect/Array";
 import { ClientManager, Written, type Founder } from "./ClientManager.ts";
+import { decodeMemberEntry } from "./internal/decodeMemberEntry.ts";
 
 const MEMBERS = "gateway/access";
 
 const tag = (word: string): string => `fab.access.${word}`;
 
-const known: ReadonlySet<string> = new Set(Rec.keys(MemberEvent.cases));
-
-const decodeEvent = Schema.decodeUnknownResult(MemberEvent);
-
-/** One entry of `gateway/access` and the event it holds; a case this piece does not know is none. */
-type Row = { readonly entry: Entry; readonly event: MemberEvent | null };
-
-/** The fold of a read, with the reason of each event it skipped, by rev. */
-type Replayed = {
-  readonly rows: ReadonlyArray<Row>;
-  readonly folded: Folded;
-  readonly skipped: ReadonlyMap<Rev, Reason>;
-  /** The rev of the stream's newest entry, 0 when it is empty. */
-  readonly head: Rev;
-};
-
-const row = Effect.fnUntraced(function* (entry: Entry) {
-  if (!known.has(entry._tag)) {
-    return { entry, event: null } satisfies Row;
-  }
-
-  const event = decodeEvent(valueFor(entry));
-
-  if (Result.isFailure(event)) {
-    return yield* LedgerError.make({ reason: "bad_row", cause: event.failure });
-  }
-
-  return { entry, event: event.success } satisfies Row;
+const view = ({ keys }: Access, events: number, ignored: number) => ({
+  [tag("events")]: events,
+  [tag("keys")]: keys.size,
+  [tag("live")]: Arr.filter([...keys.values()], (key) => key.live).length,
+  [tag("ignored")]: ignored,
 });
-
-const replay = (rows: ReadonlyArray<Row>): Replayed => {
-  const skipped = new Map<Rev, Reason>();
-  let folded = EMPTY;
-
-  for (const { entry, event } of rows) {
-    if (event === null) {
-      continue;
-    }
-
-    const next = allows(folded, event);
-
-    if (Result.isSuccess(next)) {
-      folded = next.success;
-    } else {
-      skipped.set(entry.rev, next.failure);
-    }
-  }
-
-  return { rows, folded, skipped, head: rows.at(-1)?.entry.rev ?? 0 };
-};
-
-/** Who belongs after a read: the machine's public view. */
-const current = ({ folded }: Replayed): Access => members(folded);
-
-const view = (replayed: Replayed) => {
-  const { rows, skipped } = replayed;
-  const { keys } = current(replayed);
-
-  return {
-    [tag("events")]: rows.length,
-    [tag("keys")]: keys.size,
-    [tag("live")]: Arr.filter([...keys.values()], (k) => k.live).length,
-    [tag("ignored")]: skipped.size,
-  };
-};
 
 /**
  * Layer that provides `ClientManager` on top of the `Ledger`, founding the stream on first use.
@@ -137,16 +77,57 @@ export const layer = (
         window: founder.window,
       });
 
-      const read = Stream.runCollect(ledger.read(MEMBERS, 0)).pipe(
-        Effect.flatMap((entries) => Effect.forEach(entries, row, { concurrency: 1 })),
-        Effect.map(replay),
+      const catchUp = yield* Semaphore.make(1);
+      const ids = new Set<string>();
+      const skipped = new Map<Rev, Reason>();
+      let folded = EMPTY;
+      let head: Rev = 0;
+      let events = 0;
+
+      const read = Effect.fnUntraced(
+        function* ({ id, rev }: { readonly id?: string; readonly rev?: Rev }) {
+          const entries = yield* Stream.runCollect(ledger.read(MEMBERS, head));
+          const rows = yield* Effect.fromResult(
+            Result.all(
+              Iterable.map(entries, (entry) => Result.map(decodeMemberEntry(entry), (event) => ({ entry, event }))),
+            ),
+          );
+
+          // No state changes until the complete suffix has arrived and decoded.
+          for (const { entry, event } of rows) {
+            if (event !== null) {
+              const next = allows(folded, event);
+
+              if (Result.isSuccess(next)) {
+                folded = next.success;
+              } else {
+                skipped.set(entry.rev, next.failure);
+              }
+            }
+
+            ids.add(entry.id);
+            head = entry.rev;
+          }
+
+          events += rows.length;
+
+          return {
+            folded,
+            head,
+            events,
+            ignored: skipped.size,
+            knownId: id !== undefined && ids.has(id),
+            ignoredReason: rev === undefined ? undefined : skipped.get(rev),
+          };
+        },
+        (effect) => catchUp.withPermit(effect),
       );
 
       /** The stream folded, after `founded` is in it. */
-      const load = Effect.gen(function* () {
-        const first = yield* read;
+      const load = Effect.fnUntraced(function* (lookup: { readonly id?: string }) {
+        const first = yield* read(lookup);
 
-        if (first.rows.length > 0) {
+        if (first.events > 0) {
           return first;
         }
 
@@ -165,7 +146,7 @@ export const layer = (
           });
         }
 
-        return yield* read;
+        return yield* read(lookup);
       });
 
       const answer = Effect.fnUntraced(function* (written: Written) {
@@ -191,12 +172,12 @@ export const layer = (
               ...nonNull(tag("key"), subject(event)),
             }),
           );
-          const before = yield* load;
           const id = eventId(event);
+          const before = yield* load({ id });
 
           // An event already in the log goes to the referee as it is: a resend gets its first
           // placing, and the answer is what the fold did with it then.
-          if (!Arr.some(before.rows, ({ entry }) => entry.id === id)) {
+          if (!before.knownId) {
             const verdict = allows(before.folded, event);
 
             if (Result.isFailure(verdict)) {
@@ -210,7 +191,7 @@ export const layer = (
             return yield* answer(Written.cases.refused.make({ reason: placed.reason }));
           }
 
-          const reason = (yield* read).skipped.get(placed.rev);
+          const { ignoredReason: reason } = yield* read({ rev: placed.rev });
 
           return yield* answer(
             reason === undefined
@@ -221,16 +202,19 @@ export const layer = (
         Effect.tapError((error) => Effect.annotateCurrentSpan(tag("reason"), error.reason)),
       );
 
-      const members = Effect.fn("access.read")(function* () {
-        return yield* load.pipe(
-          Effect.tap((replayed) => Effect.annotateCurrentSpan(view(replayed))),
-          Effect.map(current),
-          Effect.tapError((error) => Effect.annotateCurrentSpan(tag("reason"), error.reason)),
-        );
-      });
+      const readMembers = Effect.fn("access.read")(
+        function* () {
+          const { folded, events, ignored } = yield* load({});
+          const current = members(folded);
+          yield* Effect.annotateCurrentSpan(view(current, events, ignored));
+
+          return current;
+        },
+        Effect.tapError((error) => Effect.annotateCurrentSpan(tag("reason"), error.reason)),
+      );
 
       return {
-        members: members(),
+        members: readMembers(),
         write,
       };
     }),

@@ -4,6 +4,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as Arr from "effect/Array";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
@@ -11,6 +12,7 @@ import * as fc from "fast-check";
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { Ledger } from "../../ledger/Ledger.ts";
 import { lineFor, valueFor } from "../../ledger/Log.ts";
+import { ExitReason } from "../../processes/ExitReason.ts";
 import {
   A,
   B,
@@ -32,6 +34,7 @@ import {
 } from "../../processes/Process.test-support.ts";
 import { brainOnly, canRestart, Dead, ProcessEvent, Start } from "../../processes/Process.ts";
 import { ProcessManager } from "../../processes/ProcessManager.ts";
+import type { RestartRequest } from "../../processes/RestartReason.test-support.ts";
 
 const deadInput = {
   tries: 3,
@@ -116,8 +119,8 @@ const seeded = Effect.fnUntraced(function* (h: History) {
           name: h.names[i]!,
           code: { program: h.programs[i]!, hash: "build-b" },
           after,
-          reason: "crashed",
-        }),
+          reason: "restart",
+        } satisfies RestartRequest),
         from(),
       );
 
@@ -344,7 +347,7 @@ describe("P34 coordination recovery", () => {
   it.effect.prop(
     "p80 plant, info loses ended state: status preserves down deadline and refuses another parent",
     {
-      // A down record's policy fields, as the recovery journal saves them (P34c slice 2).
+      // The generated lane supplies opaque manager policy, not a new supervisor decision.
       generated: Schema.Struct({
         reason: Schema.NonEmptyString,
         crashes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -353,15 +356,39 @@ describe("P34 coordination recovery", () => {
     },
     ({ generated }) =>
       Effect.forEach(
-        [{ reason: "saved_letter", crashes: 2, until: 5001 }, generated],
-        (value) =>
+        [
+          { value: { reason: "saved_letter", crashes: 2, until: 5001 }, pinned: true },
+          { value: generated, pinned: false },
+        ],
+        ({ value, pinned }) =>
           Effect.gen(function* () {
             const disk = storage();
             yield* Effect.gen(function* () {
               const p = yield* ProcessManager;
               yield* p.start(first(), from());
-              yield* p.exit(A, CRASHED, from());
+              yield* p.exit(
+                A,
+                pinned ? ExitReason.cases.crashed.make({ ...CRASHED, phase: "saved_letter" }) : CRASHED,
+                from(),
+              );
               yield* p.down(A, value, from());
+              if (pinned) {
+                const rows = Arr.filter(yield* events("counter:1"), (r) =>
+                  Match.value(r).pipe(
+                    Match.tag("exited", "down", () => true),
+                    Match.orElse(() => false),
+                  ),
+                );
+                expect(rows, "pinned down follows the same life's saved_letter crash").toMatchObject([
+                  {
+                    _tag: "exited",
+                    by: BRAIN,
+                    body: { process: A, reason: { _tag: "crashed", phase: "saved_letter" } },
+                  },
+                  { _tag: "down", by: BRAIN, body: { process: A, reason: "saved_letter" } },
+                ]);
+              }
+
               expect(p.status, "P34 status must include ended and down processes").toBeTypeOf("function");
               expect(yield* p.status("counter:1")).toMatchObject({
                 state: { _tag: "down", process: A, until: value.until, crashes: value.crashes },

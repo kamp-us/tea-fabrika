@@ -140,7 +140,6 @@ type Drawn = {
   readonly status: string;
 };
 
-// oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's queries are Promises
 const promised = <A>(f: () => Promise<A>) => Effect.promise(f);
 
 /** Every part `match` finds, each with its accessible name and its box, read in one page task.

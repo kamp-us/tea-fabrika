@@ -1,6 +1,6 @@
 /**
- * The docs-only classifier: what kind of change a repo-relative path is. CI's changes job and the
- * lead's tools share it (an instruction file takes a quick edit with no test first), so both answer alike for the same paths.
+ * The docs-only classifier: what kind of change a repo-relative path is. A tool that needs the answer imports it, so
+ * every tool answers alike for the same paths (an instruction file takes a quick edit with no test first).
  *
  * - `code`: a program or a test reads the file. A path no rule below names is code too.
  * - `instructions`: an agent reads the file as its instructions, and no program runs it: skill prose,
@@ -9,16 +9,15 @@
  * - `docs`: Markdown that no program or skill reads. Markdown is docs unless a reader
  *   below names it.
  *
- * This file imports nothing, so CI can run it before any install.
+ * This file imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime,
+ * a browser tab included, runs it as it is. A block in the root `.oxlintrc.json` holds that.
  */
 
 /**
- * The trees whose Markdown a program or a test reads. vendor/ is here too:
- * oxlint-plugins/vendored.ts hashes vendor/anti-slop/src against its pin in `pnpm lint`, so Markdown
- * there is read. kalfa/ is not: no program or test reads its Markdown, so it is docs but for the
+ * The trees whose Markdown a program or a test reads. kalfa/ is not: no program or test reads its Markdown, so it is docs but for the
  * files `READ_FILES` names.
  */
-const READ_TREES = ["programs/", "fixtures/", "packages/", "next/", "vendor/"];
+const READ_TREES = ["programs/", "fixtures/", "packages/", "next/"];
 
 /**
  * Single Markdown files outside the read trees that a program reads. `pnpm pack` puts a package's
@@ -74,7 +73,6 @@ const isInstructionMap = (path: string): boolean => {
     !inFixtures(path) &&
     !path.startsWith("packages/") &&
     !path.startsWith("programs/") &&
-    !path.startsWith("vendor/") &&
     !isScript(path) &&
     !/^\.claude\/skills\/[^/]+\//.test(path) &&
     !inInputFolder(path)

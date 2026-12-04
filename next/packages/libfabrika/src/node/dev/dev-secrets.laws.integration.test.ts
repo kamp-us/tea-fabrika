@@ -289,10 +289,8 @@ const flow = async (sample: Flow) => {
     close: () => {},
   };
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: the fixture supplies attachment, send and close; workerd owns the complete socket
   const socket = ws as unknown as WebSocket;
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: workerd owns the full handles; the fixture supplies every member these real services call
   const ctx = {
     id: { name: "gateway" },
     storage: {
@@ -309,7 +307,6 @@ const flow = async (sample: Flow) => {
     getWebSocketAutoResponseTimestamp: () => null,
   } as unknown as DurableObjectState;
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies RPC transport only; Connection and record processing remain product code
   const env = {
     INSTANCE: JSON.stringify(connectionInput),
     PROJECT: {

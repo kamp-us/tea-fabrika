@@ -23,6 +23,7 @@ import * as TasksLedger from "../../tasks/TasksLedger.ts";
 import { Archive } from "../../telemetry/Archive.ts";
 import { RecordManager } from "../../telemetry/Records.ts";
 import { SpanSink } from "../../telemetry/Sink.ts";
+import { makeStoredRows } from "./TasksStoredRows.test-support.ts";
 
 const open = Effect.gen(function* () {
   const folder = yield* Effect.acquireRelease(
@@ -34,14 +35,19 @@ const open = Effect.gen(function* () {
   // A durable file across reopens, with the journal in memory and no disk sync per commit, as every
   // next/ test store (`TestDatabase.make`): no law cuts the power, a close keeps every commit, and
   // the gateway's limiter and span sink commit on each call.
-  const connect = TestDatabase.make(path).pipe(Effect.map(nodeSql));
+  const connect = TestDatabase.make(path).pipe(
+    Effect.map((db) => {
+      const sql = nodeSql(db);
+      return { sql, storedRows: makeStoredRows(sql, () => db.isTransaction) };
+    }),
+  );
   const held = yield* ScopedRef.fromAcquire(connect);
 
   // One Sql across reopens: each call goes to the database open now.
   const sql: Sql = {
-    exec: (query, ...params) => ScopedRef.getUnsafe(held).exec(query, ...params),
-    transaction: (step) => ScopedRef.getUnsafe(held).transaction(step),
-    size: () => ScopedRef.getUnsafe(held).size(),
+    exec: (query, ...params) => ScopedRef.getUnsafe(held).sql.exec(query, ...params),
+    transaction: (step) => ScopedRef.getUnsafe(held).sql.transaction(step),
+    size: () => ScopedRef.getUnsafe(held).sql.size(),
   };
 
   const reopen = ScopedRef.set(held, connect);
@@ -78,7 +84,8 @@ const open = Effect.gen(function* () {
     return Gateway.layer(options).pipe(Layer.provideMerge(services), Layer.orDie);
   };
 
-  return { sql, reopen, gateway, rings } satisfies TestSuite.Store;
+  const storedRows = () => ScopedRef.getUnsafe(held).storedRows();
+  return { sql, storedRows, reopen, gateway, rings } satisfies TestSuite.Store;
 });
 
 TestSuite.suite(open);

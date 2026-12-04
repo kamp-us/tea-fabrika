@@ -31,7 +31,7 @@ import { LaneHome, LaneWork, laneWork } from "./work.ts";
 // hold the test writer's cases; these are the two the plan left without one, and how a formatter that
 // fails is seen.
 
-/** Each leading pair of spaces becomes a tab, in place, as `node oxlint-plugins/format.ts` would. */
+/** Each leading pair of spaces becomes a tab, in place, as a formatter would. */
 const FORMATTER = {
   path: "fmt.mjs",
   text: [
@@ -66,8 +66,10 @@ const LONG = {
   ].join("\n"),
 };
 
-/** The repository's own formatter, oxfmt behind its pinned settings, for the cases that hang on how it reads its words. */
-const OXFMT = join(import.meta.dirname, "..", "..", "..", "..", "..", "oxlint-plugins", "format.ts");
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
+
+/** The repository's own formatter, oxfmt with its pinned settings, for the cases that hang on how it reads its words. */
+const OXFMT = [join(ROOT, "node_modules", ".bin", "oxfmt"), "-c", join(ROOT, ".oxfmtrc.json")];
 
 const EXAM = "src/lower.test.ts";
 const SPACES = 'it("lowers", () => {\n  expect(lower("AB")).toBe("ab");\n});\n';
@@ -326,7 +328,7 @@ describe("the builder's files before the build's commit", () => {
   });
 
   it("a file named with a leading ! is that file alone: oxfmt reads a bare one as everything else", async () => {
-    const run = lane(["node", OXFMT, "{files}"]);
+    const run = lane([...OXFMT, "{files}"]);
     const { tree, pushed } = await run(round((tree) => writeFileSync(join(tree, "!x.ts"), "export const x  =   1\n")));
     const git = gitIn(tree);
     expect(git("show", "--format=", "--name-only", pushed.head)).toBe("!x.ts");

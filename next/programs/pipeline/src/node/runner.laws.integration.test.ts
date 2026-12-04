@@ -355,7 +355,6 @@ const open = Effect.gen(function* () {
       const current = opened.get(part);
 
       if (current === undefined) {
-        // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: Sql is synchronous; an unknown harness part is a programming defect
         throw new Error(`unknown database part: ${part}`);
       }
 

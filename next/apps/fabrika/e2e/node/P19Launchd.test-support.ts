@@ -63,7 +63,6 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
   const dependencies = new Map<string, string>();
 
   const compilation = yield* Effect.acquireRelease(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown opens a build through a Promise
     Effect.tryPromise({
       try: () =>
         rolldown({
@@ -103,18 +102,17 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
                 // Alchemy's packages find their own files beside themselves at run time and export ESM only,
                 // so they stay outside the bundle too, found by Rolldown's resolver in place of require.
                 if (/^(?:alchemy|@alchemy\.run\/[^/]+)(?:\/|$)/.test(id)) {
-                  // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown's resolver answers through a Promise
                   return this.resolve(id, from, { skipSelf: true }).then((found) =>
                     found === null ? undefined : outside(found.id),
                   );
                 }
 
                 if (
-                  /\.node$/.test(id) ||
+                  id.endsWith(".node") ||
                   /^(?:miniflare|workerd|rolldown|lightningcss|oxc-parser|oxc-transform-react|fsevents)(?:\/|$)/.test(
                     id,
                   ) ||
-                  /^@rolldown\//.test(id)
+                  id.startsWith("@rolldown/")
                 ) {
                   return outside(createRequire(from).resolve(id));
                 }
@@ -127,11 +125,9 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
         }),
       catch: fail,
     }),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown releases its build through a Promise
     (built) => Effect.tryPromise({ try: () => built.close(), catch: fail }).pipe(Effect.orDie),
   );
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown writes JavaScript through a Promise
   yield* Effect.tryPromise({
     try: () =>
       compilation.write({

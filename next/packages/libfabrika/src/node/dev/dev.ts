@@ -203,7 +203,8 @@ const bucketChecksum = Effect.fn(function* <E>(work: Effect.Effect<unknown, E>) 
  * **Details**
  *
  * `deploy` gets a context that holds the runtime's lifecycle hook and the control plugin, and a
- * scope of its own for the runtime. The driver waits for the control socket to listen, for at most
+ * scope of its own for the runtime. The lifecycle hook also calls the caller's `RuntimeLifecycle`
+ * listener, after the driver's own; a throw from it is logged as a warning and dropped. The driver waits for the control socket to listen, for at most
  * 30 seconds, and for the first start. It saves every start, replace, kill, exit, restart wait,
  * brake and stop as a `BrainEvent` in a durable outbox under `home` and sends them to the project,
  * so an event outlives a crash on either side. Once a second it samples the runtime's memory, and
@@ -245,7 +246,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
     ids = yield* ProcessIdGenerator,
     client = yield* HttpClient.HttpClient,
     // The services a binding's Promise call runs on, so it keeps the brain's clock, logger and tracer.
-    context = yield* Effect.context<never>();
+    context = yield* Effect.context<never>(),
+    // A caller's own listener for Alchemy's workerd events. Alchemy's default does nothing.
+    listener = yield* RuntimeLifecycle;
 
   const outbox = yield* brainOutbox(options.home),
     runtimeScope = yield* Scope.make(),
@@ -318,7 +321,6 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
     }).pipe(Effect.mapError(fail));
 
     const response = yield* HttpClientRequest.post(url).pipe(
-      // oxlint-disable-next-line fabrika/no-redacted-value -- the private HTTP header sends the control bearer
       HttpClientRequest.setHeader("authorization", `Bearer ${Redacted.value(token)}`),
       HttpClientRequest.bodyText(body, "application/json"),
       client.execute,
@@ -391,6 +393,16 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       Effect.provideContext(recording),
     );
 
+  // Alchemy calls the hook inside workerd's start and its restart loop, where a throw fails the start or
+  // ends the loop. So the caller's listener never throws into it: a failure is logged with the caller's
+  // own logger and dropped, and the listener is still called for the next event.
+  const tell = (event: RuntimeEvent) =>
+    Effect.runSyncWith(context)(
+      Effect.sync(() => listener(event)).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("a caller's runtime listener failed", cause)),
+      ),
+    );
+
   const local = Context.empty().pipe(
     Context.add(RuntimeLifecycle, (event) => {
       const observed = { event, cause };
@@ -401,6 +413,7 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       }
 
       Queue.offerUnsafe(events, observed);
+      tell(event);
     }),
     Context.add(ControlPlugin, {
       sockets: [
@@ -411,7 +424,6 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
           service: {
             name: "user-worker",
             entrypoint: "Control",
-            // oxlint-disable-next-line fabrika/no-redacted-value -- Alchemy sends these entrypoint props to workerd
             props: { json: Formatter.formatJson({ token: Redacted.value(token) }) },
           },
         },
@@ -691,7 +703,6 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
 
         const work = (args: ReadonlyArray<unknown>) => invoke(String(method), args);
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local binding proxy matches Durable Object's Promise API
         return (...args: ReadonlyArray<unknown>) => Effect.runPromiseWith(context)(work(args));
       },
     });
@@ -720,81 +731,35 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       const door = (method: string, args: ReadonlyArray<unknown>) => call("project", project, "", method, args);
 
       return proxy<DevProject>(door, {
-        challenge: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("challenge", args)),
-        initialize: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("initialize", args)),
-        route: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("route", args)),
-        grant: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("grant", args)),
-        read: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("read", args)),
-        append: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("append", args)),
-        wait: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("wait", args)),
-        start: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("start", args)),
-        exit: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("exit", args)),
-        info: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("info", args)),
-        sign: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("sign", args)),
-        commit: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("commit", args)),
-        brain: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("brain", args)),
-        codeInstall: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("codeInstall", args)),
-        codeFailed: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("codeFailed", args)),
-        connect: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("clientConnect", args)),
-        join: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("join", args)),
-        leave: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("leave", args)),
-        online: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("online", args)),
+        challenge: (...args) => Effect.runPromiseWith(context)(door("challenge", args)),
+        initialize: (...args) => Effect.runPromiseWith(context)(door("initialize", args)),
+        route: (...args) => Effect.runPromiseWith(context)(door("route", args)),
+        grant: (...args) => Effect.runPromiseWith(context)(door("grant", args)),
+        read: (...args) => Effect.runPromiseWith(context)(door("read", args)),
+        append: (...args) => Effect.runPromiseWith(context)(door("append", args)),
+        wait: (...args) => Effect.runPromiseWith(context)(door("wait", args)),
+        start: (...args) => Effect.runPromiseWith(context)(door("start", args)),
+        exit: (...args) => Effect.runPromiseWith(context)(door("exit", args)),
+        info: (...args) => Effect.runPromiseWith(context)(door("info", args)),
+        sign: (...args) => Effect.runPromiseWith(context)(door("sign", args)),
+        commit: (...args) => Effect.runPromiseWith(context)(door("commit", args)),
+        brain: (...args) => Effect.runPromiseWith(context)(door("brain", args)),
+        codeInstall: (...args) => Effect.runPromiseWith(context)(door("codeInstall", args)),
+        codeFailed: (...args) => Effect.runPromiseWith(context)(door("codeFailed", args)),
+        connect: (...args) => Effect.runPromiseWith(context)(door("clientConnect", args)),
+        join: (...args) => Effect.runPromiseWith(context)(door("join", args)),
+        leave: (...args) => Effect.runPromiseWith(context)(door("leave", args)),
+        online: (...args) => Effect.runPromiseWith(context)(door("online", args)),
         gateways: proxy<DevGateways>(door, {
-          join: (...args) =>
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-            Effect.runPromiseWith(context)(door("join", args)),
-          leave: (...args) =>
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-            Effect.runPromiseWith(context)(door("leave", args)),
-          online: (...args) =>
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-            Effect.runPromiseWith(context)(door("online", args)),
+          join: (...args) => Effect.runPromiseWith(context)(door("join", args)),
+          leave: (...args) => Effect.runPromiseWith(context)(door("leave", args)),
+          online: (...args) => Effect.runPromiseWith(context)(door("online", args)),
         }),
         forProcess: (pid: string) => {
           const own = (method: string, args: ReadonlyArray<unknown>) => door(method, [pid, ...args]);
 
           return proxy<ReturnType<DevProject["forProcess"]>>(own, {
-            append: (...args) =>
-              // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Project matches the binding's Promise API
-              Effect.runPromiseWith(context)(own("commit", args)),
+            append: (...args) => Effect.runPromiseWith(context)(own("commit", args)),
           });
         },
       });
@@ -803,47 +768,25 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       const door = (method: string, args: ReadonlyArray<unknown>) => call("process", config.name, pid, method, args);
 
       return proxy<DevProcess>(door, {
-        msg: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("msg", args)),
-        open: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("open", args)),
-        due: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("due", args)),
-        restart: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("restart", args)),
-        abort: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("abort", args)),
-        activity: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("activity", args)),
-        recover: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("recover", args)),
-        savedAlarm: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("savedAlarm", args)),
-        alarm: (...args) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Process matches the binding's Promise API
-          Effect.runPromiseWith(context)(door("savedAlarm", args)),
+        msg: (...args) => Effect.runPromiseWith(context)(door("msg", args)),
+        open: (...args) => Effect.runPromiseWith(context)(door("open", args)),
+        due: (...args) => Effect.runPromiseWith(context)(door("due", args)),
+        restart: (...args) => Effect.runPromiseWith(context)(door("restart", args)),
+        abort: (...args) => Effect.runPromiseWith(context)(door("abort", args)),
+        activity: (...args) => Effect.runPromiseWith(context)(door("activity", args)),
+        recover: (...args) => Effect.runPromiseWith(context)(door("recover", args)),
+        savedAlarm: (...args) => Effect.runPromiseWith(context)(door("savedAlarm", args)),
+        alarm: (...args) => Effect.runPromiseWith(context)(door("savedAlarm", args)),
       });
     },
     record: (project: string, name: string) => binding("record", project, name),
     loader: {
-      load: (name: string, pid: string) =>
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local Worker Loader proxy matches the platform's Promise API
-        Effect.runPromiseWith(context)(loaded(name, pid)),
+      load: (name: string, pid: string) => Effect.runPromiseWith(context)(loaded(name, pid)),
     },
     bucket: {
       put: (key: string, body: Uint8Array, options: { sha256: string }) =>
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local R2 proxy matches the platform's Promise API
         Effect.runPromiseWith(context)(call("bucket", config.name, "", "put", [key, [...body], options.sha256])),
       head: (key: string) =>
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the local R2 proxy matches the platform's Promise API
         Effect.runPromiseWith(context)(bucketChecksum(call("bucket", config.name, "", "head", [key]))),
     },
   };

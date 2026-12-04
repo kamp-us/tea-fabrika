@@ -53,7 +53,6 @@ const world = async (
   );
 
   // SAFETY: the public routes call only INSTANCE, CONNECTION's `fetch` and PROJECT's settings, grant and target, as doubled below.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node doubles implement only the RPC members the public routes call
   const env = {
     INSTANCE: JSON.stringify(config),
     CONNECTION: {

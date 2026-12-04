@@ -1,94 +1,68 @@
 # @kalfa/config
 
-An app's settings engine, extracted from `next/`. Declare each setting once with an Effect
-Schema. Load it from flags, the environment and two TOML files. The result includes each value's
-origin and a checked snapshot.
-
-## Install a private archive
-
-Use Node 26 or newer. Download `kalfa-config-0.0.0.tgz` and its `receipt.json` from a successful
-CI consumer check for this source commit. The receipt names the tested archive's SHA-256.
-Then install the downloaded file in your project:
-
-```sh
-npm install ./kalfa-config-0.0.0.tgz effect@4.1.3
-```
-
-This package stays private. Installation uses the archive. There is no registry release or CLI
-in this slice.
-
-## Declare and load settings
+An app's settings, declared once with an Effect Schema. A program reads them through one layer, which loads them from
+flags, the environment and two TOML files, checks every value, and keeps where each one came from. A wrong value stops
+the start with a message that names the file, the line and the setting.
 
 ```ts
-import * as App from "@kalfa/config/App";
-import * as Load from "@kalfa/config/Load";
-import * as TomlParser from "@kalfa/config/TomlParser";
-import { Effect, FileSystem, Layer, Path, Schema } from "effect";
-import { Digest } from "effect/crypto";
+import { Setting, SettingGroup } from "@kalfa/config";
+import { Schema } from "effect";
 
-const app = App.make({ name: "demo", list: "demo config get" });
+const port = Setting.make("service.port", Schema.Int).pipe(
+  Setting.withDefault(3000),
+  Setting.withDescription("The port the service listens on."),
+);
 
-const port = app.Setting.make("service.port", {
-  schema: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
-  default: 3000,
-  doc: "The service port.",
-  scope: ["person", "repo"],
-  reload: "restart",
-  since: "0.0.0",
-});
-
-const group = app.Setting.group({ port });
-
-// An in-memory file service, as used by the installed consumer check.
-const files = FileSystem.layerNoop({
-  readFileString: () => Effect.succeed("[service]\nport = 4100\n"),
-});
-
-const loaded = Load.load(group, {
-  repo: "/work",
-  home: "/people/one",
-  flags: {},
-  env: { DEMO_SERVICE_PORT: "4200" },
-  version: "1.2.3",
-}).pipe(Effect.provide(Layer.mergeAll(files, Path.layer, TomlParser.layer, Digest.layerWebCrypto)));
-
-const result = await Effect.runPromise(loaded);
-
-result.values.port; // 4200
-result.snapshot.origins[port.path]; // { _tag: "env", name: "DEMO_SERVICE_PORT" }
+const Demo = SettingGroup.make("demo", port);
+// `yield* Demo` gives { port }, once `SettingGroup.layer(Demo, { version })` is provided.
 ```
 
-The name `demo` gives the repo file `.demo/demo.toml`, person file `~/.demo/demo.toml`,
-environment prefix `DEMO_`, home variable `DEMO_HOME` and minimum-version key `demo-version`.
-An app name is one lowercase word, starting with a letter. A group accepts settings from one app.
-The `list` text tells error messages which command the calling app provides.
+## Install
 
-A flag wins over the environment, then the repo file, then the person file, then the default.
-For this declaration the flag key is `service.port` and the variable is `DEMO_SERVICE_PORT`.
-Setting `DEMO_HOME` moves the person file to `$DEMO_HOME/demo.toml`.
-The `scope` list limits which files may set the value. Flags and environment variables may set any key.
-A missing file counts as empty. A wrong value, unknown key or key outside its file scope fails
-with its location. A repo minimum newer than the running version fails before the person file is read.
+Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. To read real
+files, also supply your platform's Effect `FileSystem` and `Path`, such as `@effect/platform-node`'s
+`NodeServices.layer`.
 
-For real files, supply your platform's Effect `FileSystem` and `Path` services instead of the
-in-memory file service above. `TomlParser.layer` supplies the TOML service. Snapshots need
-`Digest`, supplied here by Web Crypto.
+```sh
+npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3
+```
 
-## Public modules
+It is not on npm yet. The first release is tracked in
+[#3200](https://github.com/kamp-us/tea-fabrika/issues/3200). Until then, pack it and `@kalfa/diagnostics`, its one kalfa
+runtime dependency, from a checkout of [tea-fabrika](https://github.com/kamp-us/tea-fabrika), and install both archives:
 
-Import these explicit subpaths: `App`, `Setting`, `Sources`, `Toml`, `TomlParser`, `Codec`,
-`Files`, `JsonSchema`, `Reference`, `Print`, `Snapshot` and `Load`.
-For example, `@kalfa/config/Reference` reads rows from a loaded snapshot, and
-`@kalfa/config/Print` prints those rows. `internal/` and test files are private.
+```sh
+pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
+pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
+npm install ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+```
 
-Workspace imports read `src/`. The archive exports ESM JavaScript and declarations from `dist/`.
-Its runtime dependencies are the TOML parser and serializer. Effect is a peer supplied by the caller.
+Its other runtime dependencies are the TOML parser and serializer, and Ajv for JSON Schema rules.
+
+## Entry points meant for outside use
+
+| Import | What it gives |
+|---|---|
+| `@kalfa/config` | `Setting`, to declare a setting, and `SettingGroup`, to join settings, start them and read them. |
+| `@kalfa/config/Cli` | `config`, the `effect/cli` command that reads, sets and lists every setting of an app, and `flags`, one `effect/cli` flag per setting for your own command. |
+| `@kalfa/config/JsonSchema` | `rule`, a check written as JSON Schema, for a rule no Effect check says. |
+
+The package also exports older modules: `App`, `Setting`, `Sources`, `Toml`, `TomlParser`, `Codec`, `Files`,
+`Reference`, `Print`, `Snapshot` and `Load`, and `JsonSchema`'s `make` and `format`. They serve this repo's own app
+while its callers move to the root entry, and are not meant for outside use. `internal/` and test files are private.
+
+## Documentation
+
+- [Tutorial](docs/tutorials/index.md): read your first setting from a file, then from the environment, then break it.
+- [How-to guides](docs/how-to/index.md): declare settings, read one TOML table, hand a group to `@kalfa/github`, edit a
+  file, start a Worker from snapshots, commit the editor's schema, mount the `config` command.
+- [Reference](docs/reference/index.md): every export of the three entry points, the names and files, and the errors.
+- [Explanation](docs/explanation/index.md): why a program reads settings only through its group, and why a value is
+  plain data.
 
 ## Build an archive from source
 
-In this workspace, run `pnpm --filter @kalfa/config pack --pack-destination <folder>` in CI.
-The prepack script checks for pnpm and builds the package once. pnpm substitutes compiled exports
-when it packs. npm can install the resulting archive, but cannot pack this source package correctly.
-
-Source changes alone do not prove the archive works. The CI consumer check installs one archive
-outside the workspace, runs its JavaScript and checks all public declarations before retaining it.
+In this workspace, run `pnpm --filter @kalfa/config pack --pack-destination <folder>` in CI. The prepack script checks
+for pnpm and builds the package once. pnpm substitutes compiled exports when it packs. npm can install the resulting
+archive, but cannot pack this source package correctly. Workspace imports read `src/`, and the archive exports ESM
+JavaScript and declarations from `dist/`, with `docs/` beside them.

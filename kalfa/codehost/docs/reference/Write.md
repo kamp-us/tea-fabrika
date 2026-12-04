@@ -1,0 +1,101 @@
+# Writes
+
+A write is a change to the host as a value. Its kind gives its ask, its answer and its failures. This page covers
+`Write`, the `HostCommit` rule, and the calls that make a write for you: `ChangeRequests` and `Check.postCheck`. All are
+modules of `@kalfa/codehost`'s root.
+
+## `Write.Write`
+
+The constructors, frozen:
+
+| Constructor | Makes | Runs through |
+|---|---|---|
+| `commit(ask: HostCommit.HostCommit)` | `Write<"commit">` | `CodeHost.CommitWriter` |
+| `comment(on: Comment.Target, text: Comment.Text)` | `Write<"comment">` | `CodeHost.CommentWriter` |
+| `open(repository, ask: ChangeRequest.OpenAsk)` | `Write<"open">` | `CodeHost.OpenWriter` |
+| `close(id, note?: Comment.Text)` | `Write<"close">` | `CodeHost.CloseWriter` |
+| `postCheck(repository, commit, post: Check.CheckPost)` | `Write<"postCheck">` | `CodeHost.PostCheckWriter` |
+
+A write holds its own copy of its ask, read once through the kind's Schema, so an ask the Schema refuses throws. It is
+frozen when made. Its members:
+
+| Member | Is |
+|---|---|
+| `name` | The kind, a `Write.Name`. |
+| `attributes` | The span attributes of the ask, a `Write.Attributes`. |
+| `answered(answer)` | The span attributes of an answer. |
+
+None of the three holds a path, a message, comment text, a check name or file content.
+
+## The kinds
+
+Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMayHaveApplied` ([errors](errors.md)).
+
+| Kind | Answers | Also fails |
+|---|---|---|
+| `"commit"` | `CommitId` | `NoSuchCommit`, `NotAFile`, `PathInTheWay`, `NoChange`, `RefMoved`, `RefInTheWay`, `HostUnreadable` |
+| `"comment"` | `Comment.Posted` | `HostUnreadable` |
+| `"open"` | `ChangeRequest.Draft \| ChangeRequest.Open` | `AlreadyOpen`, `NoSuchBranch` |
+| `"close"` | `ChangeRequest.Closed` | `NoSuchChangeRequest`, `ChangeRequestEnded` |
+| `"postCheck"` | `Check.Check` | `NoSuchCommit` |
+
+The types: `Write.Name` is the kinds; `Write.Answer<K>` and `Write.Failure<K>` give a kind's answer and its own
+failures; `Write.Writer<K>` is `{ write: (write: Write<K>) => Effect<Answer<K>, Failure<K> | WriteError> }`.
+
+## The host commit rule
+
+`HostCommit.HostCommit` is `{ repository, on, changes, message }`. `on` is `HostCommit.OnBranch({ branch, parent })`, a
+branch at `parent` now, or `HostCommit.NewBranch({ branch, parent })`, a branch that does not exist yet. `changes` is
+git's `Edit`: each path to new bytes or `"absent"`. `message` is not empty and holds no NUL.
+
+Every host follows one rule, in this order:
+
+1. `on.parent` is a commit of `repository`, else `NoSuchCommit`. A commit held only in another repository is not one.
+2. Each changed path is one git's `CommitEdit.check` accepts over the parent's files: `NotAFile`, then `PathInTheWay`,
+   each naming the first path by UTF-8 bytes.
+3. The files after the edit are the parent's with each change applied. A replaced file keeps its mode, a new file is
+   `100644`, a folder left with no file goes, and `"absent"` on a path that holds nothing is no change. The same files
+   as the parent's, an empty edit included, is `NoChange`.
+4. For `OnBranch`, the branch is at `parent`, else `RefMoved`. For `NewBranch`, the branch does not exist, else
+   `RefMoved`, and no branch is in its way, else `RefInTheWay`.
+5. One new commit with the one parent `parent`, those files and the message byte for byte. The branch points at it,
+   and the write answers its id.
+
+Steps 1 to 4 change nothing when they fail. These failures are `@kalfa/git`'s own errors. `HostCommit.Failure` is their
+union. `HostUnreadable` on a commit means an answer before the branch moved could not be read: nothing changed.
+
+## The comment rule
+
+The target is there as the kind it names, in its repository, else `HostRefused` and nothing is posted: reason `kind`
+when it is there as the other kind, `missing` when it is not there. Then the comment is posted, and the host answers
+its id and link. `HostUnreadable` means the answer about the target could not be read: nothing was posted. An answer to
+the post itself that cannot be read is `WriteMayHaveApplied`. The answer is a `Comment.Posted`, the new comment's id and
+link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
+
+## `ChangeRequests`
+
+| Call | Answers | Fails | Needs |
+|---|---|---|---|
+| `open(repository, ask)` | `Draft \| Open` | `OpenError`: `WriteError`, `AlreadyOpen`, `NoSuchBranch` | `OpenWriter` |
+| `close(id, note?)` | `Closed` | `CloseError`: `WriteError`, `NoSuchChangeRequest`, `ChangeRequestEnded` | `CloseWriter` |
+| `openOrFind(repository, ask)` | `Draft \| Open` | `ReadError`, `WriteError`, `NoSuchBranch` | `CodeHost`, `OpenWriter` |
+
+- `ChangeRequests.OpenAsk` is `ChangeRequest.OpenAsk`: `{ source: { repository, name }, target, title, description,
+  draft }`.
+- `open` fails `AlreadyOpen` when a Draft or Open change request has the same source and target, and `NoSuchBranch`
+  when the source or target branch does not exist.
+- `close` closes a Draft or Open change request. With a note it also posts the note, even on one already closed. A
+  merged one fails `ChangeRequestEnded`, an absent one `NoSuchChangeRequest`.
+- `openOrFind` reads the Draft and Open change requests from the exact source and answers the lowest-numbered. With
+  none it opens one. If that open fails `AlreadyOpen`, it reads once more; if the read still finds none, it fails
+  `HostUnreadable`. It has its own span, `codehost.openOrFind`.
+
+## `Check.postCheck`
+
+```ts
+postCheck(repository, commit, post: Check.CheckPost): Effect<Check.Check, PostCheckError, CodeHost.PostCheckWriter>
+```
+
+Puts `post.state` on the exact name `post.name` on one commit, and answers the check now there. Posting the same name
+again leaves one check. It does not read first and does not retry. `NoSuchCommit` means the host could tell the
+repository does not hold the commit.

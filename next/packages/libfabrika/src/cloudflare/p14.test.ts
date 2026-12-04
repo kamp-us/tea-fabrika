@@ -71,7 +71,6 @@ const world = (input: Awaited<ReturnType<typeof config>>) => {
   };
 
   // SAFETY: these routes reach only these four namespaces, and each answers with a Stub of its binding that records any call.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node doubles implement only the RPC members these routes call
   const env = {
     INSTANCE: JSON.stringify(input),
     PROJECT: {

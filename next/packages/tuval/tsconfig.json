@@ -36,5 +36,5 @@
     "types": ["node"],
     "jsx": "react-jsx"
   },
-  "include": ["src"]
+  "include": ["src", "vitest.config.ts"]
 }

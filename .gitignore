@@ -18,3 +18,9 @@ packages/fabrika/src/host/.door-laws-plant-*
 
 # The lead tooling's local settings (the Codex model and effort): a person's own, never committed.
 .agents/skills/lead/local.env
+# Turborepo's local cache, run summaries and task logs, at the root and in each package.
+.turbo
+# Leftovers a failed `git apply` or `patch` writes, and command output saved at the root.
+*.rej
+*.orig
+/*.out

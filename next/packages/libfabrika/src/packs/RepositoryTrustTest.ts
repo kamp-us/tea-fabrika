@@ -29,7 +29,7 @@ import * as Open from "./Open.ts";
 import { Event, RepositoryTrust, TrustDecision } from "./RepositoryTrust.ts";
 import * as RepositoryTrustLedger from "./RepositoryTrustLedger.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   checked: {},
@@ -46,12 +46,13 @@ class TrustLawFailed extends Schema.TaggedError<TrustLawFailed, { readonly brand
 
 // Effect 4 owns schema generation; fast-check chooses its seed and the operation tape.
 const generated = <S extends Schema.ConstraintDecoder<unknown>>(schema: S): fc.Arbitrary<S["Type"]> =>
-  fc.nat().map((seed) =>
-    Schema.decodeUnknownSync(schema)(
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's generator is synchronous
-      Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0],
-    ),
-  );
+  fc
+    .nat()
+    .map((seed) =>
+      Schema.decodeUnknownSync(schema)(
+        Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0],
+      ),
+    );
 
 const input = generated(Id.InputId);
 
@@ -110,9 +111,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
           digest,
           trace,
           tape,
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires an asynchronous property callback
           async (repoId, operator, selection, request, key, traceId, cells) =>
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each real store operation
             Effect.runPromiseWith(context)(
               run((store, trust) =>
                 Effect.gen(function* () {
@@ -233,9 +232,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
             ),
         );
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's runner returns a Promise
         const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-        // oxlint-disable-next-line fabrika/no-promises -- edge: await fast-check within the scoped test
         yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
       }),
     );
@@ -255,9 +252,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
             digest,
             trace,
             tape,
-            // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires an asynchronous property callback
             async (repoId, operator, selection, answer, opening, key, traceId, cells) =>
-              // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each real store operation
               Effect.runPromiseWith(context)(
                 run((store, trust, ledger) =>
                   Effect.gen(function* () {
@@ -361,9 +356,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
               ),
           );
 
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's runner returns a Promise
           const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-          // oxlint-disable-next-line fabrika/no-promises -- edge: await fast-check within the scoped test
           yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
         }),
     );
@@ -379,9 +372,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
           digest,
           trace,
           tape,
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires an asynchronous property callback
           async (repoId, operator, selection, key, traceId, cells) =>
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each real store operation
             Effect.runPromiseWith(context)(
               run((_store, trust, ledger) =>
                 Effect.gen(function* () {
@@ -483,9 +474,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
             ),
         );
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's runner returns a Promise
         const check = async () => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 30, full: 300 }) });
-        // oxlint-disable-next-line fabrika/no-promises -- edge: await fast-check within the scoped test
         yield* Effect.tryPromise({ try: check, catch: (cause: unknown) => TrustLawFailed.make({ cause }) });
       }),
     );

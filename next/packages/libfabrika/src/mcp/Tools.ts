@@ -3,6 +3,7 @@
  * agent's arguments decode to. It holds no transport and sends nothing.
  *
  */
+import * as Function from "effect/Function";
 import type * as JsonSchema from "effect/JsonSchema";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -180,7 +181,6 @@ const value = (all: ReadonlyArray<Member>, key: string): Result.Result<JsonSchem
     return Result.fail("no_port_schema");
   }
 
-  // oxlint-disable-next-line fabrika/no-of -- anyOf is JSON Schema's keyword for alternatives.
   return Result.succeed(rest.length === 0 ? first : { anyOf: mine });
 };
 
@@ -312,7 +312,14 @@ const inputSchema = (program: AnyProgram, key: string, input: Program.Input, nam
   );
 };
 
-const ports = (programs: ReadonlyArray<AnyProgram>) =>
+type Port = {
+  readonly program: AnyProgram;
+  readonly key: string;
+  readonly input: Program.Input;
+  readonly name: string;
+};
+
+const ports = (programs: ReadonlyArray<AnyProgram>): ReadonlyArray<Port> =>
   programs.flatMap((program) =>
     Object.entries(program.inputs).flatMap(([key, input]) =>
       Program.Input.isAnyOf(["write"])(input) && input.personOnly
@@ -320,6 +327,29 @@ const ports = (programs: ReadonlyArray<AnyProgram>) =>
         : [{ program, key, input, name: `${program.name.slice(program.name.lastIndexOf("/") + 1)}_${key}` }],
     ),
   );
+
+/** One port's tool, or the error that keeps it off the list. */
+const portTool = ({ program, key, input, name }: Port): Result.Result<Tool, ToolsError> =>
+  Result.flatMap(inputSchema(program, key, input, name), (listed) =>
+    Result.try({
+      try: () =>
+        Tool.make({
+          name,
+          description: input.description,
+          inputSchema: Schema.decodeUnknownSync(Schema.Json)(listed),
+          ...(Program.Input.isAnyOf(["read"])(input) ? { annotations: { readOnlyHint: true as const } } : {}),
+        }),
+      catch: (cause) => new ToolsError({ reason: "unsupported_schema", tool: name, cause }),
+    }),
+  );
+
+/**
+ * Each port of one program with its tool or its error, in declaration order. Built once per program
+ * value, since `read` lists on every call: a program value is never changed after `Program.make`.
+ */
+const programTools = Function.memoize((program: AnyProgram) =>
+  ports([program]).map((port) => ({ name: port.name, tool: portTool(port) })),
+);
 
 const ps = Tool.make({
   name: "ps",
@@ -343,7 +373,7 @@ export const list = (programs: ReadonlyArray<AnyProgram>): Result.Result<Readonl
   const tools = [ps];
   const names = new Set([ps.name]);
 
-  for (const { program, key, input, name } of ports(programs)) {
+  for (const { name, tool } of programs.flatMap(programTools)) {
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(`mcp__fabrika__${name}`)) {
       return Result.fail(new ToolsError({ reason: "name_too_long", tool: name }));
     }
@@ -351,23 +381,6 @@ export const list = (programs: ReadonlyArray<AnyProgram>): Result.Result<Readonl
     if (names.has(name)) {
       return Result.fail(new ToolsError({ reason: "name_clash", tool: name }));
     }
-
-    const listed = inputSchema(program, key, input, name);
-
-    if (Result.isFailure(listed)) {
-      return Result.fail(listed.failure);
-    }
-
-    const tool = Result.try({
-      try: () =>
-        Tool.make({
-          name,
-          description: input.description,
-          inputSchema: Schema.decodeUnknownSync(Schema.Json)(listed.success),
-          ...(Program.Input.isAnyOf(["read"])(input) ? { annotations: { readOnlyHint: true as const } } : {}),
-        }),
-      catch: (cause) => new ToolsError({ reason: "unsupported_schema", tool: name, cause }),
-    });
 
     if (Result.isFailure(tool)) {
       return Result.fail(tool.failure);

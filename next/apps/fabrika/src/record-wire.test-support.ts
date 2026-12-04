@@ -6,9 +6,9 @@ import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { keptEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 
 const Failure = Schema.Struct({ reason: Schema.String });
@@ -29,7 +29,6 @@ export const startupFixture = <A extends StartsTest.Fixture & { readonly home: s
   );
 
 export const recordCall = Effect.fnUntraced(function* <A>(invoke: () => Promise<A>) {
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the local instance record proxy exposes Promise-returning stub calls
   return yield* Effect.tryPromise({
     try: invoke,
     catch: (cause: unknown) => Schema.decodeUnknownSync(Failure)(cause),
@@ -54,7 +53,7 @@ export const recordWire = Effect.fnUntraced(
     // localInstance sets ALCHEMY_HOME; it goes back as it was when the scope closes.
     yield* keptEnv(["ALCHEMY_HOME"]);
 
-    return yield* localInstance(
+    return (yield* SuiteRoot.instance(
       built,
       yield* startupFixture({
         home,
@@ -65,7 +64,7 @@ export const recordWire = Effect.fnUntraced(
         port: port.port,
         limits: { recordBytes: cap },
       }),
-    );
+    )).instance;
   },
   Effect.provide(SecureRandom.layerWebCrypto),
   Effect.provide(NodeServices.layer),

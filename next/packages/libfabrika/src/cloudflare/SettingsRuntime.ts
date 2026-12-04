@@ -70,13 +70,8 @@ export const runtime = <ROut, E>(ready: Layer.Layer<ROut, E>) => {
     context,
     contextEffect: context,
     disposeEffect: owner.disposeEffect,
-    runPromise: <A, E2>(work: Effect.Effect<A, E2, ROut>) =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: object and Worker entry adapters run through their owning runtime
-      owner.runPromise(provide(work)),
-    runPromiseExit: <A, E2>(work: Effect.Effect<A, E2, ROut>) =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: object adapters expose their runtime's checked exit
-      owner.runPromiseExit(provide(work)),
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the object owner closes its runtime scope
+    runPromise: <A, E2>(work: Effect.Effect<A, E2, ROut>) => owner.runPromise(provide(work)),
+    runPromiseExit: <A, E2>(work: Effect.Effect<A, E2, ROut>) => owner.runPromiseExit(provide(work)),
     dispose: () => Effect.runPromise(owner.disposeEffect),
   };
 };

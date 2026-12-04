@@ -1,153 +1,87 @@
 name: mutation
 
-# The hourly mutation run on what merged to main (mutation testing runs on a schedule against main, not in a pull request), here on a CI runner instead of the laptop.
-# Only a person or a scheduler session starts it, by hand, each hour:
+# The mutation score of the lines a pull request changes: one plain StrykerJS run, with Stryker's own options
+# only. stryker.config.json holds the vitest runner, `coverageAnalysis: "perTest"` (each mutant runs only the tests
+# that cover it) and `testFiles`, which leaves out the `*.integration.*` and `*.visual.*` tests (real processes and
+# windows), as each package's `test` script does, and today's frozen folders (`packages`, `programs`, `apps`), which
+# CI's turbo job leaves out too (PR 2658: a frozen law failed under the whole suite's load); the flags below add the changed line ranges (`--mutate`), the skip of unchanged work (`--incremental`, its
+# file kept by actions/cache) and `--inPlace` (this checkout is thrown away; Stryker's sandbox copy would read the
+# tsconfig with a TypeScript API that TypeScript 7 no longer has).
 #
-#   gh workflow run mutation.yaml -f base=<the commit the last run ended at>
-#
-# No push, pull request or cron starts it, and a merge never waits on it. It runs the same command
-# the laptop runs (mutbox.ts, a step that needs ports or its own processes and network isolation runs in a container): Stryker in a container with `--network none`, the
-# fixed seed 119120 and a sample of at most 150, both set in run.sh. Survivors are its answer, not a
-# failure: the job fails only when the run itself broke (mutbox's `stuck`). It reads, runs the
-# container and uploads its result; it changes nothing in the repo. A one-week trial, like the scheduled-mutation rule.
+# It never blocks a merge: no ruleset requires this check, and with no `thresholds.break` a low score still exits 0.
+# The score is in the job summary, and Stryker's HTML report is the `mutation` artifact.
 on:
-  workflow_dispatch:
-    inputs:
-      base:
-        description: The commit the last run ended at; this run mutates the changed lines of base..head
-        required: true
-        type: string
-      head:
-        description: The commit to mutate up to; empty means main's head when the run starts
-        required: false
-        default: ""
-        type: string
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# A newer push to the same pull request stops the run it replaces.
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
-# One run at a time, and a running one is never cut short: a second dispatch waits its turn.
-concurrency:
-  group: mutation
-  cancel-in-progress: false
-
 jobs:
-  mutation:
-    # Main's copy of the workflow and of mutbox.ts, never a branch's.
-    if: github.ref == 'refs/heads/main'
-    # mutbox.ts measured only linux/arm64 (its PLATFORM), and this is the free arm64 runner for a
-    # public repository: 4 CPUs, 16 GB, Docker installed.
-    runs-on: ubuntu-24.04-arm
-    # The image build (pnpm fetch of the whole lockfile) and the install come first, then mutbox's
-    # own 900 s limit on the container with a base. About twice that sum, unmeasured on a runner.
-    timeout-minutes: 45
+  stryker:
+    runs-on: ubuntu-latest
+    # A first run has no incremental file. Whole files were slow (3,726 mutants of two changed CI files took about 62
+    # minutes), so only changed lines are mutated now. The cache saves only when the job ends well, so the limit keeps
+    # room for a big first run. A changed module that most tests import (the shared Vitest settings, PR 2658) makes the
+    # initial test run the whole suite: it ran past Stryker's 5 minute default, so stryker.config.json allows 60. A file
+    # whose changed lines make no mutant no longer reaches that run (the `lines with mutants` step).
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      # The merge commit and its first parent, so the diff is what the pull request changes on today's main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
-          # mutbox.ts fetches the base and the head from this checkout, so it must hold both.
-          fetch-depth: 0
-
-      # pnpm and Node, with no store cache: restoring one did not pay, and even a save on main
-      # holds about half a gigabyte of the repository's 10 GB (.github/actions/pnpm).
-      - uses: ./.github/actions/pnpm
-
-      # For mutbox.ts itself (Effect and oxc-parser); the container installs its own copy offline.
-      - run: pnpm install --frozen-lockfile
-
-      # The tests beside the changed files (mutation testing runs on a schedule against main, not in a pull request): for each changed product file, its own
-      # `name.test.ts` or `name.test.tsx` at head and each `name.<kind>.test.ts` sibling (testing,
-      # linting and formatting live in @kalfa/quality, slice 2), and each changed test file. Of the lead tooling,
-      # only quest code is in (the hourly mutation run also tests the lead tooling's quest code). scope.ts holds that rule and sample.ts's PRODUCT list, so this
-      # pick and the sample's diff are one rule. A path mutbox.ts's --related would refuse is left
-      # out.
-      - id: range
-        env:
-          BASE: ${{ inputs.base }}
-          HEAD: ${{ inputs.head || github.sha }}
+      # The lines the pull request adds or changes, in every changed source file (tooling included), less tests, test
+      # support, type declarations, configs and fixtures. Each hunk of `git diff --unified=0` becomes one Stryker range,
+      # `<file>:<first line>-<last line>`; a hunk that only deletes lines adds none.
+      - id: files
+        name: changed lines
         run: |
-          base=$(git rev-parse --verify "$BASE^{commit}")
-          head=$(git rev-parse --verify "$HEAD^{commit}")
-          plain='^[A-Za-z0-9_@.][A-Za-z0-9_@.+/ -]*\.test\.tsx?$'
-          # Each in its own line, so a broken diff or scope.ts fails the job and is never read as
-          # "no tests".
-          git diff --name-only --diff-filter=d "$base" "$head" > "$RUNNER_TEMP/changed.txt"
-          # The head's file list, so scope.ts can pick each changed file's `name.<kind>.test.ts` siblings
-          # (`name.laws.test.ts`, `name.integration.test.ts`) that exist at head, not only `name.test.ts`.
-          git ls-tree -r --name-only "$head" > "$RUNNER_TEMP/tracked.txt"
-          node .agents/skills/mutation/scripts/scope.ts --tracked "$RUNNER_TEMP/tracked.txt" < "$RUNNER_TEMP/changed.txt" > "$RUNNER_TEMP/tests.txt"
-          grep -E "$plain" "$RUNNER_TEMP/tests.txt" | grep -v '/\.\./' |
-            while IFS= read -r t; do
-              if git cat-file -e "$head:$t" 2> /dev/null; then printf '%s\n' "$t"; fi
-            done > "$RUNNER_TEMP/related.txt" || :
-          related=$(paste -sd, "$RUNNER_TEMP/related.txt")
-          printf 'base=%s\nhead=%s\nrelated=%s\n' "$base" "$head" "$related" >> "$GITHUB_OUTPUT"
-          echo "range $base..$head, $(wc -l < "$RUNNER_TEMP/related.txt") related test files"
-
-      # mutbox exits 0 for done (survivors included) and 40 for skip; both pass. 30 is stuck, the
-      # run broke, and fails the job. Its JSON line is in $OUT/mutbox.json either way.
-      - name: mutbox
-        if: steps.range.outputs.related != ''
+          files=$(git diff --unified=0 --diff-filter=d HEAD^1 HEAD -- \
+            '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' \
+            ':!*.test.*' ':!*.test-support.*' ':!*.d.ts' ':!*.config.*' ':!**/fixtures/**' \
+            | awk '/^\+\+\+ b\//{f=substr($0,7)} /^@@ /{split(substr($3,2),a,","); n=(a[2]=="")?1:a[2]; if(n>0) print f ":" a[1] "-" a[1]+n-1}' \
+            | paste -sd, -)
+          echo "mutate=$files" >> "$GITHUB_OUTPUT"
+          [ -n "$files" ] || echo "No source line changed, so no mutants ran." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.files.outputs.mutate != ''
+        uses: ./.github/actions/pnpm
+      - if: steps.files.outputs.mutate != ''
+        run: pnpm install --frozen-lockfile
+      # Stryker's own instrumenter says which changed files make a mutant. Stryker's dry run runs every test that
+      # reaches a file in --mutate, mutants or not (a doc comment in a widely imported file cost 13 minutes for 0
+      # mutants, ticket 2696), so a file with none leaves the list, and the summary names it.
+      - id: mutants
+        if: steps.files.outputs.mutate != ''
+        name: lines with mutants
         env:
-          BASE: ${{ steps.range.outputs.base }}
-          HEAD: ${{ steps.range.outputs.head }}
-          RELATED: ${{ steps.range.outputs.related }}
-          OUT: ${{ runner.temp }}/mutbox
-        run: |
-          code=0
-          node .agents/skills/lead/scripts/mutbox.ts run --checkout . --ticket 0 \
-            --build "$HEAD" --base "$BASE" --related "$RELATED" \
-            --out "$OUT" --lock "$RUNNER_TEMP/docker.lock" || code=$?
-          case $code in 0 | 40) exit 0 ;; *) exit "$code" ;; esac
-
-      - name: summary
-        if: ${{ !cancelled() }}
-        env:
-          BASE: ${{ steps.range.outputs.base }}
-          HEAD: ${{ steps.range.outputs.head }}
-          RELATED: ${{ steps.range.outputs.related }}
-          JSON: ${{ runner.temp }}/mutbox/mutbox.json
-        run: |
-          {
-            echo "## mutation"
-            echo
-            echo "range \`$BASE..$HEAD\`"
-            echo
-            if [ -z "$BASE" ]; then
-              echo "no run: base or head is not a commit on main's history"
-            elif [ -z "$RELATED" ]; then
-              echo "skip: no test beside a changed file in scope, so nothing ran"
-            elif [ ! -s "$JSON" ]; then
-              echo "no result: mutbox wrote no mutbox.json"
-            else
-              jq -r '
-                (.b.counts // {}) as $c
-                | (.sample.selected // 0) as $n
-                | (($c.Killed // 0) + ($c.Timeout // 0) + ($c.Survived // 0)) as $judged
-                | "outcome: \(.outcome) \(.reason)",
-                  "",
-                  "| mutants | killed | timeout | survived | no answer | narrowed | seconds |",
-                  "|---|---|---|---|---|---|---|",
-                  "| \($n) | \($c.Killed // 0) | \($c.Timeout // 0) | \($c.Survived // 0) | \($n - $judged) | \(if (.narrowing | type) == "array" then (.narrowing | length) else (.narrowing // "none") end) | \(.seconds) |",
-                  "",
-                  (.reach // empty),
-                  "",
-                  (.detail | select(. != ""))
-              ' "$JSON"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # One artifact per run, always named `mutbox`: the JSON line, Stryker's reports and samples,
-      # and the logs a stuck reason points at.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+          MUTATE: ${{ steps.files.outputs.mutate }}
+        run: node .github/ci/mutants.ts
+      # Stryker's incremental file, kept per pull request: its next push reruns only the mutants whose code or tests
+      # changed.
+      - if: steps.mutants.outputs.mutate != ''
+        name: incremental
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: mutbox
-          path: |
-            ${{ runner.temp }}/mutbox/mutbox.json
-            ${{ runner.temp }}/mutbox/box/*.txt
-            ${{ runner.temp }}/mutbox/box/*.json
-            ${{ runner.temp }}/mutbox/box/a/
-            ${{ runner.temp }}/mutbox/box/b/
-            !${{ runner.temp }}/mutbox/box/*/events
-          if-no-files-found: ignore
+          path: reports/stryker-incremental.json
+          key: stryker-incremental-pr${{ github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: stryker-incremental-pr${{ github.event.pull_request.number }}-
+      - if: steps.mutants.outputs.mutate != ''
+        name: stryker
+        env:
+          MUTATE: ${{ steps.mutants.outputs.mutate }}
+        run: |
+          set -o pipefail
+          pnpm exec stryker run --incremental --inPlace --mutate "$MUTATE" | tee "$RUNNER_TEMP/stryker.txt"
+          { echo '```'; sed -e 's/\x1b\[[0-9;]*m//g' -n -e '/|/p' "$RUNNER_TEMP/stryker.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.mutants.outputs.mutate != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation
+          path: reports/mutation/

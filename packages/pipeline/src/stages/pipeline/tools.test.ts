@@ -174,7 +174,7 @@ describe("code's checks, as the repository's settings name them", () => {
 
   it("are not_run when the settings name no `[build] checks`", async () => {
     // The fixture's own settings, with `[build] checks` left out.
-    const checked = await checkedOver(workWith(buildWith(({ checks: _, ...build }) => build)));
+    const checked = await checkedOver(workWith(buildWith(({ checks: _checks, ...build }) => build)));
     expect(checked).toMatchObject({ commands: [], result: "not_run", failed: [] });
   });
 
@@ -304,7 +304,7 @@ describe("the test writer's run on the base, when it fails", () => {
   });
 
   it.each([
-    ["`[test_writer] run` is not set", writerWith(({ run: _, ...writer }) => writer)],
+    ["`[test_writer] run` is not set", writerWith(({ run: _run, ...writer }) => writer)],
     [
       "the settings could not be read",
       (work: LaneWork["Service"]) => ({
@@ -386,7 +386,11 @@ describe("the test writer's run on the base, when it fails", () => {
   });
 
   it.each([
-    ["`[test_writer] run` is not set", writerWith(({ run: _, ...writer }) => writer), "[test_writer] run is not set"],
+    [
+      "`[test_writer] run` is not set",
+      writerWith(({ run: _run, ...writer }) => writer),
+      "[test_writer] run is not set",
+    ],
     [
       "the settings could not be read",
       (work: LaneWork["Service"]) => ({

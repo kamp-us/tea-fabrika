@@ -11,9 +11,6 @@
     "./github": "./src/github.ts",
     "./seven": "./src/seven.ts"
   },
-  "scripts": {
-    "typecheck": "tsc --noEmit -p ."
-  },
   "dependencies": {
     "@demlik/tea": "catalog:old",
     "@kampus/fabrika-old": "workspace:*",

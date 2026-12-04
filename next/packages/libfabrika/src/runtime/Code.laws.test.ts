@@ -1,10 +1,9 @@
 // P15 slice 1, next/. The brain's code per program, one tea machine (0046): law L11 of the approved
 // plan on the real `init` and reducer, and L20's type rows for the code facts' program names.
 //
-// L19, lint rows (A1): node imports and Promise edges are checked by .oxlintrc.json's
-// fabrika/no-node-imports and fabrika/no-promises; package.json's lint:layers reads layer-rules.json.
-// Review checks Code.ts's one machine/no I/O and CodeStore.ts's contract-only file. No existing
-// lint rule enforces those two parts; ticket 509 owns the missing one-machine check.
+// L19, lint rows (A1): package.json's lint:layers reads layer-rules.json. Review checks node imports,
+// Promise edges, Code.ts's one machine/no I/O and CodeStore.ts's contract-only file; no lint rule
+// enforces those.
 //
 // Test contract (the plan names the shapes; their export names are fixed here, and the builder
 // follows them): `Code.ts` exports `From`, `CodeEvent` (`code.loaded`, `code.failed`), `Selected`
@@ -30,7 +29,7 @@ import { expectTypeOf } from "vitest";
 import type { ProgramName } from "../packs/ProgramName.ts";
 import * as Code from "./Code.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   checked: {},

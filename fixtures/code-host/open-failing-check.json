@@ -64,22 +64,22 @@
             },
             {
               "createdAt": "2026-09-27T19:23:19Z",
-              "body": "governance: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d — decision id collides with a live record",
+              "body": "governance: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d \u2014 decision id collides with a live record",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-09-27T19:26:24Z",
-              "body": "review-code: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d — no linked issue",
+              "body": "review-code: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d \u2014 no linked issue",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-09-27T19:26:42Z",
-              "body": "review-doc: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d — decision id collides; claims outrun the code",
+              "body": "review-doc: FAIL @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 content:1c0668d6345d \u2014 decision id collides; claims outrun the code",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-05T00:19:28Z",
-              "body": "heal-ci: ROUTED — PR #9640 @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 → author",
+              "body": "heal-ci: ROUTED \u2014 PR #9640 @ adb3f8c461aa4bc426f75babac55a2f086b98ea8 → author",
               "author": { "__typename": "Bot", "login": "ci-bot" }
             }
           ]

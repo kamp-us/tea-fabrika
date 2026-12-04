@@ -29,6 +29,7 @@ import {
 } from "./Process.test-support.ts";
 import { clientInbox, Owner, ProcessEvent, ProcessTable, signalId, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy, RestartRequest } from "./RestartReason.test-support.ts";
 
 const NAMES = ["counter:0", "counter:1", "counter:2"] as const;
 
@@ -174,9 +175,9 @@ const run = ({ step, name, process }: Aimed) =>
           id: `restart:${process}`,
           name,
           after: process,
-          reason: "crashed",
+          reason: "restart",
           code: CODE,
-        });
+        } satisfies RestartRequest);
 
         return yield* answer(processes.start(request, from()));
       }
@@ -189,7 +190,7 @@ const run = ({ step, name, process }: Aimed) =>
         return yield* answer(processes.demonitor(REFS[step.ref]!, from()));
       case "down":
         return yield* answer(
-          processes.down(process, { reason: "crashed", crashes: step.crashes, until: 1000 }, from()),
+          processes.down(process, { reason: "step", crashes: step.crashes, until: 1000 } satisfies DownPolicy, from()),
         );
       case "status":
         return yield* answer(processes.status(name));
@@ -343,7 +344,6 @@ describe("T753 L16 quest: a long-lived ProcessManager answers as a fresh one", (
                     }
 
                     processes.table(ledger);
-                    // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- the turn's synchronous step must throw: that is how a turn rolls back
                     throw new Error("planted: the turn rolls back after its fold");
                   }),
                 );

@@ -47,7 +47,6 @@ const answers = <const N extends string, F extends Schema.Struct.Fields, O exten
 ) => {
   const cmd = input.mapFields((fields) => ({
     ...fields,
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a Cmd's input restated as tea's value, keyed `_tag` by tea; slice 5 (demlik 952) deletes this helper
     _tag: Schema.Literal(name),
   }));
 

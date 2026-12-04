@@ -16,7 +16,7 @@ export default {
       "motion-under-guard",
       "font-size-from-scale",
     ],
-    (name) => join(import.meta.dirname, "oxlint-plugins/css", `${name}.ts`),
+    (name) => join(import.meta.dirname, "packages/fabrika-design/src/stylelint", `${name}.ts`),
   ),
   defaultSeverity: "error",
   reportDescriptionlessDisables: true,

@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterEach, describe, expect } from "vitest";
 import { heldPort } from "../src/port.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   inc: {},

@@ -7,6 +7,7 @@ import {
   fromDurableObjectState,
 } from "@alchemy.run/cloudflare/Workers/DurableObjectState";
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
+import { runsFor } from "@kampus/vitest";
 import { Context, Effect, Exit, Layer, Match, Predicate, Schema, Scope } from "effect";
 
 import * as Digest from "effect/crypto/Digest";
@@ -73,7 +74,8 @@ const settingsExec =
   };
 
 // The suite owns the moves and assertions; this caller owns SQLite and the platform handles.
-SettingsTest.suite((recipe, secret) =>
+// A path's L16 walk took 24.5 s of CI's 60 s limit at 100 runs: it runs as 3 laws of 34 runs (9 fast).
+SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
   Effect.gen(function* () {
     const Starts = yield* Effect.promise(() => import("../settings/Starts.ts"));
     const SettingsStartsLedger = yield* Effect.promise(() => import("./SettingsStartsLedger.ts"));
@@ -223,7 +225,6 @@ SettingsTest.suite((recipe, secret) =>
       });
 
       // SAFETY: the hibernating socket code calls only the attachment pair, `send` and `close`, which this double has.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Node supplies hibernating socket methods without workerd's nominal brand
       const socket = {
         deserializeAttachment: () => attached,
         serializeAttachment: (next: typeof attached) => {
@@ -237,7 +238,6 @@ SettingsTest.suite((recipe, secret) =>
 
       // Only platform handles are doubled. The five consumer implementations run unchanged.
       // SAFETY: the five entries call only the object's id, its SQL storage, key-value storage, alarms and sockets, all doubled below.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Node supplies only the storage and socket members these entries call
       const ctx = {
         id: {
           name: Match.value(path).pipe(
@@ -287,7 +287,6 @@ SettingsTest.suite((recipe, secret) =>
       } as unknown as DurableObjectState;
 
       // SAFETY: the entries reach only INSTANCE and the four object namespaces plus RECORD and MEASUREMENTS, each doubled below.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Alchemy owns the complete binding brands; these doubles implement the observed calls
       const env = {
         INSTANCE: encoded,
         UNRELATED_PASSWORD: secret,
@@ -374,7 +373,6 @@ SettingsTest.suite((recipe, secret) =>
           Effect.provideService(
             ObjectState,
             // SAFETY: `ctx` holds the storage handles `fromDurableObjectState` reads; its type differs from Alchemy's only in Request brands.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Alchemy and the global Worker types disagree on raw Request brands; this double supplies the same storage handles
             fromDurableObjectState(ctx as unknown as Parameters<typeof fromDurableObjectState>[0]),
           ),
           Effect.provideService(Scope.Scope, scope),

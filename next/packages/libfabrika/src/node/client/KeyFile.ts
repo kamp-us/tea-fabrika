@@ -74,7 +74,6 @@ const load = Effect.fnUntraced(function* (stored: Stored, op: Op) {
   const line = yield* PublicKey.line(bytes.success).pipe(Effect.mapError(damaged(op)));
   const fingerprint = yield* PublicKey.fingerprint(bytes.success).pipe(Effect.mapError(failure(op)));
   const [s, jwk, bad] = [crypto.subtle, { ...stored.jwk }, damaged(op)];
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto imports a key through a Promise
   const signer = yield* Effect.tryPromise({ try: () => s.importKey("jwk", jwk, ED, false, ["sign"]), catch: bad });
 
   return { fingerprint, raw: Base64Url.encode(bytes.success), line, signer } satisfies Loaded;
@@ -83,7 +82,6 @@ const load = Effect.fnUntraced(function* (stored: Stored, op: Op) {
 /** A fresh pair: its private half as the file will hold it, and the key loaded from that. */
 const make = Effect.gen(function* () {
   const [s, bad] = [crypto.subtle, failure("make")];
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto makes a key through a Promise
   const pair = yield* Effect.tryPromise({ try: () => s.generateKey(ED, true, ["sign", "verify"]), catch: bad });
 
   if (!("privateKey" in pair)) {
@@ -91,7 +89,6 @@ const make = Effect.gen(function* () {
   }
 
   const key = pair.privateKey;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports a key through a Promise
   const jwk = yield* Effect.tryPromise({ try: () => s.exportKey("jwk", key), catch: bad });
 
   const stored = yield* Schema.decodeUnknownEffect(Stored)({
@@ -108,7 +105,6 @@ const identity = (key: Loaded, found: Identity["found"]): Identity => ({
   found,
   sign: (bytes) => {
     const [s, signer, data, bad] = [crypto.subtle, key.signer, new Uint8Array(bytes), failure("sign")];
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs through a Promise
     const signed = Effect.tryPromise({ try: () => s.sign(ED, signer, data), catch: bad });
 
     return Effect.map(signed, (signature) => new Uint8Array(signature));
