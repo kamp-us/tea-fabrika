@@ -4,7 +4,7 @@
  */
 import type * as cf from "@cloudflare/workers-types";
 import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
-import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
 import { Headers, HttpTraceContext } from "effect/http";
 import type { Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
@@ -14,8 +14,8 @@ import { type Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import type { SignIn } from "../transport/SignIn.ts";
-import { gateway, type Plain } from "./internal/connections.ts";
-import { objectLayer } from "./internal/ledger.ts";
+import { gateway, type Plain, pushWake } from "./internal/connections.ts";
+import { NO_PUSHES, objectLayer, Pushes } from "./internal/ledger.ts";
 import { byteLines } from "./internal/lines.ts";
 import { objectClass } from "./internal/object.ts";
 import { isConnectionReader, reserved } from "./internal/readers.ts";
@@ -61,7 +61,7 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
   settings: Settings = defaults,
   admissions?: Admissions,
 ): Layer.Layer<Ledger | RemoteLedger | ParkedWaits, StorageFailed, Waker | Admissions[number]["Identifier"]> =>
-  objectLayer(state, settings, admissions);
+  objectLayer(state, settings, admissions).pipe(Layer.provide(NO_PUSHES));
 
 /**
  * What a Ledger object answers over the platform's call. Every member takes a plain record and answers a promise of data: no step and no function cross,
@@ -309,8 +309,22 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
   Effect.runSync(
     Effect.gen(function* () {
       const scope = Scope.makeUnsafe();
+      // The gateway is built over the Ledger, and the Ledger's Waker pushes through the gateway: a wake only follows a write, and a write only follows
+      // this build, so the gateway is always there when a push awaits it.
+      const opened = yield* Deferred.make<Gateway["Service"]>();
+      const pushes =
+        signIn === undefined
+          ? NO_PUSHES
+          : Layer.succeed(
+              Pushes,
+              Pushes.of({
+                push: (id, wake) => Effect.flatMap(Deferred.await(opened), (held) => pushWake(held, id, wake)),
+              }),
+            );
       const built = yield* Layer.buildWithScope(
-        objectLayer(ctx, settings, admissions.list).pipe(Layer.provide(Layer.merge(admissions.layer, waker))),
+        objectLayer(ctx, settings, admissions.list).pipe(
+          Layer.provide(Layer.mergeAll(admissions.layer, waker, pushes)),
+        ),
         scope,
       );
       const calls = yield* serve.pipe(Effect.provideContext(built));
@@ -319,12 +333,17 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
         return { ...calls, ...NO_SOCKETS };
       }
 
-      const held = yield* Layer.buildWithScope(
-        gateway(signIn).pipe(Layer.provide(Layer.merge(Hibernation.layer(ctx), Layer.succeedContext(built)))),
-        scope,
+      const held = Context.get(
+        yield* Layer.buildWithScope(
+          gateway(signIn).pipe(Layer.provide(Layer.merge(Hibernation.layer(ctx), Layer.succeedContext(built)))),
+          scope,
+        ),
+        Gateway,
       );
 
-      return { ...calls, ...socketsOf(Context.get(held, Gateway)) };
+      yield* Deferred.succeed(opened, held);
+
+      return { ...calls, ...socketsOf(held) };
     }).pipe(Effect.orDie),
   );
 

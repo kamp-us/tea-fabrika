@@ -440,7 +440,7 @@ it.live.prop(
 // its recheck an hour away, hangs).
 it.live.prop(
   "S8 a parked far wait answers after the object sleeps 1 to 3 times, when another connection or a program's stub appends past it: the Wake is pushed to the waiting connection, with a recheck of an hour",
-  { sleeps: between(1, 3), head: between(0, 3), byStub: Arbitrary.boolean },
+  { sleeps: between(1, 3), head: between(0, 3), byStub: between(0, 1) },
   ({ sleeps, head, byStub }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -460,7 +460,7 @@ it.live.prop(
           yield* object.sleep;
         }
 
-        if (byStub) {
+        if (byStub === 1) {
           const wire = yield* channel(calls, world);
           const program = yield* Effect.provide(
             Effect.service(RemoteLedger),

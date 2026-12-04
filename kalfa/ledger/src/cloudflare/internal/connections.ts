@@ -14,10 +14,12 @@ import {
   CloseCode,
   CloseReason,
   type Connection,
+  ConnectionId,
   type Gateway,
   type Hibernation,
   type NoteError,
   serve,
+  Target,
 } from "@kalfa/transport/cloudflare";
 import { Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect";
 import type { Revision } from "../../Entry.ts";
@@ -29,6 +31,14 @@ import { PING, type SignIn, VERSIONS } from "../../transport/SignIn.ts";
 import { ParkedWaits } from "../Parked.ts";
 import { Leaving } from "./parking.ts";
 import { readerOf } from "./readers.ts";
+
+/** Pushes one `Wake` to the connection of this id, as a value frame: a connection that is gone gets nothing, and the push still succeeds. */
+export const pushWake = (
+  gateway: Gateway["Service"],
+  id: string,
+  wake: { readonly stream: string; readonly revision: Revision },
+): Effect.Effect<void, FormatError> =>
+  gateway.push(Target.cases.connection.make({ id: ConnectionId.make(id) }), Answer, { _tag: "Wake", ...wake });
 
 /** A schema that needs no service to read or write: what the note and the hello's values are. */
 export type Plain = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
