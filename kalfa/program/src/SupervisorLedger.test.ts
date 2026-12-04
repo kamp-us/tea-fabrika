@@ -93,7 +93,10 @@ it.effect.prop(
       }).pipe(Effect.provide(services));
 
       expect(
-        handed.records.map((record) => ({ _tag: record._tag, restarts: record.restarts })),
+        handed.records.map((record) => ({
+          _tag: record._tag,
+          restarts: "restarts" in record ? record.restarts : undefined,
+        })),
         "the run went on as with no failure: the records the policy makes",
       ).toEqual(want.records);
 
@@ -112,7 +115,9 @@ it.effect.prop(
       expect(
         entries.map((entry) => entry.id),
         "each id is the tag, the pid and the count",
-      ).toEqual(expected.map((record) => `${record._tag}:${record.pid}.${record.restarts}`));
+      ).toEqual(
+        expected.map((record) => `${record._tag}:${record.pid}.${"restarts" in record ? record.restarts : ""}`),
+      );
       expect(
         entries.map((entry) => entry.type),
         "each type is the tag",

@@ -69,12 +69,17 @@ export interface MonitorOptions {
 }
 
 /**
- * How a name's last pid ended: owed a restart after it died on a defect, or ended for good, each with that pid and its exit reason. A defect
- * written at the death stays when a kill in the restart wait ends the name, since that kill had no pid.
+ * How a name's last pid ended: owed a restart after it died on a defect, ended for good, each with that pid and its exit reason, or taken over,
+ * when another place opened its journal: that pid was never ended, it runs on there, so nothing here tells of it. A defect written at the death
+ * stays when a kill in the restart wait ends the name, since that kill had no pid.
  */
 type Exited =
   | { readonly _tag: "restarting"; readonly last: Pid; readonly reason: Defect }
-  | { readonly _tag: "ended"; readonly last: Pid; readonly reason: Ended };
+  | { readonly _tag: "ended"; readonly last: Pid; readonly reason: Ended }
+  | { readonly _tag: "taken_over"; readonly last: Pid };
+
+/** Whether a name's life is over in this place, so a start of the name is a fresh start: ended, or taken over by another place. */
+const isOver = (life: Life): boolean => life._tag === "ended" || life._tag === "taken_over";
 
 /** The life of a name: forked and not ready yet, live with a pid, or its last pid ended. */
 type Life = { readonly _tag: "starting" } | { readonly _tag: "live"; readonly pid: Pid } | Exited;
@@ -390,30 +395,51 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
             ).pipe(Effect.andThen(tellEnd(pid, reason))),
         };
 
+        /** Why the run ended: the reason someone outside gave, or else the one its end says. */
+        const reasonOf = (exit: Exit.Exit<unknown, unknown>) => entry.stopping ?? classifyExit(exit, entry.asked);
+
         /**
          * The run ended: its pid's end is told to the port first. Then the pid it lived on ends, unless a restart owed already ended it, with
-         * the reason someone outside gave or else the one its end says, and the name records that pid, even one still booting. A child never
-         * ready did not start, and its name is free again; any other ends its name. Either way the monitors this start of the name made end
-         * with it.
+         * the reason someone outside gave or else the one its end says, and the name records that pid, even one still booting. A pid taken
+         * over is not ended: it leaves this place's table and tells no link, no monitor and no port, since it runs on where its journal was
+         * opened again. A child never ready did not start, and its name is free again; any other ends its name. Either way the monitors this
+         * start of the name made end with it.
          */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
-          tellEnd(entry.current, entry.stopping ?? classifyExit(exit, entry.asked)).pipe(
+          Effect.suspend(() => {
+            const told = reasonOf(exit);
+
+            return told._tag === "taken_over" ? Effect.void : tellEnd(entry.current, told);
+          }).pipe(
             Effect.andThen(
               locked(
                 Effect.gen(function* () {
                   const pid = entry.current;
 
                   monitors.dropWatcher(entry);
-                  const reason = entry.stopping ?? classifyExit(exit, entry.asked);
+                  const reason = reasonOf(exit);
 
-                  if (pid !== undefined) {
-                    yield* exited(entry, pid, reason);
-                  }
+                  if (reason._tag === "taken_over") {
+                    if (pid !== undefined) {
+                      pids.delete(pid);
+                      entry.current = undefined;
+                    }
 
-                  if (ready) {
-                    entry.life = endOf(entry.life, pid, reason);
+                    if (ready && pid !== undefined) {
+                      entry.life = { _tag: "taken_over", last: pid };
 
-                    return;
+                      return;
+                    }
+                  } else {
+                    if (pid !== undefined) {
+                      yield* exited(entry, pid, reason);
+                    }
+
+                    if (ready) {
+                      entry.life = endOf(entry.life, pid, reason);
+
+                      return;
+                    }
                   }
 
                   if (table.get(child.name) === entry) {
@@ -460,7 +486,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
 
             if (held?.life._tag === "live") {
               yield* Deferred.succeed(made, { _tag: "already_started", pid: held.life.pid });
-            } else if (held !== undefined && held.life._tag !== "ended") {
+            } else if (held !== undefined && !isOver(held.life)) {
               yield* Deferred.succeed(made, { _tag: "already_present" });
             } else {
               starts.forget(child.name);
@@ -512,7 +538,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
 
             if (entry === undefined || entry.parent?.name !== options.caller?.name) {
               yield* Deferred.fail(made, new NotChild({ process: name }));
-            } else if (entry.life._tag === "ended") {
+            } else if (isOver(entry.life)) {
               yield* Deferred.succeed(made, undefined);
             } else {
               // The gentle stop: the input ends, so the step in flight finishes and the run ends after it.
@@ -655,7 +681,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
     const lastExit = (name: Name): Exited | undefined => {
       const life = table.get(name)?.life;
 
-      return life?._tag === "restarting" || life?._tag === "ended" ? life : undefined;
+      return life?._tag === "restarting" || life?._tag === "ended" || life?._tag === "taken_over" ? life : undefined;
     };
 
     const registry: Registry = {

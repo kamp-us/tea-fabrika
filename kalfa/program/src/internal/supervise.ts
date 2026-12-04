@@ -1,6 +1,7 @@
 import { Cause, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type Tracer } from "effect";
 import { Journal } from "../Journal.ts";
-import { Restart, Stop, Supervisor } from "../Supervisor.ts";
+import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
+import { isTakenOver } from "./exit.ts";
 import type { Args, Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
@@ -76,7 +77,8 @@ const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reaso
  * on them, each with a new pid. A life that
  * ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
- * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
+ * the stream fails with that life's Cause, unchanged. A life whose journal was opened again elsewhere dies of `TakenOver`: that is recorded, and
+ * the stream fails with its Cause unchanged, with no restart and no word to the hooks. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
  * ran again. A life that died with a restart still possible tells its hooks a restart is owed, with its defect, before the policy's wait, and
  * each record names the process and the pid of the life that died.
@@ -108,6 +110,10 @@ export const runSupervised = (
               link: hooks.link,
             }).pipe(
               Stream.catchCause((cause) => {
+                if (isTakenOver(cause)) {
+                  return takenOver(cause, pid);
+                }
+
                 if (!Cause.hasDies(cause) || shared.failed()) {
                   return Stream.failCause(cause);
                 }
@@ -118,6 +124,17 @@ export const runSupervised = (
               }),
             );
           }),
+        );
+
+      /** Another place opened the journal: the takeover is recorded, and the stream fails with the Cause unchanged, with no restart. */
+      const takenOver = (cause: Cause.Cause<unknown>, pid: Pid) =>
+        Stream.unwrap(
+          DateTime.now.pipe(
+            Effect.flatMap((at) =>
+              supervisor.record(TakenOver.make({ program: parts.name, process: hooks.name, pid, at })),
+            ),
+            Effect.as(Stream.failCause(cause)),
+          ),
         );
 
       const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>

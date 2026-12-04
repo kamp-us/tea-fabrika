@@ -855,7 +855,7 @@ const shownOn = (end: (typeof ENDS)[number], drawn: string, seconds: number, pro
 
   return Effect.map(runEnd(end, drawn, seconds, Layer.mergeAll(Journal.layerMemory, kept.layer, process)), (seen) => ({
     answer: seen.answer._tag === "not_started" ? seen.answer : seen.answer._tag,
-    records: kept.records.map((record) => [record._tag, record.restarts]),
+    records: kept.records.map((record) => [record._tag, "restarts" in record ? record.restarts : undefined]),
   }));
 };
 
