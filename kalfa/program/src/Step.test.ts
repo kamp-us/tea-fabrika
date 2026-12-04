@@ -2,12 +2,15 @@
 // on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan names (see
 // `Step.test-support.ts`), so no run can pass on less.
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { Program } from "./index.ts";
 import { tracing } from "./Program.test-support.ts";
 import {
   badDelivery,
   badIds,
+  badMetadataDelivery,
+  badMetadatas,
+  byteDraws,
   defectMessage,
   deliveredDraws,
   deliveredFeeds,
@@ -19,6 +22,7 @@ import {
   feedTwo,
   folded,
   goodIds,
+  knownCrypto,
   mixedDraws,
   mixedFeeds,
   plainDraws,
@@ -26,7 +30,10 @@ import {
   ran,
   type Read,
   SEED,
+  shared,
   Tap,
+  Torn,
+  uuidFrom,
   valueOf,
 } from "./Step.test-support.ts";
 
@@ -84,11 +91,12 @@ const readsMatch = (feeds: ReadonlyArray<Feed>, reads: ReadonlyArray<Read>, labe
 };
 
 // D1. Plant: mint a fixed id, and (a) is red; mint a counter per process (`"1"`, `"2"`), and (b) is red; mint `String(Date.now())`, and (a) is red within
-// one run; give a plain value `metadata: undefined`, and the no-slot line is red.
+// one run; give a plain value `metadata: undefined`, and the no-slot line is red; mint from one counter for the whole module, and (h) is red; mint with
+// the global crypto and not the `WebCrypto` reference, and (h) is red.
 it.effect.prop(
-  "D1 property: a plain message gets a new id and no metadata: each step reads Program.Step once, its id is a delivery id and its metadata has no slot, and every id in the run differs from every other, across two processes of one program too",
-  { size: plainDraws, other: plainDraws },
-  ({ size, other }) =>
+  "D1 property: a plain message gets a new id and no metadata: each step reads Program.Step once, its id is a delivery id and its metadata has no slot, and every id in the run differs from every other, across two processes of one program too; and each new id, for a plain value or a delivery with no id, is the UUID made from the random bytes of the WebCrypto the app provides",
+  { size: plainDraws, other: plainDraws, chunks: byteDraws },
+  ({ size, other, chunks }) =>
     Effect.gen(function* () {
       const feeds = plainFeeds(size);
       const alone = yield* feed(feeds.map(valueOf));
@@ -108,6 +116,19 @@ it.effect.prop(
         distinct([...first.reads, ...next.reads].map((read) => read.id)),
         "(b): no id of one process is an id of the other",
       ).toBe(true);
+
+      // (h) Plain values and deliveries with no id, in turn, under a WebCrypto whose random bytes the law knows.
+      const known = chunks.map((_, n): Feed =>
+        n % 2 === 0
+          ? { kind: "plain", tap: Tap.make({ n, ending: "ok" }) }
+          : { kind: "unnamed", tap: Tap.make({ n, ending: "ok" }), metadata: {} },
+      );
+      const minted = yield* feed(known.map(valueOf), { init: false, crypto: knownCrypto(chunks) });
+
+      expect(
+        minted.reads.map((read) => read.id),
+        "(h): each new id is the UUID of the next random bytes",
+      ).toEqual(chunks.map(uuidFrom));
     }),
   check(100),
 );
@@ -188,9 +209,14 @@ it.effect.prop(
   check(100),
 );
 
-// D5. Plant: label each output with the previous step's id, and the answers line is red; emit a label for a failed step, and the count is red.
+/** The typed errors a refusal holds. */
+const errorsOf = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> =>
+  cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? [reason.error] : []));
+
+// D5. Plant: label each output with the previous step's id, and the answers line is red; emit a label for a failed step, and the count is red; leave a
+// failed step off the labelled stream, and the refusal lines are red; refuse only an error object not seen before, and (s) is red.
 it.effect.prop(
-  "D5 property: each output says which step it follows: in every drawn mixed stream with failing steps, the package's labelled stream gives one output per step that ended well, in order, each with that step's own id, none for a failed step, and the public stream gives the same values with no label",
+  "D5 property: each output and each refusal says which step it answers: in every drawn mixed stream with failing steps, the package's labelled stream gives, in order, one shown entry per step that ended well with its value and one refused entry per step that failed typed with its Cause, each with that step's own id, nothing for a step that dies, and the public stream gives the shown values alone; two deliveries that fail with one shared error object are both refused",
   { draw: mixedDraws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -198,43 +224,78 @@ it.effect.prop(
       const values = feeds.map(valueOf);
       const inside = yield* feedLabelled(values);
       const outside = yield* feed(values);
-      const ok = ran(feeds).flatMap((one, index) => (one.tap.ending === "ok" ? [index] : []));
+      const answered = ran(feeds).flatMap((one, index) => (one.tap.ending === "die" ? [] : [{ one, index }]));
+      const shown = inside.shown.flatMap((one) => (one._tag === "shown" ? [one] : []));
 
       expect(
-        inside.shown.map((one) => one.answers),
-        "each output carries the id its own step read",
-      ).toEqual(ok.map((index) => inside.reads[index]?.id));
+        inside.shown.map((one) => [one._tag, one.answers]),
+        "one entry per step that did not die, in order, shown or refused, each with its own step's id",
+      ).toEqual(
+        answered.map(({ one, index }) => [one.tap.ending === "ok" ? "shown" : "refused", inside.reads[index]?.id]),
+      );
       expect(
-        inside.shown.map((one) => one.value),
-        "the values are the plain fold's",
+        shown.map((one) => one.value),
+        "the shown values are the plain fold's",
       ).toEqual(folded(feeds));
-      expect(outside.outputs, "the public stream gives the same values").toEqual(inside.shown.map((one) => one.value));
+      expect(
+        inside.shown.flatMap((one) =>
+          one._tag === "refused" ? [errorsOf(one.cause).map((error) => Schema.is(Torn)(error) && error.n)] : [],
+        ),
+        "each refusal holds its own step's typed error",
+      ).toEqual(answered.flatMap(({ one }) => (one.tap.ending === "fail" ? [[one.tap.n]] : [])));
+      expect(outside.outputs, "the public stream gives the shown values").toEqual(shown.map((one) => one.value));
+
+      // (s) Two deliveries whose steps fail with one shared error object: the second is refused too.
+      const ids = [Program.DeliveryId.make(`${draw.id}-1`), Program.DeliveryId.make(`${draw.twice}-2`)];
+      const same = yield* feedLabelled(
+        ids.map((id, n) => Program.deliver(Tap.make({ n, ending: "same" }), { id, metadata: draw.first })),
+      );
+
+      expect(
+        same.shown.map((one) => [one._tag, one.answers]),
+        "(s): both are refused, each with its own id",
+      ).toEqual(ids.map((id) => ["refused", id]));
+      expect(
+        same.shown.map((one) => (one._tag === "refused" ? errorsOf(one.cause) : [])),
+        "(s): each refusal holds the one shared error",
+      ).toEqual([[shared], [shared]]);
     }),
   check(100),
 );
 
 const DEFECT = "program taps: a delivery id must be 1 to 255 letters, digits, -, _, . or :";
 
-// D6. Plant: skip the check, and the step runs; copy the pattern with `/` allowed, and `a/b` is red; with `{0,255}`, and `""` is red.
+const METADATA_DEFECT = "program taps: a delivery's metadata must be a record of JSON values";
+
+// D6. Plant: skip the check, and the step runs; copy the pattern with `/` allowed, and `a/b` is red; with `{0,255}`, and `""` is red; take the machine's
+// metadata check out (`Schema.Unknown`), and the metadata lines are red; give either check Effect's own failure, and its defect line is red.
 it.effect.prop(
-  "D6 property: a bad id ends the process: for every drawn bad id, sent past the types between good messages, the good steps before it run and show, then the stream ends on a defect that says what an id must be, and no step runs for it or after it",
-  { bad: badIds, draw: mixedDraws },
-  ({ bad, draw }) =>
+  "D6 property: a bad delivery ends the process: for every drawn bad id and every metadata that is no JSON record, sent past the types between good messages, the good steps before it run and show, then the stream ends on a defect that names what was wrong, the id or the metadata, and no step runs for it or after it",
+  { bad: badIds, metadatas: badMetadatas, draw: mixedDraws },
+  ({ bad, metadatas, draw }) =>
     Effect.gen(function* () {
       const before = mixedFeeds(draw, false);
+      const tap = Tap.make({ n: before.length, ending: "ok" });
+      const after = Tap.make({ n: before.length + 1, ending: "ok" });
+      const cases = [
+        ...bad.map((id) => ({ label: `id ${String(id)}`, delivery: badDelivery(tap, id), defect: DEFECT })),
+        ...metadatas.map((metadata, index) => ({
+          label: `metadata ${index}`,
+          delivery: badMetadataDelivery(tap, metadata),
+          defect: METADATA_DEFECT,
+        })),
+      ];
 
-      for (const id of bad) {
-        const after = Tap.make({ n: before.length + 1, ending: "ok" });
-        const values = [...before.map(valueOf), badDelivery(Tap.make({ n: before.length, ending: "ok" }), id), after];
-        const fed = yield* feed(values);
+      for (const { label, delivery, defect } of cases) {
+        const fed = yield* feed([...before.map(valueOf), delivery, after]);
 
         expect(
           fed.reads.map((read) => read.n),
-          `${String(id)}: the steps before it ran, and none after`,
+          `${label}: the steps before it ran, and none after`,
         ).toEqual(before.map((one) => one.tap.n));
-        expect(fed.outputs, `${String(id)}: the steps before it showed`).toEqual(folded(before));
-        expect(died(fed.exit), `${String(id)}: the stream ends on a defect`).toBe(true);
-        expect(defectMessage(fed.exit), `${String(id)}: the defect says what an id must be`).toBe(DEFECT);
+        expect(fed.outputs, `${label}: the steps before it showed`).toEqual(folded(before));
+        expect(died(fed.exit), `${label}: the stream ends on a defect`).toBe(true);
+        expect(defectMessage(fed.exit), `${label}: the defect names what was wrong`).toBe(defect);
       }
     }),
   check(100),

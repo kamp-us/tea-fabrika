@@ -156,9 +156,17 @@ const deliveryTypes = () => {
   return [text, fn, date, other];
 };
 
+// DT6. Plant: export `type InitError` from `Program.ts`, and the refusal compiles.
+const rootTypes = () => {
+  // @ts-expect-error the root names no type for an init's errors: C11 adds no public name beyond Step, DeliveryId, Metadata, deliver and Delivery
+  const leaked = () => expectTypeOf<Program.InitError<never>>().toBeNever();
+
+  return [leaked];
+};
+
 // The positive lines run once when the file loads, so vitest by path runs them for real; each refusal is a thunk, kept and never called, since its line
 // is the compile error.
-const refusals = [initTypes(), outputTypes(), outsideTypes(), deliveryTypes()];
+const refusals = [initTypes(), outputTypes(), outsideTypes(), deliveryTypes(), rootTypes()];
 
 stepTypes();
 
@@ -180,4 +188,8 @@ it("DT4 type: outside a program Program.Step is missing: running it alone does n
 
 it("DT5 type: deliveries are typed: a plain string id, a metadata slot holding a function or a Date, and another message's delivery do not compile; a stream of messages and their deliveries gives the plain stream's types", () => {
   expectTypeOf(refusals).toBeArray();
+});
+
+it("DT6 type: the root adds no type name beyond the plan's: Program.InitError does not compile", () => {
+  expectTypeOf(rootTypes).toBeFunction();
 });

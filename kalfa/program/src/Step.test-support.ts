@@ -2,8 +2,9 @@
 // each report, the generators the plan names ((a) to (g)), and the runs that feed a program plain values and deliveries. The program's laws may not
 // import the Ledger (law P1), so the id alphabet is drawn here, the way the Ledger's own test support draws it.
 import { Arbitrary, Cause, Context, Effect, ErrorReporter, Exit, Option, Schema, Stream } from "effect";
+import { WebCrypto } from "effect/crypto";
 import { Journal, Program, State } from "./index.ts";
-import { labelled, type Shown } from "./internal/process.ts";
+import { type Labelled, labelled } from "./internal/process.ts";
 import { SEED, word } from "./Program.test-support.ts";
 
 export { SEED };
@@ -64,6 +65,41 @@ export const badIds: Arbitrary.Arbitrary<ReadonlyArray<unknown>> = Arbitrary.all
   Arbitrary.map(({ long, left, right }) => ["", long, `${left}/${right}`, `${left} ${right}`, `${left}é${right}`, 7]),
 );
 
+// ---- (h) known random bytes, so a law knows each new id before it is made
+
+/** The random bytes of each new id, 16 a piece, for 1 to 20 messages. */
+export const byteDraws: Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<number>>> = Arbitrary.array(
+  Arbitrary.array(between(0, 255), { minLength: 16, maxLength: 16 }),
+  { minLength: 1, maxLength: 20 },
+);
+
+/**
+ * The UUID version 4 made from 16 bytes, as RFC 9562 writes it: the version nibble set to 4, the variant bits to `10`, lowercase hex in groups of
+ * 8, 4, 4, 4 and 12.
+ */
+export const uuidFrom = (bytes: ReadonlyArray<number>): string => {
+  const hex = bytes
+    .map((byte, index) => (index === 6 ? (byte & 0x0f) | 0x40 : index === 8 ? (byte & 0x3f) | 0x80 : byte))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+};
+
+/** A WebCrypto whose random bytes are the given chunks, one per call, in order: a law swaps it in with `WebCrypto.layer`. */
+export const knownCrypto = (chunks: ReadonlyArray<ReadonlyArray<number>>): typeof globalThis.crypto => {
+  let next = 0;
+
+  return Object.assign(Object.create(globalThis.crypto), {
+    getRandomValues: (array: Uint8Array): Uint8Array => {
+      array.set((chunks[next] ?? []).slice(0, array.length));
+      next += 1;
+
+      return array;
+    },
+  });
+};
+
 // ---- (d) metadata: drawn JSON records whose slots always include the named ones, `__proto__` as an own key
 
 const json = Arbitrary.schema(Schema.Json);
@@ -96,14 +132,20 @@ const metadata: Arbitrary.Arbitrary<Program.Metadata> = Arbitrary.all({
 // ---- the program
 
 /** One message: its number in the run, and how its step ends. */
-export const Tap = Schema.TaggedStruct("tap", { n: Schema.Int, ending: Schema.Literals(["ok", "fail", "die"]) });
+export const Tap = Schema.TaggedStruct("tap", {
+  n: Schema.Int,
+  ending: Schema.Literals(["ok", "fail", "same", "die"]),
+});
 
 export type Tap = typeof Tap.Type;
 
 type Ending = Tap["ending"];
 
 /** The typed error a `fail` step ends with. */
-class Torn extends Schema.TaggedError<Torn, { readonly brand: unique symbol }>()("Torn", { n: Schema.Int }) {}
+export class Torn extends Schema.TaggedError<Torn, { readonly brand: unique symbol }>()("Torn", { n: Schema.Int }) {}
+
+/** The one error object every `same` step fails with, as a module-level error is in an app. */
+export const shared = new Torn({ n: -1 });
 
 /** How many steps ended well. */
 const Count = State.make("count", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -135,6 +177,10 @@ const tapping = (reads: Array<Read>) =>
 
     if (tap.ending === "fail") {
       return yield* new Torn({ n: tap.n });
+    }
+
+    if (tap.ending === "same") {
+      return yield* shared;
     }
 
     if (tap.ending === "die") {
@@ -328,7 +374,7 @@ const streamOf = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>) =>
   Stream.fromIterable(values).pipe(Stream.tap(() => Effect.yieldNow));
 
 /** Runs one process of `taps` on the values, under the memory journal it is given and the recording reporter. */
-const oneProcess = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options: { readonly init: boolean }) =>
+const oneProcess = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options: Options) =>
   Effect.gen(function* () {
     const reads: Array<Read> = [];
     const outputs: Array<Shows> = [];
@@ -344,9 +390,18 @@ const oneProcess = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options:
     return { reads, outputs, heard: ear.heard, exit } satisfies Fed;
   });
 
-/** Runs one process on the values, on its own memory journal. */
-export const feed = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options = { init: false }) =>
-  oneProcess(values, options).pipe(Effect.provide(Journal.layerMemory));
+/** Whether the program has an init, and the WebCrypto it mints ids from, when not the global one. */
+interface Options {
+  readonly init: boolean;
+  readonly crypto?: typeof globalThis.crypto;
+}
+
+/** Runs one process on the values, on its own memory journal, with the WebCrypto it is given. */
+export const feed = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options: Options = { init: false }) =>
+  oneProcess(values, options).pipe(
+    Effect.provide(Journal.layerMemory),
+    Effect.provide(options.crypto === undefined ? WebCrypto.layer(globalThis.crypto) : WebCrypto.layer(options.crypto)),
+  );
 
 /** Runs two processes of one program side by side, under one memory journal. */
 export const feedTwo = (first: ReadonlyArray<Tap>, second: ReadonlyArray<Tap>) =>
@@ -354,11 +409,11 @@ export const feedTwo = (first: ReadonlyArray<Tap>, second: ReadonlyArray<Tap>) =
     Effect.provide(Journal.layerMemory),
   );
 
-/** Runs one process on the values through the package's own labelled stream, and collects each output with the id it follows. */
+/** Runs one process on the values through the package's own labelled stream, and collects each output and each refusal with the id it answers. */
 export const feedLabelled = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>) =>
   Effect.gen(function* () {
     const reads: Array<Read> = [];
-    const shown: Array<Shown> = [];
+    const shown: Array<Labelled> = [];
 
     const exit = yield* streamOf(values).pipe(
       labelled(taps(reads)),
@@ -370,6 +425,21 @@ export const feedLabelled = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>)
 
     return { reads, shown, exit };
   });
+
+/** Metadata that is no JSON record, each with a drawn slot name, sent past the types: a Date, a function, undefined, a bigint and a Map. */
+export const badMetadatas: Arbitrary.Arbitrary<ReadonlyArray<unknown>> = word.pipe(
+  Arbitrary.map((slot) => [
+    { [slot]: new Date(0) },
+    { [slot]: () => 1 },
+    { [slot]: undefined },
+    { [slot]: 1n },
+    { [slot]: { inner: new Map() } },
+  ]),
+);
+
+/** A delivery whose metadata is no JSON record, sent past the types: it is still a delivery. */
+export const badMetadataDelivery = (tap: Tap, metadata: unknown): Program.Delivery<Tap> =>
+  Object.assign(Program.deliver(tap, {}), { metadata });
 
 /** A delivery whose id is no delivery id, sent past the types: it is still a delivery. */
 export const badDelivery = (tap: Tap, id: unknown): Program.Delivery<Tap> =>
