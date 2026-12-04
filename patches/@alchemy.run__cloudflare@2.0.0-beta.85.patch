@@ -90,37 +90,6 @@ index 33b7dbb6bfb623da207215b88d4fdb6bea6d3dff..d56531da5e8f864b079f1e65f3801f1c
  export const toHttpClient = (fetcher) => HttpClient.make((request) => Effect.suspend(() => 
  // Rebuild the server request on every attempt so a retry re-serializes
  // the body instead of replaying a consumed one.
-diff --git a/lib/Workers/DurableObjectStorage.d.ts b/lib/Workers/DurableObjectStorage.d.ts
-index b52d895765a8f5044d6a71f16e212b5e034de453..329b4d7a79d880ca7529e822cff91418bd446069 100644
---- a/lib/Workers/DurableObjectStorage.d.ts
-+++ b/lib/Workers/DurableObjectStorage.d.ts
-@@ -71,6 +71,14 @@ export interface DurableObjectStorage {
-      */
-     transaction<A, E = never, R = never>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | DurableObjectStorageError, R | RuntimeContext>;
-     transaction<A, E = never, R = never>(closure: (txn: DurableObjectTransaction) => Effect.Effect<A, E, R>): Effect.Effect<A, E | DurableObjectStorageError, R | RuntimeContext>;
-+    /**
-+     * Run a synchronous closure as one native SQLite transaction (the platform's
-+     * own `transactionSync`): it commits when the closure returns and rolls back
-+     * when it throws. A throw from the closure is a defect holding the thrown
-+     * value itself. The closure must not yield: only synchronous `sql.exec`
-+     * calls belong in it.
-+     */
-+    transactionSync<A>(closure: () => A): Effect.Effect<A, never, RuntimeContext>;
-     getAlarm(options?: cf.DurableObjectGetAlarmOptions): Effect.Effect<number | null, never, RuntimeContext>;
-     setAlarm(scheduledTime: number | Date, options?: cf.DurableObjectSetAlarmOptions): Effect.Effect<void, never, RuntimeContext>;
-     deleteAlarm(options?: cf.DurableObjectSetAlarmOptions): Effect.Effect<void, never, RuntimeContext>;
-diff --git a/lib/Workers/DurableObjectStorage.js b/lib/Workers/DurableObjectStorage.js
-index f4f44970140a3dbfd6cdd5ea76780cbe747f53d6..4450a09f27baf0d8d986da643fd2e33d84cc90d6 100644
---- a/lib/Workers/DurableObjectStorage.js
-+++ b/lib/Workers/DurableObjectStorage.js
-@@ -227,6 +227,7 @@ export const fromDurableObjectStorage = (storage) => {
-         setAlarm: (scheduledTime, options) => useAlarm(Effect.promise(() => storage.setAlarm(scheduledTime, options))),
-         deleteAlarm: (options) => useAlarm(Effect.promise(() => storage.deleteAlarm(options))),
-         sync: () => use(Effect.promise(() => storage.sync())),
-+        transactionSync: (closure) => use(Effect.sync(() => storage.transactionSync(closure))),
-         sql: fromSqlStorage(storage.sql, checkOwner),
-         kv: storage.kv,
-         getCurrentBookmark: () => use(Effect.promise(() => storage.getCurrentBookmark())),
 diff --git a/lib/Workers/Sources/shared.js b/lib/Workers/Sources/shared.js
 index fe5b925cdc0b3ee2efd7302d4ac5fca2c6c8f65b..006f3d5ea5b7f1d0e8854a57e99b4ebbebfb0399 100644
 --- a/lib/Workers/Sources/shared.js
@@ -274,33 +243,6 @@ index 964773941241199261127477c69d4e6c45912a1a..2dd34705fd2ef1356ab324645e93645e
  export const toHttpClient = (fetcher: {
    fetch: (
      request: HttpServerRequest.HttpServerRequest,
-diff --git a/src/Workers/DurableObjectStorage.ts b/src/Workers/DurableObjectStorage.ts
-index cea9b2d1bc1b8569b453f3c2a6ab3dd14df32501..452c05139838f153f8faa692373530ec8e5b03f6 100644
---- a/src/Workers/DurableObjectStorage.ts
-+++ b/src/Workers/DurableObjectStorage.ts
-@@ -422,6 +422,14 @@ export interface DurableObjectStorage {
-   transaction<A, E = never, R = never>(
-     closure: (txn: DurableObjectTransaction) => Effect.Effect<A, E, R>,
-   ): Effect.Effect<A, E | DurableObjectStorageError, R | RuntimeContext>;
-+  /**
-+   * Run a synchronous closure as one native SQLite transaction (the platform's
-+   * own `transactionSync`): it commits when the closure returns and rolls back
-+   * when it throws. A throw from the closure is a defect holding the thrown
-+   * value itself. The closure must not yield: only synchronous `sql.exec`
-+   * calls belong in it.
-+   */
-+  transactionSync<A>(closure: () => A): Effect.Effect<A, never, RuntimeContext>;
-   getAlarm(
-     options?: cf.DurableObjectGetAlarmOptions,
-   ): Effect.Effect<number | null, never, RuntimeContext>;
-@@ -527,6 +535,7 @@ export const fromDurableObjectStorage = (
-     transaction: <A, E, R>(
-       body: Effect.Effect<A, E, R> | ((txn: DurableObjectTransaction) => Effect.Effect<A, E, R>),
-     ) => withStorageTransaction(storage, (txn) => (typeof body === "function" ? body(txn) : body)),
-+    transactionSync: <A>(closure: () => A) => use(Effect.sync(() => storage.transactionSync(closure))),
-     getAlarm: (options?: cf.DurableObjectGetAlarmOptions) =>
-       useAlarm(Effect.promise(() => storage.getAlarm(options))),
-     setAlarm: (scheduledTime: number | Date, options?: cf.DurableObjectSetAlarmOptions) =>
 diff --git a/src/Workers/Sources/shared.ts b/src/Workers/Sources/shared.ts
 index e2bcbf92d457e941be805aa1c09ded1a3f6a1bfd..b0bd6d23c61f9a3731529b829a3d8753eb8b9f45 100644
 --- a/src/Workers/Sources/shared.ts
