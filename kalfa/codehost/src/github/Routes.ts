@@ -246,6 +246,62 @@ export const ListIssues = GitHub.route("GET /repos/{owner}/{repo}/issues", {
  */
 export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", { success: IssueRow });
 
+/**
+ * A comment as both comment lists answer it, only the fields Code hosting reads. GitHub lists pull request conversation comments here
+ * too: `html_url` names `/pull/{n}` for those and `/issues/{n}` for an issue's, and `issue_url` the number for both.
+ *
+ * **Details**
+ *
+ * `user` is `null` for a deleted account. `body` is left out under some media types; GitHub refuses a blank comment, so none can be.
+ *
+ * @category models
+ */
+export const CommentRow = Schema.Struct({
+  id: Schema.Int,
+  html_url: Schema.String,
+  issue_url: Schema.String,
+  body: Schema.optionalKey(Schema.String),
+  user: Schema.NullOr(Account),
+  created_at: Schema.DateTimeUtcFromString,
+  updated_at: Schema.DateTimeUtcFromString,
+});
+
+export type CommentRow = typeof CommentRow.Type;
+
+/**
+ * A repository's comments on issues and pull requests, by update time, oldest first, a page at a time. `since` gives those updated after
+ * a time, by GitHub's description.
+ *
+ * @category routes
+ */
+export const ListRepoComments = GitHub.route("GET /repos/{owner}/{repo}/issues/comments", {
+  successStatus: 200,
+  query: {
+    sort: Schema.Literal("updated"),
+    direction: Schema.Literal("asc"),
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
+  },
+  success: Schema.Array(CommentRow),
+});
+
+/**
+ * One issue's comments, or one pull request's conversation comments, in id order, a page at a time. It takes no sort. `since` gives
+ * those updated after a time. GitHub answers 404 or 410 for an issue it has none of.
+ *
+ * @category routes
+ */
+export const ListIssueComments = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+  successStatus: 200,
+  query: {
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
+  },
+  success: Schema.Array(CommentRow),
+});
+
 const Comment = {
   payload: Schema.Struct({ body: Schema.String }),
   success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),

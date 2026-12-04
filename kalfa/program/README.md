@@ -3,8 +3,9 @@
 A program is a named piece of work with named states, run as a stream of messages. This is the core: one process is one stream, on the
 memory journal. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no other package of this repository, no Node module and no telemetry. The engine under it never shows: no name of it is
-exported, and only `src/internal/` imports it.
+The core imports no other package of this repository, no Node module and no telemetry. Only the ledger entry point,
+`@kalfa/program/ledger`, imports `@kalfa/ledger`: its service, its types and its errors, never a Ledger layer. The engine under it never
+shows: no name of it is exported, and only `src/internal/` imports it.
 
 ## A program, written as a person who knows Effect writes it
 
@@ -48,8 +49,9 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
 - **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
-- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which keeps steps in memory for the app's life and is lost when the app stops.
+- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile.
+  `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
+  `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
 ## What the run needs, and what it does not
 
@@ -208,6 +210,76 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
 
+## The journal on the ledger
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as JournalLedger from "@kalfa/program/ledger";
+
+Stream.make(Lookup.make({ user: "octocat" })).pipe(
+  github(),
+  Stream.runDrain,
+  Effect.provide(JournalLedger.layer()), // was: Effect.provide(Journal.layerMemory)
+  Effect.provide(MemoryLedger.layer()), // any layer that gives the RemoteLedger
+);
+```
+
+- **The swap is one line.** The program does not change. The layer asks only for the `RemoteLedger`, so it runs the same over a
+  connection as in memory, and a layer that gives the full `Ledger` gives it too.
+- **One process, one stream.** The process named `github` keeps its journal on the Ledger stream `journal/github`: the kind first, then
+  the name whole, so every journal is found under `journal/`, and a name with `/` in it lands on no other process's stream. Until process
+  names come, a process's name is its program's name.
+- **Each save is one entry.** A step's message, its answer and its confirmation are each one entry, appended with the revision the
+  journal just read, so nothing before it is ever written again. An entry's id is a fixed name for its kind and the key of what it
+  saves, never the process's name, so a save sent twice is kept once, and a step that runs again appends under the same ids.
+- **A conflict is read again.** When the stream moved under a save, the journal reads it again and decides again, and the step's code
+  never sees it. `JournalLedger.layer({ conflicts })` bounds how many conflicts in a row one save takes; the default is 5. A conflict on a
+  stream with one writer is the journal's own save that landed with its answer lost, which one read settles.
+- **A failed Ledger ends the process.** When the Ledger cannot be reached, its storage fails, or it hands back a row it cannot read, or
+  a save meets the bound, the process ends with the defect `ProgramUnavailable`. Its `reason` is the Ledger's own failure
+  (`Unreachable`, `StorageFailed` or `BadRow`) or the last `RevisionConflict`. Nothing inside tries again: a supervised program restarts
+  on the defect, by its restart policy. Code that retries checks `BadRow` first and never retries it. A save the Ledger refuses, such as
+  one past its size limit, ends the process with that refusal as the defect.
+- **One name is open once.** A second open of a name still open in the same layer dies, naming the stream. Two apps on one ledger running
+  the same name are not made safe yet: that is takeover, a later ticket.
+- **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
+  the code that opened the process; no span is ever an entry on a journal stream.
+
+## Supervise
+
+```ts
+import { Effect, Schedule, Stream } from "effect";
+import { Journal, Program } from "@kalfa/program";
+import { SupervisorMemory } from "@kalfa/program/memory";
+
+const supervised = counter.pipe(
+  Program.supervise({ restart: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(3)]) }),
+); // or Program.supervise(counter, { restart })
+
+Stream.make(1, 2, 3).pipe(
+  supervised({ start: 10 }),
+  Stream.runCollect,
+  Effect.provide(Journal.layerMemory),
+  Effect.provide(SupervisorMemory.layer), // the Supervisor, and the records a test reads
+);
+```
+
+- **A defect restarts the process.** It starts again on its own place in the journal, once the Schedule's delay has passed, so the step
+  that died runs again first and nothing confirmed runs twice. The input is read once, one message at a time, so a restart loses no
+  message and sends none twice. A message handed in with `deliver` keeps its delivery id across a restart. The Schedule is handed the
+  `Cause` the life died with, whole.
+- **A typed error never restarts anything.** Neither does the input's own failure, typed or a defect, nor a hard stop, one during the
+  Schedule's wait among them. Each ends the stream as it would with no supervision.
+- **When the Schedule ends**, the process stops and waits for a person: the stream fails with that defect's `Cause`, unchanged, so the
+  code above it sees the defect, and no timer starts it again.
+- **Each process counts its own restarts**, and counts again from zero once a restarted process gets past the step it ran again. So a
+  step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
+- **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
+  `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
+  order. A record holds the program's name, the restart's number, the defect's class, the wait and the time the life stopped; never the
+  defect's message.
+- **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.
@@ -236,4 +308,6 @@ Each process, init, step, outputs run and state call makes a span with Effect's 
 `program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
 run's and ends before the first step's starts. They carry `kalfa.program.name`, a state call carries `kalfa.program.state`, and a step
 carries `kalfa.program.delivery`, its delivery id. The span of an init or a step a process ran again when it started again also carries
-`kalfa.program.recovered: true`. No span holds a state value, a message or metadata.
+`kalfa.program.recovered: true`. Each restart of a supervised process is a `program.restart` span with `kalfa.program.restarts` and
+`kalfa.program.defect`, the defect's class, linked to the span of the last init or step of the life before; each life has its own
+`program.run`. No span holds a state value, a message or metadata.
