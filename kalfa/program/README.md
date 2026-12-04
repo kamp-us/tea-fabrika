@@ -3,8 +3,9 @@
 A program is a named piece of work with named states, run as a stream of messages. This is the core: one process is one stream, on the
 memory journal. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no other package of this repository, no Node module and no telemetry. The engine under it never shows: no name of it is
-exported, and only `src/internal/` imports it.
+The core imports no other package of this repository, no Node module and no telemetry. Only the ledger entry point,
+`@kalfa/program/ledger`, imports `@kalfa/ledger`: its service, its types and its errors, never a Ledger layer. The engine under it never
+shows: no name of it is exported, and only `src/internal/` imports it.
 
 ## A program, written as a person who knows Effect writes it
 
@@ -48,8 +49,9 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
 - **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
-- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which keeps steps in memory for the app's life and is lost when the app stops.
+- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile.
+  `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
+  `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
 ## What the run needs, and what it does not
 
@@ -207,6 +209,41 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
 - States and messages are saved in their JSON form, `Schema.toCodecJson` of their schema, so a `Date` is saved as text and read back as
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
+
+## The journal on the ledger
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as JournalLedger from "@kalfa/program/ledger";
+
+Stream.make(Lookup.make({ user: "octocat" })).pipe(
+  github(),
+  Stream.runDrain,
+  Effect.provide(JournalLedger.layer()), // was: Effect.provide(Journal.layerMemory)
+  Effect.provide(MemoryLedger.layer()), // any layer that gives the RemoteLedger
+);
+```
+
+- **The swap is one line.** The program does not change. The layer asks only for the `RemoteLedger`, so it runs the same over a
+  connection as in memory, and a layer that gives the full `Ledger` gives it too.
+- **One process, one stream.** The process named `github` keeps its journal on the Ledger stream `journal/github`: the kind first, then
+  the name whole, so every journal is found under `journal/`, and a name with `/` in it lands on no other process's stream. Until process
+  names come, a process's name is its program's name.
+- **Each save is one entry.** A step's message, its answer and its confirmation are each one entry, appended with the revision the
+  journal just read, so nothing before it is ever written again. An entry's id is a fixed name for its kind and the key of what it
+  saves, never the process's name, so a save sent twice is kept once, and a step that runs again appends under the same ids.
+- **A conflict is read again.** When the stream moved under a save, the journal reads it again and decides again, and the step's code
+  never sees it. `JournalLedger.layer({ conflicts })` bounds how many conflicts in a row one save takes; the default is 5. A conflict on a
+  stream with one writer is the journal's own save that landed with its answer lost, which one read settles.
+- **A failed Ledger ends the process.** When the Ledger cannot be reached, its storage fails, or it hands back a row it cannot read, or
+  a save meets the bound, the process ends with the defect `ProgramUnavailable`. Its `reason` is the Ledger's own failure
+  (`Unreachable`, `StorageFailed` or `BadRow`) or the last `RevisionConflict`. Nothing inside tries again: a supervised program restarts
+  on the defect, by its restart policy. Code that retries checks `BadRow` first and never retries it. A save the Ledger refuses, such as
+  one past its size limit, ends the process with that refusal as the defect.
+- **One name is open once.** A second open of a name still open in the same layer dies, naming the stream. Two apps on one ledger running
+  the same name are not made safe yet: that is takeover, a later ticket.
+- **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
+  the code that opened the process; no span is ever an entry on a journal stream.
 
 ## Supervise
 
