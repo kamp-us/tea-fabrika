@@ -1,5 +1,5 @@
 /**
- * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep, `push`, which the class calls from anywhere it runs, and `serve`, which builds them from three handlers.
+ * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep, `push`, which the class calls from its own methods outside any socket event, and `serve`, which builds them from three handlers.
  *
  * **Details**
  *
@@ -40,7 +40,7 @@ import * as Held from "./internal/held.ts";
  *
  * **Details**
  *
- * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own, and `tags` are the words a push picks the connection by: at most 9 distinct, set once, since the platform cannot change a socket's tags later. `push(to, schema, value)` sends one value, as one frame, to every open connection the target picks, from anywhere the class runs: `fetch`, an alarm, an RPC method or a handler. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. A socket may be the same object for each event of one wake (real workerd) or a new one (the stand-in, and every wake after a sleep), so a gateway never keys on a socket's identity.
+ * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own, and `tags` are the words a push picks the connection by: at most 9 distinct, set once, since the platform cannot change a socket's tags later. `push(to, schema, value)` sends one value, as one frame, to every open connection the target picks, from a method of the class that runs outside any socket event: `fetch`, an alarm or an RPC method. A handler of `serve` cannot reach it, since `serve`'s Layer is the `Gateway`. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. A socket may be the same object for each event of one wake (real workerd) or a new one (the stand-in, and every wake after a sleep), so a gateway never keys on a socket's identity.
  *
  * @category services
  */
