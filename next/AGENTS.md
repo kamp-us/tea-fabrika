@@ -1,6 +1,9 @@
 # next/
 
-The new version of fabrika, built on [kalfa's small libraries](../.kalfa/decisions/0047-kalfa-is-small-libraries-usable-alone.md).
+The new version of fabrika. libfabrika came before kalfa's glossaries and today imports only `@kalfa/config`
+(and `@kalfa/quality` in tests), so its words often differ from kalfa's. The [build order](../.kalfa/research/fabrika-family-direction.md) is kalfa's
+[small libraries](../.kalfa/decisions/0047-kalfa-is-small-libraries-usable-alone.md) first, then fabrikalfa on them,
+then `next/` taking what it needs.
 The [root map](../AGENTS.md) holds for all of it; this page adds the rules that hold only here. It is
 the lab until a person opens it for real work, so it may be rough. "No rough first versions" in the
 root map applies from then on.
@@ -23,21 +26,11 @@ libfabrika.
 
 ## What lint holds
 
-`pnpm lint` refuses these in `next/**`, and each message says what to do. The rules are set in
-[`.oxlintrc.json`](../.oxlintrc.json) and explained in
-[`oxlint-plugins/README.md`](../oxlint-plugins/README.md). Two rules of `pnpm lint:layers` do not
-say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
+`pnpm lint` runs oxlint's recommended rules ([`.oxlintrc.json`](../.oxlintrc.json)) over `next/**`,
+as over the rest of the repo. Two rules of `pnpm lint:layers` do not say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
 .
 A part imports only the parts its row in `layer-rules.json` lists, and every library and tuval file
 has a row (a row's `imports`, and `roots`).
-`eslint/no-console`, on for `next/packages/libfabrika/src` but its `*.test.ts` files, does not say
-the fix either: libfabrika writes output only through Effect's `Console`, and a real exception takes
-a disable line with its reason.
-
-A Promise edge the platform demands is one line, marked
-`// oxlint-disable-next-line fabrika/no-promises -- edge: <why>`, and the lead reads each one at
-merge. A `node:` import stays only where Effect
-has nothing, marked as an edge with its reason.
 
 ## What lint does not hold yet
 

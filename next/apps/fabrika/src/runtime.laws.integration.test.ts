@@ -47,7 +47,7 @@ import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, settings, type Env } from "./runtime.ts";
 import { Settings } from "./settings.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   approve: {},
@@ -215,7 +215,6 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
   // on a laptop, and no law reads the file. A reopen keeps this same handle.
   const db = new DatabaseSync(":memory:");
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node fixture implements the platform members Project reads; only workerd can construct a full DurableObjectState
   const ctx = {
     id: { name: "project-test" },
     storage: storage(db),
@@ -236,7 +235,6 @@ const world = async (scope: Scope.Scope, trace = TRACE, build = "counter-b", opt
 
   let onRing: () => Promise<void> = async () => {};
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node binding doubles implement only the RPC methods this composition calls, without workerd's nominal brands
   const env = {
     INSTANCE: JSON.stringify(
       await Effect.runPromise(
@@ -950,7 +948,6 @@ describe("P12 WebCrypto failures", () => {
                   reason: "crypto",
                 });
               } else {
-                // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: the digest must fail before any R2 method runs
                 const bucket = { put } as unknown as R2Bucket;
                 await expect(bucketCalls(bucket).put("measurements", body, Str.repeat(64)("0"))).rejects.toMatchObject({
                   _tag: "LedgerError",
@@ -1003,7 +1000,6 @@ describe("P12 Connection recording", () => {
         close: () => {},
       };
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node fixture supplies the hibernating socket and SQL members consumed by Connection
       const ctx = {
         id: { name: "gateway-test" },
         storage: storage(db),
@@ -1012,7 +1008,6 @@ describe("P12 Connection recording", () => {
         getWebSocketAutoResponseTimestamp: () => DateTime.toDateUtc(DateTime.makeUnsafe(42)),
       } as unknown as DurableObjectState;
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: this Node RPC double has no workerd namespace brand
       const project = {
         getByName: () => ({
           settingsStart: async () => StartsTest.reply(await Effect.runPromise(settings(w.env))),
@@ -1021,7 +1016,6 @@ describe("P12 Connection recording", () => {
         }),
       } as unknown as Env["PROJECT"];
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node socket double implements attachment, send and close without workerd's socket brand
       const socket = ws as unknown as WebSocket;
       const config = await Effect.runPromise(settings(w.env));
       const runtime = connectionRuntime(ctx, { ...w.env, PROJECT: project }, config);
@@ -1094,7 +1088,6 @@ describe("P12 Connection recording", () => {
       close: () => {},
     };
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node fixture supplies the hibernating socket and SQL members consumed by Gateway
     const ctx = {
       id: { name: "gateway-test" },
       storage: storage(db),
@@ -1103,7 +1096,6 @@ describe("P12 Connection recording", () => {
       getWebSocketAutoResponseTimestamp: () => DateTime.toDateUtc(DateTime.makeUnsafe(42)),
     } as unknown as DurableObjectState;
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: this Node RPC double has no workerd namespace brand
     const project = {
       getByName: () => ({
         settingsStart: async () => StartsTest.reply(await Effect.runPromise(settings(w.env))),
@@ -1113,7 +1105,6 @@ describe("P12 Connection recording", () => {
       }),
     } as unknown as Env["PROJECT"];
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node socket double implements attachment, send and close without workerd's socket brand
     const socket = ws as unknown as WebSocket;
     const runtime = connectionRuntime(ctx, { ...w.env, PROJECT: project }, await Effect.runPromise(settings(w.env)));
 

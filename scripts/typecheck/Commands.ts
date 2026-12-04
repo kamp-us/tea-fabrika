@@ -2,8 +2,7 @@
 // contract only (0095): `CommandsProcess.layer` starts real processes and `CommandsTest.layer`
 // answers from memory. Today's tooling (0113), following next/'s rules (0033).
 import { Context, Schema } from "effect";
-import type { Effect, Option } from "effect";
-import type { LockError } from "./Locks.ts";
+import type { Effect } from "effect";
 
 /** One command: the program, its arguments, and variables set for it on top of ours. */
 export type Command = {
@@ -30,13 +29,7 @@ export class CommandError extends Schema.TaggedError<CommandError>()("CommandErr
 export class Commands extends Context.Service<
   Commands,
   {
-    /**
-     * Runs one command to its end, its output on ours. `started` hears its pid once it runs, and
-     * `none` once it has ended.
-     */
-    readonly run: (
-      command: Command,
-      started: (pid: Option.Option<number>) => Effect.Effect<void, LockError>,
-    ) => Effect.Effect<Ended, CommandError | LockError>;
+    /** Runs one command to its end, its output on ours. */
+    readonly run: (command: Command) => Effect.Effect<Ended, CommandError>;
   }
 >()("scripts/typecheck/Commands") {}

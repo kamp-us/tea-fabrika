@@ -5,7 +5,7 @@
 import { deserialize } from "node:v8";
 import { NodeServices } from "@effect/platform-node";
 import { Activity } from "@kampus/libfabrika/processes/Process";
-import { Array as Arr, String as Str, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Array as Arr, String as Str, Effect, FileSystem, Order, Path, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import { instanceDatabase } from "./instance-database.test-support.ts";
@@ -42,12 +42,20 @@ export const tree = Effect.fn("workerd.tree")(function* (parent: number) {
   return Arr.filter(rows, (row) => pids.has(row.pid));
 });
 
+/** The pids of every `workerd` among `parent`'s descendants, from one `ps` read, smallest first. */
+export const workerdPids = Effect.fn("workerd.pids")(function* (parent: number) {
+  return Arr.sort(
+    Arr.map(
+      Arr.filter(yield* tree(parent), (row) => /\/workerd(?:\s|$)/.test(row.command)),
+      (row) => row.pid,
+    ),
+    Order.Number,
+  );
+});
+
 /** The pid of the one `workerd` among `parent`'s descendants. More or fewer than one fails the test. */
 const workerd = Effect.fn("workerd.find")(function* (parent: number) {
-  const pids = Arr.map(
-    Arr.filter(yield* tree(parent), (row) => /\/workerd(?:\s|$)/.test(row.command)),
-    (row) => row.pid,
-  );
+  const pids = yield* workerdPids(parent);
 
   const [only] = pids;
 

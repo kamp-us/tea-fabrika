@@ -13,10 +13,18 @@ const FILES = readdirSync(join(TOKENS, "color"));
 
 /** tokens.css's custom properties outside the generated regions, as the build passes them. */
 const HAND = [
-  ...["--font", "--mono"],
+  "--font",
+  "--mono",
   ...["title", "head", "body", "prose", "small", "micro"].map((s) => `--fs-${s}`),
   ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `--s-${n}`),
-  ...["--r-sm", "--r", "--r-lg", "--r-xl", "--row-h", "--row-2h", "--ease-out", "--fast"],
+  "--r-sm",
+  "--r",
+  "--r-lg",
+  "--r-xl",
+  "--row-h",
+  "--row-2h",
+  "--ease-out",
+  "--fast",
 ];
 
 const decodeAll = () => {

@@ -1,6 +1,8 @@
 ---
 name: step-review
 description: The one review of a ticket's whole diff. Use when the lead hands a built ticket to the reviewer, or asks the same reviewer to recheck a fix round.
+model: opus
+effort: medium
 disallowedTools: Agent
 skills:
   - review

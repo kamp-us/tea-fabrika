@@ -16,6 +16,9 @@ then into a build in the app. It ends with:
 - one docs-only pull request, and a walk in chat that ends in a yes or a no;
 - on a yes, the build plan the same day, as a quest.
 
+The steps run in order. A brief that asks for a bolder result puts that ambition into the principles
+and the designs; it never skips a step or brings a design before its principles.
+
 `.kalfa/kalfa.toml` says where each record kind lives and what goes in it. A study writes a
 `research`, a `guidelines` and a `quests` record, and its settled check reads the `decisions`,
 `glossary` and `guidelines` records.
@@ -31,14 +34,17 @@ Every design, prototype and page in the study follows them.
   and read every hit. A guideline page is settled when its line one says Approved.
 - Write down each decided point with its source. A decided point stays decided in every later step:
   follow it, and ask nobody about it again.
-- Name the open pull requests on the same area (`gh pr list --search "<area>"`) and what each one
+- Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one
   already leans.
+- **Look at the baseline:** shoot today's screens for the area, or read the shots of its last
+  guideline round, and write what they already do well. A design that is weaker than today's
+  screens on any point fails, however new it looks.
 - **Name the scope in one line:** which program or part the study changes. The chassis (the top
   bar, the bottom line, each tile's title bar, the desk) stays as it is unless the study is about
   the chassis. A change the study seems to need outside its scope becomes a question for the owner.
 
-**Done when** the scope line is written and you can list, with a link each, what is decided, what is
-leaned, and what nobody has touched.
+**Done when** the scope line is written, the baseline's strengths are listed with their shots, and
+you can list, with a link each, what is decided, what is leaned, and what nobody has touched.
 
 ### 2. Read the makers
 
@@ -163,8 +169,6 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 
 ### 10. Open a docs-only pull request
 
-leakgrep.sh checks added text; private words stay outside the repo.
-
 - Write its title and body with the pr skill.
 - Beside the pr skill's parts, the body carries: the scope line; each principle with its kind, its
   lean or "No lean, the owner picks", and where the running example breaks it, at `file:line`; for
@@ -174,7 +178,7 @@ leakgrep.sh checks added text; private words stay outside the repo.
   the prototype branch; what it cannot tell us.
 - It opens as a draft, and it lands after the owner's yes (step 11).
 
-**Done when** the draft is open, and the pr skill's leakgrep check passed on its body.
+**Done when** the draft is open, and the pr skill's `land.ts check` passed on its body.
 
 ### 11. Walk the owner through it
 
@@ -204,8 +208,8 @@ An approved page is done when the app shows it, so every study ends here.
   into the ticket's spec as user stories until it is built, then lives as a test whose name reads
   like the principle, so a reader finds it by the page's own words.
 - Bring it to the owner as one yes or no: approve the plan? On a yes, file the build as a tracker
-  ticket with `from` set to the page's pull request. The test writer starts as soon as a slot is
-  free, then the build and one review, as for every pull request.
+  ticket with `from` set to the page's pull request. The laws-and-build agent starts as soon as a slot is
+  free, then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
 **Done when** the quest is saved and the owner answered it.

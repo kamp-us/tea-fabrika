@@ -32,7 +32,6 @@ const Outcome = Schema.TaggedUnion({
   },
 });
 
-// oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases: any program's Msg or Cmd, so its key is an open string (as for ledger/Log.ts)
 const Typed = Schema.Struct({ _tag: Schema.String });
 
 // Match the deletable failure-content ceiling, half a Durable Object row.
@@ -221,7 +220,6 @@ const reply = (defs: ReadonlyArray<AnyCmdDef>, cmd: unknown, raw: unknown): Sche
 
   if (outcome._tag === "Ok") {
     return Schema.decodeUnknownSync(Schema.Json)({
-      // oxlint-disable-next-line fabrika/no-hand-tag -- a Cmd's answer, keyed `_tag` as tea's own: tea's `AnyCmdDef` carries no `ok` or `err` maker yet (demlik 951)
       _tag: def.okType,
       cmd,
       value: encodeAnswer(def.schema.ok, outcome.value),
@@ -236,7 +234,6 @@ const reply = (defs: ReadonlyArray<AnyCmdDef>, cmd: unknown, raw: unknown): Sche
   }
 
   return Schema.decodeUnknownSync(Schema.Json)({
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a Cmd's answer, keyed `_tag` as tea's own: tea's `AnyCmdDef` carries no `ok` or `err` maker yet (demlik 951)
     _tag: def.errType,
     cmd,
     error: encodeAnswer(Schema.TaggedStruct(tag, {}), outcome.error),
@@ -311,7 +308,6 @@ const invoke = (binding: ExecutionCalls, key: keyof ExecutionCalls, args: Readon
 
   const rejected = (cause: unknown) => new RpcError({ method: key, cause });
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Worker Loader RPC enters Effect
   return Effect.tryPromise({ try: () => Reflect.apply(method, binding, args), catch: rejected });
 };
 

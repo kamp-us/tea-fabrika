@@ -119,7 +119,7 @@ const shots = process.env.SHOTS ?? (await mkdtemp(join(tmpdir(), "fabrika-e2e-")
 await mkdir(shots, { recursive: true });
 const home = await mkdtemp("/tmp/fh.");
 /** The parent env of every test window, less any API key, so no launch can spend money. */
-const parentEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/API_KEY$/.test(name)));
+const parentEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.endsWith("API_KEY")));
 
 const saved: string[] = [];
 

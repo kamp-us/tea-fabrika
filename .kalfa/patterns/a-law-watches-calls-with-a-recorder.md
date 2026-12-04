@@ -13,27 +13,21 @@ sequenceDiagram
   participant rec as Recorder.layer(Pushes)
   participant impl as PushesTest impl
   law->>code: run, inside Effect.provide(layer)
-  code->>rec: pushes.leakGrep(".", head), run
-  rec->>rec: write { method: "leakGrep", args }
-  rec->>impl: run its Effect
   code->>rec: pushes.push(".", b, head), run
   rec->>rec: write { method: "push", args }
   rec-->>code: Effect.fail(PushRefused), impl not run
   law->>rec: yield* Recorder.calls(Pushes)
-  rec-->>law: both calls, in run order
+  rec-->>law: the call, with its args
 ```
 
 ```ts
-// .agents/skills/lead/scripts/pr/PushesTest.ts:17-31
+// .agents/skills/lead/scripts/pr/PushesTest.ts:17-29, at commit 0aaafaa^ (deleted since)
 export type Failing = Recorder.Fails<Pushes["Service"]>;
 
 export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
   Recorder.layer(
     Pushes,
     {
-      leakGrep: () => Effect.void,
-      leakChange: () => Effect.void,
-      leakText: () => Effect.void,
       push: (_dir, branch, head) =>
         Effect.sync(() => {
           r.branches.set(branch, head);
@@ -42,15 +36,12 @@ export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Reco
     { fails },
   );
 
-// .agents/skills/lead/scripts/pr/Publish.test.ts:94-104, trimmed: the read sits inside the provide
+// .agents/skills/lead/scripts/pr/Publish.test.ts:87-95 at commit 0aaafaa^ (deleted since), trimmed: the read sits inside the provide
 const m = memory([], { pushes: { push: new PushRefused({ reason: "rejected" }) } });
 return Effect.gen(function* () {
   const e = yield* Effect.flip(Publish.publish(ask(b, head)));
   expect(e._tag).toBe("PushRefused");
-  expect(yield* Recorder.calls(Pushes)).toEqual([
-    { method: "leakGrep", args: [".", head] },
-    { method: "push", args: [".", b, head] },
-  ]);
+  expect(yield* Recorder.calls(Pushes)).toEqual([{ method: "push", args: [".", b, head] }]);
 }).pipe(Effect.provide(m.layer));
 ```
 
@@ -155,7 +146,7 @@ since its members answer `void`: a law provides Effect's `TestConsole.layer` and
 
 The plain ways are worse. `vi.fn` and `vi.spyOn` record `any` args, so a wrong arg still compiles,
 and 0555 bans them in our code. A hand-written log in each test layer, as `PushesTest` kept before (one
-string per call, such as `leakgrep <head>`), drops args it did not think of, `dir` there, and
+string per call, such as `push <branch>`), drops args it did not think of, `dir` there, and
 repeats a failure switch per method. The Recorder is typed against the service's own interface: a
 method the service lacks, a wrong arg type, a wrong error in `fails`, or a `fails` entry for a
 method `impl` leaves out does not compile (laws R1 to R3, R17 and R18). That holds for a union of names

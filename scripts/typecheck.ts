@@ -1,9 +1,7 @@
-// `pnpm typecheck`: one type check at a time across every shell on the machine (0410, 0012), ported
-// from typecheck.sh to TypeScript and Effect (0113, ticket 766). The program is in
+// `pnpm typecheck`: the patch and every package's type check, ported from typecheck.sh to TypeScript and Effect (0113, ticket 766). The program is in
 // `typecheck/Typecheck.ts`. This file loads it with one dynamic import, so a worktree whose
 // node_modules cannot load Effect gets one line and exit 1 rather than a stack. The commands sit
-// here, so the cache lint (`.github/ci/workflow-lint/caches.ts`) reads the buildinfo path from this
-// file. Today's tooling, following next/'s rules (0033).
+// here. Today's tooling, following next/'s rules (0033).
 import type { Command } from "./typecheck/Commands.ts";
 
 /** This worktree's own install, from the warm store, with no network; it replaces a linked node_modules. */
@@ -28,7 +26,6 @@ const CANNOT_LOAD =
   "typecheck: cannot load the typecheck's modules from node_modules; run pnpm install --offline --frozen-lockfile\n";
 
 if (import.meta.main) {
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the one dynamic import that loads Effect, so a missing node_modules gets one line
   import("./typecheck/Typecheck.ts").then(
     (typecheck) => typecheck.main(),
     () => {

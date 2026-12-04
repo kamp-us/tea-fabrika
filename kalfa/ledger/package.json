@@ -1,0 +1,60 @@
+{
+  "name": "@kalfa/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Ledger: an append-only log of entries kept in named streams, each appended under an id its writer makes and read back by revision. The shapes every user of the Ledger types against, and the errors it answers with.",
+  "scripts": {
+    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./memory": "./src/MemoryLedger.ts",
+    "./sqlite": "./src/SqliteLedger.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
+    "./test": "./src/LedgerTest.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@kalfa/diagnostics": "workspace:*",
+    "fast-sha256": "1.3.0"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "better-sqlite3": "^13.2.0",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "better-sqlite3": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@cloudflare/workers-types": "5.20261027.1",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "catalog:",
+    "alchemy": "catalog:",
+    "better-sqlite3": "13.2.0",
+    "effect": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

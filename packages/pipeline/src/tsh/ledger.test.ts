@@ -16,8 +16,8 @@ describe("ledgerNameOf and portOf", () => {
   });
 
   it("a data folder has one port, below the ports any system gives outgoing connections", () => {
-    expect(portOf("/home/a/ledgers/local")).toBe(portOf("/home/a/ledgers/local"));
-    expect(portOf("/home/a/ledgers/local")).not.toBe(portOf("/home/b/ledgers/local"));
+    expect(portOf("/srv/a/ledgers/local")).toBe(portOf("/srv/a/ledgers/local"));
+    expect(portOf("/srv/a/ledgers/local")).not.toBe(portOf("/srv/b/ledgers/local"));
     // Linux gives outgoing connections local ports from 32768, macOS and Windows from 49152.
     const ports = Array.from({ length: 2_000 }, (_, i) => portOf(`/tmp/h-${i.toString(36)}/ledgers/local`));
     expect(Math.min(...ports)).toBeGreaterThanOrEqual(12_000);

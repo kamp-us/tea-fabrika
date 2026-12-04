@@ -1,41 +1,9 @@
-// ProcessesPs.layer: the Processes service on pgrep, ps and kill(pid, 0). pgrep's exits are read as
-// `.agents/skills/lead/scripts/pgrep.ts` reads them, 0 and 1 listed and anything else refused; that
-// file sits in the `.agents` package, which `scripts/` does not import by path, so the rule is
-// copied here. A pid is alive unless kill(pid, 0) says ESRCH, as Mercurial's `posix.py` `testpid`
-// reads it, so a refusal waits rather than breaks. Its start is now less ps's elapsed time.
+// ProcessesPs.layer: the Processes service on pgrep and ps. pgrep's exits are read as 0 and 1 listed
+// and anything else refused.
 // Today's tooling (0113), following next/'s rules (0033).
-import { Clock, Effect, Layer, Predicate, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { Liveness } from "./Look.ts";
 import { Listing, Processes } from "./Processes.ts";
-
-// ps prints elapsed time as [[dd-]hh:]mm:ss, right-aligned (procps-ng ps(1) and macOS ps(1)).
-const ETIME = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/;
-
-/** The seconds an `etime` names, or undefined where ps printed something else. */
-const secondsIn = (etime: string): number | undefined => {
-  const found = ETIME.exec(etime.trim());
-
-  if (found === null) {
-    return undefined;
-  }
-
-  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = found;
-  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
-};
-
-/**
- * Whether `pid` is gone: kill(pid, 0) says ESRCH. Any other answer, EPERM included, is alive.
- * Effect has no form of kill(pid, 0) (0250).
- */
-const gone = (pid: number) =>
-  Effect.try({
-    try: () => process.kill(pid, 0),
-    catch: (e): boolean => Predicate.hasProperty(e, "code") && e.code === "ESRCH",
-  }).pipe(
-    Effect.as(false),
-    Effect.catch((esrch) => Effect.succeed(esrch)),
-  );
 
 export const layer: Layer.Layer<Processes, never, ChildProcessSpawner.ChildProcessSpawner> = Layer.effect(
   Processes,
@@ -77,23 +45,6 @@ export const layer: Layer.Layer<Processes, never, ChildProcessSpawner.ChildProce
       return found.code === 0 ? found.out.trim() : "";
     });
 
-    const liveness = Effect.fn("ProcessesPs.liveness")(function* (pid: number) {
-      if (yield* gone(pid)) {
-        return Liveness.cases.gone.make({});
-      }
-
-      const found = yield* ran("ps", ["-o", "etime=", "-p", String(pid)]);
-      const seconds = found.code === 0 ? secondsIn(found.out) : undefined;
-
-      if (seconds === undefined) {
-        return Liveness.cases.running.make({});
-      }
-
-      const now = yield* Clock.currentTimeMillis;
-      return Liveness.cases.running.make({ startedAt: now - seconds * 1000 });
-    });
-
-    // This process's pid: Effect has no form of it (0250).
-    return Processes.of({ self: process.pid, named, args, liveness });
+    return Processes.of({ named, args });
   }),
 );

@@ -15,10 +15,13 @@
 // that key, and the stream's last rev, 0 before its first line. The oracle reads the stream through
 // the public `Ledger.read` and keeps its own list of what each key was asked for. Plant (after
 // build): append the `target:` line on a repeated request too.
+//
+// Ticket 2907, L9, L10 and L12: one service life keeps each task's fold. L9 counts the rows each range
+// read of a task stream gives back, L10 plays moves through a second life on the same store, and L12
+// cuts a turn as it commits. Their plants are named beside each law.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
 import * as Function from "effect/Function";
@@ -37,257 +40,35 @@ import { LedgerStreams, LedgerStreamsError, Storage } from "../ledger/LedgerStre
 import * as LedgerStreamsSql from "../ledger/LedgerStreamsSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
 import type { Sql } from "../Sql.ts";
-import { Command, type Executor, type Task, Request, Recorded, Result, State } from "./Task.ts";
+import { type Executor, type Task, Request, Recorded, Result, State } from "./Task.ts";
 import { Tasks, TasksError, targetStream } from "./Tasks.ts";
 import * as TasksLedger from "./TasksLedger.ts";
+import {
+  BAD_COLLECTION,
+  BAD_EXECUTION,
+  BAD_EXECUTOR,
+  BAD_RECORDED,
+  BAD_REQUEST,
+  CAPABILITIES,
+  TAGLESS_COMMAND,
+  broken,
+  brokenResult,
+  changedRequest,
+  choose,
+  copied,
+  fcFingerprint,
+  fcHash,
+  fcRecorded,
+  fcRequest,
+  fcResult,
+  fcTypeId,
+  flipLast,
+} from "./TasksTestValues.ts";
 
 /** One real store. `reopen` closes it and opens the same database again, keeping only its rows. */
 export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
 
-// ---------------------------------------------------------------------------------------------
-// Generated values, shared with the pure laws beside this file. Nothing here is key material: a
-// key is named by a made-up fingerprint, made when the law runs.
-
-const B32 = "[0-9a-hjkmnp-tv-z]";
-
-/** A canonical UUIDv7 TypeID for `prefix`, as `Id.make(prefix)` accepts it. */
-export const fcTypeId = (prefix: string): fc.Arbitrary<string> =>
-  fc.stringMatching(new RegExp(`^${prefix}_[0-7]${B32}{9}[ef]${B32}{2}[89abrstv]${B32}{12}$`));
-
-const fcWord = fc.stringMatching(/^[a-z][a-z0-9-]{0,11}$/);
-
-const fcTraceId = fc.stringMatching(/^[0-9a-f]{32}$/).filter((text) => !/^0+$/.test(text));
-
-const fcHash = fc.stringMatching(/^[0-9a-f]{16}$/);
-
-/** A made-up public key fingerprint, in OpenSSH's `SHA256:` form. */
-export const fcFingerprint = fc.stringMatching(/^SHA256:[A-Za-z0-9+/]{43}$/);
-
-/** Capabilities a host may advertise. `git` is the one `git_version` needs. */
-export const CAPABILITIES = ["git", "docker", "node"] as const;
-
-const fcNeeds = fc.uniqueArray(fc.constantFrom(...CAPABILITIES), { minLength: 1, maxLength: 3 });
-
-export const fcResult: fc.Arbitrary<Result> = fc.oneof(
-  fc
-    .record({ code: fc.integer({ min: -255, max: 255 }), version: fc.string({ maxLength: 40 }) })
-    .map((fields) => Result.cases.exited.make(fields)),
-  fc.constantFrom("unavailable", "spawn_failed", "output_limit").map((reason) => Result.cases.failed.make({ reason })),
-  fc.constant(Result.cases.unknown.make({ reason: "interrupted" })),
-);
-
-/** A request for the one command, from a generated process, to one of `targets`. */
-export const fcRequest = (targets: ReadonlyArray<string>): fc.Arbitrary<Request> =>
-  fc
-    .record({
-      process: fcTypeId("process"),
-      pos: fc.integer({ min: 1, max: 9999 }),
-      index: fc.integer({ min: 0, max: 9 }),
-      name: fcWord,
-      pack: fcWord,
-      program: fcWord,
-      needs: fcNeeds,
-      target: fc.constantFrom(...targets),
-      build: fcHash,
-      settings: fc.option(fcHash, { nil: null }),
-      parent: fc.option(fcTypeId("input"), { nil: null }),
-      traceId: fcTraceId,
-    })
-    .map(({ process, pos, index, name, pack, program, ...rest }) => ({
-      id: `${process}/${pos}/${index}`,
-      process,
-      name,
-      program: `${pack}/${program}`,
-      command: Command.cases.git_version.make({}),
-      ...rest,
-    }));
-
-/** One executor: its key, the connection it came on, what it advertises and its build. */
-export const fcExecutor = (keys: ReadonlyArray<string>): fc.Arbitrary<Executor> =>
-  fc.record({
-    key: fc.constantFrom(...keys),
-    connection: fcTypeId("connection"),
-    has: fc.uniqueArray(fc.constantFrom(...CAPABILITIES), { maxLength: 3 }),
-    build: fcHash,
-  });
-
-/** What a writer says about one call, with `seen` filled in from the log the fold has reached. */
-export const fcRecorded = fc.record({
-  by: fc.constantFrom("brain", "gateway:hands", "gateway:window"),
-  for: fcTypeId("person"),
-  sentAt: fc
-    .integer({ min: 1_700_000_000_000, max: 1_900_000_000_000 })
-    .map((at) => DateTime.formatIso(DateTime.makeUnsafe(at))),
-  parent: fc.option(fcTypeId("input"), { nil: null }),
-  traceId: fcTraceId,
-  build: fcHash,
-});
-
-export type Said = Omit<Recorded, "seen">;
-
-/** A value as it comes back from JSON: equal in every field, never the same object. */
-// SAFETY: its callers copy plain JSON data (exit reasons, task records, `fc.jsonValue`), which JSON gives back field for field as the same type.
-export const copied = <A>(value: A): A => JSON.parse(JSON.stringify(value)) as A;
-
-/** The item a tape number picks; never called on an empty list. */
-export const choose = <A>(items: ReadonlyArray<A>, pick: number): A => {
-  const item = items[pick % items.length];
-
-  if (item === undefined) {
-    throw new Error("a move chose from an empty list");
-  }
-
-  return item;
-};
-
-/** The same process id with its last character flipped: "0" becomes "1", anything else "0". */
-const flipLast = (id: string): string =>
-  `${Function.pipe(id, Str.slice(0, -1))}${Function.pipe(id, Str.endsWith("0")) ? "1" : "0"}`;
-
-/** One field of a request changed to another valid value: same id, different bytes. */
-export const changedRequest = (request: Request, pick: number, other: Request): Request => {
-  const field = choose(["target", "process", "name", "program", "needs", "build", "settings", "parent"] as const, pick);
-  const differs = <A>(a: A, b: A, fallback: A): A => (JSON.stringify(a) === JSON.stringify(b) ? fallback : b);
-
-  if (field === "target") {
-    return { ...request, target: differs(request.target, other.target, `${request.target}x`) };
-  }
-
-  if (field === "process") {
-    const flipped = flipLast(request.process);
-
-    return { ...request, process: differs(request.process, other.process, flipped) };
-  }
-
-  if (field === "name") {
-    return { ...request, name: `${request.name}-changed` };
-  }
-
-  if (field === "program") {
-    return { ...request, program: `${request.program}-changed` };
-  }
-
-  if (field === "needs") {
-    return { ...request, needs: request.needs.length === 1 ? [...CAPABILITIES] : request.needs.slice(0, 1) };
-  }
-
-  if (field === "build") {
-    return { ...request, build: `${request.build}0` };
-  }
-
-  if (field === "settings") {
-    return { ...request, settings: request.settings === null ? "changed" : null };
-  }
-
-  if (request.parent === null && other.parent === null) {
-    return { ...request, build: `${request.build}1` };
-  }
-
-  return { ...request, parent: request.parent === null ? other.parent : null };
-};
-
-/** A value one field away from valid: wrong type, empty text or a missing key. */
-export const broken = (value: object, pick: number, bad: ReadonlyArray<readonly [string, unknown]>): object => {
-  const [key, replacement] = choose(bad, pick);
-
-  if (replacement === MISSING) {
-    // SAFETY: `value` is an object, and this only drops the field `key` names and keeps the rest by their string keys.
-    const { [key]: _gone, ...rest } = value as Record<string, unknown>;
-
-    return rest;
-  }
-
-  return { ...value, [key]: replacement };
-};
-
-export const MISSING = Symbol("missing");
-
-/** Invalid replacements for each field a request decodes, one per pick. */
-export const BAD_REQUEST: ReadonlyArray<readonly [string, unknown]> = [
-  ["id", ""],
-  ["id", MISSING],
-  ["process", "not-a-process"],
-  ["process", 7],
-  ["name", ""],
-  ["program", ""],
-  ["program", MISSING],
-  // A command case the closed schema does not have, written as JSON would bring it.
-  ["command", JSON.parse('{"_tag":"shell","text":"rm -rf ."}')],
-  ["command", "git --version"],
-  ["needs", "git"],
-  ["needs", [""]],
-  ["target", ""],
-  ["target", MISSING],
-  ["build", ""],
-  ["settings", 5],
-  ["settings", MISSING],
-  ["parent", "not-an-input"],
-  ["parent", MISSING],
-  ["traceId", Function.pipe("0", Str.repeat(32))],
-  ["traceId", "XYZ"],
-];
-
-/** A request with one valid field made undecodable in a way `makeEffect` would hide: its command has no `_tag`. */
-const TAGLESS_COMMAND: ReadonlyArray<(request: Request) => object> = [
-  (request) => ({ ...request, command: {} }),
-  (request) => {
-    const { _tag: _gone, ...bare } = request.command;
-
-    return { ...request, command: bare };
-  },
-];
-
-export const BAD_EXECUTOR: ReadonlyArray<readonly [string, unknown]> = [
-  ["key", ""],
-  ["key", MISSING],
-  ["connection", ""],
-  ["has", "git"],
-  ["has", [""]],
-  ["build", MISSING],
-];
-
-/** Invalid executions for `started` and `finish`, one per pick: empty text, a number, `null`, nothing. Boxed, as `choose` refuses an `undefined` item. */
-const BAD_EXECUTION: ReadonlyArray<readonly [unknown]> = [[""], [7], [null], [undefined]];
-
-/** Invalid replacements for each field a collection decodes, one per pick. */
-const BAD_COLLECTION: ReadonlyArray<readonly [string, unknown]> = [
-  ["process", ""],
-  ["process", "not-a-process"],
-  ["process", MISSING],
-  ["letter", ""],
-  ["letter", MISSING],
-];
-
-export const BAD_RESULT: ReadonlyArray<readonly [string, unknown]> = [
-  ["_tag", "succeeded"],
-  ["_tag", MISSING],
-  ["code", 1.5],
-  ["code", "0"],
-  ["reason", "boom"],
-];
-
-export const BAD_RECORDED: ReadonlyArray<readonly [string, unknown]> = [
-  ["by", ""],
-  ["for", ""],
-  ["for", MISSING],
-  ["sentAt", 5],
-  ["seen", -1],
-  ["seen", 1.5],
-  ["parent", "not-an-input"],
-  ["traceId", "nope"],
-  ["build", ""],
-];
-
-/** A result one field away from valid, for the case it has. */
-export const brokenResult = (result: Result, pick: number): object => {
-  const fits = Arr.filter(
-    BAD_RESULT,
-    ([key]) =>
-      key === "_tag" || (key === "code" ? result._tag === "exited" : key === "reason" && result._tag !== "exited"),
-  );
-
-  return broken(result, pick, fits);
-};
+export * from "./TasksTestValues.ts";
 
 // ---------------------------------------------------------------------------------------------
 // The walk on a real store.
@@ -347,7 +128,9 @@ type Move =
   | "start_bad"
   | "finish_bad"
   | "collect_bad"
-  | "request_bad";
+  | "request_bad"
+  | "elsewhere"
+  | "cut_commit";
 
 type Phase = "requested" | "assigned" | "started" | "finished" | "collected";
 
@@ -374,10 +157,53 @@ type World = { readonly tasks: Map<string, Saved>; head: number; next: number };
 
 const INSERT = /^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+entries\b/i;
 
-/** The store's Sql with one planted fault: refuse the next entry insert, or the statement after it. */
+/** What L10's other service life may play: one accepted transition, recorded as the moves of this life are. `possible`
+ *  allows `elsewhere` exactly when one of these is possible. */
+const ELSEWHERE: ReadonlyArray<Move> = ["request_new", "take_ok", "start_ok", "finish_ok", "collect_ok"];
+
+const RANGE = /FROM entries WHERE stream = \? AND rev > \?/;
+
+/**
+ * L9's watch on the store: every row a range read of a task stream gives back, by rev. A rev given back
+ * twice before `clear` is written down in `twice`, with its stream.
+ */
+const counting = (sql: Sql) => {
+  const given = new Set<number>();
+  const twice: Array<string> = [];
+
+  const wrapped: Sql = {
+    exec: (query, ...params) => {
+      const rows = sql.exec(query, ...params);
+      const [name] = params;
+
+      if (RANGE.test(query) && typeof name === "string" && Function.pipe(name, Str.startsWith("job:"))) {
+        for (const row of rows) {
+          const rev = Number(row["rev"]);
+
+          if (given.has(rev)) {
+            twice.push(`${name}@${rev}`);
+          }
+
+          given.add(rev);
+        }
+      }
+
+      return rows;
+    },
+    transaction: (step) => sql.transaction(step),
+    size: () => sql.size(),
+  };
+
+  return { sql: wrapped, twice, clear: () => given.clear() };
+};
+
+/**
+ * The store's Sql with one planted fault: refuse the next entry insert, or the statement after it, or
+ * (`commit`, L12) the commit of a turn that inserted, with every statement inside it answered.
+ */
 const cutting = (sql: Sql) => {
-  // SAFETY: `at` is widened from `null` to name the planted cut's place, "before" or "after" an append; `null` means no cut.
-  const fault = { at: null as "before" | "after" | null, armed: false };
+  // SAFETY: `at` is widened from `null` to name the planted cut's place, "before" or "after" an append, or at its "commit"; `null` means no cut.
+  const fault = { at: null as "before" | "after" | "commit" | null, armed: false };
 
   const wrapped: Sql = {
     exec: (query, ...params) => {
@@ -392,7 +218,7 @@ const cutting = (sql: Sql) => {
         throw new Error("SQLITE_IOERR planted after an append");
       }
 
-      if (fault.at === "after" && INSERT.test(query)) {
+      if ((fault.at === "after" || fault.at === "commit") && INSERT.test(query)) {
         fault.armed = true;
       }
 
@@ -407,6 +233,12 @@ const cutting = (sql: Sql) => {
           fault.at = null;
           fault.armed = false;
           throw new Error("SQLITE_IOERR planted after an append");
+        }
+
+        if (fault.at === "commit" && fault.armed) {
+          fault.at = null;
+          fault.armed = false;
+          throw new Error("SQLITE_IOERR planted as the turn commits");
         }
 
         return answer;
@@ -513,6 +345,8 @@ const possible = (world: World, tape: Tape, moves: ReadonlyArray<Move>): Readonl
     finish_bad: any,
     collect_bad: any,
     request_bad: fresh,
+    elsewhere: fresh || requested || assigned || started || finished,
+    cut_commit: fresh || requested || assigned || started,
   };
 
   return Arr.filter(moves, (move) => can[move]);
@@ -533,21 +367,35 @@ const otherExecution = (execution: string, variant: number): string =>
 /** A move, or a move in the one phase of the task it was played on. */
 type Done = Move | `${Move}@${Phase}` | "listed" | "listed_empty";
 
+/**
+ * What a law adds to the walk. `count`: L9's watch, that one service life reads each task entry at most
+ * once. `elsewhere`: L10's second service life on the same store, which the move `elsewhere` plays.
+ */
+type Laws = { readonly count?: boolean; readonly elsewhere?: boolean };
+
 const walk = (
   open: Effect.Effect<Store, never, Scope.Scope>,
   moves: ReadonlyArray<Move>,
   done: Set<Done>,
   targets = false,
+  laws: Laws = {},
 ) =>
   Effect.fnUntraced(function* (tape: Tape) {
     const store = yield* open;
-    const { sql, fault } = cutting(store.sql);
+    const cut = cutting(store.sql);
+    const { fault } = cut;
+    const watched = laws.count === true ? counting(cut.sql) : undefined;
+    const sql = watched?.sql ?? cut.sql;
     const world: World = { tasks: new Map(), head: 0, next: 0 };
     // One service for the life of the store, built again on reopen as a restarted brain would.
     let life = yield* Layer.build(layer(sql));
+    // L10: another service life on the same store, as another brain or door would be. Built again on reopen.
+    let other = laws.elsewhere === true ? yield* Layer.build(layer(sql)) : undefined;
+    // The life the next call goes through: the other one only while `elsewhere` plays its move.
+    let via = life;
 
     const tasks = <A>(call: (tasks: Tasks["Service"]) => Effect.Effect<A, TasksError>) =>
-      Tasks.use(call).pipe(Effect.provide(life), Effect.result);
+      Tasks.use(call).pipe(Effect.provide(via), Effect.result);
 
     /** G1: what each key was asked for, one pointer per accepted request, in the order they were saved. */
     const asked = new Map<string, Array<{ readonly id: string; readonly process: string }>>();
@@ -626,7 +474,13 @@ const walk = (
         continue;
       }
 
-      const move = choose(options, cell.move);
+      const chosen = choose(options, cell.move);
+      // `elsewhere` plays one accepted transition through the other life, as its own move would.
+      const move =
+        chosen === "elsewhere"
+          ? choose(possible(world, tape, ELSEWHERE), Math.floor(cell.move / options.length))
+          : chosen;
+      via = chosen === "elsewhere" && other !== undefined ? other : life;
       const recorded = said(cell);
 
       /** The task a move is played on, and the phase it was in then. */
@@ -881,8 +735,9 @@ const walk = (
         }
 
         case "cut_before":
-        case "cut_after": {
-          fault.at = move === "cut_before" ? "before" : "after";
+        case "cut_after":
+        case "cut_commit": {
+          fault.at = move === "cut_before" ? "before" : move === "cut_after" ? "after" : "commit";
           fault.armed = false;
           const answer = yield* legalCall(world, tape, cell, recorded, tasks);
           fault.at = null;
@@ -893,8 +748,12 @@ const walk = (
 
         case "reopen":
           yield* store.reopen;
+          watched?.clear();
           life = yield* Layer.build(layer(sql));
+          other = other === undefined ? undefined : yield* Layer.build(layer(sql));
           break;
+        case "elsewhere":
+          return expect.fail("elsewhere plays another move, never itself");
         case "collect_ok": {
           const saved = on(["finished"]);
           const collection = { process: saved.request.process, letter: `${saved.request.id}/answer` };
@@ -961,11 +820,17 @@ const walk = (
       }
 
       done.add(move);
+      done.add(chosen);
+      via = life;
       // After every prefix, every saved task reads as the oracle kept it, and nothing else was written.
       yield* unchanged(`after ${move}`);
 
       if (targets) {
         yield* indexed(`G1 after ${move}`);
+      }
+
+      if (watched !== undefined) {
+        expect(watched.twice, `L9 after ${move}: each task entry comes back from a range read once a life`).toEqual([]);
       }
     }
   });
@@ -1042,6 +907,7 @@ const prop = (
   moves: ReadonlyArray<Move>,
   required: ReadonlyArray<Done>,
   targets = false,
+  laws: Laws = {},
 ) =>
   it.effect(
     name,
@@ -1049,10 +915,8 @@ const prop = (
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const done = new Set<Done>();
-        const law = walk(open, moves, done, targets);
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
+        const law = walk(open, moves, done, targets, laws);
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 40, includeErrorInReport: true }));
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
@@ -1181,6 +1045,63 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         "listed",
         "listed_empty",
       ],
+      true,
+    );
+    // Ticket 2907. Plants (run once, never kept): every read from rev 0, as before the build; the kept
+    // fold read from one rev short, so its last row comes back twice; a repeat's receipt found with a
+    // second range read of the stream.
+    prop(
+      "L9: within one service life each task entry comes back from a range read at most once, whatever the calls, retries, refusals, cuts and reads; a new life after reopen may read each once again",
+      open,
+      [
+        ...LIFE,
+        "request_equal",
+        "request_changed",
+        "take_again",
+        "start_again",
+        "finish_equal",
+        "collect_ok",
+        "collect_again",
+        "collect_conflict",
+        "cut_before",
+        "cut_after",
+        "unknown_id",
+      ],
+      [
+        "request_new",
+        "request_equal",
+        "take_ok",
+        "take_again",
+        "start_ok",
+        "start_again",
+        "finish_ok",
+        "finish_equal",
+        "collect_ok",
+        "collect_again",
+        "cut_before",
+        "cut_after",
+        "reopen",
+        "listed",
+      ],
+      true,
+      { count: true },
+    );
+    // Ticket 2907. Plant (run once, never kept): `Kept` answers a kept fold without reading past its rev.
+    prop(
+      "L10: a task another service life advanced on the same store reads, in this life, exactly as it was saved",
+      open,
+      [...LIFE, "elsewhere", "request_equal", "take_again", "collect_ok", "collect_again"],
+      ["elsewhere", "take_ok", "start_ok", "finish_ok", "collect_ok", "reopen"],
+      true,
+      { elsewhere: true },
+    );
+    // Ticket 2907. Plant (run once, never kept): a call saves its fold again after it appends. L6's cut
+    // fails the statement right after the append, so it never sees that save; this cut fails the commit.
+    prop(
+      "L12: a turn that fails as it commits, after its append and every read in it, leaves no part of its transition in any later read",
+      open,
+      [...LIFE, "cut_commit", "request_equal", "take_again", "start_again", "finish_equal"],
+      ["cut_commit", "take_ok", "start_ok", "finish_ok", "reopen"],
       true,
     );
   });

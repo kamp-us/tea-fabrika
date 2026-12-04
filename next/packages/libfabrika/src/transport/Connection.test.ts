@@ -641,10 +641,8 @@ const OldRequest = Schema.Struct({
 const OldRead = Schema.Struct({ stream: Schema.String, after: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) });
 
 const oldFrame = (text: string) =>
-  Result.flatMap(
-    // oxlint-disable-next-line eslint/no-restricted-properties -- oracle: the old parse this law compares against
-    Result.try({ try: (): Schema.Json => JSON.parse(text), catch: () => null }),
-    (parsed) => Result.mapError(Schema.decodeUnknownResult(OldRequest)(parsed), () => null),
+  Result.flatMap(Result.try({ try: (): Schema.Json => JSON.parse(text), catch: () => null }), (parsed) =>
+    Result.mapError(Schema.decodeUnknownResult(OldRequest)(parsed), () => null),
   );
 
 const oldReason = (error: unknown) =>
@@ -832,7 +830,6 @@ const failure = (f: Failure, trace: Array<string>): unknown => {
         }
       }
 
-      // oxlint-disable-next-line eslint/no-restricted-properties -- the Proxy is the hostile value this law feeds in; the trap forwards every other key
       return Reflect.has(t, key);
     },
     get: (t, key, receiver) => {
@@ -844,7 +841,6 @@ const failure = (f: Failure, trace: Array<string>): unknown => {
         }
       }
 
-      // oxlint-disable-next-line eslint/no-restricted-properties -- the Proxy is the hostile value this law feeds in; the trap forwards every other key
       return Reflect.get(t, key, receiver);
     },
   });

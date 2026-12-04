@@ -54,7 +54,6 @@ const product = <A>(file: string, name: string) => {
 };
 
 const inlineStylesheet = (file: string) =>
-  // oxlint-disable-next-line fabrika/no-effect-promise -- a missing product module dies with its "not built" message instead of passing as a typed refusal
   Effect.promise(() =>
     product<{ readonly inlineStylesheet: Inline }>("css.ts", "window CSS bundling (node/css.ts)"),
   ).pipe(
@@ -63,7 +62,6 @@ const inlineStylesheet = (file: string) =>
   );
 
 const build: Build["build"] = (options) =>
-  // oxlint-disable-next-line fabrika/no-effect-promise -- a missing product module dies with its "not built" message instead of passing as a typed refusal
   Effect.promise(() => product<Build>("./build.ts", "libfabrika/build")).pipe(Effect.flatMap((m) => m.build(options)));
 
 const runs = { seed: 119120, numRuns: runsFor({ fast: 3, full: 30 }) };

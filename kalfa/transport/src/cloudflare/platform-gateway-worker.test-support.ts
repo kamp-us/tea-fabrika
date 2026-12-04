@@ -1,0 +1,106 @@
+// The Worker the laws of the platform's rules (M1 to M5) run against on real workerd: one plain Durable Object class, as an app writes it,
+// that mounts the raw gateway of `platform-gateway.test-support.ts` through the product's `Hibernation` Layer and passes its own `ws` to the
+// gateway's slots. Three sockets reach one object, told apart by the path the client connects to, `/<object>/<role>`:
+// `main` is accepted by the gateway's `upgrade` (its options ride in the query as JSON), `stranger` is accepted by the class itself and so is
+// no gateway socket, and `log` is the sink the gateway's reports are sent to, because after a sleep a slot has no other way to reach the
+// client. Bundled by Alchemy as an async Worker (ticket 3222) and run by workerd.
+import type * as cf from "@cloudflare/workers-types";
+import { DurableObject } from "cloudflare:workers";
+import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
+import { Gateway } from "./Gateway.ts";
+import { Hibernation } from "./Hibernation.ts";
+import { GateReportText, RawOptions } from "./platform-gate-wire.test-support.ts";
+import type { GateReport } from "./platform-gate-wire.test-support.ts";
+import { rawGateway } from "./platform-gateway.test-support.ts";
+import { route } from "./platform-wire.test-support.ts";
+
+// The platform globals the Worker uses, typed by the platform.
+declare const WebSocketPair: typeof cf.WebSocketPair;
+declare const Response: typeof cf.Response;
+
+interface Env {
+  readonly GATES: cf.DurableObjectNamespace;
+}
+
+/** The options a client gave `upgrade`, as the JSON in the query says, raw tags included; none when the query has none. */
+const OptionsText = Schema.fromJsonString(RawOptions);
+
+const encodeReport = Schema.encodeSync(GateReportText);
+
+const decodeOptions = Schema.decodeUnknownSync(OptionsText);
+
+export class PlatformGate extends DurableObject<Env> {
+  // The gateway's reports go to every `log` socket the object holds, which is how a later wake reaches the client.
+  readonly report = (made: typeof GateReport.Type): Effect.Effect<void> =>
+    Effect.sync(() => {
+      const text = encodeReport(made);
+
+      for (const sink of this.ctx.getWebSockets("log")) {
+        sink.send(text);
+      }
+    });
+
+  // Built on the first event of each wake; the platform drops it when the object sleeps.
+  readonly gateway = ManagedRuntime.make(rawGateway(this.report).pipe(Layer.provide(Hibernation.layer(this.ctx))));
+
+  isLog(ws: cf.WebSocket): boolean {
+    return this.ctx.getTags(ws).includes("log");
+  }
+
+  override async fetch(request: cf.Request): Promise<cf.Response> {
+    const found = route(request.url);
+
+    if (Option.isNone(found)) {
+      throw new Error("the Worker sends only routes the object can read");
+    }
+
+    if (found.value.role === "main") {
+      const query = new URL(request.url, "http://probe.invalid").searchParams.get("options");
+      const options = query === null ? undefined : decodeOptions(query);
+
+      return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade(options)));
+    }
+
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [found.value.role]);
+
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  override async webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+    }
+  }
+
+  override async webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    }
+  }
+
+  override async webSocketError(ws: cf.WebSocket, error: unknown): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketError(ws, error)));
+    }
+  }
+}
+
+// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a Worker by its default export (0058)
+export default {
+  // `/<object>/<role>`: the first segment names the object, so each run has an object of its own.
+  async fetch(request: cf.Request, env: Env): Promise<cf.Response> {
+    const found = route(request.url);
+
+    // A path that names no object and role is no gate's: say so, which is also how the readiness request is answered.
+    if (Option.isNone(found)) {
+      return new Response("no such route", { status: 404 });
+    }
+
+    try {
+      return await env.GATES.getByName(found.value.object).fetch(request);
+    } catch (error) {
+      return new Response(Cause.pretty(Cause.die(error)), { status: 500 });
+    }
+  },
+};

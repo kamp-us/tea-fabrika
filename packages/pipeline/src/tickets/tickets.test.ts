@@ -156,10 +156,7 @@ describe("Tickets", () => {
     const seen = await onBoth(
       Effect.gen(function* () {
         const tickets = yield* Tickets;
-        const refused = yield* Effect.flip(
-          // oxlint-disable-next-line fabrika/no-type-assertions -- the test plays a lane that lies to the compiler, to show the run-time check holds
-          tickets.write(1, "watch/1", merged as unknown as CodeFact),
-        );
+        const refused = yield* Effect.flip(tickets.write(1, "watch/1", merged as unknown as CodeFact));
         const kinds = (yield* tickets.read(1)).timeline.map((e) => e.fact.type);
         return { why: refused.why, kinds };
       }),
@@ -174,10 +171,7 @@ describe("Tickets", () => {
         const tickets = yield* Tickets;
         const watching = yield* Watcher;
         yield* watching.write(1, "watch/1", success);
-        const refused = yield* Effect.flip(
-          // oxlint-disable-next-line fabrika/no-type-assertions -- the test plays a caller that lies to the compiler, to show the run-time check holds
-          watching.write(1, "r-1/started", started as unknown as PrFact),
-        );
+        const refused = yield* Effect.flip(watching.write(1, "r-1/started", started as unknown as PrFact));
         const timeline = (yield* tickets.read(1)).timeline.map((e) => [e.by, e.fact.type]);
         return { why: refused.why, timeline };
       }),
@@ -197,10 +191,7 @@ describe("Tickets", () => {
     const seen = await onBoth(
       Effect.gen(function* () {
         const tickets = yield* Tickets;
-        const refused = yield* Effect.flip(
-          // oxlint-disable-next-line fabrika/no-type-assertions -- the test plays a caller that lies to the compiler, to show the run-time check holds
-          tickets.write(1, "r-1/answer", answer as unknown as CodeFact),
-        );
+        const refused = yield* Effect.flip(tickets.write(1, "r-1/answer", answer as unknown as CodeFact));
         const kinds = (yield* tickets.read(1)).timeline.map((e) => e.fact.type);
         return { why: refused.why, kinds };
       }),

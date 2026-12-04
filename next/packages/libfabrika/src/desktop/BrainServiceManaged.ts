@@ -112,7 +112,6 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
         return {
           cause: Redacted.make(answer.failure),
           cmds: yield* send({
-            // oxlint-disable-next-line fabrika/no-hand-tag -- the host answers a Cmd by hand: its key is the Cmd name plus `_ok` or `_err`, a template string, so the tag is an open string until the cast to `BrainLife.Msg`
             _tag: `${cmd._tag}_err`,
             cmd,
             error: Failed.cases[error].make({}),
@@ -122,7 +121,6 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
       }
 
       const cmds = yield* send({
-        // oxlint-disable-next-line fabrika/no-hand-tag -- the host answers a Cmd by hand: its key is the Cmd name plus `_ok` or `_err`, a template string, so the tag is an open string until the cast to `BrainLife.Msg`
         _tag: `${cmd._tag}_ok`,
         cmd,
         value: answer.success ?? null,

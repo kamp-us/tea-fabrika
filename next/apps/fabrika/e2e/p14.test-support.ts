@@ -7,9 +7,8 @@
 // `P14_E2E_TRACE` to a file the fixture appends each acquisition (with its pid, port or home) and
 // release to, and `P14_E2E_FAULT` to `{at, kind}`: right after acquiring `at`, fail setup (`setup`),
 // fail the test (`test`), or wait to be interrupted (`hold`). Without them the fixture runs plainly.
-import { type ChildProcess as NodeChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { checklist } from "@kampus/checklist";
@@ -31,11 +30,13 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type Browser, type BrowserContext, chromium, type Page, type WebSocket as PageSocket } from "playwright";
 import type { TestContext } from "vitest";
 import { heldPort } from "../src/port.test-support.ts";
+import { afterExit, readOutput } from "./child-output.test-support.ts";
+import { GRACE } from "./suite-root.sweep.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, "..");
 
@@ -94,7 +95,6 @@ const stopped = Effect.callback<never, Stopped>((resume) => {
 
 /** Vitest aborts its signal on timeout. Wait for that interruption's finalizers before the worker exits. */
 export const suite = <A>(body: Effect.Effect<A, unknown, import("effect").Scope.Scope>, context: TestContext) => {
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest starts this scoped Effect with its cancellation signal
   const running = Effect.runPromise(
     Effect.scoped(
       body.pipe(
@@ -107,7 +107,6 @@ export const suite = <A>(body: Effect.Effect<A, unknown, import("effect").Scope.
   );
 
   const finished = () =>
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest cleanup waits for the same Promise after a timeout or failure
     running.then(
       () => {},
       () => {},
@@ -129,42 +128,20 @@ const note = (row: Readonly<Record<string, unknown>>) =>
     }
   });
 
-/** Undoes, while this worker exits, what its exit would leave behind: a folder, a child process.
- *  Vitest's fork worker calls `process.exit(1)` at the first message it sends once its parent is
- *  gone, and its runner sends a batched task update up to 100 ms after a test starts. So when the
- *  parent Vitest is stopped right after setup, the worker can exit in the middle of the scope's
- *  releases, which then never finish (scheduled run 43798557082 left a `fw.` home). Node runs
- *  `exit` listeners on that exit, synchronously, as the `tmp` package's graceful cleanup does. */
-const onExit = (undo: () => void) => {
-  process.on("exit", undo);
-
-  return () => process.off("exit", undo);
-};
-
 /** One owned resource: acquired, noted, then the planted fault if it names this one; released within
- *  10 s by the scope and noted again. The release is registered before the fault can fire. `undo`,
- *  if given, is the same release done synchronously, kept on the worker's exit until the scope's
- *  release has run. */
+ *  10 s by the scope and noted again. The release is registered before the fault can fire. When the
+ *  worker is killed first (Vitest sends it SIGKILL once its main process is gone), no release runs:
+ *  a home lives in the suite root and a child process is noted there, so main Vitest's sweep ends and
+ *  removes them (`suite-root.global-setup.ts`). */
 const owned = <A, E, R>(
   at: Resource,
   acquire: Effect.Effect<A, E, R>,
   release: (a: A) => Effect.Effect<unknown, unknown>,
   facts: (a: A) => Readonly<Record<string, unknown>> = () => ({}),
-  undo?: (a: A) => void,
 ) =>
-  Effect.acquireRelease(
-    Effect.flatMap(acquire, (a) =>
-      Effect.sync(() => ({ a, off: undo === undefined ? () => {} : onExit(() => undo(a)) })),
-    ),
-    ({ a, off }) =>
-      release(a).pipe(
-        Effect.timeout("10 seconds"),
-        Effect.ignore,
-        Effect.andThen(Effect.sync(off)),
-        Effect.andThen(note({ released: at })),
-      ),
+  Effect.acquireRelease(acquire, (a) =>
+    release(a).pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.andThen(note({ released: at }))),
   ).pipe(
-    Effect.map(({ a }) => a),
     Effect.tap((a) => note({ acquired: at, ...facts(a) })),
     Effect.tap(() =>
       fault?.at !== at
@@ -191,27 +168,27 @@ const childEnv = (home: string, extra: Readonly<Record<string, string>>) => {
 export const homeWithCredential = (credential: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const root = yield* SuiteRoot.provided;
 
     const dir = yield* owned(
       "home",
-      fs.makeTempDirectory({ directory: "/tmp", prefix: "fw." }),
+      root.folder("fw."),
       (dir) => fs.remove(dir, { recursive: true, force: true }),
       (dir) => ({ home: dir }),
-      (dir) => rmSync(dir, { recursive: true, force: true }),
     );
 
     const key = join(dir, "person");
 
-    const child = yield* spawner.spawn(
-      ChildProcess.make("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", credential, "-f", key], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
+    // Its own scope, so the note is dropped as soon as ssh-keygen has exited.
+    const exitCode = yield* Effect.scoped(
+      root
+        .spawn("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", credential, "-f", key], {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        })
+        .pipe(Effect.flatMap((child) => child.exitCode)),
     );
-
-    const exitCode = yield* child.exitCode;
 
     if (exitCode !== 0) {
       return yield* KeygenFailed.make({ exitCode });
@@ -230,22 +207,17 @@ export const home = homeWithCredential("p14-test");
 
 export type Home = Effect.Success<typeof home>;
 
-/** Sends dev.ts SIGTERM and waits for it to exit, or answers at once when it has. dev.ts exits only
- *  once its scope has ended its detached child's process group (SIGTERM, then SIGKILL after 3 s), and
- *  that child's own scope ends the runtime it started, so after this the instance's home stays still. */
-const stop = (c: NodeChildProcess) =>
-  Effect.callback<void>((resume) => {
-    if (c.exitCode !== null || c.signalCode !== null) {
-      return resume(Effect.void);
-    }
-
-    c.once("exit", () => resume(Effect.void));
-    c.kill("SIGTERM");
-  });
+/** Sends dev.ts's group SIGTERM and waits for dev.ts to exit, SIGKILL after the sweep's GRACE. dev.ts
+ *  exits only once its scope has ended its detached child's process group (SIGTERM, then SIGKILL after
+ *  3 s), and that child's own scope ends the runtime it started, so after this the instance's home stays
+ *  still. A kill fails only once dev.ts has exited, so that failure means it is already stopped. */
+const stop = (child: Effect.Success<ReturnType<SuiteRoot["spawn"]>>) =>
+  child.kill({ forceKillAfter: GRACE }).pipe(Effect.ignore);
 
 /** The real `dev.ts` on a held port in `h`, ready when `/` answers. `env` adds to its environment. */
 export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
+    const root = yield* SuiteRoot.provided;
     const { port } = yield* owned(
       "port",
       heldPort(),
@@ -254,43 +226,40 @@ export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =
     );
 
     const url = `http://127.0.0.1:${port}`;
-    const out: Array<string> = [];
 
+    // Noted by the suite root as it starts. Released here first, so `released: server` means stopped;
+    // the root's own release then finds it stopped and drops the note.
     const child = yield* owned(
       "server",
-      Effect.sync(() => {
-        const c = spawn(
-          process.execPath,
-          [
-            join(APP, "dev.ts"),
-            "--port",
-            String(port),
-            "--name",
-            "p14-first",
-            "--person",
-            PERSON,
-            "--founder",
-            h.publicKey,
-          ],
-          { env: childEnv(h.dir, env), cwd: APP, stdio: ["ignore", "pipe", "pipe"] },
-        );
-
-        c.stdout?.on("data", (b: Buffer) => out.push(b.toString()));
-        c.stderr?.on("data", (b: Buffer) => out.push(b.toString()));
-
-        return c;
-      }),
+      root.spawn(
+        process.execPath,
+        [
+          join(APP, "dev.ts"),
+          "--port",
+          String(port),
+          "--name",
+          "p14-first",
+          "--person",
+          PERSON,
+          "--founder",
+          h.publicKey,
+        ],
+        { env: childEnv(h.dir, env), cwd: APP, stdin: "ignore" },
+      ),
       stop,
       (c) => ({ pid: c.pid, port }),
-      // dev.ts ends its own detached group on SIGTERM; the exit cannot wait for that.
-      (c) => c.kill("SIGTERM"),
     );
+
+    // stdout and stderr together, read as they come.
+    const output = yield* readOutput(child.all);
 
     // Ready when the real root answers; a child that exits first fails with what it said.
     yield* Effect.gen(function* () {
       for (;;) {
-        if (child.exitCode !== null) {
-          return yield* DevFailed.make({ output: Arr.join(out, "") });
+        if (!(yield* child.isRunning)) {
+          const { text } = yield* afterExit(Effect.exit(child.exitCode), output);
+
+          return yield* DevFailed.make({ output: text });
         }
 
         // The readiness probe is one HTTP request. A refused connection is "not yet", never a failure.
@@ -309,8 +278,13 @@ export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =
     }).pipe(Effect.timeout("180 seconds"));
 
     // A law that reads the whole home stops the instance first, within the 10 s its release gets.
-    return { url, port, output: () => Arr.join(out, ""), stop: stop(child).pipe(Effect.timeout("10 seconds")) };
-  });
+    return {
+      url,
+      port,
+      output: () => Arr.join(output.chunks, ""),
+      stop: stop(child).pipe(Effect.timeout("10 seconds")),
+    };
+  }).pipe(Effect.provide(NodeServices.layer));
 
 export type Dev = Effect.Success<ReturnType<typeof devServer>>;
 
@@ -318,17 +292,13 @@ export type Dev = Effect.Success<ReturnType<typeof devServer>>;
 export const browser = Effect.gen(function* () {
   const server = yield* owned(
     "browser",
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's launch is a Promise
     Effect.promise(() => chromium.launchServer({ headless: true })),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (s) => Effect.promise(() => s.close()),
     (s) => ({ pid: s.process().pid }),
   );
 
   return yield* Effect.acquireRelease(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's connect is a Promise
     Effect.promise(() => chromium.connect(server.wsEndpoint())),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (b) => Effect.promise(() => b.close()).pipe(Effect.timeout("10 seconds"), Effect.ignore),
   );
 });
@@ -337,9 +307,7 @@ export const browser = Effect.gen(function* () {
 export const profile = (b: Browser) =>
   owned(
     "context",
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's newContext is a Promise
     Effect.promise(() => b.newContext()),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (c) => Effect.promise(() => c.close()),
   );
 
@@ -360,7 +328,6 @@ export const tab = (context: BrowserContext, url: string) =>
 
     const page = yield* owned(
       "page",
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's newPage is a Promise
       Effect.promise(() => context.newPage()).pipe(
         Effect.tap((p) =>
           Effect.sync(() => {
@@ -374,11 +341,9 @@ export const tab = (context: BrowserContext, url: string) =>
           }),
         ),
       ),
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
       (p) => Effect.promise(() => p.close()),
     );
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's goto is a Promise
     yield* Effect.promise(() => page.goto(`${url}/`));
 
     return { page, seen };
@@ -398,13 +363,11 @@ const LINE = /node next\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](
 
 /** Waits for the tab's waiting screen and reads its line. */
 export const waiting = (page: Page) =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's waitForFunction is a Promise
   Effect.promise(() =>
     page.waitForFunction((source) => new RegExp(source).exec(document.body.innerText)?.[0] ?? false, LINE.source, {
       timeout: 60_000,
     }),
   ).pipe(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a Playwright handle's value is a Promise
     Effect.flatMap((handle) => Effect.promise(() => handle.jsonValue())),
     Effect.map((value): Waiting => {
       const line = String(value);
@@ -436,7 +399,8 @@ const GrantWire = Schema.Struct({ url: Schema.String, signature: Schema.optional
 export const grant = (h: Home, w: Waiting, key = h.key) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* ChildProcess.make(
+      const root = yield* SuiteRoot.provided;
+      const child = yield* root.spawn(
         process.execPath,
         [
           "--import",
@@ -513,9 +477,22 @@ export const remove = (h: Home, dev: Dev, t: typeof Target.Type) =>
       sentAt: DateTime.formatIso(yield* DateTime.now),
     });
 
-    const armored = execFileSync("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", h.key], {
-      input: text,
-    }).toString();
+    const root = yield* SuiteRoot.provided;
+    // The person's key signs `text` from stdin, as a person signs at a terminal.
+    const armored = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* root.spawn("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", h.key], {
+          stdin: Stream.make(new TextEncoder().encode(text)),
+          stderr: "ignore",
+        });
+        const [exitCode, signed] = yield* Effect.all(
+          [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout))],
+          { concurrency: 2 },
+        );
+
+        return exitCode === 0 ? signed : yield* KeygenFailed.make({ exitCode });
+      }),
+    );
 
     const body = Formatter.formatJson({ text, armored });
 
@@ -527,7 +504,7 @@ export const remove = (h: Home, dev: Dev, t: typeof Target.Type) =>
     );
 
     return { ok: r.status >= 200 && r.status <= 299, text, armored };
-  });
+  }).pipe(Effect.provide(NodeServices.layer));
 
 /** What the tab keeps in IndexedDB, read in the page: every value but its keys, as source text so the
  *  page's own Promises stay in the page. */
@@ -547,7 +524,6 @@ const ROWS = `(async () => {
 
 /** The tab's own rows store, read back: every row it kept for the door. */
 export const rows = (page: Page): Effect.Effect<ReadonlyArray<unknown>> =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
   Effect.promise(() => page.evaluate<ReadonlyArray<unknown>>(ROWS));
 
 /** One row of a checklist tile as a person or a screen reader meets it: its box's name and state. */
@@ -568,7 +544,6 @@ export const tile = (page: Page, name: string) => {
     /** Waits until a person can use the tile: its region is not `inert`. A lost link makes the tile
      *  inert until its view opens again on the next dial, and a press in between is dropped on
      *  purpose, so a press waits for this as a person waits for the tile to come back. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's waitFor is a Promise
     live: Effect.promise(() => region.and(page.locator(":not([inert])")).waitFor({ timeout: 30_000 })),
     /** A row's box as a person presses it: the label around the checkbox named `item`. The checkbox
      *  itself is a hidden one-pixel input under the drawn box, so a pointer never lands on it; a
@@ -577,11 +552,9 @@ export const tile = (page: Page, name: string) => {
       region.locator("label").filter({ has: page.getByRole("checkbox", { name: item, exact: true }) }),
     remove: (item: string) => region.getByRole("button", { name: `Remove ${item}`, exact: true }),
     /** The words of the tile's state slot as a person reads them: `Online`, `Ended (crashed)` and so on. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's innerText is a Promise
     state: Effect.promise(() => region.locator(".tile-state").innerText()),
     /** The words of the tile's body as a person reads them, and whether its first part is drawn in
      *  the tile guideline's text token, `--tile-text`, as its empty state's word is. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
     body: Effect.promise(() =>
       region.locator(".tile-body").evaluate((body) => {
         const probe = document.createElement("span");
@@ -597,7 +570,6 @@ export const tile = (page: Page, name: string) => {
         };
       }),
     ),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's ariaSnapshot is a Promise
     shown: Effect.promise(() => region.ariaSnapshot()).pipe(
       Effect.map((yaml): ReadonlyArray<Row> =>
         Arr.flatMap(Str.split(yaml, "\n"), (line) => {
@@ -611,7 +583,6 @@ export const tile = (page: Page, name: string) => {
       ),
     ),
     /** The text of every element the field's `aria-describedby` names: its refusal words, or "". */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
     refusal: Effect.promise(() =>
       field.evaluate((el) =>
         (el.getAttribute("aria-describedby") ?? "")

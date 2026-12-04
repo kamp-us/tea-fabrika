@@ -5,15 +5,14 @@
   "type": "module",
   "description": "The checks on our records: the map of instruction files fits its readers' limit, and each runbook has its shape.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     "./Finding": "./src/Finding.ts",
     "./cli": "./src/cli.ts",
     "./package.json": "./package.json"
-  },
-  "kalfa": {
-    "cli": "./cli"
   },
   "dependencies": {
     "mdast-util-from-markdown": "catalog:",
@@ -22,11 +21,13 @@
     "yaml": "catalog:"
   },
   "peerDependencies": {
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",

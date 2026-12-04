@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(pnpm exec vitest:*)",
+      "Bash(nice -n 15 pnpm exec vitest:*)",
+      "Bash(CI=true pnpm exec vitest:*)",
+      "Bash(pnpm lint:*)",
+      "Bash(pnpm typecheck:*)",
+      "mcp__claude-code-remote__create_session",
+      "mcp__claude-code-remote__list_events",
+      "mcp__claude-code-remote__send_later",
+      "mcp__claude-code-remote__send_message"
+    ],
+    "deny": ["AskUserQuestion"]
+  }
+}

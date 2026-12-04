@@ -29,7 +29,6 @@ const bound = (target: object, prop: PropertyKey): unknown => {
  */
 export const crypto = (method: Method, failure: unknown): typeof globalThis.crypto => {
   const real = globalThis.crypto;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a WebCrypto stand-in answers only with a Promise
   const reject = () => Promise.reject(failure);
 
   const subtle = new Proxy(real.subtle, {

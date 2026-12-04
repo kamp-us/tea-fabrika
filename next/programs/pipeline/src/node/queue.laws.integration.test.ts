@@ -60,7 +60,7 @@ import { queue } from "../Queue.ts";
 import * as QueueRunnerTest from "../QueueRunnerTest.ts";
 import * as Settings from "../Settings.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   drop: {},
@@ -134,7 +134,6 @@ const stores = Effect.gen(function* () {
       const handle = held.get(part);
 
       if (handle === undefined) {
-        // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: Sql is synchronous and the caller must connect its part first.
         throw new Error("database part was not acquired");
       }
 

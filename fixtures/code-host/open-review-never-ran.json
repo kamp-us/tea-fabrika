@@ -31,22 +31,22 @@
           "nodes": [
             {
               "createdAt": "2026-09-17T19:28:48Z",
-              "body": "review-code: PASS @ 454f3c88ba4c08fa7085419a5823baaac1b7d662 content:ee4532adc204 — merge-ready",
+              "body": "review-code: PASS @ 454f3c88ba4c08fa7085419a5823baaac1b7d662 content:ee4532adc204 \u2014 merge-ready",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-09-17T19:29:58Z",
-              "body": "review-doc: PASS @ 454f3c88ba4c08fa7085419a5823baaac1b7d662 content:ee4532adc204 — merge-ready",
+              "body": "review-doc: PASS @ 454f3c88ba4c08fa7085419a5823baaac1b7d662 content:ee4532adc204 \u2014 merge-ready",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-04T02:49:20Z",
-              "body": "review-code: PASS @ b496d5ebe7c743ab98b757de97c39b9a6b5918cf content:6612e4bbfc05 — merge-ready on the text gate",
+              "body": "review-code: PASS @ b496d5ebe7c743ab98b757de97c39b9a6b5918cf content:6612e4bbfc05 \u2014 merge-ready on the text gate",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {
               "createdAt": "2026-10-04T02:49:38Z",
-              "body": "review-doc: PASS @ b496d5ebe7c743ab98b757de97c39b9a6b5918cf content:6612e4bbfc05 — doc slice well-formed",
+              "body": "review-doc: PASS @ b496d5ebe7c743ab98b757de97c39b9a6b5918cf content:6612e4bbfc05 \u2014 doc slice well-formed",
               "author": { "__typename": "User", "login": "repo-owner" }
             },
             {

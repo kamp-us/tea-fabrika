@@ -624,7 +624,7 @@ const walk = (
     /** Fires every saved alarm until none is left, at most `rounds` times. */
     const settle = Effect.fnUntraced(function* (rounds: number) {
       for (let round = 0; round < rounds && world.alarms.size > 0; round++) {
-        for (const [name, at] of [...world.alarms]) {
+        for (const [name, at] of Array.from(world.alarms)) {
           world.alarms.delete(name);
           yield* answers(runner(name).due(at), `${name}'s alarm`);
           yield* register();
@@ -1145,10 +1145,8 @@ const prop = (
       const done = new Set<string>();
       const law = walk(open, options.names, options.moves, done);
       const tapes = Tape(options.target ?? fcFingerprint);
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
       const property = fc.asyncProperty(tapes, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
       const check = { seed: SEED, numRuns: runsFor(options.runs), includeErrorInReport: true };
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
       yield* Effect.promise(() => fc.assert(property, check));
       // An empty walk cannot pass: every move and every cut the law is about happened at least once.
       expect([...done].sort()).toEqual(expect.arrayContaining([...options.required].sort()));
@@ -1233,10 +1231,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           const done = new Set<string>();
           const law = refusedForGood(open, done);
           const tapes = fc.record({ target: fcFingerprint, after: After });
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
           const property = fc.asyncProperty(tapes, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
           const check = { seed: SEED, numRuns: runsFor({ fast: 15, full: 40 }), includeErrorInReport: true };
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
           yield* Effect.promise(() => fc.assert(property, check));
           // An empty walk cannot pass: the foreign task was really found, and every later move ran.
           expect([...done].sort()).toEqual(["due", "foreign:saved", "poke", "wake"]);
@@ -1281,9 +1277,7 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           maxLength: 5,
         });
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each case
         const property = fc.asyncProperty(offers, (names) => Effect.runPromiseWith(context)(law(names)));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: 60 }));
         expect([...reached].sort()).toEqual(["hands", "ordinary"]);
       }),

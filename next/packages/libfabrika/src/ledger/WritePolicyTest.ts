@@ -65,7 +65,6 @@ const size = (entry: Entry) =>
   ).length;
 
 const rows = (sql: Sql) =>
-  // oxlint-disable-next-line fabrika/no-ledger-sql -- Independent SQL oracle checks committed rows and transaction rollback (Q3/Q4).
   Arr.map(sql.exec("SELECT * FROM entries ORDER BY rev"), (row) => Schema.decodeUnknownSync(Row)(row));
 
 export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
@@ -166,7 +165,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                         return Result.fail("quota");
                       }
 
-                      // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- Synchronous SQL callback injects a driver fault inside the transaction.
                       throw new Error("SQLITE_FULL at admission");
                     }
 
@@ -188,7 +186,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             const before = rows(sql);
             const charge = sql.exec("SELECT * FROM test_charge ORDER BY id");
             yield* run(Referee.use((r) => r.wait("facts", before.length, "waiter")));
-            // oxlint-disable-next-line fabrika/no-ledger-sql -- Independent SQL oracle checks committed rows and transaction rollback (Q3/Q4).
             const waiting = sql.exec("SELECT * FROM rings");
             const rang = rings.length;
 
@@ -212,7 +209,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               ).toHaveProperty("_tag", "Failure");
               expect(rows(sql)).toEqual(before);
               expect(sql.exec("SELECT * FROM test_charge ORDER BY id")).toEqual(charge);
-              // oxlint-disable-next-line fabrika/no-ledger-sql -- Independent SQL oracle checks committed rows and transaction rollback (Q3/Q4).
               expect(sql.exec("SELECT * FROM rings")).toEqual(waiting);
               expect(rings.length).toBe(rang);
               yield* store.reopen;

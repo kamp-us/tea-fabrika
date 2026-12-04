@@ -166,7 +166,7 @@ function saidLine(line: string): SaidStatement | Refused | null {
   const from = /[ \t]/.test(line.charAt(end)) ? end + 1 : end;
   const text = line.slice(from);
 
-  if (/^@/.test(text)) {
+  if (text.startsWith("@")) {
     return refused(from, "a line talks to one agent: say it to each on a line of its own");
   }
 

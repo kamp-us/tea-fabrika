@@ -61,7 +61,6 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
     ["sign", "verify"],
   ];
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto imports keys through a Promise
   const imported = Effect.tryPromise({ try: () => crypto.subtle.importKey(...args), catch: fail });
   const key = yield* imported;
   const clock = Effect.clockWith((c) => c.currentTimeMillis);
@@ -73,7 +72,6 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
     const issuedAt = yield* clock;
     const salt = Base64Url.encode(crypto.getRandomValues(new Uint8Array(24)));
     const data = text(client, issuedAt, salt);
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs through a Promise
     const work = Effect.tryPromise({ try: () => crypto.subtle.sign("HMAC", key, data), catch: fail });
     const mac = yield* work;
 
@@ -104,7 +102,6 @@ export const gatewayNonce = Effect.fn("gateway.nonce")(function* (
       text(client, issuedAt, salt),
     ];
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto verifies through a Promise
     const checked = Effect.tryPromise({ try: () => crypto.subtle.verify(...args), catch: fail });
     const valid = yield* checked;
 

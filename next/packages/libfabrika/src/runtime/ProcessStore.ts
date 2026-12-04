@@ -107,6 +107,50 @@ const decodeRecord = Schema.decodeUnknownResult(RuntimeRecord);
 
 const encodeRecord = Schema.encodeSync(RuntimeRecord);
 
+/**
+ * What the store holds for a process before a save, measured in SQLite so no checkpoint text
+ * leaves it: no row yet, or a checkpoint of this many UTF-8 bytes, whole or split.
+ */
+const Stored = Schema.TaggedUnion({
+  none: {},
+  some: { size: Schema.Int },
+});
+
+const decodeSize = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int }));
+
+/** The old checkpoint's UTF-8 size. `octet_length` reads a row's size without its text. */
+const measure = (sql: Sql, process: string): typeof Stored.Type => {
+  const [head] = sql.exec("SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?", process);
+
+  if (head === undefined) {
+    return Stored.cases.none.make({});
+  }
+
+  const { size } = decodeSize(head);
+
+  // An empty head names a checkpoint split across rows; a whole checkpoint is JSON, never empty.
+  return Stored.cases.some.make(
+    size > 0
+      ? { size }
+      : decodeSize(
+          sql.exec(
+            "SELECT coalesce(sum(octet_length(checkpoint)), 0) AS size FROM process_checkpoint_parts WHERE process=?",
+            process,
+          )[0],
+        ),
+  );
+};
+
+// Each write skips itself inside SQLite when the stored text is the same, and answers one row per row
+// it wrote, so no checkpoint text comes back to be compared.
+const WRITE_HEAD =
+  "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
+
+const WRITE_PART =
+  "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?) ON CONFLICT (process, part) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
+
+const DROP_PARTS = "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
+
 type ProcessStorage = {
   /** The same store for another process id, over the same SQL and ledger. */
   readonly select: (process: string) => Effect.Effect<ProcessStorage>;
@@ -116,6 +160,8 @@ type ProcessStorage = {
   readonly activity: (value: typeof Activity.Type) => Effect.Effect<void, LedgerError | QuotasError>;
   /** The saved checkpoint, or null before the first save. */
   readonly load: Effect.Effect<Checkpoint | null, LedgerError>;
+  /** Whether the process has a saved checkpoint, read by key: no checkpoint text leaves SQLite. */
+  readonly exists: Effect.Effect<boolean, LedgerError>;
   /** Replaces the checkpoint and adds `placed` to the letter index, in one transaction. */
   readonly save: (
     value: {
@@ -324,6 +370,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
 
             return decodeCheckpoint(text);
           }),
+          // A split checkpoint keeps an empty head row, so the head alone answers, whole or split.
+          exists: read(
+            () => sql.exec("SELECT 1 AS found FROM process_state WHERE process=?", options.process).length === 1,
+          ),
           save: (value, placed = []) =>
             stored((at) => {
               const text = encodeCheckpoint(value);
@@ -344,62 +394,46 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
               }
 
               sql.transaction(() => {
-                const [old] = sql.exec("SELECT checkpoint FROM process_state WHERE process=?", options.process);
+                const account = options.accounting;
+                // Only an account reads the flag: without one, the journal row is not read at all.
+                const isRecovery = account !== undefined && recovering(sql);
 
-                // A split checkpoint keeps an empty head; charge its whole saved text.
-                const oldText =
-                  old === undefined
-                    ? undefined
-                    : old.checkpoint === ""
-                      ? Arr.join(
-                          Arr.map(
-                            sql.exec(
-                              "SELECT checkpoint FROM process_checkpoint_parts WHERE process=? ORDER BY part",
-                              options.process,
-                            ),
-                            (part) => String(part.checkpoint ?? ""),
-                          ),
-                          "",
-                        )
-                      : String(old.checkpoint);
+                // Only an account reads anything, and then sizes, not text: without one, a save only writes.
+                // The byte charge needs the old size, so it is read before the rows change.
+                const charged = account === undefined ? undefined : { account, stored: measure(sql, options.process) };
+                const split = parts.length > 1;
+                const written =
+                  sql.exec(WRITE_HEAD, options.process, split ? "" : text).length +
+                  (split
+                    ? Arr.reduce(
+                        parts,
+                        0,
+                        (count, checkpoint, part) =>
+                          count + sql.exec(WRITE_PART, options.process, part, checkpoint).length,
+                      )
+                    : 0) +
+                  // A whole checkpoint keeps no parts; a split one keeps exactly its own.
+                  sql.exec(DROP_PARTS, options.process, split ? parts.length : 0).length;
 
-                const isRecovery = recovering(sql);
-                options.accounting?.change(
-                  "checkpoint",
-                  oldText === text ? 0 : 1,
-                  bytes(text) -
-                    (oldText === undefined ? 0 : bytes(oldText)) +
-                    (old === undefined ? bytes(options.process) : 0),
-                  at,
-                  isRecovery,
-                );
-                sql.exec("DELETE FROM process_checkpoint_parts WHERE process=?", options.process);
-                sql.exec(
-                  "INSERT INTO process_state (process, checkpoint) VALUES (?, ?) ON CONFLICT (process) DO UPDATE SET checkpoint = excluded.checkpoint",
-                  options.process,
-                  parts.length > 1 ? "" : text,
-                );
-
-                if (parts.length > 1) {
-                  for (const [part, checkpoint] of parts.entries()) {
-                    sql.exec(
-                      "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?)",
-                      options.process,
-                      part,
-                      checkpoint,
-                    );
-                  }
+                if (charged !== undefined) {
+                  const size = bytes(text);
+                  // The first save also stores the process's key.
+                  const grown = Stored.match(charged.stored, {
+                    none: () => size + bytes(options.process),
+                    some: (row) => size - row.size,
+                  });
+                  // One checkpoint write when any row changed: equal text has equal rows at the store's width.
+                  charged.account.change("checkpoint", written > 0 ? 1 : 0, grown, at, isRecovery);
                 }
 
                 for (const { id, rev, pos } of placed) {
-                  const [known] = sql.exec(
-                    "SELECT id FROM process_letters WHERE process=? AND id=?",
-                    options.process,
-                    id,
-                  );
-
-                  if (known === undefined) {
-                    options.accounting?.change(
+                  // The lookup feeds only the charge, so it runs only with an account.
+                  if (
+                    account !== undefined &&
+                    sql.exec("SELECT id FROM process_letters WHERE process=? AND id=?", options.process, id).length ===
+                      0
+                  ) {
+                    account.change(
                       "checkpoint",
                       1,
                       bytes(JSON.stringify({ process: options.process, id, rev, pos })),

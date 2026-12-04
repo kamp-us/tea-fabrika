@@ -1,0 +1,86 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^@kalfa/|^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+            "message": "Use local files inside this package, not another kalfa package or workspace path. Only a direct parent file is allowed."
+          },
+          {
+            "regex": "^(?:\\./|\\.\\./)(?:.*/)?Ledger(?:\\.[cm]?[jt]s)?$",
+            "message": "The build stamp belongs to the /ledger entry point."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/index.ts", "src/FinishedSpan.ts", "src/internal/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@kalfa/|^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+                "message": "Use local files inside this package, not another kalfa package or workspace path. Only a direct parent file is allowed."
+              },
+              {
+                "regex": "^(?:@effect/vitest|vitest|fast-check)(?:/|$)|(^|/)(?:MemoryStore|StoreTest|[^/]+\\.test(?:-support)?)(?:\\.[cm]?[jt]s)?$",
+                "message": "The core does not load the memory adapter or the test suite."
+              },
+              {
+                "regex": "^(?:\\./|\\.\\./)(?:.*/)?Ledger(?:\\.[cm]?[jt]s)?$",
+                "message": "The build stamp belongs to the /ledger entry point."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/Ledger.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/**", "!@kalfa/ledger"],
+                "message": "Only the Ledger entry points this file needs are allowed."
+              },
+              {
+                "regex": "^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+                "message": "Use local files inside this package, not another workspace path. Only a direct parent file is allowed."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/Ledger.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@kalfa/**", "!@kalfa/ledger", "!@kalfa/ledger/memory"],
+                "message": "Only the Ledger entry points this file needs are allowed."
+              },
+              {
+                "regex": "^(?:/|file:)|/(?:\\.\\.)(?:/|$)|^\\.\\./.*/",
+                "message": "Use local files inside this package, not another workspace path. Only a direct parent file is allowed."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

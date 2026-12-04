@@ -21,6 +21,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { type From, Mailbox } from "../processes/Mailbox.ts";
 import { Activity, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { Supervision } from "./internal/supervisor.ts";
@@ -464,16 +465,13 @@ const law = (
     name,
     () =>
       Effect.gen(function* () {
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
         const done = new Set<string>();
 
         const law = (limits: Limits, tape: ReadonlyArray<Cell>) =>
           Effect.scoped(walk(rig, limits, tape, moves, done)).pipe(Effect.provide(TestClock.layer()));
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Limits, Tape, (limits, tape) => runPromise(law(limits, tape)));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: RUNS, includeErrorInReport: true }));
         // An empty flow cannot pass: each move and cut this law is about ran.
         expect([...done]).toEqual(expect.arrayContaining([...required]));
@@ -662,9 +660,9 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
                   id: `foreign:${index}`,
                   name: NAME,
                   after: a.process,
-                  reason: "crashed",
+                  reason: "restart",
                   code: { program: "counter", hash: BUILD },
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             );

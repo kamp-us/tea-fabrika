@@ -57,7 +57,7 @@ import { connection } from "../transport/Connection.ts";
 import { Answer, Attached } from "../transport/Wire.ts";
 import { Gateway, type ConnectionId } from "./Gateway.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   input: {},
@@ -67,6 +67,7 @@ const Tag = Schema.TaggedUnion({
  *  wake. `rings` is every ring the store's ledger asked its doorbell for, in order (G2). */
 export type Store = {
   readonly sql: Sql;
+  readonly storedRows: () => ReadonlyArray<ReturnType<Sql["exec"]>>;
   readonly reopen: Effect.Effect<void>;
   readonly gateway: (
     options: Parameters<typeof Gateway.layer<Schema.Json, never, never, never>>[0],
@@ -122,20 +123,16 @@ const key = Effect.fnUntraced(function* () {
   const ed = "Ed25519";
   const sign: KeyUsage[] = ["sign"];
   const uses = ["sign", "verify"] as const;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto generates test keys
   const pair = yield* Effect.tryPromise({ try: () => s.generateKey(ed, true, uses), catch: fail });
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports the generated public key
   const raw = yield* Effect.tryPromise({ try: () => s.exportKey("raw", pair.publicKey), catch: fail });
   const bytes = new Uint8Array(raw);
   // WebCrypto exports only these generated test keys, never a key from a file or account.
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto exports a generated test key into Redacted
   const exported = yield* Effect.tryPromise({ try: () => s.exportKey("pkcs8", pair.privateKey), catch: fail });
   const stored = Redacted.make(Base64.encode(new Uint8Array(exported)));
   const blob = join(field("ssh-ed25519"), field(bytes));
 
   const fingerprint = Effect.fnUntraced(function* (value: Uint8Array) {
     const bytes = new Uint8Array(value);
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes a generated public key
     const hash = yield* Effect.tryPromise({ try: () => s.digest("SHA-256", bytes), catch: fail });
 
     return `SHA256:${Str.replace(/=+$/, "")(Base64.encode(new Uint8Array(hash)))}`;
@@ -148,15 +145,11 @@ const key = Effect.fnUntraced(function* () {
     fingerprint: yield* fingerprint(bytes),
     sshFingerprint: yield* fingerprint(blob),
     sign: Effect.fnUntraced(function* (value: string) {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes the signed test message
       const digest = yield* Effect.tryPromise({ try: () => s.digest("SHA-512", text(value)), catch: fail });
       const hash = new Uint8Array(digest);
       const body = join(text("SSHSIG"), field("fabrika-client"), field(""), field("sha512"), field(hash));
-      // oxlint-disable-next-line fabrika/no-redacted-value -- edge: the generated key-store value goes only to WebCrypto
       const bytes = new Uint8Array(R.getOrThrow(Base64.decode(Redacted.value(stored))));
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto imports the generated signing key
       const signer = yield* Effect.tryPromise({ try: () => s.importKey("pkcs8", bytes, ed, false, sign), catch: fail });
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs the test message
       const signature = yield* Effect.tryPromise({ try: () => s.sign(ed, signer, body), catch: fail });
       const signed = new Uint8Array(signature);
 
@@ -475,7 +468,6 @@ const world = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Sco
   });
 
   const route = Effect.fnUntraced(function* (c: Client, method: string, params: Schema.Json) {
-    // oxlint-disable-next-line fabrika/no-ledger-sql -- edge: this security law audits persisted input records
     const inputRows = () => store.sql.exec("SELECT * FROM entries WHERE stream='gateway/inputs'");
     const beforeInputs = inputRows();
     const spanned = spans.length;
@@ -1112,19 +1104,15 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
           cell.variant,
         );
 
-        // oxlint-disable-next-line fabrika/no-ledger-sql -- edge: the security law audits raw output without granting hands ledger access
         const inputs = () => w.store.sql.exec("SELECT * FROM entries WHERE stream='gateway/inputs'");
         const beforeInputs = inputs();
 
-        const storedRows = () =>
-          Arr.map(["entries", "measurements", "unsent"], (table) => w.store.sql.exec(`SELECT * FROM "${table}"`));
-
-        const beforeStored = move === "reserved" ? storedRows() : [];
+        const beforeStored = move === "reserved" ? w.store.storedRows() : [];
         const answer = yield* w.route(current, method, { ...base, [field]: tape.secret });
 
         if (move === "reserved") {
           expect(inputs()).toEqual(beforeInputs);
-          expect(storedRows()).toEqual(beforeStored);
+          expect(w.store.storedRows()).toEqual(beforeStored);
           const sums = w.store.sql.exec("SELECT * FROM sums WHERE refused='reserved'");
           expect(sums.length).toBeGreaterThan(0);
           expect(new Set(Arr.map(sums, (row) => JSON.stringify([row.piece, row.hour]))).size).toBe(sums.length);
@@ -1177,7 +1165,6 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, focus: Focus, done
       const sentinels = [`private-${tape.secret}-key`, `pass-${tape.secret}`, `recovery-${tape.secret}`];
 
       for (const privateKey of w.privateKeys) {
-        // oxlint-disable-next-line fabrika/no-redacted-value -- edge: this test compares generated sentinels to public output without printing or sending them
         sentinels.push(Redacted.value(privateKey));
       }
 

@@ -1,8 +1,6 @@
 // next/ only. Electron and its temporary home belong to the caller's scope.
-// oxlint-disable-next-line fabrika/no-node-imports -- edge: Electron publishes its executable through CommonJS, which Effect does not resolve
 import { createRequire } from "node:module";
 import { Effect, FileSystem, Path, Schema } from "effect";
-// oxlint-disable-next-line no-restricted-imports -- edge: A3 gives next/ its own quiet Electron test launcher
 import { _electron, type ElectronApplication, type Page } from "playwright";
 
 class WindowFailed extends Schema.TaggedError<WindowFailed, { readonly brand: unique symbol }>()("WindowFailed", {
@@ -60,14 +58,10 @@ export const launch = Effect.fn("testWindow.launch")(function* (options: {
   const fail = (cause: unknown) => WindowFailed.make({ cause });
 
   const app = yield* Effect.acquireRelease(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright launches Electron through a Promise API
     Effect.tryPromise({ try: () => _electron.launch(launchOptions), catch: fail }),
-    (app) =>
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright closes the Electron process through a Promise API
-      Effect.tryPromise({ try: () => app.close(), catch: fail }).pipe(Effect.orDie),
+    (app) => Effect.tryPromise({ try: () => app.close(), catch: fail }).pipe(Effect.orDie),
   );
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright returns its first renderer through a Promise API
   const page = yield* Effect.tryPromise({ try: () => app.firstWindow(), catch: fail });
 
   return { app, page, home } satisfies TestWindow;

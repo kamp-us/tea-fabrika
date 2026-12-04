@@ -34,6 +34,7 @@ import {
 } from "./Process.test-support.ts";
 import { Down, inSignalSpace, Owner, ProcessTable, Recipient, signalId, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 const text = fc.string({ minLength: 1, maxLength: 256 });
 
@@ -471,10 +472,10 @@ describe("p79, cancellation, replay and stale delivery", () => {
               Start.cases.again.make({
                 id: "watcher:restart",
                 after: W,
-                reason: "crashed",
+                reason: "restart",
                 name: "watcher:1",
                 code: { program: "watcher", hash: "build-a" },
-              }),
+              } satisfies RestartRequest),
               from(),
             ),
           ).pipe(Effect.provide(manager(store, brain(), ids(B).next)));
@@ -604,10 +605,10 @@ describe("P33, watches are keyed by (recipient, ref)", () => {
             Start.cases.again.make({
               id: "watcher:restart",
               after: W,
-              reason: "crashed",
+              reason: "restart",
               name: "watcher:1",
               code: { program: "watcher", hash: "build-a" },
-            }),
+            } satisfies RestartRequest),
             from(),
           ),
         ).pipe(Effect.provide(manager(store, brain(), ids(B).next)));

@@ -10,6 +10,7 @@
     "./RunnerTest": "./src/RunnerTest.ts"
   },
   "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -18,6 +19,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "fast-check": "catalog:",

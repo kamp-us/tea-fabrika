@@ -249,7 +249,7 @@ const foldedOf = (rows: readonly Row[]) => {
   return {
     tickets: f.tickets.map((t) => ({
       ...t,
-      timeline: t.timeline.map(({ pos: _, whose: __, ...e }) => e),
+      timeline: t.timeline.map(({ pos: _pos, whose: _whose, ...e }) => e),
     })),
     problems: f.problems,
   };

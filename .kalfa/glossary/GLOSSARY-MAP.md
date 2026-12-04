@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Eighteen exist so
-far: Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, CLI, Code quality and Telemetry. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-three exist so
+far: Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -32,6 +32,8 @@ moves the line here if it does.
 
 ## Contexts
 
+- **fabrikalfa** ([`fabrikalfa/GLOSSARY.md`](../../fabrikalfa/GLOSSARY.md)): the app that runs this repo's own
+  work, and the GitHub App identity it acts as. An app, not a kalfa package.
 - **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
   uses with one meaning, such as stream, platform and replica. A small shared kernel.
 - **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts and the
@@ -43,12 +45,14 @@ moves the line here if it does.
 - **Tracker** (`next/programs/inbox/GLOSSARY.md`): tickets, plans and asks as a person sees them.
 - **Records** ([`kalfa/records/GLOSSARY.md`](../../kalfa/records/GLOSSARY.md)): the docs a repo's
   agents read: each record kind, where it lives and what goes in it.
+- **Markdown** ([`kalfa/markdown/GLOSSARY.md`](../../kalfa/markdown/GLOSSARY.md)): a Markdown file as a
+  thing code reads and writes: its frontmatter, its body, and the body as a tree.
 - **Clients and Frame** (`next/packages/tuval/GLOSSARY.md`): the app side: how clients reach the
   brain, and the window a person sees.
 - **Delivery** ([`kalfa/delivery/GLOSSARY.md`](../../kalfa/delivery/GLOSSARY.md)): getting a change request onto
   main safely, in an order we choose.
 - **CI** ([`kalfa/ci/GLOSSARY.md`](../../kalfa/ci/GLOSSARY.md)): one CI execution for one commit (a build), its
-  pieces (jobs), and choosing which builds start first (priority class, slot, admission, floor, triage).
+  pieces (jobs), and choosing which builds start first (priority class, slot, seating, floor, triage).
 - **Identity** ([`kalfa/identity/GLOSSARY.md`](../../kalfa/identity/GLOSSARY.md)): who is acting:
   keys, clients, and the humans and agents they act for, in one project, and who is behind an outside account.
 - **Transport** ([`kalfa/transport/GLOSSARY.md`](../../kalfa/transport/GLOSSARY.md)): how values
@@ -64,22 +68,30 @@ moves the line here if it does.
   severity, the alerts that open and resolve it, its fixes, and paging the people who run it.
 - **Secrets** ([`kalfa/secrets/GLOSSARY.md`](../../kalfa/secrets/GLOSSARY.md)): a value few may read, known to others only by its name;
   fetched, or used to sign without leaving.
-- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room of
-  a chat app someone else runs, or in a pull request's comments, the comments under a line of code included.
+- **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
+  of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
+  app's own rooms.
+- **Rooms** ([`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md)):
+  Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
+  they are doing. The path waits on mapping Fabrika's own words, and may move.
 - **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
   repository, ref, commit, push, rebase. Not GitHub.
 - **Code hosting** ([`kalfa/codehost/GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md)): what a remote host adds on top of git: a proposal
   to merge one ref into another, reviews, the host's checks, its rules, and access grants
   (short-lived credentials the host gives out). Built from Source control's words.
+- **Diagnostics** ([`kalfa/diagnostics/GLOSSARY.md`](../../kalfa/diagnostics/GLOSSARY.md)): what a package reports
+  about a place, for an agent to act on: a diagnostic's code, severity, message, place and hint.
 - **CLI** ([`kalfa/cli/GLOSSARY.md`](../../kalfa/cli/GLOSSARY.md)): the `kalfa` command, which finds each
-  package's subcommand, and the contract every subcommand keeps: root name, diagnostics, severity and exit code.
+  package's subcommand, and the contract every subcommand keeps: root name, failure and exit code. It prints
+  Diagnostics' diagnostics.
 - **Code quality** ([`kalfa/quality/GLOSSARY.md`](../../kalfa/quality/GLOSSARY.md)): what a repo's tests are
   built from (laws, depth, recorder, stub, test database), and the checks that show its code and tests are good:
   plants, lint rules and size limits.
 - **Telemetry** ([`kalfa/telemetry/GLOSSARY.md`](../../kalfa/telemetry/GLOSSARY.md)): what every step of every kalfa
   package did: traces made of spans, the trace stamp and build stamp on ledger entries, and where spans are kept.
-- **Agent runs** (`next/packages/libfabrika/src/tasks/GLOSSARY.md`): sessions, models, effort,
-  briefs, transcripts and usage.
+- **Agents** ([`kalfa/agents/GLOSSARY.md`](../../kalfa/agents/GLOSSARY.md)): starting a coding harness and talking to
+  it, in the Agent Client Protocol's words: session, prompt, turn, update, stop reason. Also the words of a summoned
+  agent: summon, dismiss, down, tell, ask and subagent.
 
 GitHub is not a context. `@kalfa/github` is an Effect client for GitHub's API in GitHub's own words, and it
 implements no context's interface. Each context that reaches GitHub translates in its own entry point
@@ -93,6 +105,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
+- **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
+  either place settles it, and only a clear pick answers: other chat text is talk.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
 - **Each context's `/github` entry point is its anticorruption layer.** `@kalfa/codehost/github` translates
   GitHub's words (pull request, check run, ruleset) into Code hosting's. Each such entry point uses `@kalfa/github`
@@ -101,9 +115,9 @@ words are ours. The client names no operation: each entry point declares the Git
   credential, made from an access grant.
 - **Checking what goes public is no context** (decision 0059). A repo does it with its own tooling, which can fill
   git's pre-push hook; no kalfa package names it.
-- **`@kalfa/github` uses Secrets:** a GitHub App logs in with a token signed by Secrets' signing key, so the private
-  key never leaves Secrets. The installation token it gets back is GitHub's word; `@kalfa/codehost/github` turns it
-  into an access grant, and no other context sees one.
+- **`@kalfa/github` uses Secrets:** a GitHub App's key is a secret, fetched from Secrets and used to log in as the
+  App (decision 0103). The installation token it gets back is GitHub's word, said only inside a `/github` entry
+  point; `@kalfa/codehost/github` turns it into an access grant, and no other context sees one.
 - **Pipeline hands a change request to Delivery at Ready.** Pipeline is Delivery's customer and uses Delivery's
   words as they are; Delivery never says ticket, step, plan, law or fix round. Pipeline's steps (plan, tests, build,
   review) end when it marks the change request ready; Pipeline has no land step and only hears how it ended. Its
@@ -120,7 +134,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Revision and head** are the Ledger's. Delivery says changeset and latest changeset.
 - **HEAD** (Source control) is what a working copy has checked out; **head** (Ledger) is a stream's newest entry.
 - **A changeset is a commit** seen from Delivery, and a build runs on a commit. Delivery builds a change candidate
-  with Source control's rebase or a merge commit; which one is Delivery's setting.
+  with Source control's rebase, squash or a merge commit; which one is Delivery's landing style, a setting.
 - **Land vs merge commit:** landing is Delivery's word; a merge commit is only a commit with two parents.
 - **Delivery obeys Incidents.** An open incident's severity has a response, such as a hold; Delivery
   lands only fixes during a hold and puts each fix first. Delivery never reads Incidents: an entry point in
@@ -159,15 +173,22 @@ words are ours. The client names no operation: each entry point declares the Git
   branches and its state; Delivery adds changesets, approvals and the queue.
 - **Merge** means three things, and none is bare: Delivery lands; Source control makes a merge commit; Code hosting
   reports a change request merged when the host shows it so. Delivery lands with git and never asks the host to
-  merge (decision 0060), so a landing by rebase leaves the change request closed, not merged.
+  merge (decision 0060). For a landing by rebase or squash it moves the change request's branch first, so the host
+  still shows merged (decision 0071).
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
   it covers.
+- **Approval vs passkey proof:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
+  gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
+  is a passkey proof, never an approval, and Identity's grant is not one either. Presence means who is online now.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
   a link, as it does for Conversation's speaker. A sender is only the client or summoned agent the gateway or the brain stamped.
-- **Code hosting uses Secrets** to sign an access grant's request with a signing key, which never leaves Secrets.
+- **Code hosting takes a Permissions proof** by its object, and the actions it allowed, when it makes an access grant, and imports neither Permissions nor Secrets; the
+  key it asks the host with is `@kalfa/github`'s (decisions 0057, 0103).
+- **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
+  signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.
 - **Verdict** means two things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
   or failed, which Delivery's is read from.
 - **Identity, Permissions and Configuration are asked by many.** Any context may ask who is acting,
@@ -178,11 +199,21 @@ words are ours. The client names no operation: each entry point declares the Git
   words into ours. `@kalfa/chat/github` implements it: a pull request's comment list is a room, and the comments
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
-- **An app's own rooms are not Conversation's.** Rooms with members who join, leave and fork belong to the app that
-  has them. Conversation is only the way to chat apps someone else runs.
+- **Fabrika's rooms implement Conversation and add membership and fork.** libfabrika is one more Conversation
+  provider, beside each chat app's, and lives in libfabrika: a kalfa package imports no app, so an app plugs its own
+  rooms in from outside. Rooms is built from Conversation's words, the way Code hosting is built from Source
+  control's. A fork's starting talk is not new talk: only lines said after the fork reach Conversation.
+- **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
+  human or agent into the project.
+- **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
+  relayed message, such as someone answering in a chat app, need not be a member.
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
   hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
   (file, line, commit).
+- **Comment vs reply:** a comment is Code hosting's: text posted on a change request or an issue, one write with no
+  marker, which the app records. A reply is Conversation's: a message we post into a room or a thread, recorded on the
+  Ledger before it is sent and known again by its reply id. How a reply reaches GitHub is
+  https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
 - **Speaker vs sender:** a sender (Identity) is the client or summoned agent the gateway or the brain stamped; a speaker (Conversation) is the human
   or agent Identity knows behind a chat app's account (Conversation's word for the name a chat app knows someone by). An unknown speaker may ask for nothing, which Permissions
   enforces.
@@ -192,6 +223,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Clients and Frame speak to Program** over a published protocol, and show what Tracker and
   Pipeline say.
 - **Records talk about every context** and translate nothing.
+- **Records reads and writes a record through Markdown.** Markdown knows the file's parts; what a record's
+  data means is Records'.
 - **CLI is the edge of every kalfa package that has a subcommand.** Each package's subcommand speaks its own
   context's words; CLI owns only how it is found, named, and how it ends. A flag (Configuration) is still
   Configuration's word.
@@ -202,6 +235,29 @@ words are ours. The client names no operation: each entry point declares the Git
   The span log keeps each finished span as an entry.
 - **Link vs parent:** Telemetry's parent runs a span inside another; a link only points. The reader of an entry links
   to the writer's span by default.
+- **Harness vs agent:** a harness (Agents) is the maker's program we start; an agent (Identity) is who acts for a
+  human. The Agent Client Protocol calls the harness an "agent" and us a "client", and we use neither word that way.
+- **No context owns a summoned agent** (decision 0066). It is Identity's join, a process Program starts under the
+  name `<human>/<agent>`, and a session Agents opens, joined in `@kalfa/agents/program`. Program's registry is the
+  only list of live agents, and Identity answers which agents a human has.
+- **Turn vs step:** a turn (Agents) is what a harness does with one prompt; a step (Program) is a process handling one
+  message. A turn is a deferred tool of the agent's program, so its end arrives as a message and starts a step.
+- **Prompt vs message:** a prompt is text sent to a session; a message (Program) is a value on a process's input. A
+  message to an agent's process becomes a prompt.
+- **Stop reason vs exit reason:** a stop reason (Agents) says why a turn ended; an exit reason (Program) says why a
+  process ended.
+- **Session** means a harness session only. Telemetry and Identity avoid the word for a trace and for a client.
+- **Tool vs lent tool:** a tool (Program) is outside work a step uses; a lent tool (Agents) is one a harness may call.
+  Showing a program's inputs as tools is Program's, and which inputs a session may call is the program's own list of
+  opened inputs.
+- **Permission request vs permission:** a permission request (Agents) is a harness asking before one tool call, a
+  courtesy; a permission (Permissions) is what a subject may do. Whether an agent may summon is a permission.
+- **Ask** in Agents is one agent sending a prompt to another and waiting. An ask in Tracker is a question put to a
+  person.
+- **Subagent vs child:** a subagent (Agents) is an agent another agent summoned, and its process is a child (Program)
+  linked to its parent.
+- **Agents' updates are not spans.** The core makes a span per turn and per tool call with no text in it; the text is
+  in the session's updates, which `@kalfa/agents/ledger` keeps on the session's own stream.
 - **Broad words never appear bare.** "Run" means nothing alone. A context uses its own precise word:
   CI says build and job, Code hosting says check, Program says process. A GitHub "workflow run" is
   translated into a build inside `@kalfa/ci/github`.
@@ -212,14 +268,19 @@ words are ours. The client names no operation: each entry point declares the Git
   Permissions.
 - **Recovery** means two things: in Program, a process getting back its saved state; in Identity, a
   human getting back in after losing every device.
+- **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
+  waiting build getting a free slot **seating**.
+- **Tag** means two things: in Shared names, the kind of a value, its `_tag`; in Transport, a word the app gives a
+  connection so a push can pick it. They meet in a push's target: `Target.cases.tag.make({ tag })` is the value of
+  kind `tag` that holds a Transport tag. Read the case name as the kind and the field as the Transport tag.
+- **Push** means two things: in Source control, changing one ref on a remote; in Transport, the gateway sending one
+  value to the open connections a tag or an id picks. Neither context says it for the other's act.
 
 ## Open clashes
 
 Borders that are still fuzzy, one line each.
 
-- **Permissions vs the Ledger's admission:** who may write is Permissions' question. The ledger only
-  asks its admission, which the app fills, inside the append.
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
-- **Conversation vs Tracker:** Conversation carries a message and the app decides it is an ask; an
-  ask in chat and an ask in the inbox may still be one thing.
+- **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
+  message a monitor sends.

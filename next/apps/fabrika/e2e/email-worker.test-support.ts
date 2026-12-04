@@ -31,9 +31,7 @@ const emailKey = {
   sign: (text) => writeSshsig({text, space: "fabrika-client", line: ${JSON.stringify(publicKey)},
     sign: (bytes) => Effect.gen(function* () {
       const pkcs8 = new Uint8Array([48,46,2,1,0,48,5,6,3,43,101,112,4,34,4,32,...raw]);
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto imports the made-up test key through a Promise
       const key = yield* Effect.tryPromise(() => crypto.subtle.importKey("pkcs8", pkcs8, "Ed25519", false, ["sign"]));
-      // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto signs with the made-up test key through a Promise
       return new Uint8Array(yield* Effect.tryPromise(() => crypto.subtle.sign("Ed25519", key, new Uint8Array(bytes))));
     })})
 };
@@ -53,39 +51,31 @@ export class Project extends BaseProject {
           return Effect.fail({reason: "send", message});
         }
         return Effect.sync(() => {
-        // oxlint-disable-next-line fabrika/no-redacted-value -- edge: the stand-in sender captures only made-up mail
         mails.push({to: Redacted.value(mail.to), raw: Redacted.value(mail.code)});
       });})}, personCheck: Effect.succeed("touch")});
   }
 }
 // oxlint-disable-next-line import/no-default-export -- edge: Alchemy loads this generated Worker entry
 export default {fetch(request, env, ctx) {
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the generated Worker's fetch callback returns a Promise
   return Effect.runPromise(Effect.gen(function* () {
   const url = new URL(request.url);
   if (url.pathname === "/__test/clock") {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: HTTP request JSON is a Promise API
     now = (yield* Effect.tryPromise(() => request.json())).at;
     return Response.json({ok:true});
   }
   if (url.pathname === "/__test/mail") return Response.json(mails);
   if (url.pathname === "/__test/fail-send") {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: HTTP request JSON is a Promise API
     sendFailure = (yield* Effect.tryPromise(() => request.json())).message;
     return Response.json({ok:true});
   }
   const project = env.PROJECT.getByName("p36-test");
   if (url.pathname === "/__test/snapshot") {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the carried P24/P26 observation contract returns a Promise
     return Response.json(yield* Effect.tryPromise(() => project.emailTestSnapshot()));
   }
   if (url.pathname === "/__test/device") {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: HTTP request JSON is a Promise API
     const input = yield* Effect.tryPromise(() => request.json());
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the carried P24/P26 device fixture contract returns a Promise
     return Response.json(yield* Effect.tryPromise(() => project.emailTestDevice(input)));
   }
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the app's current Worker entry returns a fetch Promise
   return yield* Effect.tryPromise(() => base.fetch(request, env, ctx));
   }));
 }};
@@ -171,7 +161,6 @@ export const startWorker = Effect.fn("emailExam.startWorker")(function* (
     }),
   );
 
-  // oxlint-disable-next-line fabrika/no-stage-word -- Alchemy's own key picks its deployment state
   yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
     Effect.provide(localState()),
     Effect.provide(

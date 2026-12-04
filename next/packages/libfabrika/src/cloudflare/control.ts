@@ -128,7 +128,6 @@ export const control = Effect.fn("runtime.control")(function* (
     return new Response(null, { status: 403 });
   }
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Request body returns a Promise
   const raw = yield* Effect.tryPromise({ try: () => request.json(), catch: () => null });
   const input = Schema.decodeUnknownResult(Request)(raw);
 

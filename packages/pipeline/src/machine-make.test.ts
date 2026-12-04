@@ -265,7 +265,7 @@ describe("the types come from the two schemas, with no annotation", () => {
       update: { tick: (s) => [s, []] },
       subs: [
         { type: "watch", deps: (s) => (s.path === null ? null : { path: s.path }) },
-        { type: "timer", deps: (_) => ({ ms: 10, msg: { type: "tick" } }) },
+        { type: "timer", deps: (_arg) => ({ ms: 10, msg: { type: "tick" } }) },
       ],
     });
     const bare = Machine.make({
@@ -274,7 +274,7 @@ describe("the types come from the two schemas, with no annotation", () => {
       cmds: [],
       init: (loaded) => [loaded ?? { path: null, since: 0 }, []],
       update: { tick: (s) => [s, []] },
-      subs: [{ type: "timer", deps: (_) => ({ ms: 10, msg: { type: "tick" } }) }],
+      subs: [{ type: "timer", deps: (_arg) => ({ ms: 10, msg: { type: "tick" } }) }],
     });
     const undeclared = () =>
       Machine.make({
@@ -363,7 +363,7 @@ describe("what comes back is tea's own Machine", () => {
       init: (loaded) => [loaded ?? { type: "shut" }, []],
       update: {
         shut: { push: (_, m) => [{ type: "ajar", by: m.by }, []] },
-        ajar: { pull: (_) => [{ type: "shut" }, []] },
+        ajar: { pull: (_arg) => [{ type: "shut" }, []] },
       },
     });
 

@@ -22,10 +22,8 @@ import {
   Updated,
 } from "./CodeHost.ts";
 
-// oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's synchronous command interface
 const sync = <A, E>(effect: Effect.Effect<A, E>) => Effect.runSync(effect);
 
-// oxlint-disable-next-line fabrika/no-redacted-value -- edge: S1 puts a made-up token in scripted service failures
 const reveal = (token: Redacted.Redacted<string>) => Redacted.value(token);
 
 export type ChangeData = typeof Change.cases.found.Type & {

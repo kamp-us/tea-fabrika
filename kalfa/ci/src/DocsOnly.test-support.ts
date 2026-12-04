@@ -22,7 +22,6 @@ export const TABLE: readonly Row[] = [
       "AGENTS.md",
       "docs/guide/next-is-a-pipeline-pre-run.md",
       "docs/guide/README.md",
-      "oxlint-plugins/README.md",
     ],
     docsOnly: true,
   },
@@ -48,7 +47,11 @@ export const TABLE: readonly Row[] = [
     paths: [".agents/skills/lead/scripts/land.ts"],
     docsOnly: false,
   },
-  { pr: ".agents/skills/lead/gc.plist", paths: [".agents/skills/lead/gc.plist"], docsOnly: false },
+  {
+    pr: ".agents/skills/lead/scripts/worktree.ts",
+    paths: [".agents/skills/lead/scripts/worktree.ts"],
+    docsOnly: false,
+  },
   {
     pr: "next/packages/libfabrika/README.md",
     paths: ["next/packages/libfabrika/README.md"],
@@ -72,12 +75,6 @@ export const TABLE: readonly Row[] = [
     paths: ["docs/tutorials/one/package.json"],
     docsOnly: false,
   },
-  // Vendored Markdown is read: `pnpm lint` hashes vendor/anti-slop/src against its pin.
-  {
-    pr: "vendor/anti-slop/src/vendor/eslint-stylistic/UPSTREAM.md",
-    paths: ["vendor/anti-slop/src/vendor/eslint-stylistic/UPSTREAM.md"],
-    docsOnly: false,
-  },
   // An agent's command under .claude/ is instruction text: quiet in CI.
   { pr: ".claude/commands/x.md", paths: [".claude/commands/x.md"], docsOnly: true },
   // A pull request template under .github/ is read by GitHub and our tools: instruction text.
@@ -96,12 +93,6 @@ export const TABLE: readonly Row[] = [
   },
   // A package's, a program's or a fixture's AGENTS.md is read by a test or a program: code.
   { pr: "packages/a/AGENTS.md", paths: ["packages/a/AGENTS.md"], docsOnly: false },
-  // pnpm lint hashes vendor/anti-slop/src against its pin, so an AGENTS.md there is read too.
-  {
-    pr: "vendor/anti-slop/src/AGENTS.md",
-    paths: ["vendor/anti-slop/src/AGENTS.md"],
-    docsOnly: false,
-  },
   { pr: "programs/a/AGENTS.md", paths: ["programs/a/AGENTS.md"], docsOnly: false },
   { pr: "next/fixtures/AGENTS.md", paths: ["next/fixtures/AGENTS.md"], docsOnly: false },
   {

@@ -8,14 +8,26 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { ExitReason } from "../../processes/ExitReason.ts";
 import { From } from "../../processes/Mailbox.ts";
-import { canRestart, Start } from "../../processes/Process.ts";
+import { canRestart, RESTART, type RestartReason, Start, StartAgain } from "../../processes/Process.ts";
 import { ProcessId } from "../../ProcessId.ts";
 import { Checkpoint } from "../ProcessStore.ts";
-import { AttemptFields, Count, Deliveries, Failure, Millis, Observation, Policy, Receipt, Text } from "./recovery.ts";
+import { crashWord } from "./exitReason.ts";
+import {
+  AttemptFields,
+  Count,
+  Deliveries,
+  Failure,
+  Millis,
+  Observation,
+  Phase,
+  Policy,
+  Receipt,
+  Text,
+} from "./recovery.ts";
 import { Reply } from "./reply.ts";
 
 /** @internal */
-export { Policy };
+export { Policy, RESTART };
 
 /** @internal */
 export const defaultPolicy: Policy = {
@@ -25,7 +37,14 @@ export const defaultPolicy: Policy = {
   backoff: { minMs: 100, maxMs: 800, resetAfterMs: 5000 },
 };
 
-const Attempt = Schema.Struct({ ...AttemptFields, phase: Schema.Literals(["fresh", "saved"]), at: Millis });
+const Attempt = Schema.Struct({ ...AttemptFields, phase: Phase, at: Millis });
+
+/** @internal The failure an attempt's throw becomes: fresh or saved, as the attempt began. */
+export const capture = (attempt: typeof Attempt.Type, error: string): Failure => {
+  const { phase, at: _at, ...fields } = attempt;
+
+  return (phase === "fresh" ? Failure.cases.fresh : Failure.cases.saved).make({ ...fields, error });
+};
 
 const FreshAttempt = Schema.Struct({ ...Attempt.fields, phase: Schema.Literal("fresh") });
 
@@ -33,13 +52,18 @@ const RestartRequest = Schema.Struct({ id: Text, build: Text });
 
 const DownRecord = Schema.Struct({ process: ProcessId, reason: Text, crashes: Count, until: Millis });
 
+const CrashPhase = ExitReason.cases.crashed.fields.phase;
+
+/** @internal The record a supervisor makes when it trips the brake, not the saved journal's decoder. */
+export const NewDown = DownRecord.mapFields((fields) => ({ ...fields, reason: CrashPhase }));
+
 /** Why a process is being replaced: a captured crash, or a person's restart request. */
 const Origin = Schema.TaggedUnion({
   crash: { failure: Failure, reason: ExitReason },
   manual: { request: RestartRequest },
 });
 
-type Origin = typeof Origin.Type;
+export type Origin = typeof Origin.Type;
 
 const StartTiming = Schema.TaggedUnion({ immediate: {}, scheduled: { until: Millis } });
 
@@ -67,7 +91,8 @@ const CodeChange = Schema.Struct({
   ),
 );
 
-const Journal = Schema.TaggedUnion({
+/** @internal */
+export const Journal = Schema.TaggedUnion({
   idle: { process: ProcessId },
   checking: { attempt: FreshAttempt },
   stepping: { attempt: Attempt },
@@ -81,6 +106,21 @@ const Journal = Schema.TaggedUnion({
   waiting_start: { request: Start.cases.again, origin: Origin, timing: StartTiming, from: From },
   checkpointing: { after: ProcessId, process: ProcessId, origin: Origin },
 });
+
+/** The journal subsets read more than once, here or in the runner, each the union's own guard. */
+export const idle = Journal.isAnyOf(["idle"]);
+export const checking = Journal.isAnyOf(["checking"]);
+export const stepping = Journal.isAnyOf(["stepping"]);
+export const swapping = Journal.isAnyOf(["swapping"]);
+/** An open attempt: a fresh letter being checked, or a step running. */
+export const attempting = Journal.isAnyOf(["checking", "stepping"]);
+
+/** A crash origin names the process its journal replaces; a person's restart names none here. */
+const replaces = (origin: Origin, replaced: string): boolean | string =>
+  Origin.match(origin, {
+    crash: ({ failure }) => failure.process === replaced || "a crash origin names the process it replaces",
+    manual: () => true,
+  });
 
 /** @internal */
 export const Supervision = Schema.Struct({
@@ -100,65 +140,45 @@ export const Supervision = Schema.Struct({
   /** Completed person restarts, so a repeated request completes once. */
   requests: Schema.Array(Schema.Struct({ id: Text, build: Text, process: ProcessId })),
 }).check(
-  Schema.makeFilter((s) => {
-    const j = s.journal;
-
-    if (j._tag === "swapping") {
-      return s.build === j.change.was || "an unfinished swap keeps the previous build";
-    }
-
-    if (j._tag === "stepping" && j.attempt.phase === "fresh") {
-      return (
+  Schema.makeFilter((s) =>
+    Journal.match(s.journal, {
+      idle: () => true,
+      checking: () => true,
+      stepping: (j) =>
+        j.attempt.phase !== "fresh" ||
         Arr.some(s.receipts, (r) => r.letter === j.attempt.letter && r.input !== null) ||
-        "fresh stepping keeps its admitted input"
-      );
-    }
-
-    // Dead work names its exact fresh failure, so its terminal receipt must be that letter's own.
-    if (j._tag === "writing_dead") {
-      return (
+        "fresh stepping keeps its admitted input",
+      swapping: (j) => s.build === j.change.was || "an unfinished swap keeps the previous build",
+      writing_reply: () => true,
+      clearing_attempt: () => true,
+      // Dead work names its exact fresh failure, so its terminal receipt must be that letter's own.
+      writing_dead: (j) =>
         Arr.some(
           s.receipts,
           (r) => r.letter === j.failure.letter && r.process === j.failure.process && r.result !== null,
-        ) || "dead work keeps its terminal receipt"
-      );
-    }
-
-    if (j._tag === "checkpointing" && j.after === j.process) {
-      return "a checkpoint's successor is not its predecessor";
-    }
-
-    // The process this journal replaces, which a crash origin's failure must name.
-    const replaced =
-      j._tag === "writing_exit"
-        ? j.process
-        : j._tag === "writing_down" || j._tag === "waiting_recovery"
-          ? j.recovery.process
-          : j._tag === "waiting_start"
-            ? j.request.after
-            : j._tag === "checkpointing"
-              ? j.after
-              : null;
-
-    if (replaced === null || !("origin" in j)) {
-      return true;
-    }
-
-    if (j.origin._tag === "crash") {
-      return j.origin.failure.process === replaced || "a crash origin names the process it replaces";
-    }
-
-    // A person's restart starts with its own saved request ID and build.
-    return (
-      j._tag !== "waiting_start" ||
-      (j.request.id === j.origin.request.id && j.request.code.hash === j.origin.request.build) ||
-      "a person's restart starts with its saved request"
-    );
-  }),
+        ) || "dead work keeps its terminal receipt",
+      writing_exit: (j) => replaces(j.origin, j.process),
+      writing_down: (j) => replaces(j.origin, j.recovery.process),
+      waiting_recovery: (j) => replaces(j.origin, j.recovery.process),
+      // A person's restart starts with its own saved request ID and build.
+      waiting_start: (j) =>
+        Origin.match(j.origin, {
+          crash: () => replaces(j.origin, j.request.after),
+          manual: ({ request }) =>
+            (j.request.id === request.id && j.request.code.hash === request.build) ||
+            "a person's restart starts with its saved request",
+        }),
+      checkpointing: (j) =>
+        j.after === j.process ? "a checkpoint's successor is not its predecessor" : replaces(j.origin, j.after),
+    }),
+  ),
 );
 
 /** @internal */
 export type Supervision = typeof Supervision.Type;
+
+/** @internal Which delivery limit wins: the program's own, else the policy's. */
+export const deliveryLimit = (s: Supervision): number => s.maxDeliveries ?? s.policy.maxDeliveries;
 
 /** @internal The supervisor's Msgs, each made with `SupervisorMsg.cases.<name>.make`. */
 export const SupervisorMsg = Schema.TaggedUnion({
@@ -211,12 +231,21 @@ const DEAD = Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }).
 
 const unchanged = (s: Supervision) => [s, []] as const;
 
-const crashReason = (failure: Failure) =>
-  Failure.match(failure, { saved: () => "saved_letter", fresh: () => "step", interrupted: () => "interrupted" });
+const crashReason = (failure: Failure): typeof CrashPhase.Type =>
+  Failure.match(failure, {
+    saved: () => crashWord("saved"),
+    fresh: () => crashWord("fresh"),
+    interrupted: (): "interrupted" => "interrupted",
+  });
 
 /** The successor's start request, after the process that ended. */
-const again = (s: Supervision, id: string, after: string, reason: string, code: { program: string; hash: string }) =>
-  Start.cases.again.make({ id, name: s.name, after, reason, code });
+const again = (
+  s: Supervision,
+  id: string,
+  after: string,
+  reason: typeof RestartReason.Type,
+  code: { program: string; hash: string },
+) => StartAgain.make({ id, name: s.name, after, reason, code });
 
 /** A captured crash's exit, still to write. */
 const exiting = (failure: Failure, reason: ExitReason, from: From) =>
@@ -242,11 +271,16 @@ const observe = (
 
 /** The process a waiting recovery replaces, which a live successor may be adopted for. */
 const waitingFor = (j: Supervision["journal"]): { after: string; origin: Origin } | null =>
-  j._tag === "waiting_recovery" || j._tag === "writing_down"
-    ? { after: j.recovery.process, origin: j.origin }
-    : j._tag === "waiting_start" && j.timing._tag === "scheduled"
-      ? { after: j.request.after, origin: j.origin }
-      : null;
+  Journal.matchOrElse(
+    j,
+    {
+      writing_down: ({ recovery, origin }) => ({ after: recovery.process, origin }),
+      waiting_recovery: ({ recovery, origin }) => ({ after: recovery.process, origin }),
+      waiting_start: ({ request, origin, timing }) =>
+        StartTiming.match(timing, { scheduled: () => ({ after: request.after, origin }), immediate: () => null }),
+    },
+    () => null,
+  );
 
 /** Check and update failures share one observation and delivery charge. */
 const failed = (
@@ -256,16 +290,11 @@ const failed = (
   reason: ExitReason,
   from: From,
 ): ReturnType<typeof unchanged> => {
-  const { phase, at, ...fields } = attempt;
+  const failure = capture(attempt, error);
+  const { seq, process, letter, phase, at } = attempt;
+  const seen = { seq, process, letter, phase, error, at };
 
-  const failure = (phase === "fresh" ? Failure.cases.fresh : Failure.cases.saved).make({
-    ...fields,
-    error,
-  });
-
-  const seen = { seq: attempt.seq, process: fields.process, letter: fields.letter, phase, error, at };
-
-  if (failure._tag !== "fresh") {
+  if (!Failure.isAnyOf(["fresh"])(failure)) {
     return [observe(s, failure, seen, exiting(failure, reason, from)), []];
   }
 
@@ -277,7 +306,7 @@ const failed = (
 
   // Observation and the fresh delivery's charge change together, in one saved step.
   const errors = [...old.errors, error];
-  const terminal = errors.length >= (s.maxDeliveries ?? s.policy.maxDeliveries);
+  const terminal = errors.length >= deliveryLimit(s);
 
   const receipt = {
     ...old,
@@ -327,11 +356,11 @@ export const supervisor = Machine.make({
   ],
   update: {
     swap_prepared: (s, m) =>
-      s.journal._tag === "idle" && s.journal.process === m.change.process && s.build === m.change.was
+      idle(s.journal) && s.journal.process === m.change.process && s.build === m.change.was
         ? [{ ...s, journal: Journal.cases.swapping.make({ change: m.change }) }, []]
         : unchanged(s),
     swap_completed: (s, m) => {
-      if (s.journal._tag !== "swapping" || s.journal.change.load !== m.load) {
+      if (!swapping(s.journal) || s.journal.change.load !== m.load) {
         return unchanged(s);
       }
 
@@ -348,8 +377,11 @@ export const supervisor = Machine.make({
         [],
       ];
     },
+    /** A load's build. The machine owns the skip: only an idle journal moves, and a build it already holds changes nothing. */
     swapped: (s, m) =>
-      s.journal._tag === "idle" && s.journal.process === m.process ? [{ ...s, build: m.build }, []] : unchanged(s),
+      idle(s.journal) && s.journal.process === m.process && s.build !== m.build
+        ? [{ ...s, build: m.build }, []]
+        : unchanged(s),
     received: (s, m) =>
       Arr.some(s.receipts, (r) => r.letter === m.receipt.letter)
         ? unchanged(s)
@@ -366,8 +398,9 @@ export const supervisor = Machine.make({
             [],
           ]
         : unchanged(s),
+    /** A load's program limit. It changes only while the journal is idle: open work keeps the limit it was charged by. */
     limited: (s, m) => {
-      if ((s.maxDeliveries ?? null) === m.maxDeliveries) {
+      if (!idle(s.journal) || (s.maxDeliveries ?? null) === m.maxDeliveries) {
         return unchanged(s);
       }
 
@@ -376,7 +409,7 @@ export const supervisor = Machine.make({
       return [m.maxDeliveries === null ? rest : { ...rest, maxDeliveries: m.maxDeliveries }, []];
     },
     begin: (s, m) => {
-      if (s.journal._tag !== "idle" || s.journal.process !== m.process) {
+      if (!idle(s.journal) || s.journal.process !== m.process) {
         return unchanged(s);
       }
 
@@ -394,7 +427,7 @@ export const supervisor = Machine.make({
       const j = s.journal;
 
       if (
-        j._tag !== "checking" ||
+        !checking(j) ||
         j.attempt.seq !== m.seq ||
         j.attempt.letter !== m.receipt.letter ||
         m.receipt.input === null
@@ -411,33 +444,30 @@ export const supervisor = Machine.make({
     refused: (s, m) => {
       const j = s.journal;
 
-      return j._tag === "checking" &&
-        j.attempt.seq === m.seq &&
-        m.reply.id === j.attempt.letter &&
-        m.reply.name === s.name
+      return checking(j) && j.attempt.seq === m.seq && m.reply.id === j.attempt.letter && m.reply.name === s.name
         ? [{ ...s, journal: Journal.cases.writing_reply.make({ attempt: j.attempt, reply: m.reply }) }, []]
         : unchanged(s);
     },
     reply_written: (s, m) =>
-      s.journal._tag === "writing_reply" && s.journal.attempt.seq === m.seq
+      Journal.isAnyOf(["writing_reply"])(s.journal) && s.journal.attempt.seq === m.seq
         ? [{ ...s, journal: Journal.cases.idle.make({ process: s.journal.attempt.process }) }, []]
         : unchanged(s),
     abandoned: (s, m) => {
       const j = s.journal;
 
-      return (j._tag === "checking" || j._tag === "stepping") && j.attempt.seq === m.seq
+      return attempting(j) && j.attempt.seq === m.seq
         ? [{ ...s, journal: Journal.cases.clearing_attempt.make({ attempt: j.attempt }) }, []]
         : unchanged(s);
     },
     attempt_cleared: (s, m) =>
-      s.journal._tag === "clearing_attempt" && s.journal.attempt.seq === m.seq
+      Journal.isAnyOf(["clearing_attempt"])(s.journal) && s.journal.attempt.seq === m.seq
         ? [{ ...s, journal: Journal.cases.idle.make({ process: s.journal.attempt.process }) }, []]
         : unchanged(s),
     check_threw: (s, m) => {
       const j = s.journal;
 
       if (
-        j._tag !== "checking" ||
+        !checking(j) ||
         j.attempt.seq !== m.seq ||
         m.receipt.letter !== j.attempt.letter ||
         m.receipt.input === null
@@ -452,11 +482,11 @@ export const supervisor = Machine.make({
       return failed({ ...s, receipts }, j.attempt, m.error, m.reason, m.from);
     },
     finished: (s, m) =>
-      s.journal._tag === "stepping" && s.journal.attempt.seq === m.seq
+      stepping(s.journal) && s.journal.attempt.seq === m.seq
         ? [{ ...s, journal: Journal.cases.idle.make({ process: s.journal.attempt.process }) }, []]
         : unchanged(s),
     threw: (s, m) => {
-      if (s.journal._tag !== "stepping" || s.journal.attempt.seq !== m.seq) {
+      if (!stepping(s.journal) || s.journal.attempt.seq !== m.seq) {
         return unchanged(s);
       }
 
@@ -467,9 +497,9 @@ export const supervisor = Machine.make({
 
       // The saved attempt's identity wins; an activity marker alone gets the next sequence.
       const attempt =
-        (j._tag === "stepping" || j._tag === "checking") && j.attempt.process === m.process
+        attempting(j) && j.attempt.process === m.process
           ? j.attempt
-          : j._tag === "idle" && j.process === m.process
+          : idle(j) && j.process === m.process
             ? { process: m.process, letter: m.letter, build: m.build, seq: s.seq + 1, at: m.at }
             : null;
 
@@ -484,64 +514,63 @@ export const supervisor = Machine.make({
       return [observe(s, failure, seen, exiting(failure, m.reason, m.from)), []];
     },
     dead_written: (s, m) =>
-      s.journal._tag === "writing_dead" && s.journal.failure.seq === m.seq
+      Journal.isAnyOf(["writing_dead"])(s.journal) && s.journal.failure.seq === m.seq
         ? [{ ...s, journal: exiting(s.journal.failure, s.journal.reason, s.journal.from) }, []]
         : unchanged(s),
     exit_written: (s, m) => {
       const j = s.journal;
 
-      if (j._tag !== "writing_exit" || j.process !== m.process) {
+      if (!Journal.isAnyOf(["writing_exit"])(j) || j.process !== m.process) {
         return unchanged(s);
       }
 
-      const { origin, from } = j;
+      const { from } = j;
 
-      // A person's restart starts its successor at once, on the build it asked for.
-      if (origin._tag === "manual") {
-        const { id, build } = origin.request;
-        const request = again(s, id, m.process, "restart", { program: m.program, hash: build });
-        const timing = StartTiming.cases.immediate.make({});
+      const journal = Origin.match(j.origin, {
+        // A person's restart starts its successor at once, on the build it asked for.
+        manual: (origin) => {
+          const { id, build } = origin.request;
+          const request = again(s, id, m.process, RESTART, { program: m.program, hash: build });
+          const timing = StartTiming.cases.immediate.make({});
 
-        return [
-          { ...s, restarts: m.restarts, journal: Journal.cases.waiting_start.make({ request, origin, timing, from }) },
-          [],
-        ];
-      }
+          return Journal.cases.waiting_start.make({ request, origin, timing, from });
+        },
+        crash: (origin) => {
+          const crashes = Math.max(s.crashes, 1);
+          const wait = Math.min(s.policy.backoff.minMs * 2 ** Math.min(crashes - 1, 53), s.policy.backoff.maxMs);
+          const until = m.at + wait;
+          const reason = crashReason(origin.failure);
 
-      const crashes = Math.max(s.crashes, 1);
-      const wait = Math.min(s.policy.backoff.minMs * 2 ** Math.min(crashes - 1, 53), s.policy.backoff.maxMs);
-      const until = m.at + wait;
-      const reason = crashReason(origin.failure);
+          // Inside the restart budget the successor waits its backoff, and nothing goes down.
+          if (canRestart(m.restarts, until, s.policy.periodMs, s.policy.intensity)) {
+            const request = again(s, `recover:${m.process}:${s.seq}`, m.process, reason, {
+              program: m.program,
+              hash: s.build,
+            });
 
-      // Inside the restart budget the successor waits its backoff, and nothing goes down.
-      if (canRestart(m.restarts, until, s.policy.periodMs, s.policy.intensity)) {
-        const request = again(s, `recover:${m.process}:${s.seq}`, m.process, reason, {
-          program: m.program,
-          hash: s.build,
-        });
+            const timing = StartTiming.cases.scheduled.make({ until });
 
-        const timing = StartTiming.cases.scheduled.make({ until });
+            return Journal.cases.waiting_start.make({ request, origin, timing, from });
+          }
 
-        return [
-          { ...s, restarts: m.restarts, journal: Journal.cases.waiting_start.make({ request, origin, timing, from }) },
-          [],
-        ];
-      }
+          // The brake: N crashes in T. Down waits until the window has room again.
+          const times = Arr.sort(
+            Arr.filter(m.restarts, (at) => at >= until - s.policy.periodMs),
+            Order.Number,
+          );
 
-      // The brake: N crashes in T. Down waits until the window has room again.
-      const times = Arr.sort(
-        Arr.filter(m.restarts, (at) => at >= until - s.policy.periodMs),
-        Order.Number,
-      );
+          const edge = times[times.length - s.policy.intensity];
+          const held = edge === undefined ? until : Math.max(until, edge + s.policy.periodMs + 1);
+          const recovery = NewDown.make({ process: m.process, reason, crashes, until: held });
 
-      const edge = times[times.length - s.policy.intensity];
-      const held = edge === undefined ? until : Math.max(until, edge + s.policy.periodMs + 1);
-      const recovery = { process: m.process, reason, crashes, until: held };
+          return Journal.cases.writing_down.make({ recovery, origin, from });
+        },
+      });
 
-      return [{ ...s, restarts: m.restarts, journal: Journal.cases.writing_down.make({ recovery, origin, from }) }, []];
+      return [{ ...s, restarts: m.restarts, journal }, []];
     },
     down_written: (s, m) =>
-      s.journal._tag === "writing_down" && s.journal.recovery.process === m.process
+      Journal.isAnyOf(["writing_down"])(s.journal) && s.journal.recovery.process === m.process
         ? [
             {
               ...s,
@@ -553,12 +582,19 @@ export const supervisor = Machine.make({
     due: (s, m) => {
       const j = s.journal;
 
-      if (j._tag !== "waiting_recovery" || m.at < j.recovery.until) {
+      if (!Journal.isAnyOf(["waiting_recovery"])(j) || m.at < j.recovery.until) {
         return unchanged(s);
       }
 
       const { process, reason, until } = j.recovery;
-      const request = again(s, `recover:${process}:${s.seq}`, process, reason, { program: m.program, hash: s.build });
+      // This continues saved work, whose reason can be any text the journal accepted.
+      const request = Start.cases.again.make({
+        id: `recover:${process}:${s.seq}`,
+        name: s.name,
+        after: process,
+        reason,
+        code: { program: m.program, hash: s.build },
+      });
       const timing = StartTiming.cases.scheduled.make({ until });
 
       return [
@@ -570,9 +606,9 @@ export const supervisor = Machine.make({
       const j = s.journal;
 
       if (
-        j._tag !== "waiting_start" ||
+        !Journal.isAnyOf(["waiting_start"])(j) ||
         j.request.id !== m.id ||
-        (j.timing._tag === "scheduled" && m.at < j.timing.until)
+        StartTiming.match(j.timing, { scheduled: ({ until }) => m.at < until, immediate: () => false })
       ) {
         return unchanged(s);
       }
@@ -588,12 +624,12 @@ export const supervisor = Machine.make({
     checkpointed: (s, m) => {
       const j = s.journal;
 
-      if (j._tag !== "checkpointing" || j.after !== m.after || j.process !== m.process) {
+      if (!Journal.isAnyOf(["checkpointing"])(j) || j.after !== m.after || j.process !== m.process) {
         return unchanged(s);
       }
 
       // A person's request is completed with the restart history that records its successor.
-      const manual = j.origin._tag === "manual" ? j.origin.request : null;
+      const manual = Origin.match(j.origin, { manual: ({ request }) => request, crash: () => null });
 
       return [
         {
@@ -620,7 +656,7 @@ export const supervisor = Machine.make({
     },
     restart_requested: (s, m) => {
       const j = s.journal;
-      const settled = j._tag === "idle" || (waitingFor(j) !== null && j._tag !== "writing_down");
+      const settled = idle(j) || (waitingFor(j) !== null && !Journal.isAnyOf(["writing_down"])(j));
 
       if (!settled || Arr.some(s.requests, (r) => r.id === m.id)) {
         return unchanged(s);
@@ -631,7 +667,7 @@ export const supervisor = Machine.make({
       const journal = m.live
         ? Journal.cases.writing_exit.make({ process: m.process, origin, from: m.from })
         : Journal.cases.waiting_start.make({
-            request: again(s, m.id, m.process, "restart", { program: m.program, hash: m.build }),
+            request: again(s, m.id, m.process, RESTART, { program: m.program, hash: m.build }),
             origin,
             timing: StartTiming.cases.immediate.make({}),
             from: m.from,
@@ -640,7 +676,7 @@ export const supervisor = Machine.make({
       return [{ ...s, journal }, []];
     },
     healthy: (s, m) =>
-      s.journal._tag === "idle" && m.at - s.healthyAt >= s.policy.backoff.resetAfterMs
+      idle(s.journal) && m.at - s.healthyAt >= s.policy.backoff.resetAfterMs
         ? [{ ...s, crashes: 0, healthyAt: m.at }, []]
         : unchanged(s),
   },

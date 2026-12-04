@@ -17,7 +17,7 @@ _Avoid_: leg, shard, step, check
 **Build request**:
 An ask for one build: one commit and one priority class, and the jobs to run when the asker picks them. Every build
 starts from one. A build the host starts by itself, such as on a push to main, is turned into a build request whose
-class comes from triage.
+class comes from triage, unless triage answers not needed.
 _Avoid_: trigger, event, dispatch
 
 **Request id**:
@@ -34,7 +34,7 @@ The build ended and a job that counts failed, or ran past its time limit.
 _Avoid_: red, failure, broken
 
 **Canceled**:
-The build was stopped because something chose to stop it: its asker, a person, a preempt, or the floor. A canceled
+The build was stopped because something chose to stop it: its asker, a person, a preempt, the floor, or triage. A canceled
 build keeps which one stopped it, and CI does not start it again. Running past a time limit is failed, never canceled.
 _Avoid_: aborted, killed, cut off, timed out
 
@@ -42,9 +42,29 @@ _Avoid_: aborted, killed, cut off, timed out
 A build's answer: passed or failed. A canceled build, or one still going, has no verdict, and never counts as either.
 _Avoid_: status, result, conclusion, outcome
 
+**Nothing counts**:
+A build request that names only jobs that do not count. CI refuses it before the build exists, since such a build
+could never pass or fail. This is a call taken for now, and the owner may overturn it for letting the build run and
+answering failed.
+_Avoid_: empty build, no-op build
+
 **Ending**:
 How a build is over: passed, failed or canceled. An ending never changes.
 _Avoid_: result, conclusion, final status
+
+**Ending number**:
+An ending's place among one repository's endings, counting up from 1 with no gaps. A reader saves the last one it read
+and asks for the endings after it.
+_Avoid_: offset, cursor, sequence, revision (the Ledger's word, which counts every entry)
+
+**Canceler**:
+What stopped a canceled build: a person, and with later tickets the asker, a preempt, the floor or triage. Today CI
+sends no cancel of its own, so a cancel the host reports is a person's.
+_Avoid_: by, canceled by, actor, source
+
+**Watch**:
+Following a read: its answer now, then each answer that differs from the last.
+_Avoid_: subscribe, poll, listen, stream (as the word)
 
 **New build**:
 Running the same commit again makes a new build; it never adds an attempt to the old one. Both builds stay on record,
@@ -60,18 +80,32 @@ and asks again.
 _Avoid_: priority level, lane, urgency
 
 **Triage**:
-Giving a priority class to a build the host started by itself. A setting answers by default, and an app may answer
-in its place.
+Answering a build the host started by itself: it gets a priority class, or it is not needed. Every triage rule is
+asked. Any not needed wins; otherwise the highest class a rule gave; otherwise a setting answers.
 _Avoid_: classifier, class rule
+
+**Triage rule**:
+One answer to triage that an app adds, such as a fix's build gets the fix class. A rule answers a class, not
+needed, or nothing. The order the rules are listed in means nothing, and a rule that cannot read its facts answers
+nothing.
+_Avoid_: triager, classifier, handler
+
+**Not needed**:
+Triage's answer for a build whose commit already has its verdict, such as the build a host starts when a landed
+change request's branch is moved. CI cancels the build on arrival, with triage as what stopped it and the rule's
+reason kept. The answer is for the push, so the host running that build again is canceled again; a build request
+is never triaged.
+_Avoid_: skipped, duplicate, wasted, ignored
 
 **Slot**:
 Room for one build to run. How many slots there are is a setting. A build the host started by itself runs and is
 counted even when no slot is free.
 _Avoid_: runner, worker, concurrency
 
-**Admission**:
-A waiting build gets a free slot and starts. A waiting build of a higher class is admitted before one of a lower class.
-_Avoid_: queue, schedule, enqueue
+**Seating**:
+A waiting build takes a free slot and starts; CI seats it. A waiting build of a higher class is seated before one of a
+lower class.
+_Avoid_: admission, admit (the Ledger's word), queue, schedule, enqueue
 
 **Preempt**:
 A waiting build of a higher class cancels a running build of a lower class to take its slot. Whether a class may
@@ -79,6 +113,61 @@ preempt is a setting.
 _Avoid_: kill, abort, bump
 
 **Floor**:
-A priority class the app sets and lifts. While it is set, no build below it is admitted, and setting it cancels every
+A priority class the app sets and lifts. While it is set, no build below it is seated, and setting it cancels every
 waiting and running build below it.
 _Avoid_: freeze, flush, drain, hold, cancel below a class
+
+### What CI keeps
+
+**Fact**:
+One thing that happened to a build, as CI keeps it, each one Ledger entry: a build request came, a build was seated,
+the host said a build ended, a build was canceled.
+_Avoid_: event, record, entry (the Ledger's word for where it is kept)
+
+**Build id**:
+CI's own name for one build, built from its request id, by which the host finds or starts it. It names one build only
+inside one host.
+_Avoid_: run id, build key, job id
+
+**Build host**:
+What runs builds for one repository: it finds or starts a build by its build id, ends it, and says how it stands. Two
+repositories never share one.
+_Avoid_: runner, provider, backend, CI vendor
+
+**CI's branch**:
+The branch the GitHub host makes at a build's commit so GitHub starts the build, named from the build id and deleted
+after the build ends.
+_Avoid_: build branch, temp branch, trigger ref
+
+**Look-back**:
+How far before the time asked about the GitHub host reads runs when it lists what changed, so a run started earlier and
+still changing is not missed.
+_Avoid_: window, grace, buffer
+
+**Host build**:
+What the host says about one build now: running, ended with each job's verdict, or canceled. A running build carries
+the time it started, which does not move while it runs.
+_Avoid_: run, workflow run, host status; last seen, updated time (for a running build's time)
+
+**Job verdict**:
+Whether one job passed or failed. Only the jobs that count decide the build's verdict.
+_Avoid_: job result, job status, conclusion
+
+**Report**:
+What the host said of each job of one build when it ended: each job's name with its job verdict. CI keeps the whole
+report, and only the jobs that count decide the build's verdict.
+_Avoid_: results, summary, check runs
+
+**Work**:
+What CI must ask of the host after a fact is kept, such as starting a build.
+_Avoid_: command, effect, action, task
+
+**Catch-up**:
+What CI does when it starts, and again after it lost the host's changes: it asks the host what changed since the
+oldest running build was seated, starts each running build the host does not have, and keeps each ending it missed.
+_Avoid_: resync, reconcile, backfill, replay (the Ledger's word for reading a stream again)
+
+**Copy**:
+One running CI for a repository. Two copies keep their facts on the same Ledger stream, and the expected revision on
+each seat puts them in order, so they never both fill the last slot.
+_Avoid_: instance, replica, node, worker, leader

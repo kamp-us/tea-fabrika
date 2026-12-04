@@ -13,7 +13,7 @@ import { programs } from "virtual:fabrika-built";
 import { Project as RealProject } from "../src/brain.ts";
 import * as Hold from "./chaos-revoke.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   arm: {},
@@ -23,7 +23,6 @@ const Tag = Schema.TaggedUnion({
 
 export { Connection, Control, IsolateTail, Process, RecordPart } from "../src/brain.ts";
 
-// oxlint-disable-next-line import/no-default-export -- edge: the local runtime loads the real Worker's default fetch
 export { default } from "../src/brain.ts";
 
 const heldOwner = (ctx: Parameters<typeof projectRuntime>[0], env: Parameters<typeof projectRuntime>[1]) =>

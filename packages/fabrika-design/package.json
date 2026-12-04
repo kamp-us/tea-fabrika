@@ -17,7 +17,9 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "postcss-value-parser": "catalog:",
     "smol-toml": "catalog:",
+    "stylelint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

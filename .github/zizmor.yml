@@ -1,0 +1,4 @@
+rules:
+  self-repository:
+    # This rule asks for `uses: $/...`, which actionlint 1.7.12 rejects, so both tools cannot pass on the same line.
+    disable: true

@@ -1,0 +1,1093 @@
+{
+  "vector": "stop the run: typecheck failed and its last step canceled its own run; GitHub ended that job cancelled too, with its failed step still failure",
+  "source": "GET /repos/kamp-us/tea-fabrika/actions/runs/46217106786, its jobs (filter=latest) and the annotations of each cancelled job, read on 2026-11-29",
+  "kept": "only the fields the host reads, and step and job names as GitHub wrote them; a person's login in an annotation is written @a-person and a runner's path <a runner path>",
+  "run": {
+    "id": 46217106786,
+    "event": "pull_request",
+    "head_branch": "fabrikalfa/kalfa-ci-2164",
+    "head_sha": "ec6398b36dda01faac2beec3105e61ee680642f4",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "created_at": "2026-11-29T02:43:20Z",
+    "updated_at": "2026-11-29T02:45:27Z",
+    "run_started_at": "2026-11-29T02:43:20Z",
+    "run_attempt": 1
+  },
+  "jobs": [
+    {
+      "id": 141203593388,
+      "name": "changes",
+      "status": "completed",
+      "conclusion": "success",
+      "completed_at": "2026-11-29T02:43:57Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "setup node for the classifier",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "link @kalfa/ci",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "classify",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run sh .agents/skills/lead/scripts/skillscheck.sh",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run node oxlint-plugins/gitignore.mjs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "setup pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "setup node",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile --filter @tea-fabrika/ci --ignore-scripts",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run node .github/ci/changes.mjs --same",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "install for sizing",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "size",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "record",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "upload the record",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post setup node",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post setup pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post setup node for the classifier",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732682,
+      "name": "check",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:12Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "install",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "copies (advice)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "dead exports ledger committed",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "agents ledger committed",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "next ledger committed",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "lists only shrink",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm build",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732694,
+      "name": "select",
+      "status": "completed",
+      "conclusion": "success",
+      "completed_at": "2026-11-29T02:44:30Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile --ignore-scripts",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run node .github/ci/related.ts",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "selected files",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732710,
+      "name": "typecheck",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:44:58Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "tsc key",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "restore the tsc cache",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "typecheck",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "save the tsc cache",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732713,
+      "name": "next (5)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:13Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next $FILTER --shard \"$SHARD\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "chromium",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next-visual $CHANGED --shard \"${SHARD#e2e-}\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "shard times",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "edges",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732717,
+      "name": "next (2)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:13Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next $FILTER --shard \"$SHARD\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "chromium",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next-visual $CHANGED --shard \"${SHARD#e2e-}\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "shard times",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "edges",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732741,
+      "name": "next (1)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:13Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next $FILTER --shard \"$SHARD\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "chromium",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next-visual $CHANGED --shard \"${SHARD#e2e-}\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "shard times",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "edges",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732754,
+      "name": "next (3)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:16Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next $FILTER --shard \"$SHARD\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "chromium",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next-visual $CHANGED --shard \"${SHARD#e2e-}\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "shard times",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "edges",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203732801,
+      "name": "next (4)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:16Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next $FILTER --shard \"$SHARD\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "chromium",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run pnpm exec vitest run --project next-visual $CHANGED --shard \"${SHARD#e2e-}\" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json=\"$RUNNER_TEMP/next.json\"",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "shard times",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "edges",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203856910,
+      "name": "related (2)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:04Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "integration",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "tooling",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "consumer fault",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "results",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141203856911,
+      "name": "related (1)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_at": "2026-11-29T02:45:01Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "Run pnpm install --frozen-lockfile",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "integration",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "tooling",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "consumer fault",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "results",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "time table",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "timings",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "stop the run",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run ./.github/actions/pnpm",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 141204035433,
+      "name": "ci-required",
+      "status": "completed",
+      "conclusion": "failure",
+      "completed_at": "2026-11-29T02:45:27Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run node .github/ci/required.mjs",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "141203732682": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203732710": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "'change' is of type 'unknown'."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'controls' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'controls' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Cannot find module './MemoryBuildHost.ts' or its corresponding type declarations."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Cannot find module './BuildHost.ts' or its corresponding type declarations."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'change' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'build' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'each' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Parameter 'each' implicitly has an 'any' type."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Cannot find module './BuildHost.ts' or its corresponding type declarations."
+      }
+    ],
+    "141203732713": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203732717": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203732741": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203732754": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203732801": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203856910": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ],
+    "141203856911": [
+      {
+        "annotation_level": "failure",
+        "message": "The run was canceled by @github-actions[bot]."
+      },
+      {
+        "annotation_level": "warning",
+        "message": "No files were found with the provided path: <a runner path> No artifacts will be uploaded."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "Process completed with exit code 1."
+      },
+      {
+        "annotation_level": "failure",
+        "message": "The operation was canceled."
+      }
+    ]
+  }
+}

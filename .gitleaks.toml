@@ -1,0 +1,26 @@
+# Decision 0097: no em dash and no real home folder path in what goes public. GitHub's secret scanning covers secrets,
+# so these two rules are the whole config: gitleaks' own default rules are not loaded. CI runs `gitleaks dir` on the
+# checkout (.github/workflows/text-rules.yaml) with `--max-decode-depth 0`: a decoded escape such as \u2014 is how a
+# file spells the character on purpose.
+
+# Git's own folder is not the tree. Images are bytes, not text: a byte run can look like the character.
+[[allowlists]]
+paths = ['''(^|/)\.git/''', '''\.(png|jpe?g|gif|webp|ico)$''']
+
+[[rules]]
+id = "no-em-dash"
+description = "Use commas, colons or parentheses, not em dashes."
+regex = '''\x{2014}'''
+# The patches hold upstream text, and the two compare diffs are recorded review vectors.
+[[rules.allowlists]]
+paths = ['''^patches/''', '''^fixtures/review/compare-(first|final)\.diff$''']
+
+# A hit starts at the line's start or after a character outside [A-Za-z0-9._~-], then holds /home/ or /Users/ in
+# exactly that case, or a drive letter, a colon, a separator, "users" in any case and a separator (a separator is one
+# backslash, two, or a slash), then a name. So /home/<name>/, a bare /home/, GitHub's lowercase /users/<name> route,
+# example.com/home/a and ~/home/a all pass. Go's regex has no lookbehind, so group 1 is the hit.
+[[rules]]
+id = "no-home-path"
+description = "Write ~, a repo-relative path or a stand-in such as /home/<name>/, never a real home folder path."
+regex = '''(?:^|[^A-Za-z0-9._~-])((?:/home/|/Users/|[A-Za-z]:(?:\\\\|\\|/)[Uu][Ss][Ee][Rr][Ss](?:\\\\|\\|/))[A-Za-z0-9_][A-Za-z0-9._-]*)'''
+secretGroup = 1
