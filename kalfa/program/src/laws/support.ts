@@ -532,7 +532,7 @@ export const live = (run: Run, opened: Opened, messages: ReadonlyArray<Move>, tr
 
 /**
  * One life of a process on a place, cut from outside: the input waits after its last message, and the life's fiber is interrupted as soon as a
- * step waits (a) or the input has given every message (b), whichever comes first.
+ * step waits (a) or the input has given every message (b), whichever comes first, unless the life ended on its own before.
  */
 export const cut = (run: Run, world: World, opened: Opened, messages: ReadonlyArray<Move>, traced?: Tracing) =>
   Effect.scoped(
@@ -560,7 +560,12 @@ export const cut = (run: Run, world: World, opened: Opened, messages: ReadonlyAr
         traced,
       ).pipe(Effect.forkScoped);
 
-      yield* Effect.raceFirst(Deferred.await(world.entered), Deferred.await(drained));
+      // A life that ends on its own first, on a defect, leaves the law to see what it kept, and never hangs it.
+      yield* Effect.raceAll([
+        Deferred.await(world.entered),
+        Deferred.await(drained),
+        Effect.asVoid(Fiber.await(fiber)),
+      ]);
       yield* Fiber.interrupt(fiber);
 
       return { outputs, heard };
