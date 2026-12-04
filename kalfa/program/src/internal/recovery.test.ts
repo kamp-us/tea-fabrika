@@ -87,33 +87,36 @@ it.effect.prop(
 );
 
 /**
- * A text journal in memory that, once, keeps the append carrying the `nth` confirmation, then tells `stopped` and never answers it: the life
- * stops right after the engine confirmed that step.
+ * A text journal in memory that keeps the append carrying the `nth` confirmation, tells `stopped`, and holds its answer until the law lets it
+ * go: the law stops the life right after the engine confirmed that step.
  */
-const stopping = (nth: number, stopped: Deferred.Deferred<void>): TextJournal => {
+const stopping = (nth: number, stopped: Deferred.Deferred<void>) => {
   const memory = memoryText();
   let seen = 0;
-  let held = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
 
-  return {
+  const journal: TextJournal = {
     read: (stream, after) => memory.read(stream, after),
     append: async (stream, records) => {
-      const counted = records.filter(confirms).length;
       const written = await memory.append(stream, records);
+      const before = seen;
 
-      seen += counted;
+      seen += records.filter(confirms).length;
 
-      if (!held && counted > 0 && seen >= nth) {
-        held = true;
+      if (before < nth && seen >= nth) {
         Deferred.doneUnsafe(stopped, Effect.void);
-
-        return new Promise(() => {});
+        await held;
       }
 
       return written;
     },
     close: () => memory.close(),
   };
+
+  return { journal, released: Effect.sync(release) };
 };
 
 // J9. Plant: report a typed error only after its step, when the life reads the step's end, and (l) is red, nobody hears step k's error.
@@ -127,10 +130,11 @@ it.effect.prop(
       const k = subject(draw, first.length, "fail");
       const next = later(draw, k.id + 1);
       // Every step of the first life is confirmed once, a typed error too, so step k's confirmation is the one after theirs.
-      const opened = fromJournal(stopping(first.length + 1, world.entered), "journal/stopped");
+      const stopped = stopping(first.length + 1, world.entered);
+      const opened = fromJournal(stopped.journal, "journal/stopped");
       const program = counting(world)();
 
-      const one = yield* cut(program, world, opened, [...first, k]);
+      const one = yield* cut(program, world, opened, [...first, k], undefined, stopped.released);
       const second = yield* live(program, opened, next);
 
       expect(

@@ -501,9 +501,17 @@ export const live = (run: Run, opened: Opened, messages: ReadonlyArray<Move>, tr
 
 /**
  * One life of a process on a place, cut from outside: the input waits after its last message, and the life's fiber is interrupted as soon as a
- * step waits (a) or the input has given every message (b), whichever comes first, unless the life ended on its own before.
+ * step waits (a) or the input has given every message (b), whichever comes first, unless the life ended on its own before. `released` runs once
+ * the interrupt is sent and before the law waits for the life to end, so a stand-in journal holding a write can let it go.
  */
-export const cut = (run: Run, world: World, opened: Opened, messages: ReadonlyArray<Move>, traced?: Tracing) =>
+export const cut = (
+  run: Run,
+  world: World,
+  opened: Opened,
+  messages: ReadonlyArray<Move>,
+  traced?: Tracing,
+  released: Effect.Effect<void> = Effect.void,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const outputs: Array<unknown> = [];
@@ -535,7 +543,9 @@ export const cut = (run: Run, world: World, opened: Opened, messages: ReadonlyAr
         Deferred.await(drained),
         Effect.asVoid(Fiber.await(fiber)),
       ]);
-      yield* Fiber.interrupt(fiber);
+      fiber.interruptUnsafe();
+      yield* released;
+      yield* Fiber.await(fiber);
 
       return { outputs, heard };
     }),
