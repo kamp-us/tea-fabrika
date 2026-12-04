@@ -3,7 +3,7 @@
 Read a change request from a code host, make a commit on a branch through it, comment on a change request or an issue, and ask it for an
 access grant. The package also opens and closes change requests. It has a reading service, a writer for each kind of write, an access
 grant service, a host held in memory, a host over GitHub, and the laws every host adapter passes.
-It also reads reviews, checks and host settings. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+It also reads reviews, checks, host settings, issues and issue comments. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`), `@kalfa/config` (for its
 settings) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
@@ -136,6 +136,31 @@ while (Option.isSome(since)) {
 - **The span** names `kalfa.codehost.issue.id` (the number), `kalfa.codehost.found` and `kalfa.codehost.issue.state` (`open` or `closed`) on
   the one read, and `kalfa.codehost.count` and `kalfa.codehost.more` on a page. No title, label, milestone title or account name is ever on it.
 
+### Issue comments
+
+```ts
+import { Comment, Read } from "@kalfa/codehost";
+
+// The same loop as issues: from a start, until a page says nothing. Name `issue` to read one issue's comments.
+const seen = new Map<number, Comment.Comment>();
+let since = Option.some(Comment.Since.from(lastTimeSeen));
+while (Option.isSome(since)) {
+  const page = yield* host.get(Read.Read.issueComments(repository, new Comment.Filter({ updatedSince: since.value })));
+  for (const each of page.comments) seen.set(each.id, each); // an edited one comes again: keep the last of each id
+  since = page.next;
+}
+```
+
+- **A comment** a read gives is the whole one (`Comment.Comment`): its id, what it is on (always `OnIssue` here), its link, its author (a
+  `HostAccount`, or the ghost when the host no longer has it), its text, and when it was posted and last edited.
+- **`Read.issueComments(repository, filter)`** gives one `Comment.Page`: at most `codehost.list.most` comments, oldest update first, and
+  `next`, or none at the end. It never fails `TooMany`. `Comment.Filter` takes `updatedSince` (a `Comment.Since`, required) and an optional
+  `issue` number. A comment on a change request never comes back, though some hosts list them together; an answer of another repository,
+  on a change request, or one the filter does not pass is `HostUnreadable`.
+- **`Comment.Since`** is the issue read's rule, keyed by the comment's id: a time, and the ids of that second an earlier page gave.
+- **The span** names `kalfa.codehost.issue.id` only when an issue is named, then `kalfa.codehost.count` and `kalfa.codehost.more`. No text,
+  author name or link is ever on it.
+
 ## Post a check
 
 ```ts
@@ -231,7 +256,7 @@ const program = Effect.gen(function* () {
   const writer = yield* CodeHost.CommentWriter;
   const on = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number }) }); // or new Comment.OnChangeRequest({ id })
   const text = yield* Schema.decodeUnknownEffect(Comment.Text)(asked); // Markdown, kept byte for byte
-  return yield* writer.write(Write.Write.comment(on, text)); // Comment.Posted { id, link }
+  return yield* writer.write(Write.Write.comment(on, text)); // Comment.Posted { id, link }: a read gives the whole comment
 }); // Effect<Comment.Posted, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommentWriter>
 ```
 
@@ -244,7 +269,8 @@ const program = Effect.gen(function* () {
 - **Failures** are the three `WriteError`s and one of a comment's own, `HostUnreadable`: the host's answer about the target could not be
   read, and nothing was posted. An answer to the post itself it cannot read is `WriteMayHaveApplied`, since the comment may be up.
 - **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and a writer never retries. After
-  `WriteMayHaveApplied`, nothing in this package can read a comment back yet: record the unclear result and do not retry.
+  `WriteMayHaveApplied`, record the unclear result and do not retry; `Read.issueComments` from just before the write can show whether it
+  landed.
 - **One span, `codehost.comment`,** with `kalfa.codehost.repository`, `kalfa.codehost.target` (`issue` or `change_request`), the number as
   `kalfa.codehost.issue.id` or `vcs.change.id`, `kalfa.codehost.comment.length` (code points) and, only on success,
   `kalfa.codehost.comment.id` and `kalfa.codehost.comment.link`. The text is never an attribute.
@@ -426,7 +452,7 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 ## The memory host
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
-for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file`, `changeIssue` and `comment` for issues and comments) and one
+for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file`, `changeIssue`, `comment`, `addComment` and `changeComment` for issues and comments) and one
 service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
 nothing. The controls live on `/memory` and use `MemoryHost`. The service's value
 holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member, and a write to the
@@ -450,8 +476,11 @@ The issue reads give a held issue by its id, and a page of the repository's held
 
 For comments, `comment` posts by the rule: the target is held as the kind it names, in its
 repository, else `HostRefused` (`kind` or `missing`). Issues and change requests are two number lists here, as on some hosts. The comments are kept in the order
-posted, each with an id one past how many the host holds, and a link under `https://memory.invalid/`. `trouble` and `clear` take `"comment"`
-as they take `"commit"`, with the same meaning.
+posted, each by the host's account at the clock's time, with an id one past the largest held, and a link under `https://memory.invalid/`.
+`addComment` holds a comment as a person posts one, by anyone at any time (`BadHost` `held` for a held id, `not held` for a target not
+held as its kind), and `changeComment` edits one (`BadHost` `not held` when no comment of that id is on that target). The comment read gives
+the held comments on the repository's issues the filter passes, by update time; `fail` and `answer` take `"issueComments"`. `trouble` and
+`clear` take `"comment"` as they take `"commit"`, with the same meaning.
 
 For change requests, `markMerged(id, commit)` simulates the host marking a Draft or Open request as Merged.
 `trouble` and `clear` also take `"open"` and `"close"`.
@@ -549,6 +578,12 @@ a failure set on `"issue"` or `"issues"`. The suite (I1 to I8) reads every class
 repository and the filter, runs the whole loop and a catch-up from every kind of start point, edits issues between pages, never fails
 `TooMany`, and checks failures and the span. `ISSUE_LAWS` names them in `lawsRun(name)`.
 
+`CodeHostTest.issueComments(name, { host, change, fail }, options)` takes an `IssueCommentSubject`: a host holding issues, change requests
+and comments on both (an `IssueCommentHeld`), a person posting or editing a comment, and a failure set on the comment read. The suite (IC1
+to IC7) holds each page to the limit, its order, the asked repository and the filter, never lets a change request's comment through, runs
+the whole loop and a catch-up, changes comments between pages, never fails `TooMany`, and checks failures and the span.
+`ISSUE_COMMENT_LAWS` names them in `lawsRun(name)`.
+
 `CodeHostTest.hostSettings(name, { host, set, fail }, options)` checks exact repository reads and replacement, injected
 failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
 `CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
@@ -607,6 +642,13 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   times. A closed issue's `state_reason` of `null`, none or `completed` is `Completed`, `not_planned` is `NotPlanned` and `duplicate` is
   `Duplicate`; any other word on a closed issue (`reopened`, or one GitHub adds later), a closed issue with no `closed_at`, or a label with no
   name is `HostUnreadable`. Both issue reads need `read` under a grant.
+- **A page of a repository's issue comments** reads `GET /repos/{owner}/{repo}/issues/comments` with `sort=updated`, `direction=asc`,
+  `per_page=100` and `since` one second early, by the same keyset loop as issues. **One issue's** reads
+  `GET /repos/{owner}/{repo}/issues/{issue_number}/comments` with `per_page=100` and `since` one second early, every page, since that list
+  takes no sort and is in id order, which an edit does not change; it sorts them here. A 404 or 410 there is no comments. GitHub lists pull
+  request conversation comments in both: a row whose `html_url` names `/pull/{n}` is dropped, `/issues/{n}` is an issue's, and either must
+  match `issue_url`'s number, else `HostUnreadable`, as is a row with no `body` or a blank one. `user: null` and the `ghost` login are the
+  ghost. The read needs `read` under a grant.
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
   GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,

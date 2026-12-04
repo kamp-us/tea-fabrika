@@ -232,9 +232,22 @@ meaning; there is no new word for the lease.
 ### Comments
 
 **Comment**:
-Text a host account posts on a change request or an issue, which the host shows under it with its own id and link.
-Posting the same text again posts a second comment.
+Text a host account posts on a change request or an issue, which the host shows under it with its author, its own id and
+link, and when it was posted and last edited. Posting the same text again posts a second comment.
 _Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+
+**Posted comment**:
+What a comment write gets back: the new comment's id and link, and nothing else. A read gives the whole comment.
+_Avoid_: receipt, comment ref, comment handle, comment result
+
+**Issue comment**:
+A comment on an issue. A comment on a change request is not one, though GitHub lists both under "issue comments".
+_Avoid_: PR comment, conversation comment, review comment (Reviews')
+
+**Comment page**:
+One page of a comment read: at most the list limit of comments, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, thread, comment list (a list is whole)
 
 ### Issues
 
@@ -249,8 +262,8 @@ nothing when the read reached the end.
 _Avoid_: batch, chunk, result set, issue list (a list is whole)
 
 **Since**:
-Where an issue read starts: a time, and the issues updated exactly then that an earlier page already gave. A first read
-starts from a time alone.
+Where an issue read or a comment read starts: a time, and the items updated exactly then that an earlier page already
+gave. A first read starts from a time alone.
 _Avoid_: cursor, offset, page number, token, checkpoint, bookmark
 
 **Closed as**:
