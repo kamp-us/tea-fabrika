@@ -400,6 +400,7 @@ patchedDependencies:
   '@manti-ui/styles@0.13.0': 09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e
   effect@4.1.3: 0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c
   ghostty-web@0.4.0: 28f943f1f6dce932fac5730afcbd278dfbbe017f43b896765d7146580f6dfb54
+  tsdown@0.23.8: 5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077
 
 importers:
 
@@ -883,7 +884,7 @@ importers:
         version: 0.3.25
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.8(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2)
+        version: 0.23.8(patch_hash=5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077)(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -12241,7 +12242,7 @@ snapshots:
       '@ts-morph/common': 0.29.0
       code-block-writer: 13.0.3
 
-  tsdown@0.23.8(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2):
+  tsdown@0.23.8(patch_hash=5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077)(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
