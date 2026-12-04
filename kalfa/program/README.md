@@ -147,16 +147,17 @@ A process has no stop call. It stops the way any Effect stream stops:
 
 ## Recovery
 
-Each process keeps its steps on a log in its place in the journal. A message is written before its step runs, and the step's end after:
-its writes, or its typed error. A step whose end the log holds is a confirmed step, and it never runs again.
+Each process keeps its steps in its place in the journal. A message is written before its step runs, and the step's end after: its
+writes, or its typed error. A step whose end the journal holds is a confirmed step, and it never runs again. A typed error is reported
+before its step is confirmed.
 
-A process started again on the place it opened goes on from what the log holds. It gets the last kept values, and runs again only the
-step that has no end on the log: one cut off by a hard stop, or one that ended on a defect. That step runs before any new message, and
-then the process shows its end once, as any step's: its output, its reported typed error, or its defect, which ends the process again.
-Nothing is replayed from the start.
+A process started again on the place it opened goes on from what its place holds. It gets the last kept values, and runs again only the
+step that has no end there: one cut off by a hard stop, or one that ended on a defect. That step runs before any new message, and then
+the process shows its end once, as any step's: its output, its typed error, reported as it ended, or its defect, which ends the process
+again. Nothing is replayed from the start. An init that was cut off or failed is not confirmed either, so the next start runs it again.
 
 - A step can run again after its writes were kept, if the process stopped between keeping them and confirming the step. The writes of
-  the first run stand, and the second run's are not kept.
+  the first run stand, and the second run's are not kept. In the same way, a typed error can be reported twice, but never not at all.
 - States and messages are saved in their JSON form, `Schema.toCodecJson` of their schema, so a `Date` is saved as text and read back as
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
@@ -201,7 +202,8 @@ The test entry point imports Vitest, so only tests import it.
 
 - **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
   never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
-  and a recovered step's span says so. A journal's own test file calls it with a function that builds a fresh layer.
+  a recovered step's span says so, and an init that did not end well runs again. A journal's own test file calls it with a function that
+  builds a fresh layer.
 - **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
   journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
   step's do.
@@ -221,6 +223,6 @@ after.read(Seen); // 4
 Each process, init, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`,
 `program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
 run's and ends before the first step's starts. They carry `kalfa.program.name`, and a state call carries `kalfa.program.state`. The span of
-a step a process ran again when it started again also carries `kalfa.program.recovered: true`. Each restart of a supervised process is a
-`program.restart` span with `kalfa.program.restarts` and `kalfa.program.defect`, the defect's class, linked to the span of the last init or
-step of the life before; each life has its own `program.run`. No span holds a state value or a message.
+an init or a step a process ran again when it started again also carries `kalfa.program.recovered: true`. Each restart of a supervised
+process is a `program.restart` span with `kalfa.program.restarts` and `kalfa.program.defect`, the defect's class, linked to the span of the
+last init or step of the life before; each life has its own `program.run`. No span holds a state value or a message.

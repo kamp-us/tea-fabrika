@@ -1,6 +1,6 @@
-// The laws every journal passes (J1 to J6), seen through a program: a process cut off and started again on the place it opened runs again only
-// the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a defect at its first
-// read; places do not mix; and a recovered step's span says so. A journal's own test file calls `suite` with its layer. Each law builds the
+// The laws every journal passes (J1 to J6, and J10), seen through a program: a process cut off and started again on the place it opened runs
+// again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a defect at
+// its first read; places do not mix; a recovered step's span says so; and an init that did not end well runs again, once. A journal's own test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
@@ -22,11 +22,15 @@ import {
   live,
   makeWorld,
   type Move,
+  opening,
   placeOf,
+  refusals,
   rest,
   runsOf,
   SEED,
   shown,
+  startings,
+  starting,
   subject,
   touching,
   tracing,
@@ -116,9 +120,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
     );
 
     // J2. Plant: leave a typed error unconfirmed (declare no failure and die for every failure), and (c) is red, the failed step runs and is
-    // reported again; emit outputs at the start of every life, and (b) is red.
+    // reported again; emit outputs at the start of every life, and (b) is red; report a typed error both in its step and after it, and (c) is
+    // red, the first life hears each one twice.
     it.effect.prop(
-      "J2 property: a confirmed step never runs again: a process whose every step was confirmed, one with a typed error among them, cut between steps and started again, runs no earlier body, reports nothing again, shows nothing before its first new step, and then shows the values a plain fold gives",
+      "J2 property: a confirmed step never runs again: a process whose every step was confirmed, one with a typed error among them, cut between steps and started again, runs no earlier body, reports each typed error once in the first life and nothing again, shows nothing before its first new step, and then shows the values a plain fold gives",
       { draw: draws },
       ({ draw }) =>
         Effect.scoped(
@@ -130,14 +135,16 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             const first = [...drawn, ...typed(draw, drawn.length)];
             const next = later(draw, first.length);
 
-            yield* cut(program, world, opened, first);
-
+            const one = yield* cut(program, world, opened, first);
             const second = yield* live(program, opened, next);
 
             expect(
               ids(first).map((id) => runsOf(world, "counting", id)),
               "every body of the first life ran once",
             ).toEqual(ids(first).map(() => 1));
+            expect(refusals(one.heard), "the first life reports each typed error once, in order").toEqual(
+              ids(first.filter((message) => message.ending === "fail")),
+            );
             expect(second.heard, "the second life reports nothing").toEqual([]);
             expect(second.outputs, "it shows only its new steps, from the values the first life kept").toEqual(
               shown(next, after(first)),
@@ -327,6 +334,68 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             } else {
               expect(steps(lifeTwo).map(said), "no step says recovered").toEqual(steps(lifeTwo).map(() => undefined));
             }
+          }),
+        ),
+      check,
+    );
+
+    // J10. Plant: answer a failed init with no writes, which confirms it, and (k) is red, it never runs again; confirm the init's delivery as
+    // soon as it is owed, and (k) is red for a cut init; never say recovered on an init span, and (k) is red.
+    it.effect.prop(
+      "J10 property: an init that did not end well runs again: an init cut while it runs, or ended by a typed error or a defect, stops the first life before any step, and a second life on the same place runs it once more, with kalfa.program.recovered true on its span, before its first new step; an init that ended well never runs again, and no span of a first life says recovered; each second life shows the values a plain fold gives",
+      { draw: draws, start: startings },
+      ({ draw, start }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opened = yield* place(made);
+            const world = yield* makeWorld;
+            const init = opening(draw, start);
+            const program = starting(world, init)();
+            const first = before(draw);
+            const next = later(draw, first.length);
+            const lifeOne = tracing();
+            const lifeTwo = tracing();
+            const well = start === "ok";
+
+            const one =
+              start === "wait"
+                ? { ...(yield* cut(program, world, opened, first, lifeOne)), exit: undefined }
+                : yield* live(program, opened, first, lifeOne);
+
+            const second = yield* live(program, opened, next, lifeTwo);
+            const runs = well ? 1 : 2;
+            const started = fold(FIRST, init, runs).after;
+            const from = well ? after(first, started) : started;
+            const inits = (made: ReturnType<typeof tracing>) =>
+              made.spans().filter((span) => span.name === "program.init");
+            const said = (span: ReturnType<ReturnType<typeof tracing>["spans"]>[number]) =>
+              span.attributes.get("kalfa.program.recovered");
+            const [run] = lifeTwo.spans().filter((span) => span.name === "program.run");
+
+            expect(runsOf(world, "counting", init.id), "the init ran once, or once more when it did not end well").toBe(
+              runs,
+            );
+            expect(
+              ids(first).map((id) => runsOf(world, "counting", id)),
+              "the first life's steps ran only after an init that ended well",
+            ).toEqual(ids(first).map(() => (well ? 1 : 0)));
+            expect(one.exit === undefined || Exit.isSuccess(one.exit), "a failed init ends the first life").toBe(
+              start !== "failOnce" && start !== "dieOnce",
+            );
+            expect(inits(lifeOne).map(said), "no init span of the first life says recovered").toEqual(
+              inits(lifeOne).map(() => undefined),
+            );
+            expect(
+              inits(lifeTwo).map((span) => [said(span), span.parent]),
+              "the second life's init span, when it runs again, says recovered, in that life's run span",
+            ).toEqual(well ? [] : [[true, run?.spanId]]);
+            expect(
+              placeOf(world, "counting", init.id, runs) < placeOf(world, "counting", next[0]?.id ?? -1, 1),
+              "the init ran before the first new step",
+            ).toBe(true);
+            expect(second.outputs, "the second life shows each new step's values").toEqual(shown(next, from));
+            expect(yield* kept(opened), "and keeps them").toEqual(after(next, from));
+            expect(Exit.isSuccess(second.exit), "the second life ends well").toBe(true);
           }),
         ),
       check,

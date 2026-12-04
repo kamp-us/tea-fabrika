@@ -1,7 +1,8 @@
 // S1 and S2: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
-// The tracer is in memory (`tracing` in the test support) and every drawn run applies every class the plan names.
+// The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate } from "effect";
+import { tracing } from "./laws/support.ts";
 import {
   beforeEnd,
   draws,
@@ -14,7 +15,6 @@ import {
   reasons,
   SEED,
   stepsProgram,
-  tracing,
   typedSteps,
 } from "./Program.test-support.ts";
 

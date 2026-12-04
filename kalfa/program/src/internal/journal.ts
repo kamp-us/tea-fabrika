@@ -36,10 +36,29 @@ export const logOf = (opened: Opened): Log => {
  * A fresh durable store over the place, one for each life, so each life reads the log from its journal: a message is written before its step
  * runs, and the step's answer and its confirmation after.
  */
-export const storeFor = (opened: Opened): Store<Saved> => {
-  const log = logOf(opened);
+export const storeFor = (opened: Opened): Store<Saved> => lifeOn(opened).store;
 
-  return eventSourcedStore(log.journal, { ...logged, key: log.key });
+/**
+ * One life's store over the place, and whether the life found anything on the log when it read it at boot: work run at boot on a log that held
+ * records is work run again.
+ */
+export const lifeOn = (opened: Opened): { readonly store: Store<Saved>; readonly found: () => boolean } => {
+  const log = logOf(opened);
+  let found = false;
+
+  const watched: TextJournal = {
+    read: async (stream, after) => {
+      const read = await log.journal.read(stream, after);
+
+      found ||= read._tag === "read" && read.entries.length > 0;
+
+      return read;
+    },
+    append: (stream, records) => log.journal.append(stream, records),
+    close: () => log.journal.close(),
+  };
+
+  return { store: eventSourcedStore(watched, { ...logged, key: log.key }), found: () => found };
 };
 
 /** A text journal in memory, lost when the app stops. */
