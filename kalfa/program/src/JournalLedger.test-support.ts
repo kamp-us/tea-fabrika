@@ -19,7 +19,7 @@ import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 import { Journal } from "./Journal.ts";
 import * as JournalLedger from "./JournalLedger.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 import * as Program from "./Program.ts";
 import * as State from "./State.ts";
 

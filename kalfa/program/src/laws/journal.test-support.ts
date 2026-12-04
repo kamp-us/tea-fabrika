@@ -2,7 +2,7 @@
 // opened runs again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a
 // defect at its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; a step run again
 // reads its first delivery; and a tool's saved answer, a typed error among them, names its tool and parameters and is given back to a step
-// run again, not done again; and T3, a timer that fell due while the process was down fires late, once (laws/timers.ts). A journal's own
+// run again, not done again; and T3, a timer that fell due while the process was down fires late, once (laws/timers.test-support.ts). A journal's own
 // test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
@@ -43,8 +43,8 @@ import {
   tracing,
   typed,
   untouched,
-} from "./support.ts";
-import { timerLaws } from "./timers.ts";
+} from "./support.test-support.ts";
+import { timerLaws } from "./timers.test-support.ts";
 import {
   answeredLines,
   countAfter,
@@ -56,7 +56,7 @@ import {
   keyAt,
   toolDraws,
   toolLives,
-} from "./tools.ts";
+} from "./tools.test-support.ts";
 
 /** A kind of journal, as the laws reach it: a fresh, empty journal for each run of each law. */
 export interface Subject<E = never> {

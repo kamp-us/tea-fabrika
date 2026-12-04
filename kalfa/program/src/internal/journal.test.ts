@@ -4,7 +4,18 @@ import type { Journal as TextJournal } from "@demlik/tea/persistence";
 // step runs. It runs in memory on every pull request, on a stand-in text journal that spoils one record as it reads it.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
-import { before, counting, draws, later, live, makeWorld, pick, runsOf, SEED, subject } from "../laws/support.ts";
+import {
+  before,
+  counting,
+  draws,
+  later,
+  live,
+  makeWorld,
+  pick,
+  runsOf,
+  SEED,
+  subject,
+} from "../laws/support.test-support.ts";
 import { fromJournal, memoryText } from "./journal.ts";
 
 /**

@@ -5,7 +5,7 @@ import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Sch
 import { Journal, Process, Program, State } from "./index.ts";
 import { logOf } from "./internal/journal.ts";
 import { registries, remember } from "./internal/registry.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 /** The registry under a `Process` service made by `Process.layerMemory`, or none for any other. */

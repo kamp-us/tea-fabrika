@@ -1,50 +1,63 @@
-// What A1 draws: one step alone (i), with some states given and some not, the date state always given so a given value goes through its JSON
-// form (e), the step's operations, and how it ends.
-import { Arbitrary, Schema } from "effect";
-import { Count, FIRST, Move, Text, type Values, When } from "./laws/support.ts";
+/**
+ * The package's own test support: the laws every journal passes, and one step of a program run alone. It ships in no entry
+ * point (the readiness bar keeps law suites out of `exports`); a caller outside fakes with the `./memory` layers.
+ *
+ * **Details**
+ *
+ * `suite` is the laws, J1 to J6, J10 and J12, as one Vitest `describe` block: a journal's own test file calls it with a fresh layer for each run. `step`
+ * runs one step of a program from the state values a test names, with no stream and no journal, and gives how it ended and each value after
+ * it. It imports Vitest, so only a test imports this file.
+ */
+import type { Effect, Exit } from "effect";
+import { runAlone } from "./internal/alone.test-support.ts";
+import { partsOf } from "./internal/parts.ts";
+import type * as Program from "./Program.ts";
+import type * as State from "./State.ts";
 
-/** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+export { type Subject, type SuiteOptions, suite } from "./laws/journal.test-support.ts";
 
-const Alone = Schema.Struct({
-  count: Schema.UndefinedOr(between(-999, 999)),
-  text: Schema.UndefinedOr(between(-999, 999)),
-  when: between(0, 1_000_000_000),
-  ops: Move.fields.ops,
-  ending: Schema.Literals(["ok", "fail", "die"]),
-  base: between(0, 1_000_000_000),
-});
+/**
+ * One state's value, as a test names it: the declaration and a value of its type.
+ *
+ * @category models
+ */
+export type Given = readonly [State.Any, unknown];
 
-type Alone = typeof Alone.Type;
+/** One pair held to its declaration's type. */
+type Pair<P> = P extends readonly [State.State<infer N, infer A>, unknown] ? readonly [State.State<N, A>, A] : never;
 
-export const alones = Arbitrary.schema(Alone);
+/** Every pair a test names, each held to its own declaration's type. */
+type Checked<T> = { readonly [K in keyof T]: Pair<T[K]> };
 
-/** The values a step alone starts from: each given one, else the state's first value. */
-export const givenValues = (alone: Alone): Values => ({
-  count: alone.count ?? FIRST.count,
-  text: alone.text ?? FIRST.text,
-  when: alone.when,
-});
+/**
+ * What one step alone left: how it ended, and each state's value after it.
+ *
+ * @category models
+ */
+export interface Stepped<E> {
+  readonly exit: Exit.Exit<void, E>;
+  /** The value after the step: its write when it ended well, else the value it was given, else the state's first value. */
+  readonly read: <N extends string, A>(state: State.State<N, A>) => A;
+}
 
-/** The message of a step alone: it reads every state, moves two, then the drawn operations, and ends as drawn. */
-export const aloneMove = (alone: Alone): Move =>
-  Move.make({
-    id: 0,
-    ops: [
-      { target: "when", kind: "read", value: 0 },
-      { target: "count", kind: "read", value: 0 },
-      { target: "text", kind: "read", value: 0 },
-      { target: "count", kind: "add", value: 1 },
-      { target: "when", kind: "add", value: 1 },
-      ...alone.ops,
-    ],
-    ending: alone.ending,
-    at: new Date(alone.base),
-  });
+/** What `step` takes beside the message: the state values, and the args when the program declares them. */
+type Options<Args, T> = [Args] extends [never]
+  ? [options?: { readonly states?: T & Checked<T> }]
+  : [options: { readonly states?: T & Checked<T>; readonly args: Args }];
 
-/** The pairs a test names for a step alone: the date always, the others when drawn. */
-export const givens = (alone: Alone) => [
-  [When, new Date(alone.when)] as const,
-  ...(alone.count === undefined ? [] : [[Count, alone.count] as const]),
-  ...(alone.text === undefined ? [] : [[Text, alone.text] as const]),
-];
+/**
+ * Runs one step of a program alone, from the state values the test names, with no stream and no journal. The values and the message go
+ * through their JSON form as a real step's do, so a value its schema cannot save is a defect here too. It never fails: a typed error, a
+ * defect or a step that interrupts itself is in `exit`, and nothing the step wrote is kept then.
+ *
+ * @category testing
+ */
+export const step: <Name extends string, Args, In, Out, E, R, const T extends ReadonlyArray<Given> = readonly []>(
+  program: Program.Program<Name, Args, In, Out, E, R>,
+  message: In,
+  ...options: Options<Args, T>
+) => Effect.Effect<Stepped<E>, never, Exclude<R, State.Any | State.Write>> = (
+  program: object,
+  message: unknown,
+  options?: { readonly states?: ReadonlyArray<Given>; readonly args?: unknown },
+): any => runAlone(partsOf(program), message, { states: options?.states ?? [], args: options?.args });

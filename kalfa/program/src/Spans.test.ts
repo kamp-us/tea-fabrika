@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Predicate, Schema } from "effect";
 import { Process, Program } from "./index.ts";
-import { pick, tracing } from "./laws/support.ts";
+import { pick, tracing } from "./laws/support.test-support.ts";
 import { LinkTo, SEED as LINKS_SEED, Signal, startNode, UnlinkFrom } from "./Links.test-support.ts";
 import { monitorRun, monitorRuns, Unwatch, Watch, watcher } from "./Monitor.test-support.ts";
 import {

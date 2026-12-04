@@ -51,9 +51,9 @@ import {
   subject,
   tracing,
   typed,
-} from "./laws/support.ts";
+} from "./laws/support.test-support.ts";
 import { JournalLedger } from "./ledger.ts";
-import { suite } from "./ProgramTest.ts";
+import { suite } from "./ProgramTest.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

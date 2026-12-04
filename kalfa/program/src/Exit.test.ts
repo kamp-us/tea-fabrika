@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Schema } from "effect";
 import { classifyExit } from "./internal/exit.ts";
-import { pick } from "./laws/support.ts";
+import { pick } from "./laws/support.test-support.ts";
 
 /** Text no reason may hold: every drawn error's message holds it. */
 const MARKER = "marker-of-the-message";

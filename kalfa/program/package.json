@@ -10,7 +10,6 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./test": "./src/ProgramTest.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./ledger": "./src/ledger.ts",
     "./view": "./src/view.ts",

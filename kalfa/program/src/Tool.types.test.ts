@@ -6,7 +6,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Schema, Stream } from "effect";
 import { type Journal, Program, Tool } from "./index.ts";
-import { type Stepped, step } from "./ProgramTest.ts";
+import { type Stepped, step } from "./ProgramTest.test-support.ts";
 
 class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({ id: Schema.Int }) {}
 
