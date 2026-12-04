@@ -31,7 +31,8 @@ The service a Durable Object class mounts: one slot for each thing the platform 
 ## `serve(options)`
 
 `Layer<Gateway, never, Hibernation | Format | R>`. Builds a `Gateway` from handlers. The handlers' needs join the
-Layer's; their failures close the connection.
+Layer's; their failures close the connection. Each build sets the ping and its pong as the object's auto-response, so
+the platform answers a ping, awake or asleep, and no handler sees it.
 
 | Option   | Type                                                           | Required | Runs                                                      |
 | -------- | -------------------------------------------------------------- | -------- | --------------------------------------------------------- |
@@ -80,9 +81,11 @@ with `Schema.decodeUnknownEffect(CloseCode)`.
 
 ## `Hibernation`
 
-The service that accepts a socket the object may sleep with: `upgrade: Effect<readonly [Response, HeldSocket]>`.
+The service that accepts a socket the object may sleep with: `upgrade: Effect<readonly [Response, HeldSocket]>`, and
+sets the object's auto-response: `autoRespond: (request: string, response: string) => Effect<void>`.
 
-- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx`. `upgrade` makes a
+- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx`: it uses `acceptWebSocket` and
+  `setWebSocketAutoResponse` only. `upgrade` makes a
   `WebSocketPair`, hands its server end to `ctx.acceptWebSocket`, and gives a `101` response holding the client end.
 - A `ctx` that refuses the socket, at the platform's limit of sockets for one object, throws, and `upgrade` dies.
 - The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that arrives

@@ -1,11 +1,25 @@
 // S1 to S5: the one span a running socket makes, `transport.socket`, made with Effect's own calls and read here from a tracer held in
 // memory. It ends when the stream ends, fails with the SocketError of a close other than 1000, and is never made when tracing is off.
 import { assert, expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Cause, Duration, Effect, Exit, Option, Predicate, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  References,
+  Schema,
+  Stream,
+} from "effect";
 import type { Tracer } from "effect";
 import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 import { Format, FormatError, NoSharedVersion, Transport } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
+import { chainOn, connectOn, isStalled, line, PING, pingDraw, PONG, ponging } from "./ping.test-support.ts";
 import {
   Admitted,
   attempt,
@@ -27,9 +41,11 @@ import {
   notification,
   PING_CLASSES,
   Proof,
+  recording,
   runCase,
   SEED,
   SignInAnswer,
+  spanText,
   unwritablePings,
   versionLists,
   watching,
@@ -367,5 +383,56 @@ it.effect.prop(
       expect(off.spans, "no span with tracing off").toEqual([]);
       expect(out[0].version, "connect still succeeds").toBe(each.picked);
     }).pipe(Effect.provide(Format.layerJsonRpc)),
+  { arbitrary: { seed: SEED, runs: 100 } },
+);
+
+// S7 (ticket 2069). Plant: map the socket's stall to `Stalled` outside `Stream.withSpan` (the span ends failed with the SocketError: red).
+it.effect.prop(
+  "S7 property: a stall makes the one transport.socket span end failed, its failure the Stalled waiting for the pong; no span and no log line holds the ping or the pong text",
+  { draw: pingDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const watched = yield* watching;
+      const logs = recording();
+      const { client } = yield* line(
+        ponging({
+          ping: draw.ping,
+          nonce: draw.nonce,
+          shape: "f1: a pong alone in its batch",
+          answers: draw.answered,
+          text: draw.text,
+        }),
+      );
+      const connected = yield* connectOn(client);
+      yield* chainOn(connected.socket, Stream.never, (run) =>
+        run.pipe(
+          Effect.withTracer(watched.tracer),
+          Effect.provide(logs.layer),
+          Effect.provideService(References.MinimumLogLevel, "All"),
+        ),
+      );
+
+      yield* TestClock.adjust(Duration.millis((draw.answered + 2) * draw.ping));
+
+      const sockets = watched.spans.filter(({ name }) => name === "transport.socket");
+      expect(sockets.length, "one transport.socket span").toBe(1);
+
+      const status = sockets[0]?.status;
+      const failure =
+        Predicate.isTagged(status, "Ended") && Exit.isFailure(status.exit)
+          ? Cause.findErrorOption(status.exit.cause)
+          : Option.none();
+
+      expect(
+        Option.exists(failure, (error) => isStalled(error, "pong") && !Socket.isSocketError(error)),
+        "the span ends failed with the Stalled itself",
+      ).toBe(true);
+
+      for (const shown of [...watched.spans.map(spanText), ...logs.lines]) {
+        expect(shown.includes(PING) || shown.includes(PONG), "no span or log line holds the ping or the pong").toBe(
+          false,
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
 );

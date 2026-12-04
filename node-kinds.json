@@ -7,6 +7,23 @@
     "alchemy-durable-object-test-entry": {
       "files": "e2e/chaos-revoke.worker.test-support.ts",
       "exports": ["Project"]
+    },
+    "workerd-binds-ledger-law-objects-by-export-name": {
+      "files": "src/cloudflare/ledger-worker.test-support.ts",
+      "exports": [
+        "LedgerLaws",
+        "LedgerFactoryLaws",
+        "LedgerOverLimit",
+        "LedgerLawCallers",
+        "LedgerLawJunk",
+        "LedgerLawThrower",
+        "LedgerLawHanger",
+        "LedgerLawSpinner"
+      ]
+    },
+    "vitest-aliases-cloudflare-workers-to-this-stand-in": {
+      "files": "{src/cloudflare/workers,src/workers}.test-support.ts",
+      "exports": ["DurableObject"]
     }
   },
   "testSupportFilePatterns": {

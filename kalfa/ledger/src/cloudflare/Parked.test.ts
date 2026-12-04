@@ -141,7 +141,9 @@ it.effect.prop(
           const after = park.after(head);
           const label = `${park.reader} on ${park.stream} after ${after}`;
           const fiber = yield* Effect.forkChild(
-            wire.namespace.getByName("app").wait({ stream: park.stream, after, reader: park.reader }),
+            Effect.promise(() =>
+              wire.namespace.getByName("app").wait({ stream: park.stream, after, reader: park.reader }),
+            ),
           );
 
           expect(yield* settled(() => fiber.pollUnsafe() !== undefined, 1_000), `${label}: the call ended`).toBe(true);
@@ -744,7 +746,7 @@ it.effect.prop(
           { id: "null", call: null },
         ]) {
           // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a call sent past the wire's types, as another object can send one
-          const exit = yield* Effect.exit(calls.wait(bad.call as never));
+          const exit = yield* Effect.exit(Effect.promise(() => calls.wait(bad.call as never)));
 
           expect(answerKind(exit), `${bad.id}: dies`).toBe("defect");
           expect(defectText(exit), `${bad.id}: the defect names the call`).toContain("wait");
@@ -773,7 +775,7 @@ it.effect.prop(
         const served = yield* Effect.exit(
           Effect.flatten(
             Effect.flatMap(
-              calls.wait({ stream: "a/b", after: -1, reader: "program-1" }),
+              Effect.promise(() => calls.wait({ stream: "a/b", after: -1, reader: "program-1" })),
               Schema.decodeUnknownEffect(WireWaited),
             ),
           ),
@@ -782,7 +784,7 @@ it.effect.prop(
         expect(defectText(served), "a served after of -1: the defect names after").toContain("after");
 
         for (const stream of ["", "\uD800"]) {
-          const served = yield* calls.wait({ stream, after: 0, reader: "program-1" });
+          const served = yield* Effect.promise(() => calls.wait({ stream, after: 0, reader: "program-1" }));
 
           expect(
             yield* Schema.decodeUnknownEffect(WireWaited)(served).pipe(Effect.orDie),

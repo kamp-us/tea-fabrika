@@ -3,7 +3,8 @@
 // registry with. The package names no app's words, so every program here is made up.
 import { Arbitrary, type Duration, Effect, Option, Schema } from "effect";
 import { Process, Program } from "./index.ts";
-import { between, Lab, nameOf, notesOf, pick, policyOf, registryOf, type Bench } from "./Process.test-support.ts";
+import { registries } from "./internal/registry.ts";
+import { between, Lab, nameOf, notesOf, pick, policyOf, type Bench } from "./Process.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 213901;
@@ -135,7 +136,7 @@ export const exitsOf = (bench: Bench, label: string): ReadonlyArray<ExitMessage>
 /** How the last pid of a name ended, by the registry: its pid and its exit reason, or none while it lives or never ended. */
 export const exitOf = (name: Name) =>
   Effect.flatMap(Process, (process) => {
-    const registry = registryOf(process);
+    const registry = registries.get(process);
 
     return registry === undefined
       ? Effect.die(new Error("the service has no registry"))

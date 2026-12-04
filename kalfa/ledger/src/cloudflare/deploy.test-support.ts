@@ -1,6 +1,6 @@
-// The Alchemy local-dev layer the Ledger object's integration tests run on, as Transport's runs its own
-// (`kalfa/transport/src/cloudflare/Platform.integration.test.ts`): it builds one fixture Worker with Alchemy, runs it in workerd on a free
-// port of 127.0.0.1, and stops it with the scope. It starts workerd and binds a port, so only `*.integration.test.ts` files use it, and
+// The Alchemy local-dev layer the Ledger object's integration tests run on, as `kalfa/github`'s login Worker runs its own
+// (`kalfa/github/src/Login.integration.test.ts`): it builds one plain module Worker with Alchemy, its classes bound in `env`, runs it in workerd on a free
+// port of 127.0.0.1, and stops it with the scope (ticket 3221). It starts workerd and binds a port, so only `*.integration.test.ts` files use it, and
 // they run in the lead's proof run, on main's full run and in the scheduled run, never on the laptop.
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
@@ -34,16 +34,14 @@ export class Deployed extends Context.Service<Deployed, { readonly origin: strin
   "@kalfa/ledger/cloudflare/deploy.test-support.Deployed",
 ) {}
 
-/** The environment variable the fixture Worker reads its port from. Its module reads it when it is loaded, so it is set before. */
-const PORT_VARIABLE = "LEDGER_WORKER_PORT";
-
-/** The stack a test runs: made by its own file, from its fixture Worker, once the port is set, so the Worker's module reads this port. */
+/** The stack a test runs: made by its own file, from its fixture Worker, on the port it is handed. */
 type Made = Parameters<typeof deployFn>[0]["stack"];
 
-/** The Alchemy modules a stack is made with, loaded after the environment is set. */
+/** The Alchemy modules a stack is made with, loaded after the environment is set, and the port its Worker answers on. */
 interface Makers {
   readonly Alchemy: typeof import("alchemy");
   readonly Cloudflare: typeof import("@alchemy.run/cloudflare");
+  readonly port: number;
 }
 
 /** The stack `make` gives, built and run by Alchemy's local dev; released with the scope. */
@@ -56,13 +54,12 @@ export const deployed = (stack: string, make: (makers: Makers) => Promise<Made>)
       const home = yield* fs.makeTempDirectoryScoped({ prefix: `${stack}-` });
       const port = yield* freePort;
 
-      // Alchemy and the Worker's module read these three variables themselves, so this file is the one place that writes them.
+      // Alchemy reads these two variables itself, so this file is the one place that writes them.
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          const saved = [process.env.ALCHEMY_HOME, process.env[PORT_VARIABLE], process.env.DO_NOT_TRACK] as const;
+          const saved = [process.env.ALCHEMY_HOME, process.env.DO_NOT_TRACK] as const;
 
           process.env.ALCHEMY_HOME = path.join(home, "alchemy");
-          process.env[PORT_VARIABLE] = String(port);
           process.env.DO_NOT_TRACK = "1";
 
           return saved;
@@ -71,8 +68,7 @@ export const deployed = (stack: string, make: (makers: Makers) => Promise<Made>)
           Effect.sync(() => {
             for (const [key, value] of [
               ["ALCHEMY_HOME", saved[0]],
-              [PORT_VARIABLE, saved[1]],
-              ["DO_NOT_TRACK", saved[2]],
+              ["DO_NOT_TRACK", saved[1]],
             ] as const) {
               if (value === undefined) {
                 delete process.env[key];
@@ -91,7 +87,7 @@ export const deployed = (stack: string, make: (makers: Makers) => Promise<Made>)
       const { ArtifactStore, createArtifactStore } = yield* load(() => import("alchemy/Artifacts"));
       const Interaction = yield* load(() => import("alchemy/Interaction"));
       const { AuthProvidersLive } = yield* load(() => import("alchemy/Auth/Registry"));
-      const made = yield* load(() => make({ Alchemy, Cloudflare }));
+      const made = yield* load(() => make({ Alchemy, Cloudflare, port }));
 
       yield* deploy({ stack: made, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
         Effect.asVoid,
