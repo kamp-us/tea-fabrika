@@ -1,7 +1,7 @@
 // The values and generators the access grant laws share: a scene drawn from plain text and numbers, the asks, answers and proofs it makes (every
 // class of the plan's Generators section), a stand-in proof key and its guard, a stand-in `give` that counts what it was handed, and a
 // stand-in revoke that logs each run.
-// `AccessGrantTest.ts` (loaded by the `/test` entry point) and this package's own laws both read them, so a host adapter passes the same laws as
+// `AccessGrantTest.test-support.ts` and this package's own laws both read them, so a host adapter passes the same laws as
 // `/memory` does.
 //
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the

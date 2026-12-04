@@ -51,5 +51,4 @@ with reason `grant` or `expired`, and nothing is sent.
 make(reads: Read.Reads, settings: Settings.Values): CodeHost["Service"]
 ```
 
-Wraps an adapter's reads into the service, with the span and the list limit. For an adapter's author; see
-[the laws](laws.md#an-adapters-side).
+Wraps an adapter's reads into the service, with the span and the list limit. For this package's own adapters.

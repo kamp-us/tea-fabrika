@@ -37,7 +37,7 @@ The package needs `effect` as a peer, 4.2 or newer. Its one runtime dependency o
 - `@kalfa/ledger/sqlite` runs on a synchronous SQLite your app owns: it loads no driver. Its adapters are typed by the
   calls they make, so Node's own `node:sqlite` and `better-sqlite3` both fit.
 - `@kalfa/ledger/cloudflare` runs in a Worker and imports the platform's own `cloudflare:workers`. Its types read
-  `@cloudflare/workers-types`, an optional peer, 5.20261027.1 or newer: install it beside the package to use this entry
+  `@cloudflare/workers-types`, an optional peer, any 5.x from 5.20260703.1: install it beside the package to use this entry
   point.
 - `@kalfa/ledger/transport` needs `@kalfa/transport`, an optional peer: install it beside the package to use this entry
   point.

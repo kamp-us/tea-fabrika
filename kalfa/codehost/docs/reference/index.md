@@ -31,9 +31,5 @@ The root exports namespaces: `import { CodeHost, Read, Write } from "@kalfa/code
 
 ## Not for outside use
 
-| Import | What it is |
-|---|---|
-| `@kalfa/codehost/test` | [The laws](laws.md) every host adapter passes, for an adapter's author. It will leave the published entry points before the first release. |
-
 `internal/` and the test files are private: they are not entry points. `@kalfa/codehost/package.json` is exported for
 tools that read the manifest.

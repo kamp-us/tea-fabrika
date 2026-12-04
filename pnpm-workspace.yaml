@@ -42,6 +42,8 @@ catalog:
   # next/ and the root (tooling). 0.28.0 keys a Msg on `_tag` (demlik#966); 0.29.0
   # adds eventSourcedStore; 0.30.0 ships `owed()` and `answerTo`, which a local patch carried before.
   '@demlik/tea': 0.31.0
+  # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
+  '@cloudflare/workers-types': 5.20261027.1
   # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
   '@effect/platform-browser': 4.2.0
   '@effect/platform-node': 4.2.0
@@ -87,9 +89,6 @@ catalog:
   # Radix Colors, MIT: the steps the token build reads (packages/fabrika-design/src/build/tokens.ts).
   # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
   '@radix-ui/colors': 3.0.0
-  # The Workers platform's types, which kalfa/ledger's `/cloudflare` type files import. The dev pin; `catalogs.peers`
-  # holds the range ledger asks of its users.
-  '@cloudflare/workers-types': 5.20261027.1
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
   '@types/better-sqlite3': 9.6.0
   better-sqlite3: 13.2.0
@@ -161,10 +160,12 @@ catalogs:
   # effect, `^` on the `.0` of the build pin's minor, as Effect's own packages ask for effect; vitest is the range
   # @effect/vitest at that `.0` accepts. For any other peer, `^` on the version the package builds against.
   peers:
-    '@cloudflare/workers-types': ^5.20261027.1
     '@effect/vitest': ^4.2.0
     effect: ^4.2.0
     vitest: ^5.0.0
+    # The platform's types are a peer of a package whose published `.d.ts` names them: every 5.x, the major its types
+    # are checked on.
+    '@cloudflare/workers-types': ^5.20260703.1
   # The low end of `peers`, installed only by kalfa/effect-peers/4.2.0.
   effect-4.2.0:
     '@effect/platform-node': 4.2.0

@@ -7,7 +7,7 @@ import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import * as Author from "../Author.ts";
 import { accountId, between, failureWord, path, SEED, withMost } from "../CodeHost.test-support.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { commentText, onIssue } from "../Comment.test-support.ts";
 import { HostAccount } from "../HostAccount.ts";
 import { CodeHost, Comment, type Issue, Read, type RepositoryPath } from "../index.ts";

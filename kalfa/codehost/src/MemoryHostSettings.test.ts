@@ -3,10 +3,10 @@ import { Cause, Context, Effect, Exit, Fiber, HashMap, Layer, Option, Result, Sc
 import { Filter } from "./ChangeRequest.ts";
 import { failureWord, path, plain, SEED, scene, traced, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
-import { HOST_SETTINGS_LAWS, hostSettings, type HostSettingsSubject, lawsRun } from "./CodeHostTest.ts";
+import { HOST_SETTINGS_LAWS, hostSettings, type HostSettingsSubject, lawsRun } from "./CodeHostTest.test-support.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
 import { HostSettings } from "./HostSettings.ts";
-import { checkSettingsSpan } from "./HostSettingsTest.ts";
+import { checkSettingsSpan } from "./HostSettingsTest.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { Read } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";

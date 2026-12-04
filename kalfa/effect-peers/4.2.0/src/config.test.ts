@@ -23,6 +23,7 @@ const LISTED = [
   "@kalfa/github",
   "@kalfa/ledger",
   "@kalfa/markdown",
+  "@kalfa/transport",
 ];
 
 const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
@@ -54,7 +55,7 @@ const other = fc.oneof(
 );
 
 describe("LE12: the low-end run's config", () => {
-  it("LE12: lists the seven publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
+  it("LE12: lists the publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
     expect([...listed(manifest)].sort()).toEqual(LISTED);
   });
 
