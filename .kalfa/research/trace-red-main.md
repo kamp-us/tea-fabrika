@@ -13,7 +13,8 @@ is 5.1.1. Specs were read from their `main` branch. A line marked "my reading" i
 repo-relative; `node_modules/.pnpm/...` paths are shortened to the package.
 
 2026-12-04: main's lockfile now has `vitest@5.1.2`, and `@kalfa/telemetry` exists at `kalfa/telemetry/` (spans kept in
-memory and on their own ledger log). This note was written before both.
+memory and on their own ledger log). This note was written before both. Main no longer patches Vitest, and section 5's
+line numbers have moved a few lines: `ledgerStore.ts` 27, 75, 135; `runtime.ts` 2034 to 2649; `Gateway.ts` 1730.
 
 ## The short answer
 
