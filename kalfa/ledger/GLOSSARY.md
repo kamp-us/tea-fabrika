@@ -130,8 +130,10 @@ _Avoid_: Sql (today's name), connection, driver, store, port
 
 **Ledger object**:
 The Durable Object the Ledger runs in on Cloudflare, apart from every program: it keeps the log in its own SQLite, runs
-every transaction and admission, and answers other objects only with data.
-_Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
+every transaction and admission, and answers other objects only with data. The package gives its class, `LedgerObject`,
+which an app extends, exports and binds.
+_Avoid_: Referee (today's name), project object, store object, ledger class (say Ledger object; the class is
+`LedgerObject`'s)
 
 **Page**:
 The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
