@@ -19,12 +19,8 @@
  */
 const READ_TREES = ["programs/", "fixtures/", "packages/", "next/"];
 
-/**
- * Single Markdown files outside the read trees that a program reads. `pnpm pack` puts a package's
- * README in its archive whatever its `files` say, and kalfa/config/src/Package.integration.test.ts
- * builds, packs and installs that archive.
- */
-const READ_FILES = new Set(["kalfa/config/README.md"]);
+/** Single Markdown files outside the read trees that a program reads. None today. */
+const READ_FILES = new Set<string>();
 
 // Folders whose Markdown is an input, wherever they sit: an agent's brief or prompt, read by a program.
 const INPUT_FOLDERS = new Set(["brief", "briefs", "prompt", "prompts"]);

@@ -51,7 +51,8 @@ const effectCli = path.dirname(createRequire(import.meta.url).resolve("effect/cl
 const inPackage = (...parts: ReadonlyArray<string>) => path.join(packageDir, ...parts);
 
 /** A package of `node_modules` in a carried path, wherever pnpm put it. */
-const fromPackage = (name: string) => (file: string) => file.includes(`${path.sep}node_modules${path.sep}${name}${path.sep}`);
+const fromPackage = (name: string) => (file: string) =>
+  file.includes(`${path.sep}node_modules${path.sep}${name}${path.sep}`);
 
 describe("a Worker bundle of the root entry", () => {
   // Plants: (k) value-import `make` from `./internal/cli/flags.ts` in `SettingGroup.ts` and use it at load: a cli path
