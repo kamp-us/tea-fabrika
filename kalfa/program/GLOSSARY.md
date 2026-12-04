@@ -167,7 +167,8 @@ _Avoid_: Process id, instance id, run id
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
-answered with `noproc`, an answer and never a way a process ended.
+answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
+`taken_over` reaches no link and no monitor.
 _Avoid_: Exit code, status, cause
 
 **Exit signal**:
@@ -176,8 +177,20 @@ _Avoid_: Stop request, cancel
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told.
+exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
+across the watcher's restarts and ends when that name ends.
 _Avoid_: Watch, subscription, listener
+
+**Down message**:
+The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
+name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
+process. A program gets it by listing `Process.Down` among its inputs.
+_Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
+
+**Ref**:
+The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
+apart and stop one.
+_Avoid_: Monitor id, handle, token
 
 **Link**:
 A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
