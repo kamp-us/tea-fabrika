@@ -1,4 +1,4 @@
-// What the inbox laws share: a memory ledger that lists Program's inbox admission, a stand-in `RemoteLedger` over it that counts the reads of
+// What the inbox laws share: a memory ledger that lists Program's live-name admission, a stand-in `RemoteLedger` over it that counts the reads of
 // each inbox, runs a hook between a sender's read of the facts and its append, drops or delays the wakes of an inbox and fails one call, a
 // place of processes over it with the services every law needs, made-up programs that note what each step read, and the plan's generators.
 // Every helper runs in memory on every pull request: no host, no port, no disk.
@@ -50,7 +50,7 @@ export { between, pick };
 
 // ---- the ledger
 
-/** One memory ledger with Program's inbox admission in its list, built in the law's scope. */
+/** One memory ledger with Program's live-name admission in its list, built in the law's scope. */
 export const admittingLedger = Effect.map(
   Layer.build(MemoryLedger.layer(undefined, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission))),
   (built) => Context.get(built, RemoteLedger),

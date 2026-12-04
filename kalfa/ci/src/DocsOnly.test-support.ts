@@ -57,9 +57,8 @@ export const TABLE: readonly Row[] = [
     paths: ["next/packages/libfabrika/README.md"],
     docsOnly: false,
   },
-  // pnpm pack ships this README in @kalfa/config's archive, which Package.integration.test.ts installs.
-  { pr: "kalfa/config/README.md", paths: ["kalfa/config/README.md"], docsOnly: false },
-  // No program reads any other Markdown of kalfa/, a context's GLOSSARY.md included: docs.
+  // No program reads the Markdown of kalfa/, a package's README or a context's GLOSSARY.md included: docs.
+  { pr: "kalfa/config/README.md", paths: ["kalfa/config/README.md"], docsOnly: true },
   { pr: "kalfa/ci/README.md", paths: ["kalfa/ci/README.md"], docsOnly: true },
   { pr: "kalfa/identity/GLOSSARY.md", paths: ["kalfa/identity/GLOSSARY.md"], docsOnly: true },
   { pr: "docs/guide/briefs/x.md", paths: ["docs/guide/briefs/x.md"], docsOnly: false },

@@ -15,10 +15,11 @@
 import { RemoteLedger } from "@kalfa/ledger";
 import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as facts from "./internal/facts.ts";
-import { appendFact, PROCESSES, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
+import { appendFact, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
 import { makeRegistry } from "./internal/registry.ts";
 import { Name, Pid, Place } from "./internal/schemas.ts";
+import { PROCESSES } from "./internal/streams.ts";
 import type { ProgramUnavailable } from "./JournalLedger.ts";
 import { Process, serviceOver } from "./Process.ts";
 

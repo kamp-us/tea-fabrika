@@ -14,9 +14,10 @@
 import { type LedgerAdmission, LedgerMiddleware, Revision } from "@kalfa/ledger";
 import { Clock, Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { fateOf } from "./internal/facts.ts";
-import { factsIn, INBOX, inboxOf, processesOf, TYPES } from "./internal/ledgerFacts.ts";
+import { factsIn, inboxOf, processesOf, TYPES } from "./internal/ledgerFacts.ts";
 import { Name } from "./internal/schemas.ts";
 import { SelfKey } from "./internal/self.ts";
+import { INBOX } from "./internal/streams.ts";
 import { DeliveryId, Step } from "./Step.ts";
 
 /**
@@ -32,7 +33,7 @@ const decodeName = Schema.decodeUnknownOption(Name);
 const PASS: Result.Result<void, string> = Result.succeed(undefined);
 
 /**
- * Program's inbox admission: an entry on `inbox/<name>` is let in only while the name is live or owed a restart, folded from
+ * Program's live-name admission: an entry on `inbox/<name>` is let in only while the name is live or owed a restart, folded from
  * `processes/<name>` inside the append. A down name refuses with `down`, any other with `no process`. Any stream not under `inbox/` passes.
  *
  * @category services

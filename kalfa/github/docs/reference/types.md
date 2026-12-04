@@ -3,7 +3,8 @@
 ## The pinned description
 
 The route checks read `@octokit/openapi-types` 29.0.1: GitHub's REST description, made into types by Octokit. They are
-a dev dependency pinned to one exact version, and the package imports them with `import type` only.
+a dependency pinned to one exact version, since the published type files import them, and the package imports them
+with `import type` only.
 
 The types lag GitHub's description by days to months. A route GitHub added after the pinned release does not compile
 until the pin moves.

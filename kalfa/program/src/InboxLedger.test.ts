@@ -1,5 +1,5 @@
 // I1 to I19: a process's inbox on the ledger. On `ProcessLedger.layer` each child reads `inbox/<process name>` as its input; `Process.send`
-// folds the name's facts and appends once to its inbox; Program's inbox admission folds the same facts inside the append; Program's stamp fills
+// folds the name's facts and appends once to its inbox; Program's live-name admission folds the same facts inside the append; Program's stamp fills
 // its own slot on each entry a step writes. Every law runs in memory on every pull request: `@kalfa/ledger/memory` with
 // `InboxLedger.Admission` in its list, through the stand-in of `InboxLedger.test-support.ts` where a law needs a hook, a fault or a count, and
 // Effect's TestClock. No law needs a host.

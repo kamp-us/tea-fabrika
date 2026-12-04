@@ -9,7 +9,7 @@
  * `Supervisor` with its records on `supervisor/<process name>`. `ProcessLedger.readRegistry` lists every live process on the ledger.
  */
 /**
- * The inbox on the Ledger: `streamOf`, Program's inbox `Admission` and its `admission` layer, and Program's `Stamp`, its `stamp` layer and its
+ * The inbox on the Ledger: `streamOf`, Program's live-name `Admission` and its `admission` layer, and Program's `Stamp`, its `stamp` layer and its
  * `Slot`.
  *
  * @category layers

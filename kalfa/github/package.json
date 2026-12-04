@@ -1,74 +1,67 @@
 {
   "name": "@kalfa/github",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/github"
+  },
   "scripts": {
-    "build": "vitest run src/GitHubGraphQL.document.test.ts && rslib build",
+    "build": "tsdown",
+    "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
-    "@octokit/auth-app": "catalog:"
+    "@octokit/auth-app": "catalog:",
+    "@octokit/openapi-types": "catalog:"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
+    "@arethetypeswrong/core": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
-    "@octokit/openapi-types": "catalog:",
-    "@rslib/core": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "graphql": "16.15.0",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "engines": {
-    "node": ">=26"
-  },
   "files": [
     "dist",
-    "!dist/.rsbuild",
-    "docs"
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
   ],
   "exports": {
     ".": "./src/GitHub.ts",
     "./AccessToken": "./src/AccessToken.ts",
-    "./Settings": "./src/Settings.ts",
     "./live": "./src/GitHubLive.ts",
+    "./Settings": "./src/Settings.ts",
     "./test": "./src/TestGitHub.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
-      ".": {
-        "types": "./dist/GitHub.d.ts",
-        "default": "./dist/GitHub.js"
-      },
-      "./AccessToken": {
-        "types": "./dist/AccessToken.d.ts",
-        "default": "./dist/AccessToken.js"
-      },
-      "./Settings": {
-        "types": "./dist/Settings.d.ts",
-        "default": "./dist/Settings.js"
-      },
-      "./live": {
-        "types": "./dist/GitHubLive.d.ts",
-        "default": "./dist/GitHubLive.js"
-      },
-      "./test": {
-        "types": "./dist/TestGitHub.d.ts",
-        "default": "./dist/TestGitHub.js"
-      },
+      ".": "./dist/index.js",
+      "./AccessToken": "./dist/AccessToken.js",
+      "./live": "./dist/live.js",
+      "./Settings": "./dist/Settings.js",
+      "./test": "./dist/test.js",
       "./package.json": "./package.json"
     }
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:peers"
   }
 }

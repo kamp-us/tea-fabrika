@@ -19,25 +19,21 @@ const Demo = SettingGroup.make("demo", port);
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. To read real
-files, also supply your platform's Effect `FileSystem` and `Path`, such as `@effect/platform-node`'s
-`NodeServices.layer`.
+`effect` is a peer dependency, 4.2 or later in 4.x: install it beside the package.
 
 ```sh
-npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3
+npm install @kalfa/config effect
 ```
 
-It is not on npm yet. The first release is tracked in
-[#3200](https://github.com/kamp-us/tea-fabrika/issues/3200). Until then, pack it and `@kalfa/diagnostics`, its one kalfa
-runtime dependency, from a checkout of [tea-fabrika](https://github.com/kamp-us/tea-fabrika), and install both archives:
+The package imports no Node module, and its build checks that, so it is not tied to Node. It reads files through
+Effect's `FileSystem` and `Path`, which your platform supplies. To read real files on Node, add `@effect/platform-node`
+and provide its `NodeServices.layer`:
 
 ```sh
-pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+npm install @effect/platform-node
 ```
 
-Its other runtime dependencies are the TOML parser and serializer, and Ajv for JSON Schema rules.
+Its runtime dependencies are `@kalfa/diagnostics`, the TOML parser and serializer, and Ajv for JSON Schema rules.
 
 ## Entry points meant for outside use
 
@@ -59,10 +55,3 @@ while its callers move to the root entry, and are not meant for outside use. `in
 - [Reference](docs/reference/index.md): every export of the three entry points, the names and files, and the errors.
 - [Explanation](docs/explanation/index.md): why a program reads settings only through its group, and why a value is
   plain data.
-
-## Build an archive from source
-
-In this workspace, run `pnpm --filter @kalfa/config pack --pack-destination <folder>` in CI. The prepack script checks
-for pnpm and builds the package once. pnpm substitutes compiled exports when it packs. npm can install the resulting
-archive, but cannot pack this source package correctly. Workspace imports read `src/`, and the archive exports ESM
-JavaScript and declarations from `dist/`, with `docs/` beside them.

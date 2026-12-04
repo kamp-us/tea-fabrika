@@ -1,9 +1,8 @@
 // Ticket 1843, slice 2, kalfa/config (new work): E1 to E8, E10 and S1 of the approved plan
 // (.kalfa/quests/kalfa-config-edit-PLAN.md, with its Amendment 1), for `SettingGroup.edit` (SettingGroup.ts), read
 // through the package's root entry (index.ts). Written before the code. E11 is in internal/change.test.ts, the type
-// laws T5 and T7 in SettingGroup.types.test.ts, and P1 in Package.integration.test.ts. E9 went with ticket 1844: a
-// record under its own header, as dotted sub-keys or as an array of tables, now edits (SettingGroup.record.test.ts), and
-// the id E9 is not used again.
+// laws T5 and T7 in SettingGroup.types.test.ts. E9 went with ticket 1844: a record under its own header, as dotted
+// sub-keys or as an array of tables, now edits (SettingGroup.record.test.ts), and the id E9 is not used again.
 //
 // What the edit does, as these laws hold it to (the plan's "What the edit does", and Amendment 1):
 // - `SettingGroup.edit(group, text, file).set(setting, value)` and `.remove(setting)` each answer an

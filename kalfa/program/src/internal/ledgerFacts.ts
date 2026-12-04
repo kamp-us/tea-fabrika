@@ -13,12 +13,7 @@ import { Effect, Option, Result, Schema, Stream } from "effect";
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import * as facts from "./facts.ts";
 import type { Name } from "./schemas.ts";
-
-/** Where the facts of every process name live: one stream per name under it. */
-export const PROCESSES = "processes/";
-
-/** Where the inbox of every process name lives: one stream per name under it. */
-export const INBOX = "inbox/";
+import { INBOX, PROCESSES } from "./streams.ts";
 
 /** A process's facts stream: the kind first, then the process name whole. */
 export const processesOf = (name: Name): string => `${PROCESSES}${name}`;
