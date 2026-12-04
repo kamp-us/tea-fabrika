@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * A comment's target says which kind it is on, `OnChangeRequest` or `OnIssue`, since some hosts keep the two in two number lists. Its text is Markdown, kept byte for byte, and holds a character that is not white space. Posting the same text again posts a second comment: a comment has no key the host could tell a retry by.
+ * A comment's target says which kind it is on, `OnChangeRequest` or `OnIssue`, since some hosts keep the two in two number lists. Its text is Markdown, kept byte for byte, and holds a character that is not white space. Posting the same text again posts a second comment: a comment has no key the host could tell a retry by. A comment write answers a posted comment: its id and link.
  */
 import { Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -70,11 +70,11 @@ export const Target = Schema.Union([OnChangeRequest, OnIssue]);
 export type Target = typeof Target.Type;
 
 /**
- * A comment the host posted: its id and its link. Two are equal when their fields are.
+ * What a comment write gets back: the posted comment's id and its link. Two are equal when their fields are.
  *
  * @category models
  */
-export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("@kalfa/codehost/Comment")({
+export class Posted extends Schema.Class<Posted, { readonly brand: unique symbol }>("@kalfa/codehost/CommentPosted")({
   id: CommentId,
   link: Link,
 }) {}

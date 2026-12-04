@@ -152,7 +152,7 @@ const check = (on: Comment.Target): Effect.Effect<void, HostError, GitHub.GitHub
 const comment = (
   on: Comment.Target,
   text: Comment.Text,
-): Effect.Effect<Comment.Comment, HostUnreadable | WriteError, GitHub.GitHub> =>
+): Effect.Effect<Comment.Posted, HostUnreadable | WriteError, GitHub.GitHub> =>
   check(on).pipe(
     Effect.andThen(
       GitHub.call(PostComment, {
@@ -161,7 +161,7 @@ const comment = (
       }).pipe(Effect.mapError(writeError)),
     ),
     Effect.flatMap((posted) =>
-      Schema.decodeUnknownEffect(Comment.Comment)({ id: posted.id, link: posted.html_url }).pipe(
+      Schema.decodeUnknownEffect(Comment.Posted)({ id: posted.id, link: posted.html_url }).pipe(
         Effect.mapError((cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) })),
       ),
     ),

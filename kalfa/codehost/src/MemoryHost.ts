@@ -542,7 +542,7 @@ export const comment = (
   host: Host,
   on: Comment.Target,
   text: Comment.Text,
-): Result.Result<readonly [Host, Comment.Comment], HostRefused> => {
+): Result.Result<readonly [Host, Comment.Posted], HostRefused> => {
   const refused = refusal(host, on);
 
   if (Option.isSome(refused)) {
@@ -554,7 +554,7 @@ export const comment = (
 
   return Result.succeed([
     { ...host, comments: [...host.comments, { id, on, text }] },
-    new Comment.Comment({ id, link: linkOf(on, n) }),
+    new Comment.Posted({ id, link: linkOf(on, n) }),
   ] as const);
 };
 

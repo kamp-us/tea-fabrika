@@ -196,8 +196,8 @@ const program = Effect.gen(function* () {
   const writer = yield* CodeHost.CommentWriter;
   const on = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number }) }); // or new Comment.OnChangeRequest({ id })
   const text = yield* Schema.decodeUnknownEffect(Comment.Text)(asked); // Markdown, kept byte for byte
-  return yield* writer.write(Write.Write.comment(on, text)); // Comment { id, link }
-}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommentWriter>
+  return yield* writer.write(Write.Write.comment(on, text)); // Comment.Posted { id, link }
+}); // Effect<Comment.Posted, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommentWriter>
 ```
 
 - **A comment** is text a host account posts on a change request or an issue. Its target says which kind it is on, `OnChangeRequest` or
