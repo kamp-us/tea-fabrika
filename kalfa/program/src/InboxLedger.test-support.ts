@@ -14,7 +14,8 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, Context, Effect, Fiber, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Fiber, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
+import { Base64Url } from "effect/encoding";
 import { TestClock } from "effect/testing";
 import { peek } from "./Facts.test-support.ts";
 import { Journal, Process, Program, type Supervisor } from "./index.ts";
@@ -521,3 +522,59 @@ export const answerFate = (fate: Fate, place: Place) =>
 
 /** What a kid under `name` noted for the poke labelled `label`: each count it noted it with. */
 export const kidHeard = (lab: ReturnType<typeof makeLab>, label: string) => notesOf(lab.bench, label);
+
+// ---- a world for the law files
+
+export const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
+
+/** The typed error an exit failed with, or none. */
+export const errorOf = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+
+const b64 = (text: string) => Base64Url.encode(new TextEncoder().encode(text));
+
+/** The entry id of an in-step send: `send:<base64url of the sender>:<key>`. */
+export const sendId = (sender: string, key: string) => `send:${b64(sender)}:${key}`;
+
+/** A world, for the law files of the inbox: an admitting memory ledger, a stand-in over it, and one place of processes over the stand-in. */
+export const world = (
+  options: {
+    readonly wakes?: Wakes;
+    readonly recheck?: string;
+    readonly answer?: string;
+    readonly stamp?: boolean;
+    readonly journal?: "memory" | "ledger";
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const raw = yield* admittingLedger;
+    const stood = standIn(raw, options.wakes === undefined ? {} : { wakes: options.wakes });
+    const ledger = options.stamp === true ? yield* stamped(stood.service) : stood.service;
+    const place = yield* placeOver(ledger, {
+      ...(options.recheck === undefined ? {} : { recheck: options.recheck }),
+      ...(options.answer === undefined ? {} : { answer: options.answer }),
+      ...(options.journal === undefined ? {} : { journal: options.journal }),
+    });
+
+    return { raw, stood, ledger, ...place };
+  });
+
+export type World = Effect.Success<ReturnType<typeof world>>;
+
+/** Starts a hearer under `name` with `args`, supervised or not. */
+export const startHearer = (
+  w: World,
+  name: string,
+  args: typeof plain extends (k: string) => infer A ? A : never,
+  supervised = false,
+) =>
+  w.run(
+    w.process.startChild(
+      { name: nameOf(name), program: supervised ? hearerSupervised : hearer, args },
+      { id: `start-${name}` },
+    ),
+  );
+
+/** The app's plain send, with a drawn id, on the world's service. */
+export const appSend = (w: World, name: string, message: unknown, id: string) =>
+  w.process.send(nameOf(name), message, { id });
