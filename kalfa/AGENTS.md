@@ -23,7 +23,8 @@ with a reason.
   module imports nothing. Its `/github` entry point imports GitHub and ranks above it; the core does not. GitHub (`@kalfa/github`) ranks above Secrets
   and Configuration and below Code hosting, CI, Conversation and Identity, which reach GitHub through it
   ([0050](../.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md)).
-  Transport (`@kalfa/transport`) imports Diagnostics for `Hidden.Cause` and no other kalfa package, so it ranks just above Diagnostics, beside the Ledger.
+  Transport (`@kalfa/transport`) imports Diagnostics for `Hidden.Cause`, and Configuration in its `/Settings` entry point alone, so it ranks above Configuration;
+  its core and `/cloudflare` import no kalfa package but Diagnostics.
   Permissions (`@kalfa/permissions`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger;
   its `/memory` entry point imports no kalfa package.
   Program (`@kalfa/program`) imports no kalfa package in this slice and ranks lowest, beside Source control.

@@ -1256,6 +1256,9 @@ importers:
 
   kalfa/transport:
     dependencies:
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../config
       '@kalfa/diagnostics':
         specifier: workspace:*
         version: link:../diagnostics

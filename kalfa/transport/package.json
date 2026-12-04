@@ -14,9 +14,11 @@
     "./memory": "./src/MemorySocket.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./cloudflare/memory": "./src/cloudflare/MemoryGateway.ts",
+    "./Settings": "./src/Settings.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*"
   },
   "peerDependencies": {
