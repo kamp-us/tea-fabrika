@@ -56,5 +56,25 @@ export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: uni
   process: Name,
 }) {}
 
+/** How a process ended: it finished, it was asked to stop and did, it was stopped hard, or it died on a defect, named by its class. */
+export const Normal = Schema.TaggedStruct("normal", {});
+
+export const Shutdown = Schema.TaggedStruct("shutdown", {});
+
+export const Killed = Schema.TaggedStruct("killed", {});
+
+export const Defect = Schema.TaggedStruct("defect", { class: Schema.String });
+
+/** Another place took the process over: the pid is kept, so only the Supervisor's records say it. */
+export const TakenOver = Schema.TaggedStruct("taken_over", {});
+
+/** The answer for a pid that is gone already: never how a pid ended. */
+export const NoProc = Schema.TaggedStruct("noproc", {});
+
+/** An exit reason: the shape every process ticket shares, from the comment on issue 2138. */
+export const ExitReason = Schema.Union([Normal, Shutdown, Killed, Defect, TakenOver, NoProc]);
+
+export type ExitReason = typeof ExitReason.Type;
+
 /** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
 export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);

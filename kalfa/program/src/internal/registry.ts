@@ -4,6 +4,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  ErrorReporter,
   Exit,
   Fiber,
   Option,
@@ -13,6 +14,7 @@ import {
   type Tracer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { type Ended, type Exited, type Facts, noFacts } from "./facts.ts";
 import { runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
@@ -56,12 +58,19 @@ type Life =
   | { readonly _tag: "restarting"; readonly last: Pid }
   | { readonly _tag: "ended" };
 
-/** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
+/**
+ * How a name's end was asked for, so its exit reason can be told: nobody asked, `terminateChild` ended its input, or its shutdown time ran out
+ * and its run was interrupted.
+ */
+type Ending = "none" | "gentle" | "hard";
+
+/** One name in the table: its program's name, who started it, its life, how its end was asked for, its mailbox and how long ending it waits. */
 interface Entry {
   readonly program: string;
   /** The process that started it, by name and by its pid at the start, or none when the app did. */
   readonly parent: Caller | undefined;
   life: Life;
+  ending: Ending;
   /** The child's input: only this package writes to it. */
   readonly mailbox: Queue.Queue<unknown, Cause.Done>;
   readonly shutdown: Duration.Duration;
@@ -71,7 +80,7 @@ interface Entry {
 }
 
 /** The memory place: the table of names, and what each call answers. */
-interface Registry {
+export interface Registry {
   readonly place: Place;
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
   readonly terminate: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
@@ -111,6 +120,30 @@ class Answers<A> {
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
 const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
 
+/**
+ * How a live process's run ended, as its `exited` fact says: a success is `normal`, or `shutdown` when `terminateChild` asked for it; an
+ * interrupt is `killed`, from the shutdown time running out or the layer's scope closing; a die or a failure is `defect`, by its class.
+ */
+const endedOf = (exit: Exit.Exit<unknown, unknown>, ending: Ending): Ended => {
+  if (Exit.isSuccess(exit)) {
+    return ending === "none" ? { _tag: "normal" } : { _tag: "shutdown" };
+  }
+
+  const defect = exit.cause.reasons.find(Cause.isDieReason);
+
+  if (defect !== undefined) {
+    return { _tag: "defect", class: classOf(defect.defect) };
+  }
+
+  const error = exit.cause.reasons.find(Cause.isFailReason);
+
+  return error === undefined ? { _tag: "killed" } : { _tag: "defect", class: classOf(error.error) };
+};
+
+/** Tells the port a life ended. A failure is reported and changes nothing: the life is over already, and its name ends as it would have. */
+const tellExited = (facts: Facts, process: Name, fact: Exited) =>
+  facts.exited(process, fact).pipe(Effect.catchCause(ErrorReporter.report));
+
 /** Why a start did not happen, from how the child's run ended before it was ready: a defect, a typed error, or an interrupt. */
 const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
   if (Exit.isSuccess(exit)) {
@@ -133,9 +166,10 @@ const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
 /**
  * The memory place: one table of names, changed under one lock, so a check and the start it leads to are one move. Each child runs in the
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
- * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing.
+ * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. Each
+ * life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does.
  */
-export const makeRegistry = (place: Place) =>
+export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const lock = yield* Semaphore.make(1);
@@ -158,51 +192,94 @@ export const makeRegistry = (place: Place) =>
           program: parts.name,
           parent,
           life: { _tag: "starting" },
+          ending: "none",
           mailbox,
           shutdown: Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN),
           ended: yield* Deferred.make<void>(),
           fiber: undefined,
         };
         let ready = false;
+        const journal = yield* journalKey(child.name);
 
         const hooks: Hooks = {
           name: child.name,
-          journal: yield* journalKey(child.name),
+          journal,
           link,
           ready: (pid) =>
-            locked(
-              Effect.suspend(() => {
-                entry.life = { _tag: "live", pid };
-                ready = true;
+            facts
+              .started({
+                _tag: "started",
+                pid,
+                process: child.name,
+                program: parts.name,
+                ...(parent === undefined ? {} : { parent: { process: parent.name, pid: parent.pid } }),
+                place,
+                journal,
+              })
+              .pipe(
+                Effect.andThen(
+                  locked(
+                    Effect.suspend(() => {
+                      entry.life = { _tag: "live", pid };
+                      ready = true;
 
-                return Deferred.succeed(answer, { _tag: "started", pid });
-              }),
-            ).pipe(Effect.asVoid),
-          restarting: (pid) =>
+                      return Deferred.succeed(answer, { _tag: "started", pid });
+                    }),
+                  ),
+                ),
+                Effect.asVoid,
+              ),
+          restarting: (pid, defect) =>
             locked(
               Effect.sync(() => {
+                const wasLive = entry.life._tag === "live" && entry.life.pid === pid;
+
                 entry.life = { _tag: "restarting", last: pid };
+
+                return wasLive;
               }),
+            ).pipe(
+              Effect.flatMap((wasLive) =>
+                wasLive
+                  ? tellExited(facts, child.name, { _tag: "exited", pid, reason: { _tag: "defect", class: defect } })
+                  : Effect.void,
+              ),
             ),
         };
 
-        /** The run ended: a child never ready did not start, and its name is free again; any other ends its name. */
+        /**
+         * The run ended: a live process's end is told first. A child never ready did not start, and its name is free again; any other ends
+         * its name.
+         */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
-          locked(
-            Effect.suspend(() => {
-              if (ready) {
-                entry.life = { _tag: "ended" };
+          Effect.suspend(() =>
+            entry.life._tag === "live"
+              ? tellExited(facts, child.name, {
+                  _tag: "exited",
+                  pid: entry.life.pid,
+                  reason: endedOf(exit, entry.ending),
+                })
+              : Effect.void,
+          ).pipe(
+            Effect.andThen(
+              locked(
+                Effect.suspend(() => {
+                  if (ready) {
+                    entry.life = { _tag: "ended" };
 
-                return Effect.void;
-              }
+                    return Effect.void;
+                  }
 
-              if (table.get(child.name) === entry) {
-                table.delete(child.name);
-              }
+                  if (table.get(child.name) === entry) {
+                    table.delete(child.name);
+                  }
 
-              return Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(exit) });
-            }),
-          ).pipe(Effect.andThen(Deferred.succeed(entry.ended, undefined)));
+                  return Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(exit) });
+                }),
+              ),
+            ),
+            Effect.andThen(Deferred.succeed(entry.ended, undefined)),
+          );
 
         const given = { args: child.args, hasArgs: parts.hasArgs };
         const input = Stream.fromQueue(mailbox);
@@ -263,7 +340,11 @@ export const makeRegistry = (place: Place) =>
             onSome: () => Effect.void,
             onNone: () =>
               Effect.andThen(
-                entry.fiber === undefined ? Effect.void : Fiber.interrupt(entry.fiber),
+                Effect.suspend(() => {
+                  entry.ending = "hard";
+
+                  return entry.fiber === undefined ? Effect.void : Fiber.interrupt(entry.fiber);
+                }),
                 Deferred.await(entry.ended),
               ),
           }),
@@ -291,6 +372,7 @@ export const makeRegistry = (place: Place) =>
               yield* Deferred.succeed(made, undefined);
             } else {
               // The gentle stop: the input ends, so the step in flight finishes and the run ends after it.
+              entry.ending = "gentle";
               yield* Queue.end(entry.mailbox);
               yield* Effect.forkIn(Effect.andThen(stop(entry), Deferred.succeed(made, undefined)), scope);
             }
