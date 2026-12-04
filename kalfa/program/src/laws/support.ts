@@ -478,7 +478,7 @@ export const outside = (draw: Draw, id: number): Move =>
 // ---- running a life
 
 /** A program's run call, applied: its error is a failed init's. */
-type Run = (input: Stream.Stream<Sent>) => Stream.Stream<unknown, unknown, Journal>;
+type Run<M = Sent> = (input: Stream.Stream<M>) => Stream.Stream<unknown, unknown, Journal>;
 
 /** What a law hands a process: a plain message, or one delivered with its id and metadata. */
 type Sent = Move | Delivery<Move>;
@@ -538,7 +538,7 @@ export const tracing = () => {
   return { tracer, spans };
 };
 
-type Tracing = ReturnType<typeof tracing>;
+export type Tracing = ReturnType<typeof tracing>;
 
 /** Runs `effect` under the reporter that keeps each Cause it hears, and under the tracer when one is given. */
 const observed = <A, E, R>(
@@ -560,7 +560,7 @@ const observed = <A, E, R>(
 };
 
 /** One life of a process on a place, or on a journal, to its end: the input ends, or a step ends the process. */
-export const live = (run: Run, where: Where, messages: ReadonlyArray<Sent>, traced?: Tracing) =>
+export const live = <M = Sent>(run: Run<M>, where: Where, messages: ReadonlyArray<M>, traced?: Tracing) =>
   Effect.gen(function* () {
     const outputs: Array<unknown> = [];
     const heard: Array<Cause.Cause<unknown>> = [];
@@ -588,11 +588,11 @@ export const live = (run: Run, where: Where, messages: ReadonlyArray<Sent>, trac
  * step waits (a) or the input has given every message (b), whichever comes first, unless the life ended on its own before. `released` runs once
  * the interrupt is sent and before the law waits for the life to end, so a stand-in journal holding a write can let it go.
  */
-export const cut = (
-  run: Run,
-  world: World,
+export const cut = <M = Sent>(
+  run: Run<M>,
+  world: Pick<World, "entered">,
   where: Where,
-  messages: ReadonlyArray<Sent>,
+  messages: ReadonlyArray<M>,
   traced?: Tracing,
   released: Effect.Effect<void> = Effect.void,
 ) =>
@@ -635,12 +635,16 @@ export const cut = (
     }),
   );
 
+/** The part of a saved Model the laws read: the states, each in its JSON form. */
+const Kept = Schema.Struct({ states: Schema.Record(Schema.String, Schema.Json) });
+
 /** The values a place keeps now, each state decoded from its JSON form, a state never written at its first value. */
 export const kept = (opened: Opened) =>
   Effect.gen(function* () {
     const raw = yield* Effect.promise(() => storeFor(opened).load());
+    // The Model keeps the states under `states`, beside the tool answers.
     const saved: Saved = Option.getOrElse(
-      Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(raw),
+      Option.map(Schema.decodeUnknownOption(Kept)(raw), (found) => found.states),
       () => ({}),
     );
 

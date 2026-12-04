@@ -1,0 +1,200 @@
+import { Cause, Context, Effect, Exit, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
+import { Base64Url } from "effect/encoding";
+import type { DeliveryId } from "../Step.ts";
+import type { Answered } from "./machine.ts";
+
+/** A tool's key: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, a Ledger entry id as it is. `Tool.Key` is this schema. */
+export const Key = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/ToolKey"),
+);
+
+export type Key = typeof Key.Type;
+
+/** A schema as a use reads it, its types erased: the public `Tool` carries them. It needs no service. */
+type Erased = Schema.Codec<unknown, unknown, never, never>;
+
+/** A tool as a use reads it, with its types erased. */
+export interface Declared {
+  readonly name: string;
+  readonly parameters: Erased;
+  readonly success: Erased;
+  readonly error: Erased;
+  /** A method, so a tool's own `execute`, typed by its parameters, fits here. */
+  execute(params: unknown, key: Key): Effect.Effect<unknown, unknown, unknown>;
+}
+
+/**
+ * One step's tool uses: the step's program and delivery id, the answers its earlier runs kept, and how a new answer is kept on the journal.
+ * Uses are numbered from 1 in the order they start, so a step run again numbers them the same way.
+ */
+export class Uses {
+  readonly program: string;
+  readonly delivery: DeliveryId;
+  /** The answers an earlier run of this step kept: none for a step's first run. */
+  readonly saved: ReadonlyArray<Answered>;
+  /** Puts an answer on the journal and succeeds once it is kept. */
+  readonly keep: (answered: Answered) => Effect.Effect<void>;
+  /** The last use number given out. */
+  private last = 0;
+
+  constructor(
+    program: string,
+    delivery: DeliveryId,
+    saved: ReadonlyArray<Answered>,
+    keep: (answered: Answered) => Effect.Effect<void>,
+  ) {
+    this.program = program;
+    this.delivery = delivery;
+    this.saved = saved;
+    this.keep = keep;
+  }
+
+  /** The next use's number, taken when the use starts, so it never depends on when the use answers. */
+  take(): number {
+    this.last += 1;
+
+    return this.last;
+  }
+}
+
+/** What a step's context holds for its tools. Only a step provides it, so a tool anywhere else finds nothing. */
+class UsesKey extends Context.Service<UsesKey, Uses>()("@kalfa/program/ToolUses") {}
+
+/** The context a step's tools read. */
+export const usesContext = (uses: Uses): Context.Context<unknown> =>
+  Context.makeUnsafe<unknown>(new Map([[UsesKey.key, uses]]));
+
+/** The longest key, the Ledger entry id's limit. */
+const LIMIT = 255;
+
+/**
+ * The key of use `n` of a step: the Ledger's child id of the name `tool-<n>` under the delivery id, `tool-<n>:<delivery id>`, or
+ * `tool-<n>.h:<base64url SHA-256 of the delivery id>` when that is longer than 255 characters.
+ */
+const keyFor = (n: number, delivery: DeliveryId): Effect.Effect<Key> => {
+  const plain = `tool-${n}:${delivery}`;
+
+  if (plain.length <= LIMIT) {
+    return Effect.succeed(Key.make(plain));
+  }
+
+  return Effect.service(Digest.Digest).pipe(
+    Effect.flatMap((digest) => digest.digest(Digest.sha256, new TextEncoder().encode(delivery))),
+    Effect.map((hash) => Key.make(`tool-${n}.h:${Base64Url.encode(hash)}`)),
+    Effect.provide(Digest.layerWebCrypto),
+  );
+};
+
+/** A tool's schema as the journal keeps it: to and from JSON. */
+const json = (schema: Erased) => Schema.toCodecJson(schema);
+
+/**
+ * The answer a first run's exit leaves, in its JSON form: its success, or its typed error, which must encode with the tool's `error` schema
+ * or the use dies. A defect or an interrupt leaves none, so the use runs again.
+ */
+const answerOf = (
+  tool: Declared,
+  exit: Exit.Exit<unknown, unknown>,
+): Effect.Effect<Option.Option<Answered["answer"]>> => {
+  if (Exit.isSuccess(exit)) {
+    return Schema.encodeUnknownEffect(json(tool.success))(exit.value).pipe(
+      Effect.orDie,
+      Effect.map((value) => Option.some({ _tag: "success", value } as const)),
+    );
+  }
+
+  const error =
+    Cause.hasDies(exit.cause) || Cause.hasInterrupts(exit.cause) ? Option.none() : Cause.findErrorOption(exit.cause);
+
+  return Option.match(error, {
+    onNone: () => Effect.succeedNone,
+    onSome: (failed) =>
+      Schema.encodeUnknownEffect(json(tool.error))(failed).pipe(
+        Effect.orDie,
+        Effect.map((encoded) => Option.some({ _tag: "failure", error: encoded } as const)),
+      ),
+  });
+};
+
+/** A saved answer given back: its success decoded, or its typed error decoded and failed with. One that no longer fits is a defect here. */
+const fromSaved = (tool: Declared, answer: Answered["answer"]): Effect.Effect<unknown, unknown> =>
+  answer._tag === "success"
+    ? Schema.decodeUnknownEffect(json(tool.success))(answer.value).pipe(Effect.orDie)
+    : Schema.decodeUnknownEffect(json(tool.error))(answer.error).pipe(Effect.orDie, Effect.flatMap(Effect.fail));
+
+/**
+ * One use, numbered `n`, of a step's tools, in a span named for the tool. A saved answer is checked against the tool's name, sent to the
+ * journal again (its id is held, so nothing is written), and given back. Otherwise `execute` runs with the use's key; a success or a listed
+ * typed error is kept on the journal before the use ends, and a defect or an interrupt keeps nothing.
+ */
+const runUse = (tool: Declared, params: unknown, uses: Uses, n: number): Effect.Effect<unknown, unknown, unknown> =>
+  Effect.gen(function* () {
+    const saved = uses.saved.find((answered) => answered.use === n);
+
+    if (saved !== undefined) {
+      if (saved.tool !== tool.name) {
+        return yield* Effect.die(
+          new Error(
+            `program ${uses.program}: step ${uses.delivery} used tool ${tool.name} where its first run used ${saved.tool}`,
+          ),
+        );
+      }
+
+      yield* Effect.annotateCurrentSpan("kalfa.program.saved", true);
+    }
+
+    // A key past 255 characters is hashed, which may wait: a use stopped before it has its key has no key on its span.
+    const key = yield* keyFor(n, uses.delivery);
+
+    yield* Effect.annotateCurrentSpan("kalfa.program.key", key);
+
+    if (saved !== undefined) {
+      yield* uses.keep(saved);
+
+      return yield* fromSaved(tool, saved.answer);
+    }
+
+    // The parameters go to their JSON form first, so one the schema cannot save is a defect before any outside work.
+    const encoded = yield* Schema.encodeUnknownEffect(json(tool.parameters))(params).pipe(Effect.orDie);
+    const exit = yield* Effect.exit(Effect.suspend(() => tool.execute(params, key)));
+    const answer = yield* answerOf(tool, exit);
+
+    if (Option.isSome(answer)) {
+      yield* uses.keep({
+        _tag: "answered",
+        id: uses.delivery,
+        use: n,
+        tool: tool.name,
+        params: encoded,
+        answer: answer.value,
+      });
+    }
+
+    return yield* exit;
+  }).pipe(
+    Effect.withSpan(tool.name, {
+      attributes: {
+        "kalfa.program.name": uses.program,
+        "kalfa.program.tool": tool.name,
+        "kalfa.program.delivery": uses.delivery,
+      },
+    }),
+  );
+
+/** The `Uses` of the step a context belongs to, or none outside a step. */
+const usesIn = (context: Context.Context<never>): Uses | undefined => {
+  const found: unknown = Context.getOrUndefined(context, UsesKey);
+
+  return found instanceof Uses ? found : undefined;
+};
+
+/** What a tool's Effect does: it takes the next use number of the step it runs in, or dies when it runs outside a step. */
+export const use = (tool: Declared, params: unknown): Effect.Effect<unknown, unknown, unknown> =>
+  Effect.contextWith((context: Context.Context<never>) => {
+    const uses = usesIn(context);
+
+    return uses === undefined
+      ? Effect.die(new Error(`tool ${tool.name} was used outside a step`))
+      : runUse(tool, params, uses, uses.take());
+  });
