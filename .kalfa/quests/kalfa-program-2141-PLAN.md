@@ -55,6 +55,9 @@ These are the calls under 80%. The owner is away, so each is a lane call the lea
    process, timers or not, now pulls one message ahead of its step. Every older law must stay green (T9 holds the
    rest); if one counts pulls, it is the build's sign this lean was wrong, and the fallback is to start the pump only
    once a process's Model holds a timer.
+
+   **Built otherwise:** the eager pump broke older laws, so the build pulls only when the life asks: an inbox of one
+   that reads one message per take, and a timer's wake goes through the same queue. The call is on [the ticket](https://github.com/kamp-us/tea-fabrika/issues/2141).
 2. **In a step, `startTimer` is a saved use, a tool the core declares; in an init it is a plain write (75%).** The
    ticket says "a length becomes a point once, when the call is saved, so a step that runs again gets the same point".
    A step can hand the ref out before it dies (a tool's parameters, a send), and the tool's saved answer then holds the
@@ -241,6 +244,8 @@ interface Inbox {
 // Queue.failCause with the input's own failure. runProcess and runSupervised each make one Inbox per process.
 ```
 
+Built otherwise: the inbox pulls one message only when the life asks for one (`internal/inbox.ts`), not ahead. See [the ticket](https://github.com/kamp-us/tea-fabrika/issues/2141).
+
 ```ts
 // Sketch. internal/process.ts, runLife's loop, in order.
 // 1. boot as today; a recovered step settles first (`again`).
@@ -265,7 +270,7 @@ interface Inbox {
   again before it fires; a wake that came early fires nothing and re-arms.
 - **The pump holds one message, at most (doubt 1).** `Queue.bounded(1)`: the pump's offer waits until the life took
   the last one, so the input runs at most one message ahead of the step, and the queue lives as long as the process,
-  not the life.
+  not the life. Built otherwise: the inbox pulls only on a take, so no message is read while a step runs; see [the ticket](https://github.com/kamp-us/tea-fabrika/issues/2141).
 - **Process.ts grows only by four static lines (90%).** 2137, 2138 and 2139 also add to `Process`; the code sits in the
   new `internal/timers.ts`, so a merge there is four lines.
 
