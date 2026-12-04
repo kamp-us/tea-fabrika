@@ -1,3 +1,4 @@
+import type { FencedJournal } from "@demlik/tea/persistence";
 // What the journal laws share: three states (a plain number, a number kept as text, a date), the program built on them that counts each run
 // of each step's body, a plain fold of the same steps with no engine and no Effect, the generators, and the ways a law runs one life of a
 // process on a place it opened: to its end, or cut from outside. The package names no app's words, so every state here is made up.
@@ -20,7 +21,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import { type Saved, storeFor } from "../internal/journal.ts";
+import { openOn, type Saved, storeFor } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
 import * as State from "../State.ts";
@@ -494,6 +495,13 @@ type Sent = Move | Delivery<Move>;
 /** The journal a second life gets: one whose open hands back the place the first life opened, whatever the name. */
 export const on = (opened: Opened): Layer.Layer<Journal> =>
   Layer.succeed(Journal, Journal.of({ open: (_name) => Effect.succeed(opened) }));
+
+/**
+ * A place a law opens on a stand-in text journal of its own, the log under `stream`: the open is counted on that log, and each store call runs
+ * with no guard around it, so what the stand-in answers reaches the engine as it is.
+ */
+export const placeIn = (journal: FencedJournal, stream: string): Effect.Effect<Opened> =>
+  openOn(journal, stream, stream, (call) => call());
 
 /** Where a law runs a life: a place it opened, or a journal the life opens its own place in, under the program's name. */
 type Where = Opened | Layer.Layer<Journal>;

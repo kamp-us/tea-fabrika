@@ -1,39 +1,67 @@
-import type { Store } from "@demlik/tea";
+import { type Store, StoreConflictError } from "@demlik/tea";
 import { memoryJournal } from "@demlik/tea/mem";
-import { eventSourcedStore, type FencedJournal, type Journal as TextJournal } from "@demlik/tea/persistence";
-import type { Schema } from "effect";
+import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
+import { Effect, type Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import type { Opened, OpenedTypeId } from "../Journal.ts";
 import { logged, type Model } from "./machine.ts";
+import { claim, type Open, owned } from "./owned.ts";
 
 /** The states a process keeps: one key per state name, each holding that state's value in its JSON form. */
 export type Saved = Readonly<Record<string, Schema.Json>>;
 
 /**
- * What runs each call a life makes on its store, when a place brings one: it calls, and answers what the call answered, or throws. A journal
- * that can read again and try again does it here, inside the one call, so the engine never sees a try that did not take.
+ * What runs each call a life makes on its store, and an open's count: it calls, and answers what the call answered, or throws. A conflict is
+ * read again and tried again here, inside the one call, so the engine never sees a try that did not take.
  */
 export type Guard = <A>(call: () => Promise<A>) => Promise<A>;
 
-/** What one opened place holds: a text journal, the key of this process's log inside it, and the guard around each store call, if any. */
+/** What one opened place holds: a fenced text journal, the stream of this process's log inside it, its journal key, its open, and its guard. */
 class Log implements Opened {
   declare readonly [OpenedTypeId]: true;
-  readonly journal: TextJournal | FencedJournal;
+  readonly journal: FencedJournal;
+  /** The stream the log is kept under, `journal/<name>`. */
   readonly key: string;
-  readonly guard: Guard | undefined;
+  /** The key the journal was opened under. */
+  readonly name: string;
+  readonly guard: Guard;
+  /** This open's count and id on the log. */
+  readonly open: Open;
 
-  constructor(journal: TextJournal | FencedJournal, key: string, guard: Guard | undefined) {
-    this.journal = journal;
-    this.key = key;
-    this.guard = guard;
+  constructor(parts: Parts) {
+    this.journal = parts.journal;
+    this.key = parts.key;
+    this.name = parts.name;
+    this.guard = parts.guard;
+    this.open = parts.open;
   }
 }
 
+/** What an opened place is made of. */
+interface Parts {
+  readonly journal: FencedJournal;
+  readonly key: string;
+  readonly name: string;
+  readonly guard: Guard;
+  readonly open: Open;
+}
+
+/** An opened place from its parts: a test that wraps the text journal of a place it opened makes the new one with this. */
+export const fromJournal = (parts: Parts): Opened => new Log(parts);
+
 /**
- * An opened place: the log under `key` in a text journal. A journal's open makes its places with this. A fenced journal writes each record only
- * where the log's head still is, and a guard runs each store call of a life.
+ * Opens the log of `stream`, under the journal key `name`, in a fenced text journal: counts the open on the log, inside the guard, and gives
+ * the place. A journal's open makes its places with this. A failure the guard ends the call with is a defect.
  */
-export const fromJournal = (journal: TextJournal | FencedJournal, key: string, guard?: Guard): Opened =>
-  new Log(journal, key, guard);
+export const openOn = (journal: FencedJournal, stream: string, name: string, guard: Guard): Effect.Effect<Opened> =>
+  Effect.flatMap(
+    Effect.sync(() => SecureRandom.uuidV4Unsafe()),
+    (id) =>
+      Effect.map(
+        Effect.promise(() => claim(journal, stream, id, guard)),
+        (open) => new Log({ journal, key: stream, name, guard, open }),
+      ),
+  );
 
 /** The text journal and the key an opened place holds. A place made by anything else is a defect. */
 export const logOf = (opened: Opened): Log => {
@@ -50,9 +78,6 @@ export const logOf = (opened: Opened): Log => {
  */
 export const storeFor = (opened: Opened): Store<Model> => lifeOn(opened).store;
 
-const isFenced = (journal: TextJournal | FencedJournal): journal is FencedJournal =>
-  "fenced" in journal && journal.fenced;
-
 const fencedStore = (journal: FencedJournal, key: string) =>
   eventSourcedStore(journal, { ...logged, key, fenced: true });
 
@@ -60,64 +85,90 @@ const fencedStore = (journal: FencedJournal, key: string) =>
 type FencedLog = ReturnType<typeof fencedStore>;
 
 /**
- * The store with each call it makes on its journal run through the guard. Only the members the engine calls are kept, so a call the store makes
- * past them, its own read of what it owes, goes through `readLog` and the guard too.
+ * The store with each call it makes on its journal run through the guard, and each save ended by `check`: a save the engine finds kept
+ * already writes nothing, and a copy taken over must still hear it. Only the members the engine calls are kept, so a call the store makes past
+ * them, its own read of what it owes, goes through `readLog` and the guard too.
  */
-const guarded = (store: FencedLog, guard: Guard): FencedLog => ({
-  logged: store.logged,
-  fenced: store.fenced,
-  migrate: store.migrate,
-  save: (state, msg) => store.save(state, msg),
-  saveFenced: (state, version, msg) => store.saveFenced(state, version, msg),
-  checkpoint: () => guard(() => store.checkpoint()),
-  load: () => guard(() => store.load()),
-  loadFenced: () => guard(() => store.loadFenced()),
-  readLog: () => guard(() => store.readLog()),
-  appendMessage: (message) => guard(() => store.appendMessage(message)),
-  commitStep: (step) => guard(() => store.commitStep(step)),
-  confirmEffect: (id) => guard(() => store.confirmEffect(id)),
-});
+const guarded = (store: FencedLog, guard: Guard, check: () => void): FencedLog => {
+  const saving = <A>(call: () => Promise<A>) =>
+    guard(async () => {
+      const answer = await call();
+
+      check();
+
+      return answer;
+    });
+
+  return {
+    logged: store.logged,
+    fenced: store.fenced,
+    migrate: store.migrate,
+    save: (state, msg) => store.save(state, msg),
+    saveFenced: (state, version, msg) => store.saveFenced(state, version, msg),
+    checkpoint: () => saving(() => store.checkpoint()),
+    load: () => guard(() => store.load()),
+    loadFenced: () => guard(() => store.loadFenced()),
+    readLog: () => guard(() => store.readLog()),
+    appendMessage: (message) => saving(() => store.appendMessage(message)),
+    commitStep: (step) => saving(() => store.commitStep(step)),
+    confirmEffect: (id) => saving(() => store.confirmEffect(id)),
+  };
+};
 
 /**
- * One life's store over the place, and whether the life found anything on the log when it read it at boot: work run at boot on a log that held
- * records is work run again.
+ * One life's store over the place, and whether the life found any of the engine's records on the log when it read it at boot: work run at boot
+ * on a log that held records is work run again. The life sees the log through its open (`owned`), so a write after a newer open is refused.
  */
 export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly found: () => boolean } => {
   const log = logOf(opened);
-  const journal = log.journal;
+  const journal = owned(log.journal, log.key, log.name, log.open);
   let found = false;
 
-  const read: TextJournal["read"] = async (stream, after) => {
-    const answer = await journal.read(stream, after);
+  const store = fencedStore(
+    {
+      fenced: true,
+      read: async (stream, after) => {
+        const answer = await journal.read(stream, after);
 
-    found ||= answer._tag === "read" && answer.entries.length > 0;
+        found ||= answer._tag === "read" && answer.entries.length > 0;
 
-    return answer;
-  };
-
-  if (isFenced(journal)) {
-    const store = fencedStore(
-      {
-        fenced: true,
-        read,
-        append: (stream, records) => journal.append(stream, records),
-        appendFenced: (stream, records, expected) => journal.appendFenced(stream, records, expected),
-        close: () => journal.close(),
+        return answer;
       },
-      log.key,
-    );
+      append: (stream, records) => journal.append(stream, records),
+      appendFenced: (stream, records, expected) => journal.appendFenced(stream, records, expected),
+      close: () => journal.close(),
+    },
+    log.key,
+  );
 
-    return { store: log.guard === undefined ? store : guarded(store, log.guard), found: () => found };
-  }
-
-  const watched: TextJournal = {
-    read,
-    append: (stream, records) => journal.append(stream, records),
-    close: () => journal.close(),
-  };
-
-  return { store: eventSourcedStore(watched, { ...logged, key: log.key }), found: () => found };
+  return { store: guarded(store, log.guard, journal.check), found: () => found };
 };
 
-/** A text journal in memory, lost when the app stops. */
-export const memoryText = (): TextJournal => memoryJournal();
+/**
+ * The guard of a journal in memory: a conflict calls once more. In memory a conflict comes only from a newer open, which the call made again
+ * sees, so a second conflict in a row is a defect that names the stream.
+ */
+export const onceMore =
+  (stream: string): Guard =>
+  async (call) => {
+    try {
+      return await call();
+    } catch (error) {
+      if (!(error instanceof StoreConflictError)) {
+        throw error;
+      }
+    }
+
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof StoreConflictError) {
+        throw new Error(`the journal ${stream} conflicted twice in a row with no newer open`, { cause: error });
+      }
+
+      throw error;
+    }
+  };
+
+/** A fenced text journal in memory, one log per stream, lost when the app stops. */
+export const memoryText = (): FencedJournal => memoryJournal({ fenced: true });
