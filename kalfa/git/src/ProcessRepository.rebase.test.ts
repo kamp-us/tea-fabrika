@@ -33,7 +33,7 @@ import {
 } from "./ProcessRepository.test-support.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import { settle } from "./Settle.test-support.ts";
 import { mergeTreeOutput, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
 

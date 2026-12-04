@@ -3,11 +3,12 @@
 // real temp folder, are in SettingGroup.cleanup.integration.test.ts, and CU5 is the disk laws and the command's laws, unchanged.
 //
 // What a failed set does with the `.<app>/` folder it made, as these laws hold it to:
-// - It takes the folder away only while the folder is empty, in one call (`removeEmptyDir`, which the system refuses for a
-//   folder that holds anything). A lock, a finished file, a file of another name or a folder that another writer has put in it
-//   since stays, and the folder with it.
-// - Only an actual removal refusal logs that the folder was not removed, once at Warn. The set still fails with its own
-//   first error, as it fails alone.
+// - It takes the folder away only while the folder is empty, in one call (`FileSystem.remove` without `recursive`, one
+//   `rmdir` on Node, which the system refuses for a folder that holds anything). A lock, a finished file, a file of another
+//   name or a folder that another writer has put in it since stays, and the folder with it (ticket 3234).
+// - A removal that leaves the folder (not empty, either POSIX code, or already gone) is no failure. Only an actual removal
+//   refusal logs that the folder was not removed, once at Warn. The set still fails with its own first error, as it fails
+//   alone.
 //
 // CU1 draws one writer and puts what arrives in its folder just before its clean-up. CU2 draws two writers on one disk, in a
 // forced order (no sleep, no clock: three `Deferred`s), and holds B to finish whole whatever A's clean-up does. Both run on the
@@ -41,8 +42,10 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 // CU1, a failed set's clean-up leaves what another writer put in the folder
 // ---------------------------------------------------------------------------------------------
 
-// Plants, each run once and never kept, in internal/disk.ts. Today's `unmake` (list, then remove with `recursive: true`):
-// (l), (f), (o) and (d) lose the entry, red. Decide the folder is empty while leaving out names that end `.lock`: (l) is lost,
+// Plants, each run once and never kept, in internal/disk.ts. Ticket 3234: call `fs.remove(path, { recursive: true })` in
+// `unmake`: (l), (f), (o) and (d) lose the entry, red; take `DirectoryNotEmpty` out of the answers that mean left: a lock
+// that arrives logs the warning, red; take `NotFound` out: `gone` logs it, red. Ticket 2014's `unmake` (list, then remove
+// with `recursive: true`): (l), (f), (o) and (d) lose the entry, red. Decide the folder is empty while leaving out names that end `.lock`: (l) is lost,
 // red; leave out the file's own name: (f) is lost, red; keep the folder only when it holds the lock or the file: (o) is lost,
 // red; count only plain files (`readDirectoryEntries`, `type === "File"`): (d) is lost, red. Drop `unmake`: with (n) the
 // folder is left, red. Skip the clean-up when the lock was never taken: with (c) and (n) the folder is left, red. On a refused
@@ -88,8 +91,8 @@ it.effect.prop(
 
 // Plants, each run once and never kept. Today's `unmake`: (i) deletes B's lock, so B's rename fails `NotFound` and B fails, red.
 // Keep the folder only when it holds the file: (i) loses B's lock, red; keep it only when it holds a `.lock`: (j) loses B's
-// file, red. Drop `unmake`: A never reaches its removal, red. A removal that leaves the folder (`removeEmptyDir` that answers
-// "left" always): for turn (a) the folder is still there between the writers, red. Take the gate out of `race` (B's hook does
+// file, red. Drop `unmake`: A never reaches its removal, red. A removal that leaves the folder (`unmake` that never calls
+// `fs.remove`): for turn (a) the folder is still there between the writers, red. Take the gate out of `race` (B's hook does
 // not wait for `aDone`): B is not held when A's removal ends, so the held check fails, red.
 it.live.prop(
   "CU2 two writers, in a forced order: A fails and B, whose folder A may not take away, finishes with its own text, whether B holds its lock, has finished or starts after A has ended",
@@ -201,7 +204,7 @@ it.live.prop(
 
 const lostFolder = [
   ["makeDirectory", "AlreadyExists"],
-  ["removeEmptyDir", "removed"],
+  ["remove", "done"],
   ["wx", "NotFound"],
 ];
 
@@ -279,7 +282,7 @@ const tryAgain = Effect.fnUntraced(function* (
         }
       }
 
-      if (creates === 2 && step.method === "removeEmptyDir" && step.path === scene.dir) {
+      if (creates === 2 && step.method === "remove" && step.path === scene.dir) {
         if (arrival === "sibling") {
           return fs.writeFileString(scene.other, scene.text);
         }
@@ -363,7 +366,7 @@ it.live.prop(
               ...recoveryPrefix,
               "wx",
               ...use,
-              ...(putFolder ? [] : ["removeEmptyDir"]),
+              ...(putFolder ? [] : ["remove"]),
             ]);
             expect(found.after.files).toEqual(arrival === "sibling" ? { [scene.other]: scene.text } : files);
           }
@@ -528,6 +531,8 @@ it.live.prop(
                   ["remove", lock],
                 ]
               : []),
+            // The one set here that made its folder takes it away again, in one removal.
+            ...(kind === "owned" ? [["remove", scene.dir]] : []),
           ]);
           expect(
             found.calls.filter(({ method }) => method === "writeFileString").map(({ args }) => args.slice(1)),

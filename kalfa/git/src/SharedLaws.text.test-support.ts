@@ -1,5 +1,5 @@
 // The laws of text, the caller's bytes, and neighbor names (S29, S30 and S36).
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.text.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";

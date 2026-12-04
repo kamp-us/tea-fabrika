@@ -79,8 +79,7 @@ jobs:
   # and the root's whole-repo check, `integration` every package's `test:integration`, `visual` every package's
   # `test:visual` after chromium. Turbo runs each package's own script, nothing narrowed, at full depth. The frozen
   # folders (today's version) are filtered out, as in check.yaml. Each package writes its own Vitest report, which the
-  # report job reads to name the failing tests. On main the integration leg also keeps the tested @kalfa/config archive
-  # (receipt.ts).
+  # report job reads to name the failing tests.
   tests:
     needs: [gate]
     if: needs.gate.outputs.start == 'true'
@@ -131,26 +130,6 @@ jobs:
         run: |-
           # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
           pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-      # Main's full run keeps the tested @kalfa/config archive (SC22): P2 runs on the integration leg, and receipt.ts
-      # says kept, absent or refused (the step fails). Right after the tests, so it binds what the law just wrote.
-      - name: package receipt
-        id: receipt
-        if: success() && github.ref == 'refs/heads/main' && matrix.shard == 'integration'
-        timeout-minutes: 1
-        run: |
-          cp kalfa/config/.turbo/test-report.json "$RUNNER_TEMP/results.json" || true
-          node .github/ci/receipt.ts
-      - name: package archive
-        if: success() && github.ref == 'refs/heads/main' && steps.receipt.outputs.kept == 'true'
-        timeout-minutes: 1
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kalfa-config-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/kalfa-config-package/kalfa-config-0.0.0.tgz
-            ${{ runner.temp }}/kalfa-config-package/receipt.json
-          if-no-files-found: error
-          retention-days: 90
       # Each package's Vitest report, for the report job to name each failing test. After a red step too.
       - name: results
         if: ${{ !cancelled() }}

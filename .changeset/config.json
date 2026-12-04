@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "access": "public",
+  "baseBranch": "main",
+  "changelog": "@changesets/cli/changelog",
+  "changedFilePatterns": [
+    "src/**",
+    "docs/**",
+    "README.md",
+    "tsdown.config.ts",
+    "!**/*.test.ts",
+    "!**/*.test-support.ts"
+  ],
+  "commit": false,
+  "fixed": [],
+  "format": false,
+  "ignore": [],
+  "linked": [],
+  "privatePackages": { "version": false, "tag": false },
+  "updateInternalDependencies": "patch"
+}

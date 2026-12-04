@@ -96,6 +96,10 @@ catalog:
   '@arethetypeswrong/core': 0.18.5
   publint: 0.3.25
   tsdown: 0.23.8
+  # The release tool for published kalfa packages: notes in .changeset/, `changeset version`, `changeset publish`.
+  '@changesets/cli': 3.1.0
+  # Each pull request's test release of the published kalfa packages (check.yaml, the release job).
+  pkg-pr-new: 0.0.95
   # The mutation step (packages/pipeline/src/stages/mutation), held exact: experiment 124 ran 10.1.1.
   '@stryker-mutator/core': 10.1.1
   '@stryker-mutator/instrumenter': 10.1.1

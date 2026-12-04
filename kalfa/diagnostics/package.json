@@ -2,6 +2,7 @@
   "name": "@kalfa/diagnostics",
   "version": "0.0.0",
   "type": "module",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",

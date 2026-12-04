@@ -7,7 +7,7 @@ import * as CommitId from "./CommitId.ts";
 import * as ProcessRepository from "./ProcessRepository.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import { standIn, type Call, type Reply } from "./StandIn.test-support.ts";
 import * as Tree from "./Tree.ts";
