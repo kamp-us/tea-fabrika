@@ -725,12 +725,12 @@ it.effect.prop(
             yield* ledger.append(`${stream}/${at}`, EntryId.make(`${word}-${at}`), { type: "T", body: {} });
           }
 
-          for (const [label, name, values] of [
-            ["a read", "ledger.read", ledger.read(stream, Revision.make(0))],
-            ["a list", "ledger.streams", ledger.streams(`${stream}/`)],
+          for (const [label, name, firstValues] of [
+            ["a read", "ledger.read", Stream.runCollect(Stream.take(ledger.read(stream, Revision.make(0)), taken))],
+            ["a list", "ledger.streams", Stream.runCollect(Stream.take(ledger.streams(`${stream}/`), taken))],
           ] as const) {
             const before = objectSpans(name).length;
-            const seen = yield* Stream.runCollect(Stream.take(values, taken));
+            const seen: ReadonlyArray<unknown> = yield* firstValues;
 
             expect(seen.length, `${label}: the caller took ${taken} of ${count}`).toBe(taken);
             expect(
