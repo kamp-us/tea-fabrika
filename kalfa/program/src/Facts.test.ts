@@ -21,7 +21,7 @@ import {
 } from "./Facts.test-support.ts";
 import { Journal, Process } from "./index.ts";
 import { Exited, Started, whereisFrom } from "./internal/facts.ts";
-import { ExitReason } from "./internal/schemas.ts";
+import { ExitReason, NoProc } from "./internal/schemas.ts";
 import {
   between,
   bossSupervised,
@@ -98,7 +98,7 @@ const ENDED_TAGS = ["normal", "shutdown", "killed", "defect"];
 // F2. Plant: use the full `ExitReason` as the exited reason, and `taken_over` and `noproc` are taken: red.
 it.effect.prop(
   "F2 property: `exited` takes only how a pid ends: for every drawn exit reason, an `exited` fact decodes when the reason is `normal`, `shutdown`, `killed` or `defect` with its class, and is refused when it is `taken_over` or `noproc`",
-  { reason: Arbitrary.schema(ExitReason) },
+  { reason: Arbitrary.schema(Schema.Union([ExitReason, NoProc])) },
   ({ reason }) =>
     Effect.sync(() => {
       expect(
@@ -127,7 +127,7 @@ it.effect.prop(
 
 /** The facts of one end, on a recording port, with the records the run kept. */
 const endOn = (end: End, drawn: string, seconds: number) => {
-  const port = recordingFacts();
+  const port = recordingFacts({ hang: end === "startedHangs" });
   const kept = keptRecords();
   const services = Layer.mergeAll(Journal.layerMemory, kept.layer, layerWith(port.facts));
 
@@ -157,7 +157,7 @@ const pairsHold = (told: ReadonlyArray<Told>) => {
 // `pastShutdown` is red; write `exited` for a pid that was never ready, and `initDies` is red; write the `exited` after the wait, and the
 // before-the-wait line is red.
 it.effect.prop(
-  "F4 property: the registry writes one `started` per ready life and one `exited` per `started`: for every drawn end, the input ending, a gentle or a hard terminate, a defect with or without supervision, a restart, a policy that runs out, a kill in the restart wait and the layer's scope closing, the port hears `started` then exactly one `exited` per ready pid, with the reason the table gives; an init that fails or dies writes nothing; a supervised defect's `exited` comes before the restart record and before the wait ends",
+  "F4 property: the registry writes one `started` per ready life and one `exited` per `started`: for every drawn end, the input ending, a gentle or a hard terminate, a defect with or without supervision, a restart, a policy that runs out, a kill in the restart wait, the layer's scope closing, a supervised init that dies once, and the scope closing while a `started` is still out, the port hears `started` then exactly one `exited` per pid whose `started` was sent, with the reason the table gives; an init that fails or dies writes nothing; a supervised defect's `exited` comes before the restart record and before the wait ends",
   { end: pick(ENDS), drawn: goodNames, seconds: between(1, 5) },
   ({ end, drawn, seconds }) =>
     Effect.gen(function* () {
@@ -176,7 +176,12 @@ it.effect.prop(
 
       const first = seen.told[0]?.fact;
 
-      if (first !== undefined) {
+      if (end === "startedHangs") {
+        expect(seen.answer, "never ready: the start answers the interrupt").toEqual({
+          _tag: "not_started",
+          reason: { _tag: "defect", class: "Interrupted" },
+        });
+      } else if (first !== undefined) {
         expect(seen.answer, "the first started is the pid the start answered").toEqual({
           _tag: "started",
           pid: first.pid,

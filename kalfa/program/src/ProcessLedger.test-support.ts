@@ -252,7 +252,7 @@ export const twoPlaces = (ledger: Service, calls: ReadonlyArray<Call>, pool: Rea
 
 // ---- (s): foreign entries
 
-export const FOREIGN = ["badSuffix", "emptySuffix", "missingJournal", "takenOver", "noproc"] as const;
+export const FOREIGN = ["badSuffix", "emptySuffix", "missingJournal", "otherProcess", "takenOver", "noproc"] as const;
 
 type Foreign = (typeof FOREIGN)[number];
 
@@ -263,11 +263,18 @@ const startedBody = (name: string) => ({ _tag: "started", pid: "p-1", process: n
 const foreignOf = (kind: Foreign, name: string) => {
   switch (kind) {
     case "badSuffix":
-      return { stream: "processes/A", type: "started", body: { ...startedBody("A"), journal: "A#k" } };
+      // A body that decodes, so only the stream's name can fail it.
+      return {
+        stream: "processes/A",
+        type: "exited",
+        body: { _tag: "exited", pid: "p-1", reason: { _tag: "normal" } },
+      };
     case "emptySuffix":
       return { stream: "processes/", type: "started", body: { ...startedBody(""), journal: "#k" } };
     case "missingJournal":
       return { stream: `processes/${name}`, type: "started", body: startedBody(name) };
+    case "otherProcess":
+      return { stream: `processes/${name}`, type: "started", body: { ...startedBody(`${name}/other`), journal: "k" } };
     case "takenOver":
     case "noproc":
       return {

@@ -43,14 +43,17 @@ export interface Told {
   readonly fact: Fact;
 }
 
-/** A port that notes every fact in the order it was told, in `told`. */
-export const recordingFacts = () => {
+/**
+ * A port that notes every fact in the order it was told, in `told`. With `hang`, a `started` is noted and then never answers, as an append whose
+ * answer never comes.
+ */
+export const recordingFacts = (options: { readonly hang?: boolean } = {}) => {
   const told: Array<Told> = [];
   const facts: Facts = {
     started: (fact) =>
       Effect.sync(() => {
         told.push({ process: fact.process, fact });
-      }),
+      }).pipe(Effect.andThen(options.hang === true ? Effect.never : Effect.void)),
     exited: (process, fact) =>
       Effect.sync(() => {
         told.push({ process, fact });
@@ -128,12 +131,19 @@ export const ENDS = [
   "scopeCloses",
   "initTyped",
   "initDies",
+  "supervisedInitDies",
+  "startedHangs",
 ] as const;
 
 export type End = (typeof ENDS)[number];
 
 /** The ends of a supervised child. */
-export const SUPERVISED_ENDS = ["supervisedRestart", "pastPolicy", "killInWait"] as const satisfies ReadonlyArray<End>;
+export const SUPERVISED_ENDS = [
+  "supervisedRestart",
+  "pastPolicy",
+  "killInWait",
+  "supervisedInitDies",
+] as const satisfies ReadonlyArray<End>;
 
 const CRASH: Ended = { _tag: "defect", class: "Crash" };
 
@@ -152,6 +162,8 @@ export const WRITES: Record<End, ReadonlyArray<"started" | Ended>> = {
   scopeCloses: ["started", { _tag: "killed" }],
   initTyped: [],
   initDies: [],
+  supervisedInitDies: ["started", { _tag: "shutdown" }],
+  startedHangs: ["started", { _tag: "killed" }],
 };
 
 /** A program with no init whose step dies on every run, so the policy's count never starts again from zero. */
@@ -303,6 +315,26 @@ export const runEnd = (
         answer = yield* run(
           process.startChild({ name, program: kid, args: calm(drawn, { initDies: 1 }) }, { id: "s" }),
         );
+        break;
+      }
+      case "supervisedInitDies": {
+        const program = Program.supervise(kid, { restart: policyOf(2) });
+
+        answer = yield* run(
+          process.startChild({ name, program, args: calm(drawn, { initDies: 1 }), shutdown }, { id: "s" }),
+        );
+        yield* run(process.terminateChild(name, { id: "t" }));
+        break;
+      }
+      case "startedHangs": {
+        // The port given for this end never answers a `started`: the layer's scope closes while it is out.
+        const starting = yield* Effect.forkChild(
+          run(process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" })),
+        );
+
+        yield* until(() => look.told() === 1, "the started was sent");
+        yield* Scope.close(scope, Exit.void);
+        answer = yield* Fiber.join(starting);
         break;
       }
     }

@@ -853,10 +853,11 @@ const shownOn = (end: (typeof ENDS)[number], drawn: string, seconds: number, pro
   }));
 };
 
-// F14. Plant: make the memory layer's port die on `started`, and every end that gets ready is red: the start answers `not_started`.
+// F14. Plant: make the memory layer's port die on `started`, and every end that gets ready is red: the start answers `not_started`. The end
+// whose `started` never answers is left out: it needs a port that hangs, which the memory layer is not.
 it.effect.prop(
   "F14 property: memory is unchanged: for every drawn end, `Process.layerMemory` answers the start and keeps the records exactly as the same registry does with a port that hears every fact, so the facts change nothing the app sees, and the memory layer asks for no Ledger",
-  { end: pick(ENDS), drawn: goodNames, seconds: between(1, 5) },
+  { end: pick(ENDS.filter((end) => end !== "startedHangs")), drawn: goodNames, seconds: between(1, 5) },
   ({ end, drawn, seconds }) =>
     Effect.gen(function* () {
       const memory = yield* shownOn(end, drawn, seconds, Process.layerMemory());

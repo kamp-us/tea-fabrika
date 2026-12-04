@@ -76,7 +76,7 @@ it.effect.prop(
 // F7. Plant: name the stream `<name>/processes`, and the streams line is red; build the id from the name and the revision, and the id line is
 // red; give every fact the id `started`, and a second life dies on `IdReused`, so the answers differ from the model.
 it.effect.prop(
-  "F7 property: one stream per name, kind first, ids from the pid: for every drawn run of calls over two places on one ledger, the streams under `processes/` are exactly `processes/<name>` for each name that had a ready life; every entry's id is `started:<pid>` or `exited:<pid>` and its type its tag; each id is on its stream once; every `exited` follows its pid's `started`",
+  "F7 property: one stream per name, kind first, ids from the pid: for every drawn run of calls over two places on one ledger, the streams under `processes/` are exactly `processes/<name>` for each name whose `started` was sent; every entry's id is `started:<pid>` or `exited:<pid>` and its type its tag; each id is on its stream once; every `exited` whose pid's `started` is on the stream follows it, and one whose `started` was not kept stands alone, which the fold ignores",
   { calls: callRuns, pool: pools },
   ({ calls, pool }) =>
     Effect.gen(function* () {
@@ -103,11 +103,13 @@ it.effect.prop(
         ).toEqual(entries.map((entry) => Schema.decodeUnknownSync(ProcessLedger.Fact)(entry.body)._tag));
         expect(new Set(ids).size, `${stream}: each id once`).toBe(ids.length);
 
-        for (const [at, id] of ids.entries()) {
-          if (id.startsWith("exited:")) {
-            expect(ids.slice(0, at), `${stream}: ${id} follows its started`).toContain(
-              id.replace("exited:", "started:"),
-            );
+        const texts: ReadonlyArray<string> = ids;
+
+        for (const [at, id] of texts.entries()) {
+          const started = id.replace("exited:", "started:");
+
+          if (id.startsWith("exited:") && texts.includes(started)) {
+            expect(texts.slice(0, at), `${stream}: ${id} follows its started`).toContain(started);
           }
         }
       }
@@ -218,7 +220,7 @@ const defectOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
 // F10. Plant: leave the Ledger's failure unwrapped, and the reason lines are red; retry a `BadRow`, and the sent-once line is red, a second call;
 // make an `exited` failure a defect, and `terminateChild` never answers.
 it.effect.prop(
-  "F10 property: a failed Ledger is `ProgramUnavailable` with that failure as `reason`: on a plain child's `started`, the start answers `not_started` with the defect `ProgramUnavailable`; on a supervised child's, the life restarts and the next life's `started` lands; on a `whereis` read, the call dies with it; on `readRegistry`'s list or read, it fails typed with it; on an `exited`, the reporter hears it once, the name still ends and `terminateChild` answers; no failed call is sent again",
+  "F10 property: a failed Ledger is `ProgramUnavailable` with that failure as `reason`: on a plain child's `started`, the start answers `not_started` with the defect `ProgramUnavailable`, and no place lists it even when the Ledger kept the fact; on a supervised child's, the life restarts and the next life's `started` lands; on a `whereis` read, the call dies with it; on `readRegistry`'s list or read, it fails typed with it; on an `exited`, the reporter hears it once, the name still ends and `terminateChild` answers; no failed call is sent again",
   {
     where: pick(WHERE),
     failure: pick(["Unreachable", "StorageFailed", "BadRow"] as const),
@@ -260,6 +262,16 @@ it.effect.prop(
             _tag: "not_started",
             reason: { _tag: "defect", class: "ProgramUnavailable" },
           });
+
+          const elsewhere = yield* serviceOf(placeOn(service, "b"));
+
+          expect(yield* elsewhere.whereis(name), "another place sees no live process, kept or not").toEqual(
+            Option.none(),
+          );
+          expect(
+            yield* ProcessLedger.readRegistry.pipe(Effect.provideService(RemoteLedger, service)),
+            "the registry is empty, kept or not",
+          ).toEqual([]);
           break;
         }
         case "startedSupervised": {
@@ -330,9 +342,11 @@ it.effect.prop(
 
 // ---- F11: a foreign entry is loud
 
-// F11. Plant: skip a body that does not decode, and every kind but the bad suffixes is red: `readRegistry` answers.
+// F11. Plant: skip a body that does not decode, and the body kinds are red: `readRegistry` answers; take the stream's rest without checking it,
+// and the bad suffix is red, since its body, an `exited`, decodes; skip the check that a `started` names its stream's process, and the other
+// process is red.
 it.effect.prop(
-  "F11 property: a foreign entry is loud: for every drawn foreign entry under `processes/`, a stream whose rest is no process name or is empty, a `started` with no `journal`, an `exited` whose reason is `taken_over` or `noproc`, `readRegistry` dies with an `Error` that names the stream, and `whereis` of a name whose stream holds a bad body dies likewise",
+  "F11 property: a foreign entry is loud: for every drawn foreign entry under `processes/`, a stream whose rest is no process name or is empty, a `started` with no `journal`, a `started` whose process is not the stream's, an `exited` whose reason is `taken_over` or `noproc`, `readRegistry` dies with an `Error` that names the stream, and `whereis` of a name whose stream holds a bad body dies likewise",
   { kind: pick(FOREIGN), drawn: goodNames },
   ({ kind, drawn }) =>
     Effect.gen(function* () {
