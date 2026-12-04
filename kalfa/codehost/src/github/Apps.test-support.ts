@@ -1,5 +1,5 @@
 // The hosts of `/github` the forge laws run on, `layer` and `granted`, and what the laws build over one: the app (the host with the
-// the recorder of docs/how-to/record-every-write.md over its writer, over the context's GitHub for comments and over a fake Git Data API for commits), and the fresh
+// recorder of docs/how-to/record-every-write.md over its writer, over the context's GitHub for comments and over a fake Git Data API for commits), and the fresh
 // hosts a forger builds by itself, with public imports only; and `holdsLogin`, the check that each request GitHub was sent went with the
 // host's login, to a repository it opens.
 import { expect } from "@effect/vitest";
