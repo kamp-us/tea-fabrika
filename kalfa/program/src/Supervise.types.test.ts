@@ -9,9 +9,9 @@ import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
 
-class InitRefused extends Schema.TaggedError<InitRefused>()("InitRefused", {}) {}
+class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()("InitRefused", {}) {}
 
-class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()("Oops", {}) {}
 
 /** A service only the restart Schedule uses. */
 class Pace extends Context.Service<Pace, { readonly tick: Effect.Effect<void> }>()("Pace") {}
@@ -53,7 +53,7 @@ const dualTypes = () => {
   expectTypeOf<Stream.Error<typeof failing>>().toEqualTypeOf<Oops | InitRefused>();
 
   const paced = Program.supervise(counter, {
-    restart: Schedule.recurs(3).pipe(Schedule.tap(() => Effect.flatMap(Pace.asEffect(), (pace) => pace.tick))),
+    restart: Schedule.recurs(3).pipe(Schedule.tap(() => Effect.flatMap(Pace, (pace) => pace.tick))),
   });
   const pacedStream = Stream.make(1).pipe(paced({ start: 1 }));
 
@@ -79,20 +79,22 @@ const dualTypes = () => {
 // ST2. Plant: make `Supervised` extend `Program`, and the four refusals compile.
 const finalTypes = () => {
   const supervised = Program.supervise(counter, { restart });
+  const bump = function* () {
+    yield* Seen.update((n) => n + 1);
+  };
 
   // @ts-expect-error a second supervise
   const twice = () => Program.supervise(supervised, { restart });
   // @ts-expect-error inputs after supervise
-  const inputs = () => supervised.pipe(Program.inputs(Schema.Finite, function* () {}));
+  const inputs = () => supervised.pipe(Program.inputs(Schema.Finite, bump));
+  const showSeen = Program.outputs(Schema.Finite, function* () {
+    return yield* Seen;
+  });
+
   // @ts-expect-error outputs after supervise
-  const outputs = () =>
-    supervised.pipe(
-      Program.outputs(Schema.Finite, function* () {
-        return 1;
-      }),
-    );
+  const outputs = () => supervised.pipe(showSeen);
   // @ts-expect-error init after supervise
-  const init = () => supervised.pipe(Program.init(function* () {}));
+  const init = () => supervised.pipe(Program.init(bump));
 
   return [twice, inputs, outputs, init];
 };

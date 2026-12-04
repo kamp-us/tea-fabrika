@@ -30,11 +30,11 @@ export const SEED = 213501;
 // ---- the small tools the generators are built from
 
 /** A whole number from `minimum` to `maximum`. */
-export const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
+const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
 /** One of the choices. */
-export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
+const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(
     Arbitrary.map((index) => {
       const found = choices[index];
@@ -50,7 +50,7 @@ export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A>
 // ---- the states
 
 /** What the program counts: init sets it to the start, each step adds its message's number. */
-export const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
+const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
 
 /** A number its schema cannot save when it is not finite: a step that writes `NaN` here dies after its body, when its writes are saved. */
 const Mark = State.make("mark", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -60,17 +60,17 @@ const Mark = State.make("mark", { schema: Schema.Finite, defaultValue: () => 0 }
 /** What a defect is thrown as (i): an `Error`, a schema-made tagged error, a string, a number. */
 const Thrown = Schema.Literals(["error", "tagged", "string", "number"]);
 
-export type Thrown = typeof Thrown.Type;
+type Thrown = typeof Thrown.Type;
 
 /** A tagged error made by a schema, thrown as a defect. Its `name` is its tag. */
-export class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()("Boom", {
+class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()("Boom", {
   text: Schema.String,
 }) {}
 
 /** How a body dies: on its first `times` runs, as `thrown`, with `text` or `code` as the message a record must never hold. */
 const Death = Schema.Struct({ times: Schema.Int, thrown: Thrown, text: Schema.String, code: Schema.Int });
 
-export type Death = typeof Death.Type;
+type Death = typeof Death.Type;
 
 /** A death that never runs out. */
 export const ALWAYS = 1000;
@@ -78,21 +78,18 @@ export const ALWAYS = 1000;
 /** Where in a step a defect strikes (c): its body's Effect, a throw before the body gives one, an interrupt of itself, or the save of its writes. */
 const StepWhere = Schema.Literals(["step", "throw", "interrupt", "encode"]);
 
-export type Where = typeof StepWhere.Type | "init" | "outputs";
+type Where = typeof StepWhere.Type | "init" | "outputs";
 
 /** Every place a defect can strike (c). */
-export const WHERES: ReadonlyArray<Where> = ["init", "step", "throw", "interrupt", "encode", "outputs"];
+const WHERES: ReadonlyArray<Where> = ["init", "step", "throw", "interrupt", "encode", "outputs"];
 
 /** The typed error of a step. */
-export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   id: Schema.Int,
 }) {}
 
 /** The typed error of an init. */
-export class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()(
-  "InitRefused",
-  {},
-) {}
+class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()("InitRefused", {}) {}
 
 /** The typed error of an input. */
 export class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()("Oops", {}) {}
@@ -145,10 +142,10 @@ const classAt = (where: Where, death: Death): string =>
 // ---- the world: what the bodies did, kept outside every journal
 
 /** The most lives a law lets a process live: a run past it fails the law rather than hang. */
-export const LIVES = 50;
+const LIVES = 50;
 
 /** One thing a body did, in the order of all of them: a start, or a death with the defect it made, when the program made it itself. */
-export type Event =
+type Event =
   | { readonly _tag: "start"; readonly key: string; readonly site: string; readonly at: number }
   | {
       readonly _tag: "death";
@@ -306,14 +303,14 @@ export interface Run {
 }
 
 /** What the model says one record holds, beside the program, the wait and the time. */
-export interface Said {
+interface Said {
   readonly _tag: "restart" | "stop";
   readonly restarts: number;
   readonly class: string;
 }
 
 /** What the model says a supervised process does. */
-export interface Model {
+interface Model {
   readonly outputs: ReadonlyArray<number>;
   readonly records: ReadonlyArray<Said>;
   /** How often each body ran: `init`, `step/<id>`. */
@@ -453,7 +450,7 @@ export const healthy = (run: Run): ReadonlyArray<number> => {
 /** How the input is chunked (b): one chunk, one message per chunk, or drawn sizes. */
 const Chunking = pick(["one", "each", "drawn"] as const);
 
-export type Chunking = typeof Chunking extends Arbitrary.Arbitrary<infer A> ? A : never;
+type Chunking = typeof Chunking extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The input stream of a run, chunked as drawn. */
 export const inputOf = (messages: ReadonlyArray<Add>, chunking: Chunking, sizes: ReadonlyArray<number>) => {
@@ -496,7 +493,7 @@ export const draws = Arbitrary.all({
 export type Draw = typeof draws extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The death of a drawn run, `times` deep. */
-export const deathOf = (draw: Draw, times: number): Death => ({
+const deathOf = (draw: Draw, times: number): Death => ({
   times,
   thrown: draw.thrown,
   text: draw.text,
@@ -535,7 +532,7 @@ export const runOf = (draw: Draw, where: Where, times: number, key = "p"): Run =
 /** The Schedule's delay (g): none, spaced by whole seconds, or exponential from a whole-second base. */
 const Delay = Arbitrary.all({ kind: pick(["none", "spaced", "exponential"] as const), seconds: between(1, 60) });
 
-export type Delay = typeof Delay extends Arbitrary.Arbitrary<infer A> ? A : never;
+type Delay = typeof Delay extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** A restart Schedule that allows `m` restarts in a row, with the drawn delay. */
 export const scheduleOf = (delay: Delay, m: number) => {
@@ -577,7 +574,7 @@ export const spreads = Arbitrary.all({
   draw: draws,
 });
 
-export type Spread = typeof spreads extends Arbitrary.Arbitrary<infer A> ? A : never;
+type Spread = typeof spreads extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The run of (h): faulty messages, each with healthy ones after it. */
 export const spreadRun = (spread: Spread): Run => {
@@ -660,7 +657,7 @@ export const drive = <A, E, R>(effect: Effect.Effect<A, E, R>, limit = 20_000) =
   });
 
 /** What a supervised run showed, how it ended, what the reporter heard, and the records. */
-export interface Observed {
+interface Observed {
   readonly outputs: ReadonlyArray<unknown>;
   readonly exit: Exit.Exit<void, unknown>;
   readonly heard: ReadonlyArray<Cause.Cause<unknown>>;
@@ -712,7 +709,7 @@ export const shape = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? { _tag: "success" as const } : { _tag: "failure" as const, reasons: reasonsOf(exit.cause) };
 
 /** Each reason of a Cause as a plain value. */
-export const reasonsOf = (cause: Cause.Cause<unknown>) =>
+const reasonsOf = (cause: Cause.Cause<unknown>) =>
   cause.reasons.map((reason) =>
     Cause.isFailReason(reason)
       ? { fail: reason.error }

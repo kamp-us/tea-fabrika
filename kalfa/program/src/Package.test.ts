@@ -159,13 +159,16 @@ it.effect(
 
       expect(Object.keys(memory), "exactly SupervisorMemory").toEqual(["SupervisorMemory"]);
 
-      const given = yield* Effect.all([
+      const [journal, supervisor, records] = yield* Effect.all([
         Effect.serviceOption(Program.Journal),
         Effect.serviceOption(Program.Supervisor),
         Effect.serviceOption(memory.SupervisorMemory),
       ]).pipe(Effect.provide(memory.SupervisorMemory.layer));
 
-      expect(given.map(Option.isSome), "no Journal; the Supervisor and its records").toEqual([false, true, true]);
+      expect(
+        [Option.isSome(journal), Option.isSome(supervisor), Option.isSome(records)],
+        "no Journal; the Supervisor and its records",
+      ).toEqual([false, true, true]);
     }),
 );
 
