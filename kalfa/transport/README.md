@@ -157,40 +157,51 @@ capacity, as a browser's `WebSocket.send` has none.
 ## The Cloudflare gateway
 
 `@kalfa/transport/cloudflare` is the half of the package that runs in a Durable Object. `@kalfa/transport/cloudflare/memory`
-is a stand-in Durable Object for tests. Both need `@alchemy.run/cloudflare` and `alchemy`, which are optional peers: a
-project that never imports these two entry points installs neither. The core imports no Alchemy, and Cloudflare is
-reached only through Alchemy, never through `cloudflare:*` or a raw socket. The `/cloudflare` half needs one package of
-this repository, `@kalfa/diagnostics`, for `Hidden.Cause`, the hidden cause of a `NoteError`.
+is a stand-in Durable Object for tests. Both use the platform's own types (`@cloudflare/workers-types`) and nothing of
+any other Cloudflare library: `effect` is the one peer. The `/cloudflare` half needs one package of this repository,
+`@kalfa/diagnostics`, for `Hidden.Cause`, the hidden cause of a `NoteError`. Set a compatibility date of 2026-04-07 or
+later: on an older date the platform does not answer a client's close for the gateway, and the client sees 1006.
 
-A `Gateway` is the four calls a Durable Object class hands to the platform, with Alchemy's own signatures, so any class
-spreads them into its shape and no slot names a class:
+A `Gateway` is four calls a plain Durable Object class makes from its own methods. The class holds one `ManagedRuntime`
+built from the gateway's Layer, and each method passes its own arguments straight to a slot:
 
 ```ts
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import { Effect, Layer } from "effect";
-import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
+import { DurableObject } from "cloudflare:workers";
+import { Layer, ManagedRuntime } from "effect";
+import { Format } from "@kalfa/transport";
+import { Gateway, Hibernation, serve } from "@kalfa/transport/cloudflare";
 
-// `handlers` is what `serve` makes: a Layer<Gateway, never, Hibernation | Format | the handlers' needs>.
-export class AppGateway extends Cloudflare.DurableObject<AppGateway>()(
-  "AppGateway",
-  Effect.gen(function* () {
-    return Effect.gen(function* () {
-      const gateway = yield* Gateway;
+const handlers = serve({ frame: (connection, text) => connection.send(text) });
 
-      return {
-        fetch: gateway.upgrade(), // the app routes and checks first; Transport knows no route
-        webSocketMessage: gateway.webSocketMessage,
-        webSocketClose: gateway.webSocketClose,
-        webSocketError: gateway.webSocketError,
-      };
-    }).pipe(Effect.provide(Layer.provide(handlers, Hibernation.layer)));
-  }),
-) {}
+export class Chat extends DurableObject<Env> {
+  // Built on the first event of each wake; the platform drops it when the object sleeps.
+  readonly gateway = ManagedRuntime.make(
+    handlers.pipe(Layer.provide([Hibernation.layer(this.ctx), Format.layerJsonRpc])),
+  );
+
+  fetch(request: Request) {
+    // the app routes and checks `request` first; Transport knows no route
+    return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade()));
+  }
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+  }
+  webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean) {
+    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+  }
+  webSocketError(ws: WebSocket, error: unknown) {
+    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketError(ws, error)));
+  }
+}
 ```
 
-`Hibernation` is the seam to the platform. Its `upgrade` accepts a socket the object may sleep with and gives the `101`
-response with the server's end, a `HeldSocket`: four calls of Alchemy's `Cloudflare.WebSocket` (`send`, `close`,
-`getAttachment`, `setAttachment`) and nothing of the raw socket. `Hibernation.layer` is the one place that calls Alchemy.
+The runtime needs no disposing: the platform drops the whole object when it sleeps, and the gateway's Layer holds no
+fiber and no timer.
+
+`Hibernation` is the seam to the platform. `Hibernation.layer(this.ctx)` makes a `WebSocketPair`, accepts its server end
+with `ctx.acceptWebSocket`, and gives the `101` response holding the client end. The server's end is a `HeldSocket`:
+four calls of the platform's own socket (`send`, `close`, `serializeAttachment` and `deserializeAttachment`), so a
+class's own `ws` fits every slot as it is.
 
 ### serve: the three handlers
 
@@ -255,16 +266,17 @@ It keeps the platform's rules, and the same laws run on it and on real workerd:
 - A message is delivered as soon as the client writes it, even while an earlier call still runs, one call for each
   message, in the order written.
 - An attachment is stored as a `structuredClone` of its encoded value, so a change after the write is not seen. It is
-  refused above 16,384 bytes of JSON text in UTF-8, or when it cannot be cloned, with Alchemy's own
-  `WebSocketAttachmentError` of `write`, and the value before stays. It is read and written when the effect runs, not when
-  it is made, as Alchemy's is.
-- A socket is a new object for each event: nothing may key on its identity.
+  refused above 16,384 bytes of JSON text in UTF-8, or when it cannot be cloned: the stand-in's socket throws, as the
+  platform's does, and the value before stays. Its socket is a plain object with the platform's four synchronous calls,
+  so the gateway reads and writes it as it reads and writes the platform's.
+- A socket is a new object for each event. The platform does not promise that (real workerd hands the same object to the
+  events of one wake), so a gateway that keys on a socket's identity fails here, and nothing may.
 - After a server `close`, `send` throws a `TypeError` and the attachment can still be read. The platform's close event
   comes in an event of its own, at any point after the close, with the server's own code, no
   reason and the attachment kept. A second `close` changes nothing. After a client `close`, one event comes, with the
   client's code and reason, and a `close()` that answers it gives no second event.
-- A null or undefined attachment reads back as `missing`, as Alchemy reads it, and a value read is a clone too: what the
-  reader changes is not seen by the next read.
+- A null or undefined attachment reads back as `missing`, and a value read is a clone too: what the reader changes is not
+  seen by the next read.
 - `stranger` is a socket accepted outside the gateway, with no attachment. `drop(socket)` is the one call only the
   stand-in has: the platform reports the socket broken, and the object gets an error event.
 

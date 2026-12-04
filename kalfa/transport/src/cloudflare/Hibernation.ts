@@ -3,54 +3,59 @@
  *
  * **Details**
  *
- * This is the one file of the package that calls Alchemy. `Hibernation.layer` is the Cloudflare Layer, and `@kalfa/transport/cloudflare/memory` is a stand-in that keeps the same rules, so a gateway runs on either.
+ * It uses the platform's own types and nothing of any other library. `Hibernation.layer(ctx)` is the Cloudflare Layer, and `@kalfa/transport/cloudflare/memory` is a stand-in that keeps the same rules, so a gateway runs on either.
  */
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import type { RuntimeContext } from "alchemy/RuntimeContext";
+import type * as cf from "@cloudflare/workers-types";
 import { Context, Effect, Layer } from "effect";
-import type { HttpServerResponse } from "effect/http";
+
+// The two platform globals the Layer uses, typed by the platform. Nothing is imported for them: in Node they are never touched.
+declare const WebSocketPair: typeof cf.WebSocketPair;
+declare const Response: typeof cf.Response;
 
 /**
- * What a gateway needs of a held socket: four calls of Alchemy's `Cloudflare.WebSocket`, and nothing of the platform's raw socket.
+ * What a gateway needs of a held socket: four calls of the platform's own socket.
  *
  * **Details**
  *
- * An Alchemy socket fits every slot as it is, and the stand-in's socket is a plain object with the same four calls.
+ * The platform's socket fits every slot as it is, so a class passes its own `ws` straight in, and the stand-in's socket is a plain object with the same four synchronous calls.
  *
  * @category models
  */
-export type HeldSocket = Pick<Cloudflare.WebSocket, "send" | "close" | "getAttachment" | "setAttachment">;
+export type HeldSocket = Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">;
 
 /**
  * The service that accepts a socket the object may sleep with.
  *
  * **Details**
  *
- * `upgrade` accepts the socket of the request being handled and gives the `101` response to return from `fetch`, with the server's end of the socket. Its Cloudflare Layer is `Hibernation.layer`; the stand-in's is made by `@kalfa/transport/cloudflare/memory`. The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that is sent before any frame can arrive.
+ * `upgrade` accepts the socket of the request being handled and gives the `101` response to return from `fetch`, with the server's end of the socket. Its Cloudflare Layer is `Hibernation.layer(ctx)`; the stand-in's is made by `@kalfa/transport/cloudflare/memory`. The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that is sent before any frame can arrive.
  *
  * @category services
  */
 export class Hibernation extends Context.Service<
   Hibernation,
   {
-    readonly upgrade: Effect.Effect<readonly [HttpServerResponse.HttpServerResponse, HeldSocket]>;
+    readonly upgrade: Effect.Effect<readonly [cf.Response, HeldSocket]>;
   }
 >()("@kalfa/transport/cloudflare/Hibernation") {
   /**
-   * Layer that accepts a hibernatable socket with Alchemy's `Cloudflare.upgrade`.
+   * Layer that accepts a hibernatable socket on the object's own `ctx`.
    *
    * **Details**
    *
-   * The object's state and the instance's `RuntimeContext` are taken when the Layer is built, as Alchemy's own socket for its RPC does, since a later event runs `upgrade` outside the call that made them. It makes one span, `transport.upgrade`.
+   * `upgrade` makes a `WebSocketPair`, hands its server end to `ctx.acceptWebSocket`, and gives a `101` response holding the client end. A `ctx` that refuses the socket (the platform's limit of sockets for one object) throws, and `upgrade` dies. It makes one span, `transport.upgrade`.
    */
-  static readonly layer: Layer.Layer<Hibernation, never, Cloudflare.DurableObjectState | RuntimeContext> = Layer.effect(
-    Hibernation,
-    Effect.gen(function* () {
-      const context = yield* Effect.context<Cloudflare.DurableObjectState | RuntimeContext>();
+  static readonly layer = (state: Pick<cf.DurableObjectState, "acceptWebSocket">): Layer.Layer<Hibernation> =>
+    Layer.succeed(
+      Hibernation,
+      Hibernation.of({
+        upgrade: Effect.sync(() => {
+          const pair = new WebSocketPair();
 
-      return Hibernation.of({
-        upgrade: Cloudflare.upgrade().pipe(Effect.provideContext(context), Effect.withSpan("transport.upgrade")),
-      });
-    }),
-  );
+          state.acceptWebSocket(pair[1]);
+
+          return [new Response(null, { status: 101, webSocket: pair[0] }), pair[1]] as const;
+        }).pipe(Effect.withSpan("transport.upgrade")),
+      }),
+    );
 }
