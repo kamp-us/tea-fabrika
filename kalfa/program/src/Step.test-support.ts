@@ -40,7 +40,7 @@ const idOf = (minimum: number, maximum: number): Arbitrary.Arbitrary<string> =>
   );
 
 /** A UUID, as a new id looks. */
-export const UUID = "3b241101-e2bb-4255-8caf-4136c566a962";
+const UUID = "3b241101-e2bb-4255-8caf-4136c566a962";
 
 // ---- (c) the ids the code that reads an inbox hands in, the edges always among them
 
@@ -69,7 +69,7 @@ export const badIds: Arbitrary.Arbitrary<ReadonlyArray<unknown>> = Arbitrary.all
 const json = Arbitrary.schema(Schema.Json);
 
 /** A metadata record, made by `JSON.parse` as the code that reads an inbox makes it, so `__proto__` is an own key. */
-export const metadata: Arbitrary.Arbitrary<Program.Metadata> = Arbitrary.all({
+const metadata: Arbitrary.Arbitrary<Program.Metadata> = Arbitrary.all({
   drawn: Arbitrary.schema(Schema.Record(Schema.String, Schema.Json)),
   identity: json,
   program: json,
@@ -119,7 +119,7 @@ export interface Read {
 }
 
 /** What the outputs show. */
-export interface Shows {
+interface Shows {
   readonly count: number;
   readonly last: number;
 }
@@ -149,11 +149,11 @@ const totals = function* () {
 const Totals = Schema.Struct({ count: Schema.Finite, last: Schema.Finite });
 
 /** The program the delivery laws run. */
-export const taps = (reads: Array<Read>) =>
+const taps = (reads: Array<Read>) =>
   Program.make("taps").pipe(Program.inputs(Tap, tapping(reads)), Program.outputs(Totals, totals));
 
 /** The same program with an init, which runs in no step. */
-export const tapsWithInit = (reads: Array<Read>) =>
+const tapsWithInit = (reads: Array<Read>) =>
   Program.make("taps").pipe(
     Program.init(function* () {
       yield* Count.update((count) => count);
@@ -238,7 +238,7 @@ export const mixedDraws = Arbitrary.all({
   dies: between(-1, 16),
 });
 
-export type MixedDraw = typeof mixedDraws extends Arbitrary.Arbitrary<infer A> ? A : never;
+type MixedDraw = typeof mixedDraws extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 export const mixedFeeds = (draw: MixedDraw, failing: boolean): ReadonlyArray<Feed> => {
   const fixed = [
@@ -291,7 +291,7 @@ export const folded = (feeds: ReadonlyArray<Feed>): ReadonlyArray<Shows> => {
 // ---- the recording reporter: what `Program.Step` holds in the context of each report
 
 /** One report: the typed errors' numbers, and the `Program.Step` the reporting fiber's context held. */
-export interface Heard {
+interface Heard {
   readonly torn: ReadonlyArray<number>;
   readonly step: Option.Option<Program.Step["Service"]>;
 }
