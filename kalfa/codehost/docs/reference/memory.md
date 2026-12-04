@@ -72,8 +72,17 @@ and checks.
 
 ### Comments
 
-`comment(host, on, text)` posts by the comment rule, and answers the new host and the comment. Each comment's id is one
-past how many the host holds, and its link is under `https://memory.invalid/`. `HeldComment` is `{ id, on, text }`.
+`host.comments` holds every comment as a `Comment.Comment`, in the order posted or added.
+
+| Function | Does |
+|---|---|
+| `comment(host, on, text, at)` | Posts by the comment rule, as the host's own account at `at`, and answers the new host and the `Comment.Posted`. The layer's writer runs it at the clock's time. |
+| `addComment(host, comment)` | Holds a comment as a person posts one, by anyone at any time. `held` when its id is held, `not held` when its target is not held as the kind it names, in its repository. |
+| `changeComment(host, comment)` | Replaces a held comment as a person edits one, its update time and all. `not held` when no comment of that id is on that target. |
+
+A posted comment's id is one past the largest held, and its link is under `https://memory.invalid/`. The comment read
+gives the held comments on the repository's issues that the filter passes, by update time. Within one second it gives
+the higher id first, an order on purpose unlike GitHub's, so code that leans on one order shows.
 
 ### Host settings
 
@@ -84,7 +93,7 @@ settings held fails `HostRefused` `missing`.
 
 | Function | Does |
 |---|---|
-| `fail(host, name, error)` | Every read of kind `name` (a `Read.Name`) fails with `error`, until `answer`. |
+| `fail(host, name, error)` | Every read of kind `name` (a `Read.Name`, `"issueComments"` included) fails with `error`, until `answer`. |
 | `answer(host, name)` | Reads of that kind answer again. |
 | `trouble(host, name, trouble)` | Every write of kind `name` (a `Write.Name`) fails, until `clear`. |
 | `clear(host, name)` | Writes of that kind answer again. |

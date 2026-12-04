@@ -1,10 +1,10 @@
 # @kalfa/codehost
 
 Read and write a code host, such as GitHub, with Effect, in the host's own words and none of one host's names. Read
-change requests, reviews, checks, issues and host settings. Make a commit on a branch with no clone, comment, open and
-close change requests, post checks, and ask for a short-lived access grant. A host held in memory answers every call
-for your tests, and a host over GitHub answers them for real. A call never guesses: it fails with a typed error
-instead.
+change requests, reviews, checks, issues, issue comments and host settings. Make a commit on a branch with no clone,
+comment, open and close change requests, post checks, and ask for a short-lived access grant. A host held in memory
+answers every call for your tests, and a host over GitHub answers them for real. A call never guesses: it fails with a
+typed error instead.
 
 ```ts
 import { ChangeRequest, CodeHost, Read } from "@kalfa/codehost";
@@ -62,8 +62,8 @@ use, and will leave the published entry points before the first release: use `/m
 
 - [Tutorial](docs/tutorials/index.md): hold a host in memory, read a change request, list the open ones, and see an
   absent one come back as none.
-- [How-to guides](docs/how-to/index.md): read change requests, reviews and checks, issues page by page, closing issues
-  and host settings; test on the memory host; make a commit, comment, open and close, post a check, record every write;
+- [How-to guides](docs/how-to/index.md): read change requests, reviews and checks, issues and issue comments page by
+  page, closing issues and host settings; test on the memory host; make a commit, comment, open and close, post a check, record every write;
   ask for an access grant; connect to GitHub.
 - [Reference](docs/reference/index.md): every read, write, value, error, setting and span of the entry points above,
   the memory host's controls, and every route the GitHub host sends.

@@ -26,8 +26,8 @@ interface.
 
 The core, not the adapter, checks each answer. An answer about another id, a list item of another repository, or one
 the filter does not pass, is `HostUnreadable`. A list is held to one limit, and the core puts it in one order: change
-requests by number, an issue page by update time, checks by name. So every adapter fails the same way, and the same
-answer is equal on every host.
+requests by number, an issue or comment page by update time, checks by name. So every adapter fails the same way,
+and the same answer is equal on every host.
 
 ## One writer for each kind of write
 

@@ -11,6 +11,8 @@ with the [tutorial](../tutorials/first-read.md).
   checks your policy needs.
 - [How to read issues page by page, and catch up later](read-issues-page-by-page.md): one loop for a whole read and a
   later catch-up, and why it may see an issue twice.
+- [How to read issue comments, and catch up later](read-issue-comments.md): every comment on a repository's issues, or
+  one issue's, page by page.
 - [How to read which issues a change request closes](read-closing-issues.md): one answer for every change request a
   filter passes.
 - [How to check a repository's host settings](compare-host-settings.md): read the six settings and name the ones that
@@ -25,7 +27,8 @@ with the [tutorial](../tutorials/first-read.md).
 
 - [How to make a commit on a branch through the host](make-a-host-commit.md): an edit, a lease on the branch, and every
   refusal.
-- [How to post a comment](post-a-comment.md): on an issue or a change request, and why a retry may post twice.
+- [How to post a comment](post-a-comment.md): on an issue or a change request, why a retry may post twice, and how to
+  see whether an unclear one landed.
 - [How to open or close a change request](open-or-close-a-change-request.md): open one or find the one already open,
   and close one with a note.
 - [How to post a check on a commit](post-a-check.md): put a state on one check name.

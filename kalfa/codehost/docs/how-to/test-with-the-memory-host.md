@@ -55,6 +55,7 @@ The steps for each part of a host:
 | A change request | `add`, then `change` to edit it as a person would |
 | Reviews | `addReview`, `dismissReview` |
 | An issue | `file`, then `changeIssue` to edit it |
+| A comment by someone else | `addComment`, then `changeComment` to edit it |
 | What a change request closes | `closes` |
 | Commits and branches | `hold` (parents first), then `point` to move a branch |
 | A check on a commit | `setCheck` |

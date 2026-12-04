@@ -29,6 +29,7 @@ more it can fail.
 | `hostSettings(repository)` | `HostSettings` | |
 | `issue(id)` | `Option<Issue.Issue>` | |
 | `issues(repository, filter)` | `Issue.Page` | |
+| `issueComments(repository, filter)` | `Comment.Page` | |
 | `closingIssues(repository, filter)` | `ReadonlyArray<ChangeRequest.ClosingIssues>`, ordered by number | `TooMany` |
 
 The values are in [values](values.md).
@@ -48,6 +49,9 @@ The core, not the adapter, checks each answer, so every host fails the same way:
 - `issues`: never `TooMany`. The core sorts the items by update time, keeping the host's order within one second, and
   cuts a page of at most `most` with `Issue.Page.cut`. An item of another repository, or one the filter does not pass,
   fails `HostUnreadable`.
+- `issueComments`: never `TooMany`. The answer holds only comments on issues: a comment on a change request, one of
+  another repository, or one the filter does not pass fails `HostUnreadable`. The core sorts the items by update time,
+  keeping the host's order within one second, and cuts a page of at most `most` with `Comment.Page.cut`.
 - `closingIssues`: more than `most` change requests, or one closing more than `most` issues, fails `TooMany`. A change
   request of another repository, one the filter does not pass, or one answered twice fails `HostUnreadable`. Each
   issue list is sorted by repository path, as exact text, then number, with no issue twice.
@@ -56,7 +60,8 @@ The core, not the adapter, checks each answer, so every host fails the same way:
 
 ## `Read.Name`
 
-`"changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings" | "issue" | "issues" | "closingIssues"`. The
+`"changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings" | "issue" | "issues" | "issueComments" |
+"closingIssues"`. The
 memory host's `fail` and `answer` take it.
 
 ## `Read.Reads`
@@ -73,6 +78,7 @@ past `most` and one; the core still counts.
 | `hostSettings(repository)` | `Effect<HostSettings, ReadError>` |
 | `issue(id)` | `Effect<Option<Issue>, ReadError>` |
 | `issues(repository, filter, most)` | `Effect<ReadonlyArray<Issue>, ReadError>`, oldest update first, at most `most` and one |
+| `issueComments(repository, filter, most)` | `Effect<ReadonlyArray<Comment.Comment>, ReadError>`, comments on the repository's issues, oldest update first, at most `most` and one |
 | `closingIssues(repository, filter, most)` | `Effect<ReadonlyArray<Read.Closing>, ReadError>` |
 
 `Read.Closing` is `{ changeRequest, issues }`: one change request the filter passed, and the issues it closes in host

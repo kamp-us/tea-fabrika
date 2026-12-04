@@ -34,7 +34,7 @@ Every write can fail `WriteError`: `HostUnavailable`, `HostRefused` or `WriteMay
 | Kind | Answers | Also fails |
 |---|---|---|
 | `"commit"` | `CommitId` | `NoSuchCommit`, `NotAFile`, `PathInTheWay`, `NoChange`, `RefMoved`, `RefInTheWay`, `HostUnreadable` |
-| `"comment"` | `Comment.Comment` | `HostUnreadable` |
+| `"comment"` | `Comment.Posted` | `HostUnreadable` |
 | `"open"` | `ChangeRequest.Draft \| ChangeRequest.Open` | `AlreadyOpen`, `NoSuchBranch` |
 | `"close"` | `ChangeRequest.Closed` | `NoSuchChangeRequest`, `ChangeRequestEnded` |
 | `"postCheck"` | `Check.Check` | `NoSuchCommit` |
@@ -69,7 +69,8 @@ union. `HostUnreadable` on a commit means an answer before the branch moved coul
 The target is there as the kind it names, in its repository, else `HostRefused` and nothing is posted: reason `kind`
 when it is there as the other kind, `missing` when it is not there. Then the comment is posted, and the host answers
 its id and link. `HostUnreadable` means the answer about the target could not be read: nothing was posted. An answer to
-the post itself that cannot be read is `WriteMayHaveApplied`.
+the post itself that cannot be read is `WriteMayHaveApplied`. The answer is a `Comment.Posted`, the new comment's id and
+link only; [`Read.issueComments`](Read.md#the-reads) gives the whole comment.
 
 ## `ChangeRequests`
 

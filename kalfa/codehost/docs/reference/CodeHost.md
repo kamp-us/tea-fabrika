@@ -22,7 +22,7 @@ of no other.
 | Service | Kind | `write` answers |
 |---|---|---|
 | `CodeHost.CommitWriter` | `"commit"` | `CommitId` |
-| `CodeHost.CommentWriter` | `"comment"` | `Comment.Comment` |
+| `CodeHost.CommentWriter` | `"comment"` | `Comment.Posted` |
 | `CodeHost.OpenWriter` | `"open"` | `ChangeRequest.Draft \| ChangeRequest.Open` |
 | `CodeHost.CloseWriter` | `"close"` | `ChangeRequest.Closed` |
 | `CodeHost.PostCheckWriter` | `"postCheck"` | `Check.Check` |

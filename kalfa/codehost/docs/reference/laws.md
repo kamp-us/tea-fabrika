@@ -19,11 +19,12 @@ host, and `{ runs, timeout }`. The suites write to one tally: `lawsRun(name)` na
 | `reviewChecks` | `ReviewCheckSubject`: `{ host, addReview, dismissReview, setCheck, fail }` | RC1 to RC6 (`REVIEW_CHECK_LAWS`) | Review and check reads, through `CodeHost` only. |
 | `postChecks` | `PostCheckSubject`: `{ host, stored, trouble }` | `POST_CHECK_LAWS` | Posting checks, against the raw check rows. |
 | `issueReads` | `IssueSubject`: `{ host, change, fail }` | I1 to I8 (`ISSUE_LAWS`) | Every class of issue, each page's limit, order, repository and filter, the whole loop and a catch-up from every start, edits between pages, never `TooMany`, failures and the span. |
+| `issueComments` | `IssueCommentSubject`: `{ host, change, fail }` | IC1 to IC7 (`ISSUE_COMMENT_LAWS`) | A host holding issues, change requests and comments on both (an `IssueCommentHeld`): each page's limit, order, repository and filter, never a change request's comment, the whole loop and a catch-up, comments posted or edited between pages, never `TooMany`, failures and the span. |
 | `hostSettings` | `HostSettingsSubject`: `{ host, set, fail }` | `HOST_SETTINGS_LAWS` | Exact repository reads and replacement, failures and recovery, and a span with no answer in it. |
 | `closingIssues` | `ClosingSubject`: `{ host, close, fail }` | CI1 to CI6 (`CLOSING_LAWS`) | The whole answer for every filter, an issue of another repository with the same number, edits between reads, both limits, host failures and the span. |
 | `watches` | `WatchSubject` | `WATCH_LAWS` | A watch, for a runner that can give one and change the host on cue. |
 
-`Seed`, `Held`, `Trouble`, `CommentSeed`, `HeldComment`, `GrantSeed`, `GrantTrouble`, `ClosingSeed` and the other
+`Seed`, `Held`, `Trouble`, `CommentSeed`, `HeldComment`, `IssueCommentHeld`, `GrantSeed`, `GrantTrouble`, `ClosingSeed` and the other
 seeds are plain types of `/test`, so a runner needs no `/memory`.
 
 ## An adapter's side

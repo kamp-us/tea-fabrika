@@ -87,7 +87,19 @@ Who opened a change request. `Author.Author` is one of:
 | `Target` | The Schema of the two. |
 | `CommentId` | A whole number above 0, branded. |
 | `Link` | An `https://` address with no white space, branded. |
-| `Comment` | `{ id, link }`: a comment the host posted. |
+| `Posted` | `{ id, link }`: what a comment write gets back. |
+| `Comment` | `{ id, on, link, author, text, createdAt, updatedAt }`: a comment as a read gives it. |
+| `Since` | `{ at, given }`: where a comment read starts. |
+| `Filter` | `{ issue?, updatedSince }`, and `matches(comment)`. |
+| `Page` | `{ comments, next: Option<Since> }`. |
+
+- A comment's `author` is an `Author`: the ghost when the host no longer has the account. `updatedAt` equals
+  `createdAt` until an edit.
+- `Since` is the issue read's rule with the comment's id in place of the issue number: `Since.from(at)` starts a first
+  read, and `since.admits(comment)` is true for a comment updated after `at`, or exactly at `at` and not in `given`.
+- `Filter.matches` passes a comment on an issue, on the issue numbered `issue` when it is given, that `updatedSince`
+  admits. `issue` is a number, not an id: the repository is the read's own. `updatedSince` is required.
+- `Page.cut(from, sorted, most)` is the same cut as `Issue.Page.cut`, keyed by comment id.
 
 ## `HostCommit`
 

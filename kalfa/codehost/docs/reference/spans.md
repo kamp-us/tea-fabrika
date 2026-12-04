@@ -2,7 +2,7 @@
 
 Each call has one span. The attributes follow OpenTelemetry's version control names where they exist (`vcs.*`) and
 `kalfa.codehost.*` where they do not. No title, description, account name, file path, message, comment text, check name,
-label, milestone title, file content or secret is ever an attribute.
+label, milestone title, file content or secret is ever an attribute. Nor is a comment read's text, author name or link.
 
 ## `codehost.get`
 
@@ -17,6 +17,7 @@ Every read. It always holds `kalfa.codehost.read` (the read's name) and `kalfa.c
 | `hostSettings` | nothing more: the span keeps no answer, error or status |
 | `issue` | `kalfa.codehost.issue.id`; `kalfa.codehost.found`; when found, `kalfa.codehost.issue.state` (`open` or `closed`) |
 | `issues` | `kalfa.codehost.count`; `kalfa.codehost.more` |
+| `issueComments` | `kalfa.codehost.issue.id` only when the filter names an issue; `kalfa.codehost.count`; `kalfa.codehost.more` |
 | `closingIssues` | `kalfa.codehost.count` (change requests); `kalfa.codehost.issue.count` (issues, summed) |
 
 ## The write spans

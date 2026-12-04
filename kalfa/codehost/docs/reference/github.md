@@ -85,14 +85,32 @@ answer schema promises only the default branch. A 200 with any of the six fields
   second before the page's start, `state` from the filter's states, `labels` when no label name holds a comma, and
   `milestone` by number. Pull requests in the list are dropped. Labels are checked again by exact text, since GitHub's
   filter ignores letter case.
-- **Keyset paging.** After each GitHub page it asks page 1 again from the newest time seen, keeping the rows of that
-  second it gets again once, by number, so an issue edited during the read shifts no other out of sight. It follows
+- **Keyset paging.** After each GitHub page it asks page 1 again from the newest time seen, remembering the numbers of
+  that second, so an issue edited during the read shifts no other out of sight. It follows
   page numbers only while one second fills a whole GitHub page. It stops at one issue past `codehost.list.most`, or at
   a short GitHub page.
 - **What it reads of an issue:** its number, title, state, `state_reason`, labels (text or an object's `name`),
   milestone, assignees and times. A closed issue's `state_reason` of `null`, none or `completed` is `Completed`,
   `not_planned` is `NotPlanned` and `duplicate` is `Duplicate`. Any other word on a closed issue, a closed issue with no
   `closed_at`, or a label with no name is `HostUnreadable`.
+
+## Issue comments
+
+- **A page of a repository's issue comments** reads `GET /repos/{owner}/{repo}/issues/comments` with `sort=updated`,
+  `direction=asc`, `per_page=100` and `since` one second early, by the same keyset loop as issues, keyed by comment id.
+  Every row moves the loop on, a dropped one too, so a GitHub page of only pull request comments is never read as the
+  end.
+- **One issue's comments** read `GET /repos/{owner}/{repo}/issues/{issue_number}/comments` with `per_page=100` and
+  `since` one second early, every page, since that list takes no sort and is in id order. A comment edited past `since`
+  during the read joins the list and shifts the rest down a place, so a page edge can give one twice: the adapter keeps
+  one per id, the newest, and sorts them by update time. A 404 or 410 there is no comments.
+- **Pull request comments are dropped.** GitHub lists pull request conversation comments in both lists. A row whose
+  `html_url` names `/pull/{n}` is dropped, and one naming `/issues/{n}` is an issue's. Either must match the number at
+  the end of `issue_url`, else the read fails `HostUnreadable`.
+- **What it reads of a comment:** its id, `html_url` as the link, `user` as the author, `body` as the text, and
+  `created_at` and `updated_at`. The id is built from the path asked. `user: null` and the `ghost` login are the ghost.
+  A row with no `body`, or a blank one, is `HostUnreadable`.
+- The read needs `read` under a grant.
 
 ## Closing issues
 
@@ -201,8 +219,8 @@ fail `HostUnreadable` when an untimed run and a legacy status share a name and d
 |---|---|
 | `RateLimited`, `ServerError` (5xx), `Unavailable` | `HostUnavailable` |
 | `ClientError` 401 | `HostRefused` `login` |
-| `ClientError` 404 | none on the one change request read and the one issue read; `HostRefused` `missing` on every other read, host settings and lists included (a missing repository and a hidden one look the same) |
-| `ClientError` 410 | none on the one issue read; `HostRefused` `missing` on every other read |
+| `ClientError` 404 | none on the one change request read and the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read, host settings and lists included (a missing repository and a hidden one look the same) |
+| `ClientError` 410 | none on the one issue read, and no comments on one issue's comment read; `HostRefused` `missing` on every other read |
 | any other `ClientError` | `HostRefused` `denied` |
 | `Undecodable` answer | `HostUnreadable` |
 | `Undecodable` input (a token no header can carry) | `HostRefused` `login` |
@@ -289,7 +307,7 @@ exact text, at the instant it is asked:
 
 | Call | Needs |
 |---|---|
-| a read | `read` |
+| a read, issue comments included | `read` |
 | a host commit | `push` |
 | a comment on an issue | `comment` |
 | a comment on a change request | `read` and `comment` |

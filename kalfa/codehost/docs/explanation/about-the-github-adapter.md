@@ -11,6 +11,9 @@ the kind it names. An issue answer that turns out to be a pull request is refuse
 cost is one more request, two when the pulls route answers 404 and the issues route must be read to tell `kind` from
 `missing`.
 
+GitHub's comment lists hold pull request comments beside issue comments. The comment read tells them apart by each
+row's page address and drops the pull request's, so it gives only what its name says.
+
 The issue reads do the same in reverse: an answer with a `pull_request` key, of another number, or of another
 repository is none. GitHub follows an issue moved away and answers it, and the adapter does not pass that on as if it
 were the issue asked.
@@ -26,8 +29,8 @@ another letter case is refused as `letter_case`, since a grant for one spelling 
 Paging by page number goes wrong when items move during the read: an issue edited between pages jumps to the end, and
 the item after it slides back into a page already read, out of sight. The adapter asks page 1 again from the newest
 update time it has seen, keeping by number the rows of that second it gets twice. It follows page numbers only while
-one second fills a whole GitHub page. `Issue.Since` carries the same idea to the caller: a time, and the numbers of that
-second already given.
+one second fills a whole GitHub page. The repository's comment list is read by the same loop. `Issue.Since` and
+`Comment.Since` carry the same idea to the caller: a time, and the numbers or ids of that second already given.
 
 ## A commit with no clone
 
