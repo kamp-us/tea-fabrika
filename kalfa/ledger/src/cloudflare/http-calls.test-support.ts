@@ -10,11 +10,14 @@ type Method = keyof Calls;
 /** What the stub reaches of one object over HTTP. */
 type Reached = { readonly [K in Method]: (call: Parameters<Calls[K]>[0]) => Promise<unknown> };
 
-/** A namespace whose objects are reached through the caller object `caller`, at `origin`, as objects of `target` (ledgers, factory, overlimit, junk or thrower). */
-export const httpNamespace = (origin: string, caller: string, target: string) => ({
+/**
+ * A namespace whose objects are reached through the caller object `caller`, at `origin`, as objects of `target` (ledgers, factory, overlimit, junk or
+ * thrower), each request sent by `send` (`fetch`, or a law's stand-in).
+ */
+export const httpNamespace = (origin: string, caller: string, target: string, send: typeof fetch = fetch) => ({
   getByName: (object: string): Reached => {
     const post = async (method: Method, call: unknown): Promise<Response> => {
-      const response = await fetch(`${origin}/call/${caller}/${target}/${encodeURIComponent(object)}/${method}`, {
+      const response = await send(`${origin}/call/${caller}/${target}/${encodeURIComponent(object)}/${method}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(call),
