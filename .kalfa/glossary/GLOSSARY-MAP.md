@@ -100,6 +100,9 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
+- **next/ speaks kalfa's words where it shares a name** (decision 0110): a libfabrika folder whose subject a kalfa
+  context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
+  in the kalfa glossary until renamed.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
   changes its glossary too.
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
@@ -125,6 +128,8 @@ words are ours. The client names no operation: each entry point declares the Git
   approve. When Delivery takes a change request out (failed, replaced, withdrawn) it only says so, with the carry
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
+- **A person's yes on a merge ask is a Delivery approval** of that changeset, counted by the approver setting. Which
+  context owns the ask is open.
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build, job or check. A canceled build gives no verdict.
 - **Priority vs precedence:** CI's priority orders builds; Configuration's precedence orders which source wins.
