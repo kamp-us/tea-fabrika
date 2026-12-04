@@ -9,6 +9,8 @@ import { type Stepped, step } from "./ProgramTest.ts";
 
 const Lookup = Schema.TaggedStruct("lookup", { user: Schema.String });
 
+const octocat = Lookup.make({ user: "octocat" });
+
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
 
 const Label = State.make("label", { schema: Schema.String, defaultValue: () => "" });
@@ -21,6 +23,18 @@ const github = Program.make("github").pipe(
     yield* Seen.update((n) => n + 1);
   }),
 );
+
+/** Two states, each with a value of its type. */
+const both = [
+  [Seen, 3],
+  [Label, "x"],
+] as const;
+
+/** Two states, the second with a value of the first one's type. */
+const crossedPairs = [
+  [Seen, 3],
+  [Label, 3],
+] as const;
 
 class No extends Schema.TaggedError<No, { readonly brand: unique symbol }>()("No", {}) {}
 
@@ -42,12 +56,7 @@ const withArgs = Program.make("with-args", { args: Schema.Struct({ size: Schema.
 // check, and the value line compiles.
 const stepTypes = () => {
   const ran = step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, 3]] });
-  const two = step(github, Lookup.make({ user: "octocat" }), {
-    states: [
-      [Seen, 3],
-      [Label, "x"],
-    ],
-  });
+  const two = step(github, octocat, { states: both });
   const sized = step(withArgs, 1, { args: { size: 2 } });
   const failed = step(failing, 1);
 
@@ -63,13 +72,7 @@ const stepTypes = () => {
   // @ts-expect-error a value that is not its state's type
   const wrongValue = () => step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, "x"]] });
   // @ts-expect-error a value of another state's type, beside a right one
-  const crossed = () =>
-    step(github, Lookup.make({ user: "octocat" }), {
-      states: [
-        [Seen, 3],
-        [Label, 3],
-      ],
-    });
+  const crossed = () => step(github, octocat, { states: crossedPairs });
   // @ts-expect-error a program with args, run with none
   const noArgs = () => step(withArgs, 1);
   // @ts-expect-error a program with no args, handed some

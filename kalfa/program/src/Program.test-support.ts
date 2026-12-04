@@ -531,7 +531,7 @@ export const changes = (saves: ReadonlyArray<Encoded>): ReadonlyArray<Encoded> =
 const Line = Schema.Struct({
   record: Schema.Struct({
     _tag: Schema.String,
-    state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   }),
 });
 

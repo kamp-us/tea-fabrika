@@ -7,7 +7,7 @@
  * slice has one, `Journal.layerMemory`, which is lost when the process ends.
  */
 import { Context, Effect, Layer, type Scope } from "effect";
-import { openMemory } from "./internal/journal.ts";
+import { fromJournal, memoryText } from "./internal/journal.ts";
 
 /**
  * The key of an opened place. It is named by this package's own files only, so no code outside it can write a place by hand.
@@ -37,9 +37,20 @@ export class Journal extends Context.Service<
     readonly open: Effect.Effect<Opened, never, Scope.Scope>;
   }
 >()("@kalfa/program/Journal") {
-  /** A journal in memory: each open is a new, empty place, and all of it is lost when the process ends. */
-  static readonly layerMemory: Layer.Layer<Journal> = Layer.succeed(
-    Journal,
-    Journal.of({ open: Effect.sync(openMemory) }),
-  );
+  /**
+   * A journal in memory: each open is a new, empty place, and all of it is lost when the app stops. A process started again on a place it
+   * opened recovers from it.
+   */
+  static readonly layerMemory: Layer.Layer<Journal> = Layer.sync(Journal, () => {
+    const text = memoryText();
+    let opened = 0;
+
+    return Journal.of({
+      open: Effect.sync(() => {
+        opened += 1;
+
+        return fromJournal(text, `journal/${opened}`);
+      }),
+    });
+  });
 }

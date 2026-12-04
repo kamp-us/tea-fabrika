@@ -15,7 +15,6 @@ import {
   Fiber,
   Layer,
   Option,
-  Predicate,
   Schema,
   Stream,
   Tracer,
@@ -572,7 +571,10 @@ export const cut = (run: Run, world: World, opened: Opened, messages: ReadonlyAr
 export const kept = (opened: Opened) =>
   Effect.gen(function* () {
     const raw = yield* Effect.promise(() => storeFor(opened).load());
-    const saved: Saved = Predicate.isObject(raw) ? Object.fromEntries(Object.entries(raw)) : {};
+    const saved: Saved = Option.getOrElse(
+      Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(raw),
+      () => ({}),
+    );
 
     const decode = <A>(name: string, schema: Schema.Codec<A, unknown, never, never>) =>
       name in saved

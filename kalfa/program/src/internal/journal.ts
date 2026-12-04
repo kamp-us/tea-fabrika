@@ -1,31 +1,46 @@
 import type { Store } from "@demlik/tea";
-import { memoryStore } from "@demlik/tea/mem";
+import { memoryJournal } from "@demlik/tea/mem";
+import { eventSourcedStore, type Journal as TextJournal } from "@demlik/tea/persistence";
+import type { Schema } from "effect";
 import type { Opened, OpenedTypeId } from "../Journal.ts";
+import { logged } from "./machine.ts";
 
-/** The Model a process keeps: one key per state name, each holding that state's encoded value. */
-export type Saved = Readonly<Record<string, unknown>>;
+/** The Model a process keeps: one key per state name, each holding that state's value in its JSON form. */
+export type Saved = Readonly<Record<string, Schema.Json>>;
 
-/** What one process's place in a journal holds: the store its Model is saved in. */
-class Place implements Opened {
+/** What one opened place holds: a text journal, and the key of this process's log inside it. */
+class Log implements Opened {
   declare readonly [OpenedTypeId]: true;
-  readonly store: Store<Saved>;
+  readonly journal: TextJournal;
+  readonly key: string;
 
-  constructor(store: Store<Saved>) {
-    this.store = store;
+  constructor(journal: TextJournal, key: string) {
+    this.journal = journal;
+    this.key = key;
   }
 }
 
-/** An opened place, made around a store. A journal's open makes its places with this. */
-export const fromStore = (store: Store<Saved>): Opened => new Place(store);
+/** An opened place: the log under `key` in a text journal. A journal's open makes its places with this. */
+export const fromJournal = (journal: TextJournal, key: string): Opened => new Log(journal, key);
 
-/** The store an opened place holds. A place made by anything else is a defect. */
-export const storeIn = (opened: Opened): Store<Saved> => {
-  if (opened instanceof Place) {
-    return opened.store;
+/** The text journal and the key an opened place holds. A place made by anything else is a defect. */
+export const logOf = (opened: Opened): Log => {
+  if (opened instanceof Log) {
+    return opened;
   }
 
   throw new Error("a journal opened a place this package did not make");
 };
 
-/** A new, empty place in memory, lost when the process ends. */
-export const openMemory = (): Opened => fromStore(memoryStore<Saved>());
+/**
+ * A fresh durable store over the place, one for each life, so each life reads the log from its journal: a message is written before its step
+ * runs, and the step's answer and its confirmation after.
+ */
+export const storeFor = (opened: Opened): Store<Saved> => {
+  const log = logOf(opened);
+
+  return eventSourcedStore(log.journal, { ...logged, key: log.key });
+};
+
+/** A text journal in memory, lost when the app stops. */
+export const memoryText = (): TextJournal => memoryJournal();
