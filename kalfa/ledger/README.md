@@ -498,7 +498,8 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   fails `BadRow`. Once the connection is gone, from either end and with any close code, every call waiting fails `Unreachable`, a read after the entries it
   already gave, and every later call fails at once. Interrupting a call, or stopping a read early, tells the app to stop it.
 - **`serve`** is the app's half. It answers every call on the connection the gateway hands it, from `Logs`, against the log the connection named. A first
-  frame that names no log ends the connection. `Logs.layer({ app, spans })` builds each log's layer once, so every connection reaches the same ledger, and the
+  frame that names no log ends the connection, with a `ledger.serve.refused` span event. A value with no `ref` is dropped, with a `ledger.serve.dropped` span
+  event, except on the span log. Each event sits on a short `ledger.serve` span of its own and holds nothing of the value. `Logs.layer({ app, spans })` builds each log's layer once, so every connection reaches the same ledger, and the
   app's admissions and stamps run on a far append as on any other. `serve` never fails, and closing the connection stops every call still running.
 - **No flow control.** The app sends each entry of a read as its own frame, as fast as its pages come, so a client that reads a huge stream holds the frames it
   has not used yet. A reader that stops early stops the read in the app.

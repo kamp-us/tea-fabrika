@@ -72,7 +72,7 @@ const under =
 /**
  * The app's half: answers every call on the connection the gateway hands it (the `Socket`), against the log its opening named, until the connection ends. A
  * first value that is no `Open` ends the connection, since it names no log, with a `ledger.serve.refused` span event. Calls run at the same time, so a wait never holds up an append, and their answers
- * go back as they come. `Interrupt` stops a call; a value with a `ref` that is no call gets one defect answer for that `ref`; anything else is dropped, with a `ledger.serve.dropped` span event. On the
+ * go back as they come. `Interrupt` stops a call; a value with a `ref` that is no call gets one defect answer for that `ref`; anything else is dropped, with a `ledger.serve.dropped` span event (none on the span log). On the
  * span log no call makes a span. It never fails: closing the connection, from either end, ends it and interrupts every call still running.
  *
  * @category serving
@@ -114,7 +114,7 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
 
         return Result.isSuccess(refd)
           ? Effect.as(offer(misshapen(refd.success.ref, refd.success._tag)), true)
-          : Effect.as(event("ledger.serve.dropped"), true);
+          : Effect.as(under(log, Option.none())(event("ledger.serve.dropped")), true);
       }
 
       switch (sent.success._tag) {
