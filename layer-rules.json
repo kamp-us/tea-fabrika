@@ -501,7 +501,13 @@
     {
       "name": "kalfa-program-ledger",
       "layer": 2,
-      "paths": ["kalfa/program/src/JournalLedger*.ts", "kalfa/program/src/internal/ledger*.ts"],
+      "paths": [
+        "kalfa/program/src/ledger.ts",
+        "kalfa/program/src/JournalLedger*.ts",
+        "kalfa/program/src/ProcessLedger*.ts",
+        "kalfa/program/src/SupervisorLedger*.ts",
+        "kalfa/program/src/internal/ledger*.ts"
+      ],
       "imports": ["kalfa-program", "kalfa-ledger"]
     },
     {

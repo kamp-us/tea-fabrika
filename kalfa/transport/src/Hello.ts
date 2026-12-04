@@ -5,13 +5,13 @@
  *
  * The three frames are ordinary notifications of the format, with the method words `challenge`, `hello` and `answer`. Transport carries the challenge, the proof and the answer for the app and reads none of them: each is the app's own schema. `connect` is the client's side and keeps its one connection open for the stream that follows. `challenge`, `accept` and `answer` are the gateway's side, one frame at a time, and touch no socket. Each app schema's hello and answer schemas are built once, and held only while the app holds its schema.
  */
-import { Context, Effect, Function, Option, Predicate, Schema, SchemaTransformation, Tracer } from "effect";
+import { Effect, Function, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import type { Duration, Scope } from "effect";
 import { Socket } from "effect/socket";
 import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import * as Connection from "./internal/connection.ts";
-import { receive, send } from "./internal/message.ts";
+import { currentTrace, receive, send } from "./internal/message.ts";
 import { ConnectWait, pingFrames, Stalled } from "./Ping.ts";
 
 // Transport's own refusals: the errors it makes itself, a stall among them. A failure of the socket and the app's own are not.
@@ -112,18 +112,6 @@ const pick = (client: ReadonlyArray<number>, gateway: ReadonlyArray<number>): Op
         undefined,
       ),
   );
-
-// The span the current fiber runs under, as the trace a frame carries: none when tracing is off.
-const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.map(
-  Effect.option(Effect.currentSpan),
-  Option.filter((span) => !Context.get(span.annotations, Tracer.DisablePropagation)),
-).pipe(
-  Effect.map(
-    Option.map(({ traceId, spanId, sampled, annotations }) =>
-      Tracer.externalSpan({ traceId, spanId, sampled, annotations }),
-    ),
-  ),
-);
 
 const describe = (version: number, versions: ReadonlyArray<number>, features: ReadonlyArray<string>) =>
   Effect.annotateCurrentSpan({

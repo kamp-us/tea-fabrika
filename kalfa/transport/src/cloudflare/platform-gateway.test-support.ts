@@ -77,7 +77,8 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
         upgrade: (options) =>
           Effect.gen(function* () {
             yield* report(GateReport.cases.Upgraded.make({ wake, options: options ?? null }));
-            const [response] = yield* hibernation.upgrade;
+            // The tags go to the platform as they were given: no prefix, no check, so the platform's own rules are what a law sees.
+            const [response] = yield* hibernation.upgrade(options?.tags ?? []);
 
             return response;
           }),
@@ -199,6 +200,18 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
                   (frame) => socket.send(frame),
                   { concurrency: 1, discard: true },
                 ),
+              find: ({ tag }) =>
+                Effect.gen(function* () {
+                  const found = yield* hibernation.find(tag);
+                  const kept = yield* Effect.forEach(found, (held) =>
+                    Effect.match(attach(held).getAttachment(Schema.Json), {
+                      onSuccess: (value): Json => value,
+                      onFailure: (): Json => null,
+                    }),
+                  );
+
+                  yield* answer({ found: found.length, kept });
+                }),
               close: ({ code, reason }) => closed(code, reason, false),
               closeTwice: ({ code, reason }) => closed(code, reason, true),
             }).pipe(
@@ -222,6 +235,8 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
               yield* Effect.exit(closeSocket(socket, code, ""));
             }
           }),
+        // The raw gateway pushes nothing: a law of the platform's rules lists sockets with `find`.
+        push: () => Effect.die(new Error("the raw gateway does not push")),
         webSocketError: (held) =>
           Effect.gen(function* () {
             yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(attach(held)) }));
