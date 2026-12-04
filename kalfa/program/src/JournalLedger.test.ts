@@ -44,6 +44,7 @@ import {
   live,
   makeWorld,
   type Move,
+  pick,
   refusals,
   runsOf,
   SEED,
@@ -186,11 +187,13 @@ it.effect.prop(
   check(30),
 );
 
-// L5. Plant: a random id for each append, and it is red: the stream holds the record twice and the next read fails the journal's order check.
+// L5. Plant: answer a `Placed` at another revision as appended (the check in `placed`, internal/ledger.ts), and (e) is red: the engine's order
+// check ends the life. The resend half (d) is a scenario of the Ledger's own promise, that the same entry sent twice gets the first answer: the
+// stand-in repeats the very same call, so no plant on the journal's side reaches it; L4 holds the ids.
 it.effect.prop(
-  "L5 property: a resent append gets the first answer: for every drawn run with append k sent to the ledger twice, as a connection that lost the first answer does, the stream holds each id once, its revisions run from 1 with no gap, and the outputs and the values kept equal a plain fold",
-  { draw: draws, spot: spots },
-  ({ draw, spot }) =>
+  "L5 property: a resent append gets the first answer: for every drawn run with append k sent to the ledger twice (d), or kept nowhere and answered with the Placed of the stream's last entry, as a resend whose first answer sits elsewhere (e), the journal reads again where it must, the life ends well, the stream holds each id once, its revisions run from 1 with no gap, and the outputs and the values kept equal a plain fold",
+  { draw: draws, spot: spots, elsewhere: pick([true, false]) },
+  ({ draw, spot, elsewhere }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const messages = whole(draw);
@@ -198,7 +201,8 @@ it.effect.prop(
           Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
         );
         const ledger = yield* memoryLedger();
-        const stand = standIn(ledger, { _tag: "Resent", at: spot % clean.appends });
+        const at = spot % clean.appends;
+        const stand = standIn(ledger, elsewhere ? { _tag: "Elsewhere", at } : { _tag: "Resent", at });
         const life = yield* live(counting(yield* makeWorld)(), journalOn(stand.service), messages);
         const entries = [...(yield* entriesOf(ledger, "journal/counting"))];
 
@@ -210,9 +214,18 @@ it.effect.prop(
         ).toEqual(entries.map((_, index) => index + 1));
         expect(life.outputs, "the outputs a plain fold gives").toEqual(shown(messages, FIRST));
         expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
+
+        if (elsewhere) {
+          const k = stand.calls.flatMap((call, index) => (call.kind === "append" ? [index] : []))[at] ?? -1;
+
+          expect(
+            [stand.calls[k + 1]?.kind, stand.calls[k + 2]?.kind],
+            "after the answer from elsewhere, one read, then the append again",
+          ).toEqual(["read", "append"]);
+        }
       }),
     ),
-  check(30),
+  check(40),
 );
 
 // L6. Plant: append with no `expectedRevision`, and it is red; send the head plus one, and it is red (every save conflicts). Batching two records

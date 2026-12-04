@@ -1,7 +1,17 @@
 // What the laws of the journal on the ledger share: a stand-in `RemoteLedger` over the memory ledger that notes every call and does one kind of
 // trouble to one call, the drawn troubles and process names, the entry ids the plan's table gives, and the ways a law reads a stream back. The
 // stand-in passes every other call through, so the memory ledger's own checks and spans stay in the run.
-import { type Entry, EntryId, EntryName, RemoteLedger, Revision, RevisionConflict, child } from "@kalfa/ledger";
+import {
+  type Entry,
+  EntryId,
+  EntryName,
+  Placed,
+  Position,
+  RemoteLedger,
+  Revision,
+  RevisionConflict,
+  child,
+} from "@kalfa/ledger";
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Arbitrary, Console, Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
@@ -88,12 +98,14 @@ type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
 
 /**
  * The one trouble a stand-in makes. `at` counts from 0 among the calls of one kind across the stand-in's whole life: appends for
- * `Conflicts`, `Won` and `Resent`, and calls of `kind` for `Fails`.
+ * `Conflicts`, `Won`, `Resent` and `Elsewhere`, and calls of `kind` for `Fails`.
  *
  * - `Conflicts`: the append at `at` and the next `times - 1` appends are answered `RevisionConflict`, and none of them is kept (c).
  * - `Won`: the append at `at` is kept, then answered `RevisionConflict` with the head after it (w).
  * - `Fails`: the call at `at` is answered with the failure; an append is kept first when `kept` says (f).
  * - `Resent`: the append at `at` is sent to the ledger twice, and the second answer is given back (d).
+ * - `Elsewhere`: the append at `at` is kept nowhere and answered with the `Placed` of the stream's last entry, as a resend whose first answer
+ *   sits at an earlier revision is (e).
  */
 type Trouble =
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
@@ -105,7 +117,8 @@ type Trouble =
       readonly failure: FailureTag;
       readonly kept: boolean;
     }
-  | { readonly _tag: "Resent"; readonly at: number };
+  | { readonly _tag: "Resent"; readonly at: number }
+  | { readonly _tag: "Elsewhere"; readonly at: number };
 
 /** One call the stand-in saw: its kind, its stream, what it sent, the head the journal last saw on that stream before it, and the answer's tag. */
 interface Call {
@@ -215,6 +228,17 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble) => {
           answered(failure._tag);
 
           return yield* failure;
+        }
+
+        if (trouble?._tag === "Elsewhere" && index === trouble.at) {
+          const last = (yield* entriesOf(ledger, stream)).at(-1);
+
+          answered("Placed");
+
+          return new Placed({
+            revision: last?.revision ?? Revision.make(0),
+            position: last?.position ?? Position.make(0),
+          });
         }
 
         if (trouble?._tag === "Resent" && index === trouble.at) {
