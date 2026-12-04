@@ -78,8 +78,8 @@ const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reaso
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
- * ran again. A life that died with a restart still possible tells its hooks a restart is owed before the policy's wait, and each record names
- * the process and the pid of the life that died.
+ * ran again. A life that died with a restart still possible tells its hooks a restart is owed, with its defect, before the policy's wait, and
+ * each record names the process and the pid of the life that died.
  */
 export const runSupervised = (
   parts: Parts,

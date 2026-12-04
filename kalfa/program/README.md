@@ -193,6 +193,11 @@ A process has no stop call. It stops the way any Effect stream stops:
 - **Time limit:** put `Effect.timeout` around the run. When it runs out, the process stops as in a hard stop, and the run fails with
   `Cause.TimeoutError`.
 
+A started process ends each pid with an exit reason, which its monitors read (see [Processes](#processes)): `shutdown` when it ended
+well after `terminateChild` asked, `normal` when it ended well and nobody asked, `killed` when it was interrupted, its shutdown time past
+or the app's scope closed, and `defect` with the error's class, never its message, when it died. A supervised pid that died on a defect
+has its reason written at the death, before the restart policy's wait, so a kill during the wait leaves the defect on record.
+
 ## Recovery
 
 Each process keeps its steps in its place in the journal. A message is written before its step runs, and the step's end after: its
@@ -409,6 +414,40 @@ const keeper = Program.make("keeper").pipe(
 - Each call is one span: `program.link` with `kalfa.program.process`, the target name; `program.unlink` and `program.exit` with
   `kalfa.program.pid`, the target pid; each with `kalfa.program.caller` when a process called; `program.exit` with
   `kalfa.program.signal`.
+
+### Monitors
+
+```ts
+const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
+
+const lander = Program.make("lander").pipe(
+  // A watcher lists the down message among its inputs, as any other message.
+  Program.inputs(Schema.Union([Watch, Process.Down]), function* (message) {
+    if (message._tag === "watch") {
+      const ref = yield* Process.monitor(message.name); // a tool: a step run again gets the same ref
+      return;
+    }
+    // { _tag: "down", ref, process, pid, reason: normal | shutdown | killed | defect { class } }
+    // or { _tag: "down", ref, process, reason: { _tag: "noproc" } }, with no pid
+  }),
+);
+```
+
+- **`Process.monitor(name)`** binds a monitor to the name's live pid and answers a ref. When that pid ends, the watcher gets one down
+  message with the ref, the process name, the pid and its exit reason, after every message that pid put in its mailbox. A restart is a
+  new pid, so a monitor fires at a supervised death; monitor again to watch the next life. A name with no live pid, never started,
+  ended, starting or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
+- **A monitor belongs to the watcher's process name.** It lasts across the watcher's restarts and ends when that name ends, so a new
+  process under a reused name gets no old down message. Inside a step the call is a tool: a step run again gets its first ref and makes
+  no second monitor.
+- **The watcher must list `Process.Down`.** A process whose inputs do not take every down message, or a raw run call, which has no
+  name in the table, dies at the `monitor` call. The watched process is never told.
+- **`Process.demonitor(ref)`** stops the caller's monitor, so its down message never comes. A ref that fired or never was does nothing;
+  another watcher's ref is a defect. A down message already in the mailbox stays there.
+- Outside a program, the plain service takes the watcher as `caller` and an id: `process.monitor(name, { id, caller })` and
+  `process.demonitor(ref, { caller })`. The app has no mailbox, so it cannot monitor.
+- Each call is one span, `program.monitor` or `program.demonitor`, with `kalfa.program.caller` and `kalfa.program.ref`; a monitor's also
+  has `kalfa.program.process`, the target.
 
 ## Testing: `@kalfa/program/test`
 

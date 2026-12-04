@@ -1,12 +1,12 @@
 import { Cause, Exit } from "effect";
-import { classOf, type ExitReason } from "./schemas.ts";
+import { classOf, type Ended } from "./schemas.ts";
 
 /**
- * Why a run ended, from how it ended and whether someone asked it to stop: the only place an exit reason is made from a run's end. A run that
- * ended well is `shutdown` when asked and `normal` when not; a defect anywhere, even beside an interrupt, is that defect's class; a typed
- * error with no defect is its class too; an interrupt alone is `killed`.
+ * Why a pid ended, from how its run ended and whether a terminate asked it to stop: the one place an exit reason is made. A run that ended well
+ * is `shutdown` when asked and `normal` when not; a die anywhere, beside an interrupt or a typed error too, is `defect` with the first die's
+ * class; a typed error alone is `defect` with its class; interrupts alone are `killed`. A reason names a class, never a message.
  */
-export const classifyExit = (exit: Exit.Exit<unknown, unknown>, asked: boolean): ExitReason => {
+export const classifyExit = (exit: Exit.Exit<unknown, unknown>, asked: boolean): Ended => {
   if (Exit.isSuccess(exit)) {
     return asked ? { _tag: "shutdown" } : { _tag: "normal" };
   }

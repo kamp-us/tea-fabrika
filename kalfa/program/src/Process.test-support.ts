@@ -9,7 +9,7 @@ import { between, pick } from "./laws/support.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 /** The registry under a `Process` service made by `Process.layerMemory`, or none for any other. */
-const registryOf = (service: object) => registries.get(service);
+export const registryOf = (service: object) => registries.get(service);
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 213601;
