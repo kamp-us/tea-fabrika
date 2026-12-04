@@ -312,8 +312,6 @@ export const DROP_POINTS = [
   "during a wait",
 ] as const;
 
-type DropPoint = (typeof DROP_POINTS)[number];
-
 // ---- (h) calls at once
 
 /** What (h) draws: how many appends, reads and lists run beside the wait, and the order the stand-in answers in. */
