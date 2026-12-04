@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Process, Program } from "./index.ts";
+import { registryOf } from "./internal/registry.ts";
 import { land } from "./internal/signal.ts";
 import {
   Die,
@@ -36,6 +37,7 @@ import {
   Lab,
   makeLab,
   nameOf,
+  policyOf,
   notesOf,
   open,
   pick,
@@ -692,7 +694,7 @@ const guarded = Program.make("guarded").pipe(
   Program.inputs(Schema.Union([Both, Process.Exit]), function* (message) {
     const lab = yield* Lab;
 
-    if (message._tag === "EXIT") {
+    if (message._tag === "exit") {
       return yield* lab.note("guarded/exits", message);
     }
 
@@ -780,6 +782,202 @@ it.effect(
         ),
         "the refused exit, run later, lands",
       ).toEqual(signalWant);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// ---- K14 to K19: fix round 1
+
+// K14. Plant: tag the exit message `EXIT`, and it is red.
+it("K14 format: the exit message is tagged `exit`, lower case, as the package's other tags are", () => {
+  expect(Process.Exit.make({ reason: SHUTDOWN }), "the tag").toEqual({ _tag: "exit", reason: SHUTDOWN });
+  expect(Schema.is(Process.Exit)({ _tag: "exit", reason: SHUTDOWN }), "an exit message fits").toBe(true);
+  expect(Schema.is(Process.Exit)({ _tag: "EXIT", reason: SHUTDOWN }), "upper case does not").toBe(false);
+});
+
+const Go = Schema.TaggedStruct("go", {});
+
+/**
+ * A supervised process whose step links `target`, dies on its first run, and on the run again at boot links again, then holds at the gate
+ * `booter/boot`, so its new life is never ready.
+ */
+const booter = Program.supervise(
+  Program.make("booter").pipe(
+    Program.inputs(Go, function* () {
+      const lab = yield* Lab;
+      const runs = yield* lab.tick("booter/go");
+
+      yield* lab.note("booter/links", yield* Process.link(nameOf("target")));
+
+      if (runs === 1) {
+        return yield* Effect.die(new Error("first run"));
+      }
+
+      yield* lab.gate("booter/boot");
+    }),
+  ),
+  { restart: policyOf(3) },
+);
+
+// K15. Plant: end a life owed a restart with its old pid and defect even when a new pid was current, and it is red: the old pid and `Crash`.
+it.effect(
+  "K15 scenario: a restarted life that ends during its boot is recorded with its own pid: a supervised process whose step, run again at boot, links a target and holds, ends `killed` when the app kills the target, and `exitOf` names the boot pid, not the life that died first",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      // The target traps, so the first life's death leaves it live for the run again to link.
+      const target = yield* startNode("target", { traps: true, supervised: false });
+      const answer = yield* process.startChild({ name: nameOf("booter"), program: booter }, { id: "b" });
+      const first = answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no start"));
+
+      yield* send(nameOf("booter"), Go.make({}));
+      yield* until(() => notesOf(lab.bench, "booter/links").length === 2, "the run again at boot linked");
+
+      expect(notesOf(lab.bench, "booter/links")[1], "the boot pid linked the live target").toEqual({
+        _tag: "linked",
+        pid: target,
+      });
+      yield* process.exit(target, "kill", { id: "kill" });
+
+      const ended = yield* settleOn(
+        Effect.map(
+          exitOf(nameOf("booter")),
+          Option.map((exit) => exit.reason),
+        ),
+        Option.some(KILLED),
+      );
+
+      expect(ended, "the boot life ended killed, by its link").toEqual(Option.some(KILLED));
+      expect(
+        Option.map(yield* exitOf(nameOf("booter")), (exit) => exit.pid !== first),
+        "on its boot pid, not the first",
+      ).toEqual(Option.some(true));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// K16. Plant: leave a pid current after it ended, and it is red: the ended name names the killed wait, not the defect.
+it.effect(
+  "K16 scenario: a kill while a restart is owed keeps the death: a supervised process that died and waits ten minutes, ended by the app past its shutdown time, is recorded with the pid that died and its defect",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("waiter");
+      const first = yield* startNode("waiter", { traps: false, supervised: true }, "10 minutes");
+
+      yield* send(name, Die.make({ key: "once" }));
+      yield* until(() => runsOf(lab.bench, "waiter/die:once") === 1, "it died");
+      yield* settle();
+
+      const ending = yield* Effect.forkChild(process.terminateChild(name, { id: "end" }));
+
+      yield* settle();
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(ending);
+
+      expect(yield* exitOf(name), "the pid that died, and its defect").toEqual(
+        Option.some({ pid: first, reason: CRASH }),
+      );
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// K17. Plant: let a later ending signal replace the first one's reason, and it is red: `killed`.
+it.effect(
+  "K17 scenario: the first ending signal's reason wins: a process that does not trap, sent `shutdown` then `kill` by the app before it has ended, ends `shutdown`",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("target", { traps: false, supervised: false });
+
+      yield* process.exit(target, "shutdown", { id: "first" });
+      yield* process.exit(target, "kill", { id: "second" });
+
+      expect(
+        yield* settleOn(exitOf(nameOf("target")), Option.some({ pid: target, reason: SHUTDOWN })),
+        "the first reason",
+      ).toEqual(Option.some({ pid: target, reason: SHUTDOWN }));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// K18. Plant: keep a name's exit answers when it starts again, and it is red: the new process's exit sends nothing.
+it.effect.prop(
+  "K18 property: a name started again keeps no exit answer: a process that sent `exit` under an id, ended, and a new process under its name that sends with the same id, by the app or in a step, sends again",
+  { inStep: pick([true, false]) },
+  ({ inStep }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("t", { traps: true, supervised: false });
+      const sendOnce = (pid: Pid) =>
+        inStep
+          ? Effect.gen(function* () {
+              const had = notesOf(lab.bench, "s/sent").length;
+
+              yield* send(nameOf("s"), Signal.make({ pid: target, signal: "shutdown", dieOnce: false }));
+              yield* until(() => notesOf(lab.bench, "s/sent").length > had, "the step sent");
+            })
+          : process.exit(target, "shutdown", { id: "x", caller: as("s", pid) });
+      const first = yield* startNode("s", { traps: false, supervised: false });
+
+      yield* sendOnce(first);
+      yield* process.terminateChild(nameOf("s"), { id: "end" });
+
+      const again = yield* process.startChild(
+        { name: nameOf("s"), program: node, args: { label: "s" } },
+        { id: "again" },
+      );
+      const second = again._tag === "started" ? again.pid : yield* Effect.die(new Error("no second start"));
+
+      yield* sendOnce(second);
+
+      const want = [
+        Process.Exit.make({ pid: first, reason: SHUTDOWN }),
+        Process.Exit.make({ pid: second, reason: SHUTDOWN }),
+      ];
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "t")),
+          want,
+        ),
+        "two lives, two signals",
+      ).toEqual(want);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(10),
+);
+
+// K19. Plant: leave the back link when a pid ends, and it is red: the survivor's links still name the dead pid.
+it.effect(
+  "K19 scenario: an ended pid leaves no link behind: a trapping process linked to a partner that is killed holds no link to it after, from either end",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const survivor = yield* startNode("survivor", { traps: true, supervised: false });
+      const partner = yield* startNode("partner", { traps: false, supervised: false });
+      const registry = registryOf(process) ?? (yield* Effect.die(new Error("no registry")));
+
+      yield* process.link(nameOf("partner"), as("survivor", survivor));
+
+      expect(registry.linksOf(survivor), "linked").toEqual([partner]);
+
+      yield* process.exit(partner, "kill", { id: "kill" });
+      yield* untilEffect(pidOf(nameOf("partner")), Option.isNone, "the partner ended");
+      yield* settle();
+
+      expect(registry.linksOf(survivor), "the survivor holds no link to the dead pid").toEqual([]);
+      expect(registry.linksOf(partner), "the dead pid is gone").toBeUndefined();
     }).pipe(Effect.provide(servicesOf(lab)));
   },
 );

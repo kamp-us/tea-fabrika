@@ -50,7 +50,7 @@ const act = (message: Command | ExitMessage, label: string) =>
     const lab = yield* Lab;
 
     switch (message._tag) {
-      case "EXIT":
+      case "exit":
         return yield* lab.note(`${label}/exits`, message);
       case "link_to": {
         const runs = yield* lab.tick(`${label}/link:${message.target}`);
@@ -353,7 +353,7 @@ export const SCHEMA_KINDS = ["alone", "union", "nested", "copy", "none"] as cons
 type SchemaKind = (typeof SCHEMA_KINDS)[number];
 
 /** The exit message built apart, with the same tag and fields: it fits every Exit, and is not the one the package exports. */
-const ExitCopy = Schema.TaggedStruct("EXIT", { pid: Schema.optionalKey(Process.Pid), reason: Process.ExitReason });
+const ExitCopy = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Process.Pid), reason: Process.ExitReason });
 
 /** Something else a program may read. */
 const Other = Schema.TaggedStruct("other", {});
@@ -367,7 +367,7 @@ export const listing = (kind: SchemaKind, label: string) => {
     Effect.gen(function* () {
       const lab = yield* Lab;
 
-      if (message._tag !== "EXIT") {
+      if (message._tag !== "exit") {
         return;
       }
 

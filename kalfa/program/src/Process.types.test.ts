@@ -119,7 +119,7 @@ const Exit = Process.Exit;
 type LinkAnswer = typeof Process.LinkAnswer.Type;
 
 // K13. Plant: add a `trap?: boolean` to `ChildSpec`, and the trap refusal compiles; widen the signal to `string`, and the signal refusal
-// compiles; type `link`'s answer as `unknown`, and the answer line is red.
+// compiles; type `link`'s answer as `unknown`, and the answer line is red; tag the exit message `EXIT`, and the tag line is red.
 const linkTypes = Effect.gen(function* () {
   const process = yield* Process;
   const pid = Process.Pid.make("pid-1");
@@ -131,10 +131,11 @@ const linkTypes = Effect.gen(function* () {
   expectTypeOf<typeof unlinked>().toEqualTypeOf<Effect.Effect<void, never, Process>>();
   expectTypeOf<typeof sent>().toEqualTypeOf<Effect.Effect<void, never, Process>>();
   expectTypeOf<Effect.Success<ReturnType<typeof process.link>>>().toEqualTypeOf<LinkAnswer>();
+  expectTypeOf<(typeof Exit.Type)["_tag"]>().toEqualTypeOf<"exit">();
 
   const reads = Program.make("reads").pipe(
     Program.inputs(Schema.Union([Tick, Exit]), (message) => {
-      if (message._tag === "EXIT") {
+      if (message._tag === "exit") {
         expectTypeOf(message).toEqualTypeOf<typeof Exit.Type>();
         expectTypeOf(message.pid).toEqualTypeOf<typeof Process.Pid.Type | undefined>();
         expectTypeOf(message.reason).toEqualTypeOf<typeof Process.ExitReason.Type>();
