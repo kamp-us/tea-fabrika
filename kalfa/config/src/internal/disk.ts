@@ -11,7 +11,6 @@ import type { Reader } from "./check.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Format } from "./format.ts";
 import { contents, inFile, type Names, repoPlace, userPlace } from "./place.ts";
-import { RemoveEmptyDir } from "./removeEmptyDir.ts";
 
 /** What one disk call is about: the edit it makes, and the file as a person reads it. */
 interface Call {
@@ -46,16 +45,26 @@ const folder = (fs: FileSystem.FileSystem, call: Call, path: string | undefined)
         ),
       );
 
-/**
- * Takes a folder this call made away again, only while it is empty: one `rmdir` through `RemoveEmptyDir`, which the system refuses for a folder that holds anything, so a lock or a file another writer has put in it since stays. A folder left in place is no failure; any other refusal is logged.
- *
- * Two calls would not do: a list and then a recursive remove leave a gap, and a file that lands in it is deleted. Effect's `FileSystem.remove` cannot remove only an empty folder (without `recursive` it refuses every folder, an empty one too), which is why this goes through its own edge.
- */
-const unmake = Effect.fnUntraced(function* (call: Call, path: string) {
-  const remove = yield* RemoveEmptyDir;
+/** What a removal of a folder answers when it leaves the folder in place, which is no failure: not empty (POSIX allows either code), or already gone. */
+const LEFT: ReadonlySet<PlatformError.PlatformError["reason"]["_tag"]> = new Set([
+  "DirectoryNotEmpty",
+  "AlreadyExists",
+  "NotFound",
+]);
 
-  yield* remove(path).pipe(Effect.ignore({ log: "Warn", message: `${call.name}'s folder was not removed.` }));
-});
+/**
+ * Takes a folder this call made away again, only while it is empty: one `FileSystem.remove` without `recursive`, which on Node is one `rmdir` and fails a folder that holds anything (`DirectoryNotEmpty`), so a lock or a file another writer has put in it since stays. A folder left in place is no failure; any other refusal is logged.
+ *
+ * Two calls would not do: a list and then a recursive remove leave a gap, and a file that lands in it is deleted.
+ */
+const unmake = (fs: FileSystem.FileSystem, call: Call, path: string) =>
+  fs.remove(path).pipe(
+    Effect.catchIf(
+      (cause) => LEFT.has(cause.reason._tag),
+      () => Effect.void,
+    ),
+    Effect.ignore({ log: "Warn", message: `${call.name}'s folder was not removed.` }),
+  );
 
 /** A remove with no file to take the key out of. The edit still checks the setting and the file's scope, on an empty text, so a remove refuses the same way whatever the disk holds. */
 const nothing = (call: Call) => call.edit("", call.names).pipe(Effect.as(false));
@@ -162,7 +171,7 @@ const onDisk = Effect.fnUntraced(function* (call: Call, place: Place) {
                 .pipe(Effect.ignore({ log: "Warn", message: `${call.name}.lock was not removed.` }))
             : Effect.void,
       ),
-    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(call, made) : Effect.void),
+    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(fs, call, made) : Effect.void),
   );
 
   return yield* attempt.pipe(

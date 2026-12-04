@@ -26,26 +26,18 @@ The route checks read the types of `@octokit/openapi-types` 29.0.1, which descri
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. Your app also
-imports `@kalfa/config` to join GitHub's settings into its own, so add it to your own dependencies.
+`effect` is a peer dependency, 4.2 or later in 4.x: install it beside the package. Your app also imports
+`@kalfa/config` to join GitHub's settings into its own, so add it to your own dependencies.
 
 ```sh
-npm install @kalfa/github @kalfa/config effect@4.1.3
+npm install @kalfa/github @kalfa/config effect
 ```
 
-It is not on npm yet. Until its first release, build and pack it, with `@kalfa/config` and `@kalfa/diagnostics`, from
-a checkout of the source repository that holds all three, and install the three archives:
+The package imports no Node module, and its build checks that, so it is not tied to Node; the live Layer sends through
+your app's HTTP client.
 
-```sh
-pnpm install
-pnpm --filter @kalfa/github build
-pnpm --filter @kalfa/github pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-github-0.0.0.tgz ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-```
-
-Its one runtime dependency outside kalfa is `@octokit/auth-app`, for the App and installation logins.
+Its dependencies outside kalfa are `@octokit/auth-app`, for the App and installation logins, and
+`@octokit/openapi-types`, whose types the route checks read.
 
 ## Entry points meant for outside use
 

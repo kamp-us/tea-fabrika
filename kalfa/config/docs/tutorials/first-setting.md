@@ -4,28 +4,19 @@ In this tutorial we will write a small Node program that reads one setting, the 
 watch where its value comes from change three times: from the default, from a configuration file, and from an
 environment variable. Then we will give it a wrong value and see the program refuse to start.
 
-You need Node 26 or newer, and a terminal.
+You need Node 22.19 or newer, the oldest Node that `@effect/platform-node` runs on, and a terminal. Node runs the
+program's TypeScript file as it is.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so we pack it from a checkout of [tea-fabrika](https://github.com/kamp-us/tea-fabrika) first. In the checkout,
-with pnpm, run:
-
-```sh
-pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-```
-
-Then make an empty folder and install both archives with the peers:
+Make an empty folder and install the package, with `effect` and `@effect/platform-node` beside it:
 
 ```sh
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+npm install @kalfa/config effect @effect/platform-node
 ```
-
-Once the package is on npm, the last line becomes `npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3`.
 
 ## Declare the setting
 

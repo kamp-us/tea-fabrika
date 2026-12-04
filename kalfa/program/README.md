@@ -549,6 +549,70 @@ const live = yield* ProcessLedger.readRegistry; // every live process: { process
 - **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
   places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
 
+## Views: `@kalfa/program/view`
+
+A view is what a page draws from one process's outputs, and the inputs it may send back. It is defined once per program. The entry
+point names no drawing library and imports the Ledger only as types, so a page can import it.
+
+```ts
+import * as ProgramView from "@kalfa/program/view";
+
+export const boardView = ProgramView.define(board, {
+  keys: { refresh: ["r"] }, // `open` carries a field, so `keys: { open: ["o"] }` does not compile
+  refused: (press, error) => (error === "HostUnavailable" ? "The host did not answer." : `Refused: ${error}`),
+  render: ({ data, press, hint, waiting, refusal }) => draw(data, press, hint, waiting, refusal),
+});
+boardView.data; // the program's own outputs codec, to and from JSON: the author does not write it again
+```
+
+- **`define(program, { render, keys?, refused? })`** takes a program or a supervised one. A program that shows nothing does not compile. A
+  key bound to two inputs makes `define` die, naming the key.
+- **`press` takes only the program's own inputs.** `Process.Timeout` and `Process.Down` are left out by type: a program lists them to hear
+  its own timers and monitors, and no page sends them. An input of the program's own tagged `down` stays.
+- **`keys` names only inputs that carry no data,** a class's input with no fields among them. `hint(tag)` is the row's first key, or null.
+- **`render` gets `data`, never a missing value.** A page draws nothing until it hears its first `shown` entry, so `props` is none until
+  then.
+
+### A page's loop
+
+```ts
+const input = ProgramView.keyed(boardView, "r"); // Option: the input the key presses, decoded with the inputs codec
+const pressed = yield* ProgramView.press(boardView, refresh); // { id, input, body }: a new UUID, and the input's JSON form
+let page = ProgramView.sent(ProgramView.page(), pressed); // waiting: [pressed], refusal cleared
+// append `pressed.body` to `inbox/<process name>` under the id `pressed.id`, then for each entry heard on the output stream:
+page = ProgramView.heard(page, Result.getOrThrow(ProgramView.decodeEntry(boardView)(body)));
+const props = ProgramView.props(boardView, page, send); // Option<Props>: what `render` is handed
+```
+
+- **The page mints the id before it sends.** It is the inbox entry's id and the step's delivery id, so the page knows which entry answers
+  it, and a resend after a dropped socket is one entry. It comes from Effect's `WebCrypto` reference, so it needs nothing.
+- **The output entries.** `Shown { answers, value }`: one output, the delivery ids it answers, and the value's JSON form. `Refused {
+  answers, error }`: a step that failed with a typed error, the one id it answers and the error's tag. The Ledger `type` is the `_tag`.
+- **The fold.** A `shown` sets `data` and answers every waiting press it lists; when it answers one, the refusal clears. A `refused` that
+  names a waiting press of this page answers it and becomes the refusal; any other changes nothing. Sending again clears the refusal.
+  Hearing one entry twice gives what hearing it once gave.
+- **Only the page that sent a press shows it waiting.** A page reads no inbox, and forgets its waiting presses when it closes.
+
+### The inbox admission
+
+```ts
+const admitted = ProgramView.admissions([board]); // { list: [ProgramView.InboxAdmission], layer }
+MemoryLedger.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)); // or the Ledger object's `admissions: admitted`
+```
+
+Every append to `inbox/<process name>` is checked inside the Ledger, as one admission over every program the app runs. Other streams pass.
+
+- **The name's program** is the newest `started` fact on `processes/<process name>`. A name with none is refused, and so is a program the
+  list does not hold. Liveness is not checked here: a name that ended keeps its newest program.
+- **The body** must decode with that program's inputs codec, the JSON form the journal saves messages in. A program with no inputs refuses
+  every body.
+- **A `timeout` body is refused:** timers fire from the process's own saved timers, never through an inbox. A `down` body passes, since
+  monitors across places will send one; nothing yet says who wrote an inbox entry.
+- **A refusal** is the Ledger's `AdmissionRefused` keyed `@kalfa/program/view/InboxAdmission`, and the inbox does not move. Its reason
+  names no body.
+- **Two different programs of one name** in the list die when the layer is built, naming the name. One program listed twice, or beside
+  its supervised self, is one.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.

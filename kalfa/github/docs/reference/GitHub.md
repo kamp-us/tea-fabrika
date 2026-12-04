@@ -163,7 +163,7 @@ const node = GitHub.call(ReadNode, { id: "MDQ6VXNlcjU4MzIzMQ==" });
   wait budget as REST; a limit reported in an HTTP 200 error body is not retried. Only a sent mutation may have applied
   after a 5xx or a lost answer.
 - Both provided Layers support it. A hand-built REST-only `GitHub` service refuses it before sending.
-- The build checks the package's own test documents against its pinned GitHub.com schema, offline. It does not check
+- The package's tests check its own test documents against its pinned GitHub.com schema, offline. It does not check
   your documents, check a result Schema against its selection, or check permissions.
 - It is a preview: Effect's GraphQL namespace is experimental, and a constructor call through the re-export may be
   refused by a checker that flags experimental API use. It has not been checked by a live GitHub read.
