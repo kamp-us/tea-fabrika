@@ -49,7 +49,7 @@ it.effect.prop(
       expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
       expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
 
-      const posted = new Comment.Comment({
+      const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(comments.id),
         link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`),
       });
@@ -185,7 +185,7 @@ it.effect.prop(
       expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
       expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
 
-      const posted = new Comment.Comment({
+      const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(comments.id),
         link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`),
       });

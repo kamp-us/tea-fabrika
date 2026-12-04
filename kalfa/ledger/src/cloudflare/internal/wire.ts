@@ -4,8 +4,10 @@
  * writes `<redacted>` and reads back empty, so no storage error's text leaves the Ledger object.
  */
 import { Schema } from "effect";
-import { Entry, Placed, Revision } from "../../Entry.ts";
+import { Entry, Placed } from "../../Entry.ts";
 import { EmptyTypes, Failure, Refusal } from "../../Errors.ts";
+import * as Checks from "../../internal/checks.ts";
+import * as Parked from "../Parked.ts";
 
 /** An append, as the stub sends it: `body` and `metadata` are the JSON text the checks made. */
 export const AppendCall = Schema.Struct({
@@ -24,8 +26,11 @@ export const ReadCall = Schema.Struct({
   types: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
-/** One turn of a wait. */
-export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int });
+/** A name, as a stream's: text with no lone surrogate, never empty. */
+const Named = Schema.String.check(Schema.makeFilter((value: string) => Checks.isName(value)));
+
+/** A wait, from the reader a parked wait's wake goes to. */
+export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, reader: Named });
 
 /** A list of the streams that start with `prefix`. */
 export const StreamsCall = Schema.Struct({ prefix: Schema.String });
@@ -37,8 +42,8 @@ export const Appended = Schema.toCodecJson(
   Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), defect),
 );
 
-/** What one turn of a wait answers: a revision, or none when the turn ended first and the stub asks again. */
-export const Waited = Schema.toCodecJson(Schema.Exit(Schema.Option(Revision), Failure, defect));
+/** What a wait answers at once: `Ready` with the head, or `Parked`, and the reader is woken once the stream grows. */
+export const Waited = Schema.toCodecJson(Schema.Exit(Parked.Waited, Failure, defect));
 
 /** One line of a read: an entry, or the end of the read as a failure or a defect. */
 export const Line = Schema.toCodecJson(Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), defect));

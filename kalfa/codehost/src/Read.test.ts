@@ -13,8 +13,15 @@ import {
   sameChange,
 } from "./Closing.test-support.ts";
 import { between, failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
-import { CodeHost, Errors, Issue, Read } from "./index.ts";
+import { CodeHost, Comment, Errors, Issue, Read } from "./index.ts";
 import { byUpdate, hereOf, issueIdOf, issueWorlds, openIssue, second } from "./Issue.test-support.ts";
+import {
+  before,
+  byUpdate as commentsByUpdate,
+  filterOf,
+  hereOf as commentsHere,
+  issueCommentWorlds,
+} from "./IssueComment.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 
@@ -322,6 +329,73 @@ it.effect.prop(
         expect(Result.isFailure(other) ? failureWord(other.failure) : "an issue", `an answer of ${label}`).toBe(
           "HostUnreadable",
         );
+      }
+    }),
+  run,
+);
+
+// The core's own part of IC1 and IC2, over stand-in adapters: whatever order an adapter answers in, the page is in update order, at most
+// the limit; an answer on a change request, of another repository, of another issue than the one named, or before the point, fails
+// HostUnreadable. Plant: the core skips its `OnIssue` check (d); the core skips its sort; the core skips its repository check (b).
+it.effect.prop(
+  "Read.issueComments sorts the adapter's answer by update time, cuts it at the limit, and refuses a comment the read did not ask for",
+  {
+    world: issueCommentWorlds,
+    keys: Arbitrary.array(between(0, 999), { minLength: 40, maxLength: 40 }),
+  },
+  ({ world, keys }) =>
+    Effect.gen(function* () {
+      const here = commentsHere(world);
+      const shuffled = here.toSorted((a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0));
+      const handed: Array<number> = [];
+      const answering = (answer: ReadonlyArray<Comment.Comment>, most: number) =>
+        CodeHost.make(
+          lying([], {
+            issueComments: (_repository, _filter, limit) => {
+              handed.push(limit);
+              return Effect.succeed(answer);
+            },
+          }),
+          withMost(most),
+        );
+      const everything = filterOf(undefined, before(world));
+
+      const whole = yield* answering(shuffled, here.length + 1).get(
+        Read.Read.issueComments(world.repository, everything),
+      );
+      expect(
+        whole.comments.map((each) => DateTime.toEpochMillis(each.updatedAt)),
+        "oldest update first",
+      ).toEqual(here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b));
+      expect(Option.isNone(whole.next), "the whole list: no next").toBe(true);
+      const cut = yield* answering(shuffled, world.most).get(Read.Read.issueComments(world.repository, everything));
+      expect(cut.comments.length, "at most the limit").toBe(world.most);
+      expect(Option.isSome(cut.next), "more: a next point").toBe(true);
+      expect(handed, "the limit, as set").toEqual([here.length + 1, world.most]);
+
+      const [first] = here.toSorted(commentsByUpdate);
+      const onChange = world.held.comments.find(
+        (each) => each.on._tag === "OnChangeRequest" && each.on.id.repository === world.repository,
+      );
+      const elsewhere = world.held.comments.find(
+        (each) => each.on._tag === "OnIssue" && each.on.id.repository === world.other,
+      );
+      if (first === undefined || onChange === undefined || elsewhere === undefined) {
+        return yield* Effect.die("a world holds these");
+      }
+      const named = filterOf(Option.getOrThrow(Option.fromNullishOr(world.issues[1]?.[1])), before(world));
+      const late = filterOf(undefined, Comment.Since.from(DateTime.add(first.updatedAt, { seconds: 1 })));
+      const wrong = [
+        ["a comment on a change request", everything, [...here, onChange]],
+        ["another repository", everything, [...here, elsewhere]],
+        ["another issue than the one named", named, here],
+        ["a comment before the point", late, [...here.filter((each) => late.matches(each)), first]],
+      ] as const;
+      for (const [label, filter, answer] of wrong) {
+        const result = yield* Effect.result(
+          answering(answer, here.length + 2).get(Read.Read.issueComments(world.repository, filter)),
+        );
+        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe("HostUnreadable");
       }
     }),
   run,
