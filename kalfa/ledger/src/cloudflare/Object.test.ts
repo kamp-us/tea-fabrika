@@ -57,14 +57,18 @@ import {
 import { bodyLines } from "./Channel.test-support.ts";
 import { type AppendCall, Appended, Line, Name, Waited } from "./internal/wire.ts";
 import * as LedgerObject from "./LedgerObject.ts";
-import { type BreakPoint, type StandIn, standInScoped } from "./Storage.test-support.ts";
+import { type BreakPoint, objectServices, type StandIn, standInScoped } from "./Storage.test-support.ts";
 
 /** The runs of the drawn laws here. */
 const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
 
 /** The Ledger object's layer on a new stand-in storage, with these settings and admissions. */
 const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(settings: Settings, admissions?: A) =>
-  Layer.unwrap(Effect.map(standInScoped(), (standIn) => LedgerObject.layer(standIn.storage, settings, admissions)));
+  Layer.unwrap(
+    Effect.map(standInScoped(), (standIn) =>
+      LedgerObject.layer(standIn.state, settings, admissions).pipe(Layer.provide(objectServices(standIn))),
+    ),
+  );
 
 // ---- O1: every suite of /test
 
@@ -158,7 +162,10 @@ const faultWorld = <A, E>(
   Effect.scoped(
     Effect.gen(function* () {
       const standIn = yield* standInScoped();
-      const layer = LedgerObject.layer(standIn.storage, defaults, [CHARGES[0]]).pipe(Layer.provide(chargesLayer));
+      const layer = LedgerObject.layer(standIn.state, defaults, [CHARGES[0]]).pipe(
+        Layer.provide(objectServices(standIn)),
+        Layer.provide(chargesLayer),
+      );
 
       return yield* Effect.gen(function* () {
         const ledger = yield* Ledger;
@@ -173,6 +180,17 @@ const faultWorld = <A, E>(
       }).pipe(Effect.provide(layer));
     }),
   );
+
+/**
+ * What an operation did itself on a clean run. The sweep of parked waits after a write is P5's, since a throw there never fails the write: P5 throws this
+ * law's kind of secret at each of the sweep's break points and checks that no span or log line holds it (ticket 2089).
+ */
+const ownCount = (standIn: StandIn) => {
+  const queries = standIn.queries();
+  const sweep = queries.findIndex((query) => query.includes("ledger_parked"));
+
+  return { execs: sweep === -1 ? queries.length : sweep, transactions: standIn.counted().transactions };
+};
 
 /** Every break point of an operation that made `execs` execs and `transactions` transactions on a clean run. */
 const breakPoints = (counted: { readonly execs: number; readonly transactions: number }): ReadonlyArray<BreakPoint> => [
@@ -221,7 +239,7 @@ it.effect.prop(
               true,
             );
 
-            return standIn.counted();
+            return ownCount(standIn);
           }),
         );
 
@@ -288,7 +306,12 @@ const built = (settings: Settings) =>
       const exit = yield* Effect.exit(
         Effect.scoped(
           Effect.gen(function* () {
-            const ledger = Context.get(yield* Layer.build(LedgerObject.layer(standIn.storage, settings)), RemoteLedger);
+            const ledger = Context.get(
+              yield* Layer.build(
+                LedgerObject.layer(standIn.state, settings).pipe(Layer.provide(objectServices(standIn))),
+              ),
+              RemoteLedger,
+            );
 
             return answerKind(yield* Effect.exit(send(ledger, "s", "a", { type: "T", body: {} })));
           }),
@@ -359,7 +382,11 @@ it.effect(
         Effect.gen(function* () {
           const standIn = yield* standInScoped("UTF-16le");
 
-          return yield* Effect.exit(Effect.scoped(Layer.build(LedgerObject.layer(standIn.storage, defaults))));
+          return yield* Effect.exit(
+            Effect.scoped(
+              Layer.build(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
+            ),
+          );
         }),
       );
 
@@ -563,19 +590,19 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
       });
     }
 
-    // A wait on a stream that holds an entry answers at once on both; one that never grows is S8's, with turns short enough to wait out.
+    // A wait on a stream that holds an entry answers at once on both, Ready; one that never grows is parked, P1's.
     for (const stream of STREAMS) {
       if ((yield* Stream.runCollect(memory.read(stream, Revision.make(0)))).length === 0) {
         continue;
       }
 
       const twin = yield* Effect.exit(Effect.asSome(memory.wait(stream, Revision.make(0))));
-      const raw = yield* Effect.promise(() => calls.wait({ stream, after: 0 }));
+      const raw = yield* Effect.promise(() => calls.wait({ stream, after: 0, reader: "r" }));
       const served = yield* Schema.decodeUnknownEffect(Waited)(raw).pipe(Effect.orDie);
 
       pairs.push({
         name: `wait ${stream}`,
-        served: compared(Exit.map(served, Option.getOrNull)),
+        served: compared(Exit.map(served, (waited) => (waited._tag === "Ready" ? waited.revision : null))),
         memory: compared(Exit.map(twin, Option.getOrNull)),
       });
     }
@@ -651,7 +678,9 @@ it.effect(
       Effect.gen(function* () {
         // scenario: one append and one read on a storage armed to throw; the secret is fixed text no answer may carry.
         const standIn = yield* standInScoped();
-        const calls = yield* LedgerObject.serve.pipe(Effect.provide(LedgerObject.layer(standIn.storage, defaults)));
+        const calls = yield* LedgerObject.serve.pipe(
+          Effect.provide(LedgerObject.layer(standIn.state, defaults).pipe(Layer.provide(objectServices(standIn)))),
+        );
         const secret = "s3cr3t-at-the-storage";
 
         standIn.arm({ at: "begin" }, new Error(secret));

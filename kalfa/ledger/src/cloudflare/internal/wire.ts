@@ -5,8 +5,10 @@
  * Ledger object's spans are children of the stub's: the platform's own call carries no trace context.
  */
 import { Schema } from "effect";
-import { Entry, Placed, Revision } from "../../Entry.ts";
+import { Entry, Placed } from "../../Entry.ts";
 import { EmptyTypes, Failure, Refusal } from "../../Errors.ts";
+import * as Checks from "../../internal/checks.ts";
+import * as Parked from "../Parked.ts";
 
 /** The caller's W3C trace context, as text: one that does not parse leaves the Ledger object's span a root, and is never a defect. */
 const traceparent = Schema.optionalKey(Schema.String);
@@ -30,8 +32,11 @@ export const ReadCall = Schema.Struct({
   traceparent,
 });
 
-/** One turn of a wait. */
-export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, traceparent });
+/** A name, as a stream's: text with no lone surrogate, never empty. */
+const Named = Schema.String.check(Schema.makeFilter((value: string) => Checks.isName(value)));
+
+/** A wait, from the reader a parked wait's wake goes to. */
+export const WaitCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, reader: Named, traceparent });
 
 /** A list of the streams that start with `prefix`. */
 export const StreamsCall = Schema.Struct({ prefix: Schema.String, traceparent });
@@ -43,8 +48,8 @@ export const Appended = Schema.toCodecJson(
   Schema.Exit(Placed, Schema.Union([...Refusal.members, ...Failure.members]), defect),
 );
 
-/** What one turn of a wait answers: a revision, or none when the turn ended first and the stub asks again. */
-export const Waited = Schema.toCodecJson(Schema.Exit(Schema.Option(Revision), Failure, defect));
+/** What a wait answers at once: `Ready` with the head, or `Parked`, and the reader is woken once the stream grows. */
+export const Waited = Schema.toCodecJson(Schema.Exit(Parked.Waited, Failure, defect));
 
 /** One line of a read: an entry, or the end of the read as a failure or a defect. */
 export const Line = Schema.toCodecJson(Schema.Exit(Entry, Schema.Union([EmptyTypes, ...Failure.members]), defect));

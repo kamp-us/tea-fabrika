@@ -1,35 +1,53 @@
-// The Worker the Ledger object's laws C2 to C8 run against on real workerd (tickets 2088 and 3221): plain classes on `cloudflare:workers`, in a plain module
-// Worker that Alchemy bundles as it is and binds in `env` (`Laws.integration.test.ts`). An Effect-style Alchemy Worker cannot host a plain class: its bundle
-// entry exports only the bridge classes it generates. It imports packages and the Ledger's own files only.
+// The Worker the Ledger object's laws C2 to C10 run against on real workerd (tickets 2088, 2089 and 3221): plain classes on `cloudflare:workers`, in a
+// plain module Worker that Alchemy bundles as it is and binds in `env` (`Laws.integration.test.ts`). An Effect-style Alchemy Worker cannot host a plain
+// class: its bundle entry exports only the bridge classes it generates. It imports packages and the Ledger's own files only.
 //
 //   LedgerLaws          the app's class as an app may write it from `layer` and `serve`, with one fixture method (`step`, a transaction run in the
 //                       object) no app's class has. Its limit and admission come from its name: `limit-<n>/...` sets limits.bytes to n, and
 //                       `limit-<n>/admit-...` adds an admission that charges every entry into `quota/<stream>`, then refuses it when its stream is under
-//                       `refused/`. A limit above the row limit makes the object refuse to start.
-//   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { list: [Quota], layer: quota })` (C8).
-//   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C8).
-//   LedgerLawCallers    a program's object: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a real
-//                       object call. Each answer carries its place (the `x-answered-at` header), so the Node side keeps the order it was given in.
+//                       `refused/`. A limit above the row limit makes the object refuse to start. Its Waker reaches a reader by its name's prefix
+//                       (`thrower`, `hanger`, `spinner`, else a caller object), as `wakerOf` routes it.
+//   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { admissions, waker })` (C10).
+//   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C10).
+//   LedgerLawCallers    a program's object and a reader: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a
+//                       real object call. A wait runs whole inside it, parked as this object's `Reader` with a recheck of 1 hour, so only a wake ends it;
+//                       its `woken` hands a wake to that reader. Each answer carries its place (the `x-answered-at` header), so the Node side keeps the
+//                       order it was given in.
 //   LedgerLawJunk       a class with the `Calls` shape whose every answer is junk.
 //   LedgerLawThrower    a class with the `Calls` shape whose constructor throws (issue 1876's first failing class).
-//   LedgerLawHanger     a class whose `hang` never answers (the second).
-//   LedgerLawSpinner    a class that holds its thread for as many loops as it is told (the third).
+//   LedgerLawHanger     a class whose `hang` and `woken` never answer (the second).
+//   LedgerLawSpinner    a class that holds its thread for as many loops as it is told, and about a second when woken (the third).
 //
-// The routes: `/call/<caller>/<target>/<object>/<method>` (a POST of the wire's call; target is ledgers, factory, overlimit, junk or thrower),
-// `/step/<object>` (a POST of a step's spec), `/hang/<name>`, `/spin/<name>` (a POST of `{ loops, rounds }`), and anything else 404.
+// The routes: `/call/<caller>/<target>/<object>/<method>` (a POST of the wire's call; target is ledgers, factory, overlimit, junk or thrower; method is a
+// call of `Calls`, or `park`, a parked wait for the reader the call names), `/step/<object>` (a POST of a step's spec), `/hang/<name>`, `/spin/<name>` (a
+// POST of `{ loops, rounds }`), and anything else 404.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { Context, Effect, Exit, Layer, Result, Scheduler, Schema, Scope } from "effect";
+import type { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { Ledger } from "../Ledger.ts";
+import { Ledger, RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import { defaults } from "../Settings.ts";
-import { type Calls, layer, LedgerObject, ROW_LIMIT, serve, stub } from "./index.ts";
+import { type Calls, layer, LedgerObject, ParkedWaits, Reader, ROW_LIMIT, serve, stub, Waker } from "./index.ts";
+import { Waited } from "./internal/wire.ts";
 
 /** A step a law runs in a LedgerLaws object: appends to `stream` under `ids`, and a throw after them when told. */
 const StepSpec = Schema.Struct({ stream: Schema.String, ids: Schema.Array(Schema.String), throws: Schema.Boolean });
 
 const SpinSpec = Schema.Struct({ loops: Schema.Int, rounds: Schema.Int });
+
+/** A wait as the Node side's stub sends it: the caller object runs it whole, as its own reader. */
+const WholeWait = Schema.Struct({ stream: Schema.String, after: Schema.Int });
+
+/** A parked wait for the reader the call names: the caller object asks it for that reader. */
+const ParkCall = Schema.Struct({ stream: Schema.String, after: Schema.Int, reader: Schema.String });
+
+/** The spin a Spinner makes when woken: one round, about a second locally (R4). */
+const WOKEN_SPIN = { loops: 200_000_000, rounds: 1 };
+
+/** The recheck of a caller object's stub: an hour, so in a law only a wake ends a wait. */
+const NO_RECHECK = "1 hour";
 
 /** The app's admission: charges every entry but a charge into `quota/<stream>`, then refuses one of a stream under `refused/`. */
 class Quota extends Context.Service<Quota, LedgerAdmission>()("@kalfa/ledger/cloudflare/ledger-worker/Quota") {}
@@ -68,28 +86,47 @@ const limitOf = (name: string | undefined): number => {
   return found?.[1] === undefined ? defaults.limits.bytes : Number(found[1]);
 };
 
+/**
+ * The app's Waker: a reader is reached by its name, and an app with several reader classes routes by the name, as this one does by its prefix. A wake is
+ * the reader's `woken`, one object call; a class that throws, hangs or spins there is the Waker's to bound, never the write's.
+ */
+const wakerOf = (env: Env): Layer.Layer<Waker.Waker> =>
+  Waker.layer((reader, call) =>
+    Effect.tryPromise(async () => {
+      if (reader.startsWith("thrower")) {
+        await env.THROWER.getByName(reader).woken(call);
+      } else if (reader.startsWith("hanger")) {
+        await env.HANGERS.getByName(reader).woken(call);
+      } else if (reader.startsWith("spinner")) {
+        await env.SPINNERS.getByName(reader).woken(call);
+      } else {
+        await env.CALLERS.getByName(reader).woken(call);
+      }
+    }),
+  );
+
 /** What a LedgerLaws object builds once, for its life: the calls it answers, and the Ledger its fixture step runs on. */
-const builtFor = (ctx: cf.DurableObjectState) =>
+const builtFor = (ctx: cf.DurableObjectState, env: Env) =>
   Effect.gen(function* () {
     const name = ctx.id.name;
     const settings = { limits: { bytes: limitOf(name) } };
-    const ledgerLayer = admitted(name)
-      ? layer(ctx.storage, settings, [Quota]).pipe(Layer.provide(quota))
-      : layer(ctx.storage, settings);
+    const ledgerLayer = (
+      admitted(name) ? layer(ctx, settings, [Quota]).pipe(Layer.provide(quota)) : layer(ctx, settings)
+    ).pipe(Layer.provide(wakerOf(env)));
     const built = yield* Layer.buildWithScope(ledgerLayer, Scope.makeUnsafe());
 
     return { calls: yield* serve.pipe(Effect.provideContext(built)), ledger: Context.get(built, Ledger) };
   });
 
 /** The app's class from `layer` and `serve`, built in its constructor: a build that fails throws, so the object refuses to start. */
-export class LedgerLaws extends DurableObject<unknown> {
+export class LedgerLaws extends DurableObject<Env> {
   readonly #built: Effect.Success<ReturnType<typeof builtFor>>;
 
-  constructor(ctx: cf.DurableObjectState, env: unknown) {
+  constructor(ctx: cf.DurableObjectState, env: Env) {
     super(ctx, env);
 
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the Ledger's build is too
-    const exit = Effect.runSyncExit(builtFor(ctx));
+    const exit = Effect.runSyncExit(builtFor(ctx, env));
 
     if (Exit.isFailure(exit)) {
       throw new Error("the Ledger object would not build", { cause: exit.cause });
@@ -134,11 +171,14 @@ export class LedgerLaws extends DurableObject<unknown> {
   }
 }
 
-/** The class `LedgerObject` gives, as an app writes it (C8). */
-export class LedgerFactoryLaws extends LedgerObject(defaults, { list: [Quota], layer: quota }) {}
+/** The class `LedgerObject` gives, as an app writes it (C10). */
+export class LedgerFactoryLaws extends LedgerObject(defaults, {
+  admissions: { list: [Quota], layer: quota },
+  waker: wakerOf,
+}) {}
 
-/** The class `LedgerObject` gives with a limit above the row limit: every object of it refuses to start (C8). */
-export class LedgerOverLimit extends LedgerObject({ limits: { bytes: ROW_LIMIT + 1 } }) {}
+/** The class `LedgerObject` gives with a limit above the row limit: every object of it refuses to start (C10). */
+export class LedgerOverLimit extends LedgerObject({ limits: { bytes: ROW_LIMIT + 1 } }, { waker: wakerOf }) {}
 
 const encoder = new TextEncoder();
 
@@ -194,28 +234,49 @@ export class LedgerLawThrower extends DurableObject<unknown> {
   streams() {
     return linesOf([]);
   }
-}
 
-/** A class whose `hang` never answers. */
-export class LedgerLawHanger extends DurableObject<unknown> {
-  hang() {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a call the platform holds open forever, which only a promise that never settles gives
-    return new Promise<never>(() => undefined);
+  /** A wake: the class threw in its constructor, so it never gets here. */
+  woken(_call: unknown) {
+    return undefined;
   }
 }
 
-/** A class that holds its thread for as many loops as it is told. Time does not move inside a Worker while it runs, so the spin counts loops. */
+/** A call the platform holds open forever, which only a promise that never settles gives. */
+// oxlint-disable-next-line fabrika/no-promises -- edge: a call that never answers is what the Hanger is
+const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+/** A class whose `hang` and `woken` never answer. */
+export class LedgerLawHanger extends DurableObject<unknown> {
+  hang() {
+    return never();
+  }
+
+  woken(_call: unknown) {
+    return never();
+  }
+}
+
+/** Holds the thread for `rounds` rounds of `loops` loops. Time does not move inside a Worker while it runs, so the spin counts loops. */
+const spun = (spec: typeof SpinSpec.Encoded) => {
+  let sum = 0;
+
+  for (let round = 0; round < spec.rounds; round += 1) {
+    for (let at = 0; at < spec.loops; at += 1) {
+      sum = (sum + at) % 1_000_003;
+    }
+  }
+
+  return { sum };
+};
+
+/** A class that holds its thread for as many loops as it is told, and about a second when woken. */
 export class LedgerLawSpinner extends DurableObject<unknown> {
   spin(spec: typeof SpinSpec.Encoded) {
-    let sum = 0;
+    return spun(spec);
+  }
 
-    for (let round = 0; round < spec.rounds; round += 1) {
-      for (let at = 0; at < spec.loops; at += 1) {
-        sum = (sum + at) % 1_000_003;
-      }
-    }
-
-    return { sum };
+  woken(_call: unknown) {
+    return spun(WOKEN_SPIN);
   }
 }
 
@@ -240,10 +301,32 @@ interface Placed {
   readonly answer: { readonly gave: unknown } | { readonly threw: string };
 }
 
-/** A program's object: it answers the wire over its own stub of the target object, as another object reaches a Ledger object. */
+const encodeWaited = Schema.encodeEffect(Waited);
+
+/** A program's object and a reader: it answers the wire over its own stub of the target object, as another object reaches a Ledger object. */
 export class LedgerLawCallers extends DurableObject<Env> {
   /** How many answers this object has given. */
   #given = 0;
+
+  /** This object's Reader, built once for its life under its own name, as `index.ts` tells a program's class to build one. */
+  readonly #reader: Reader.Reader["Service"];
+
+  constructor(ctx: cf.DurableObjectState, env: Env) {
+    super(ctx, env);
+
+    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and a Reader's build is too
+    this.#reader = Effect.runSync(
+      Effect.map(Layer.buildWithScope(Reader.layer(ctx.id.name ?? "caller"), Scope.makeUnsafe()), (built) =>
+        Context.get(built, Reader.Reader),
+      ),
+    );
+  }
+
+  /** A wake from a Ledger object, handed to this object's reader. */
+  woken(call: unknown): Promise<void> {
+    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's call; the reader takes it at once
+    return Effect.runPromise(this.#reader.woken(call));
+  }
 
   /** One wire call, answered as `answer` answers it, with its place. */
   async call(target: string, object: string, method: string, body: unknown): Promise<Placed> {
@@ -258,9 +341,10 @@ export class LedgerLawCallers extends DurableObject<Env> {
   }
 
   /**
-   * One wire call, answered by `serve` over the stub of `object` in the namespace `target`: JSON for an append or a wait, a byte body for the rest. The
-   * calls run as the law's own caller runs: once an answer reaches this object, its fiber runs on to the answer with no turn given to another, so answers
-   * leave here in the order they came.
+   * One wire call, answered by `serve` over the stub of `object` in the namespace `target`: JSON for an append or a wait, a byte body for the rest. A wait
+   * runs whole here, parked as this object's reader, so only a wake ends it; `park` is one parked wait for the reader its call names. The calls run as the
+   * law's own caller runs: once an answer reaches this object, its fiber runs on to the answer with no turn given to another, so answers leave here in the
+   * order they came.
    */
   async #answer(target: string, object: string, method: string, body: unknown): Promise<unknown> {
     const namespaces: Readonly<Record<string, Parameters<typeof stub>[0]>> = {
@@ -270,12 +354,18 @@ export class LedgerLawCallers extends DurableObject<Env> {
       junk: this.env.JUNK,
       thrower: this.env.THROWER,
     };
+    const remote = stub(namespaces[target] ?? this.env.LEDGERS, object, { recheck: NO_RECHECK }).pipe(
+      Layer.provide(Layer.succeed(Reader.Reader, this.#reader)),
+    );
+    /** An Effect over the stub, run as the calls run. */
+    const answer = <A>(effect: Effect.Effect<A, never, RemoteLedger | ParkedWaits>): Promise<A> =>
+      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call
+      Effect.runPromise(
+        effect.pipe(Effect.provide(remote), Effect.provideService(Scheduler.PreventSchedulerYield, true)),
+      );
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
     const calls = Effect.runSync(
-      serve.pipe(
-        Effect.provide(stub(namespaces[target] ?? this.env.LEDGERS, object)),
-        Effect.provideService(Scheduler.PreventSchedulerYield, true),
-      ),
+      serve.pipe(Effect.provide(remote), Effect.provideService(Scheduler.PreventSchedulerYield, true)),
     );
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
     const call = body as never;
@@ -284,7 +374,30 @@ export class LedgerLawCallers extends DurableObject<Env> {
       case "append":
         return calls.append(call);
       case "wait":
-        return calls.wait(call);
+        // The wait runs whole here, parked as this object's reader: only a wake ends it, with the recheck an hour away.
+        return answer(
+          Effect.gen(function* () {
+            const read = yield* Schema.decodeUnknownEffect(WholeWait)(body).pipe(Effect.orDie);
+            const ledger = yield* RemoteLedger;
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number as the Node side's stub checked it
+            const waited = yield* Effect.exit(ledger.wait(read.stream, read.after as Revision));
+
+            return yield* encodeWaited(Exit.map(waited, (revision) => ({ _tag: "Ready" as const, revision }))).pipe(
+              Effect.orDie,
+            );
+          }),
+        );
+      case "park":
+        return answer(
+          Effect.gen(function* () {
+            const read = yield* Schema.decodeUnknownEffect(ParkCall)(body).pipe(Effect.orDie);
+            const waits = yield* ParkedWaits;
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number handed on, for the stub's own check
+            const parked = yield* Effect.exit(waits.wait(read.reader, read.stream, read.after as Revision));
+
+            return yield* encodeWaited(parked).pipe(Effect.orDie);
+          }),
+        );
       case "read":
         return calls.read(call);
       case "streams":

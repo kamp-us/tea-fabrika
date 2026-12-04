@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as Program from "./index.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
@@ -33,9 +33,9 @@ const manifest = () =>
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; add a `./memory` export; make the package public; make `vitest` a
-// peer; make `effect` optional.
-it("P1 scenario: the manifest is a private package with the engine as its one dependency and effect its one peer, every version from the catalog, no package of this repository in any list, and the root and manifest exports, each to a file that exists", () => {
+// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; drop the `./memory` export; drop the `./test` export; make the
+// package public; make `vitest` a required peer; make `effect` optional.
+it("P1 scenario: the manifest is a private package with the engine as its one dependency, effect its one required peer and the two test packages its optional peers, every version from the catalog, no package of this repository in any list, and the root, test, memory and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -49,8 +49,15 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
   expect(found.name).toBe(part("@kal", "fa/program"));
   expect(found.private, "private").toBe(true);
   expect(Object.keys(found.dependencies ?? {}), "the engine is the one dependency").toEqual([part("@dem", "lik/tea")]);
-  expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
-  expect(found.peerDependenciesMeta, "and it is not optional").toBeUndefined();
+  expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test packages are the peers").toEqual([
+    part("@eff", "ect/vitest"),
+    "effect",
+    "vitest",
+  ]);
+  expect(found.peerDependenciesMeta, "the test packages are optional, and effect is not").toEqual({
+    [part("@eff", "ect/vitest")]: { optional: true },
+    vitest: { optional: true },
+  });
 
   for (const list of lists) {
     for (const [name, version] of Object.entries(list)) {
@@ -68,6 +75,8 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
   ).toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
+    "./test": "./src/ProgramTest.ts",
+    "./memory": "./src/SupervisorMemory.ts",
     "./package.json": "./package.json",
   });
 
@@ -90,17 +99,30 @@ const ENGINE_WORDS = [
   part("dis", "patch"),
   part("t", "ea"),
   part("run", "ner"),
+  part("Logged", "Store"),
+  part("eventSourced", "Store"),
+  part("memory", "Journal"),
 ];
 
-// P2. Plant: export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; export a name beside the three from the root;
-// leave `Journal` out of the root; add a `reset` to `State`'s exports.
-it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State and Journal, each with exactly its names, and the public source files hold none of the engine's words", () => {
+// P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
+// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the four
+// from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`.
+it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal and Supervisor, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
   const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
 
   expect(files, "the public files the plan names").toEqual(
-    expect.arrayContaining(["index.ts", "Program.ts", "State.ts", "Journal.ts"]),
+    expect.arrayContaining([
+      "index.ts",
+      "Program.ts",
+      "State.ts",
+      "Journal.ts",
+      "Step.ts",
+      "ProgramTest.ts",
+      "Supervisor.ts",
+      "SupervisorMemory.ts",
+    ]),
   );
 
   for (const file of files) {
@@ -109,21 +131,47 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     expect(text.match(words)?.[0], `${file} names none of the engine's words`).toBeUndefined();
   }
 
-  expect(Object.keys(Program).toSorted(), "the root exports its three names and no other").toEqual([
+  expect(Object.keys(Program).toSorted(), "the root exports its four names and no other").toEqual([
     "Journal",
     "Program",
     "State",
+    "Supervisor",
   ]);
-  expect(Object.keys(Program.Program).toSorted(), "Program has make, inputs and outputs").toEqual([
-    "inputs",
-    "make",
-    "outputs",
-  ]);
+  expect(
+    Object.keys(Program.Program).toSorted(),
+    "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
+  ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
     "layerMemory",
   );
+  expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
+    expect.arrayContaining(["Defect", "Entry", "Restart", "Stop"]),
+  );
 });
+
+// P4. Plant: export a memory journal layer from `SupervisorMemory.ts` too; export the record schemas from it.
+it.effect(
+  "P4 scenario: the memory entry point holds only the Supervisor's records: its exports are exactly SupervisorMemory, and its layer gives the Supervisor and its records and no Journal",
+  () =>
+    // scenario: the entry point at head; no generated input says what a file exports.
+    Effect.gen(function* () {
+      const memory = yield* Effect.promise(() => import("./SupervisorMemory.ts"));
+
+      expect(Object.keys(memory), "exactly SupervisorMemory").toEqual(["SupervisorMemory"]);
+
+      const [journal, supervisor, records] = yield* Effect.all([
+        Effect.serviceOption(Program.Journal),
+        Effect.serviceOption(Program.Supervisor),
+        Effect.serviceOption(memory.SupervisorMemory),
+      ]).pipe(Effect.provide(memory.SupervisorMemory.layer));
+
+      expect(
+        [Option.isSome(journal), Option.isSome(supervisor), Option.isSome(records)],
+        "no Journal; the Supervisor and its records",
+      ).toEqual([false, true, true]);
+    }),
+);
 
 /** The keys under one top-level key of the workspace file, and the one value the default catalog gives a package. */
 const workspace = () => {

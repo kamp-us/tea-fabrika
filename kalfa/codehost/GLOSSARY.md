@@ -44,7 +44,8 @@ The repository path and the number the host gave a change request. Other package
 _Avoid_: PR number, ref, key, change id
 
 **Read**:
-A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, or a check set.
+A question to the host, as a value, whose answer has its own type: a change request, a list of them, a review list, a check set, or the
+issues change requests close.
 _Avoid_: query, request, fetch
 
 **Source branch**:
@@ -77,7 +78,8 @@ A change request its author does not yet call done.
 _Avoid_: work in progress, WIP
 
 **Open**:
-A change request that is not a draft and is neither merged nor closed.
+A change request that is not a draft and is neither merged nor closed. An issue is open or closed too, with no draft and
+no merge.
 _Avoid_: active, pending, ready
 
 **Merged**:
@@ -88,7 +90,7 @@ _Avoid_: landed, done, shipped, accepted
 
 **Closed**:
 A change request that ended without the host marking it merged. One that landed as new commits, as a rebase makes
-them, ends closed.
+them, ends closed. An issue is open or closed too, with no draft and no merge.
 _Avoid_: canceled, abandoned, rejected, declined
 
 **Close**:
@@ -230,15 +232,56 @@ meaning; there is no new word for the lease.
 
 ### Comments
 
+**Comment**:
+Text a host account posts on a change request or an issue, which the host shows under it with its author, its own id and
+link, and when it was posted and last edited. Posting the same text again posts a second comment.
+_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+
+**Posted comment**:
+What a comment write gets back: the new comment's id and link, and nothing else. A read gives the whole comment.
+_Avoid_: receipt, comment ref, comment handle, comment result
+
+**Issue comment**:
+A comment on an issue. A comment on a change request is not one, though GitHub lists both under "issue comments".
+_Avoid_: PR comment, conversation comment, review comment (Reviews')
+
+**Comment page**:
+One page of a comment read: at most the list limit of comments, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, thread, comment list (a list is whole)
+
+### Issues
+
 **Issue**:
 A numbered item on a repository where people track work, that is not a change request. Some hosts number issues and
 change requests in one list; these words never assume so.
 _Avoid_: ticket (Tracker's), task, bug, GitHub issue
 
-**Comment**:
-Text a host account posts on a change request or an issue, which the host shows under it with its own id and link.
-Posting the same text again posts a second comment.
-_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
+**Issue page**:
+One page of an issue read: at most the list limit of issues, oldest update first, with where to read from next, or
+nothing when the read reached the end.
+_Avoid_: batch, chunk, result set, issue list (a list is whole)
+
+**Since**:
+Where an issue read or a comment read starts: a time, and the items updated exactly then that an earlier page already
+gave. A first read starts from a time alone.
+_Avoid_: cursor, offset, page number, token, checkpoint, bookmark
+
+**Closed as**:
+Why an issue was closed: completed, not planned, or a duplicate. An issue closed before the host kept a reason reads as
+completed.
+_Avoid_: state reason, resolution, close reason
+
+**Milestone**:
+A named goal on a repository that issues are grouped under, the same one as another when its number is; its title is
+only shown.
+_Avoid_: sprint, release, version, target
+
+**Closing issue**:
+An issue a change request closes when the host merges it: its description names the issue with a closing word, or a person
+linked the two on the host. It may sit in another repository. Only the host's own list counts; this package never reads a
+description for it.
+_Avoid_: linked issue, fixed issue, resolved issue, closing reference, development link
 
 ### Rules and settings
 

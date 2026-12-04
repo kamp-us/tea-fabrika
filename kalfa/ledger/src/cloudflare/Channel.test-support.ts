@@ -4,10 +4,15 @@
 // stream, as the platform's RPC says ("only byte-oriented streams ... are supported"): the channel takes a BYOB reader of it, which only a byte stream
 // gives, lets it go, and hands the stream on; any other stream rejects the call. A method that throws rejects the call, as the platform's does.
 //
-// A law can put an answer of its own in place of the object's (`answer`), make the next call reject before it reaches the object (`reject`), and count the
-// calls that reached the object and the ones still running there.
-import { Effect } from "effect";
+// A law can put an answer of its own in place of the object's (`answer`), make the next call reject before it reaches the object (`reject`), hold the
+// object's answer to the next call back until it lets it go (`hold`), and count the calls that reached the object and the ones still running there.
+//
+// The wakes go the other way (ticket 2089): `readers` is the app's Waker of the stand-in, which reaches each reader that joined it by its name, its call
+// through `structuredClone`, as another object's `woken` method gets it.
+import { Effect, Layer, Schema } from "effect";
 import type { Calls } from "./LedgerObject.ts";
+import * as Reader from "./Reader.ts";
+import * as Waker from "./Waker.ts";
 
 /** The names of the four calls. */
 type Method = keyof Calls;
@@ -43,6 +48,16 @@ export interface Channel {
   readonly running: () => number;
   /** Puts `override` in place of the object's answer to the next call of `method`. */
   readonly answer: (method: Method, override: Override) => void;
+  /** Holds the object's answer to the next call of `method` back until `release`; `ready` says the object has answered it. */
+  readonly hold: (method: Method) => Held;
+  /** The readers the Ledger object's Waker reaches, for a stub's `Reader`. */
+  readonly readers: Readers;
+}
+
+/** An answer held back. */
+interface Held {
+  readonly ready: () => boolean;
+  readonly release: () => void;
 }
 
 const encoder = new TextEncoder();
@@ -95,12 +110,13 @@ export const carried = (value: unknown): unknown => {
 };
 
 /** A channel to the Ledger object whose calls are `calls`, each run as the platform runs an object's method. */
-export const channel = (calls: Calls): Effect.Effect<Channel> =>
+export const channel = (calls: Calls, world: Readers = readers()): Effect.Effect<Channel> =>
   Effect.sync(() => {
     const reached: Record<Method, number> = { append: 0, read: 0, wait: 0, streams: 0 };
     const names: Array<string> = [];
     const sent: Array<{ readonly method: Method; readonly record: unknown }> = [];
     const overrides: Partial<Record<Method, Array<Override>>> = {};
+    const holds: Partial<Record<Method, Array<{ readonly gate: Promise<void>; readonly answered: () => void }>>> = {};
     let running = 0;
 
     /** The object's side of one call: a stand-in answer, or the method run on a clone of the record, its answer carried back. */
@@ -126,16 +142,28 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
           break;
       }
 
+      const held = holds[method]?.shift();
       const record = structuredClone(call);
 
       running += 1;
 
-      try {
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the record as the platform hands it on, which the object decodes
-        return carried(await calls[method](record as never));
-      } finally {
-        running -= 1;
+      const value = await (async () => {
+        try {
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the record as the platform hands it on, which the object decodes
+          return carried(await calls[method](record as never));
+        } finally {
+          running -= 1;
+        }
+      })();
+
+      if (held === undefined) {
+        return value;
       }
+
+      held.answered();
+      await held.gate;
+
+      return value;
     };
 
     return {
@@ -158,8 +186,63 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
       answer: (method, override) => {
         (overrides[method] ??= []).push(override);
       },
+      hold: (method) => {
+        let release = () => {};
+        let ready = false;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+
+        (holds[method] ??= []).push({
+          gate,
+          answered: () => {
+            ready = true;
+          },
+        });
+
+        return { ready: () => ready, release: () => release() };
+      },
+      readers: world,
     };
   });
+
+/** The readers of one world, and the app's Waker that reaches them. */
+interface Readers {
+  /** The app's Waker: each wake's call, through `structuredClone`, to the reader of its name, when one joined; to nobody when `drop` was asked. */
+  readonly waker: Layer.Layer<Waker.Waker>;
+  /** The reader named `name`, joined to the Waker, as one object's `Reader.layer` with a `woken` method. */
+  readonly reader: (name: string) => Layer.Layer<Reader.Reader>;
+  /** Every wake the Waker was handed, in order. */
+  readonly handed: ReadonlyArray<Waker.Wake>;
+}
+
+const decodeWake = Schema.decodeUnknownSync(Waker.Wake);
+
+/** New readers, and their Waker. With `drop`, the Waker reaches no reader: every wake is lost on its way. */
+export const readers = (options?: { readonly drop?: boolean }): Readers => {
+  const joined = new Map<string, Reader.Reader["Service"]>();
+  const handed: Array<Waker.Wake> = [];
+
+  return {
+    waker: Waker.layer((name, call) => {
+      handed.push(decodeWake({ reader: name, stream: call.stream, revision: call.revision }));
+
+      const reader = joined.get(name);
+
+      return reader === undefined || options?.drop === true ? Effect.void : reader.woken(structuredClone(call));
+    }),
+    reader: (name) =>
+      Layer.effect(
+        Reader.Reader,
+        Effect.tap(Effect.service(Reader.Reader), (reader) =>
+          Effect.sync(() => {
+            joined.set(name, reader);
+          }),
+        ),
+      ).pipe(Layer.provide(Reader.layer(name))),
+    handed,
+  };
+};
 
 /** The whole text of a byte body a read or a list answered, or a defect when the answer is no stream or the stream broke. */
 export const bodyText = (body: unknown): Effect.Effect<string> =>

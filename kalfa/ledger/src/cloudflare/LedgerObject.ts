@@ -3,21 +3,24 @@
  * in it (decisions 0076 and 0090), and it reaches the platform through the platform's own module and types (decision 0110).
  */
 import type * as cf from "@cloudflare/workers-types";
-import { type Duration, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
+import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
 import { Headers, HttpTraceContext } from "effect/http";
 import type { Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
 import * as Provider from "../internal/provider.ts";
-import { type Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
+import { Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import * as SqliteLedger from "../SqliteLedger.ts";
 import { byteLines } from "./internal/lines.ts";
 import { objectClass } from "./internal/object.ts";
+import * as Parking from "./internal/parking.ts";
 import { database, type Storage } from "./internal/storage.ts";
 import { AppendCall, Appended, Line, Name, ReadCall, StreamsCall, WaitCall, Waited } from "./internal/wire.ts";
+import { ParkedWaits } from "./Parked.ts";
+import { Waker } from "./Waker.ts";
 
 export type { Storage } from "./internal/storage.ts";
 
@@ -30,25 +33,30 @@ export type { Storage } from "./internal/storage.ts";
 export const ROW_LIMIT = 2_000_000;
 
 /**
- * The longest one turn of a wait is held in the Ledger object. A caller's wait asks again after a turn that ended with nothing, so a wait whose caller went
- * away leaves nothing in the object after one turn. As long polling's own bound (SQS's `WaitTimeSeconds` is at most 20 seconds).
+ * What the Ledger reaches of the platform's state for a Durable Object, as the platform hands it to a class (`ctx`): its storage, and `waitUntil`, which
+ * keeps the object awake for work that runs after a call has answered.
  *
- * @category constants
+ * @category models
  */
-export const TURN: Duration.Input = "20 seconds";
+export interface ObjectState {
+  readonly storage: Storage;
+  readonly waitUntil: (promise: Promise<unknown>) => void;
+}
 
 /**
- * The Ledger on the object's own SQLite, `storage` as the platform hands it to a class (`ctx.storage`), under both keys, with the app's admissions in their
- * order. The settings' schema is checked first, as every provider's is; then a limit above `ROW_LIMIT` dies when the layer is built, naming `limits.bytes`,
- * the value and the row limit, so the object refuses to start and no table is made; then the table is made, as `/sqlite` makes it.
+ * The Ledger on the object's own SQLite, `state` as the platform hands it to a class (`ctx`), under both keys, with the app's admissions in their order. The
+ * settings' schema is checked first, as every provider's is; then a limit above `ROW_LIMIT` dies when the layer is built, naming `limits.bytes`, the value
+ * and the row limit, so the object refuses to start and no table is made; then the table is made, as `/sqlite` makes it, and the parked waits' table beside
+ * it. An append or a transaction that succeeded hands each parked wait it woke to the app's `Waker`, through the platform's `waitUntil`, and answers without
+ * waiting on it.
  *
  * @category layers
  */
 export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = readonly []>(
-  storage: Storage,
+  state: ObjectState,
   settings: Settings = defaults,
   admissions?: Admissions,
-): Layer.Layer<Ledger | RemoteLedger, StorageFailed, Admissions[number]["Identifier"]> =>
+): Layer.Layer<Ledger | RemoteLedger | ParkedWaits, StorageFailed, Waker | Admissions[number]["Identifier"]> =>
   Layer.unwrap(
     Effect.gen(function* () {
       yield* Provider.ready(settings, admissions ?? []);
@@ -61,7 +69,26 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
         );
       }
 
-      return SqliteLedger.layer(database(storage), settings, admissions);
+      const db = database(state.storage);
+
+      return Layer.effectContext(
+        Effect.gen(function* () {
+          const waker = yield* Waker;
+          // The work runs in the context of the write that handed it over, so a wake's span is in the writer's trace and its clock is the write's.
+          const background = (work: Effect.Effect<void>) =>
+            Effect.flatMap(Effect.context<never>(), (context) =>
+              // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's `waitUntil` takes a promise, kept after the call answered
+              Effect.sync(() => state.waitUntil(Effect.runPromiseWith(context)(work))),
+            );
+          const parking = yield* Parking.make(db, waker, background);
+          const ledger = parking.wrap(yield* Ledger);
+
+          return Context.make(Ledger, ledger).pipe(
+            Context.add(RemoteLedger, ledger),
+            Context.add(ParkedWaits, ParkedWaits.of({ wait: parking.wait })),
+          );
+        }),
+      ).pipe(Layer.provide(SqliteLedger.layer(db, settings, admissions)));
     }),
   );
 
@@ -139,78 +166,71 @@ const underCallerStream = <A, E>(stream: Stream.Stream<A, E>, traceparent: strin
   });
 
 /**
- * The four calls, answered from the RemoteLedger in this object, with a wait's turns of `turn`. Each runs in the context this was built in, the ledger and
- * its tracer, under the caller's span. `serve` is this with `TURN`; a law shortens the turn.
+ * The four calls a Ledger object answers, from the RemoteLedger and the parked waits in this object. Each runs in the context this was built in, the
+ * ledger and its tracer, under the caller's span. Each decodes its call, and a call that is not the wire's shape, a wait's reader that is no name
+ * included, rejects naming the call. Every answer is data the wire writes, a refusal, a failure and a defect included, so the object's calls never reject
+ * otherwise. A wait answers at once, `Ready` or `Parked`, and holds nothing in the object.
  *
  * @category constructors
  */
-export const serveTurning = (turn: Duration.Input): Effect.Effect<Calls, never, RemoteLedger> =>
-  Effect.gen(function* () {
-    const ledger = yield* RemoteLedger;
-    const context = yield* Effect.context<RemoteLedger>();
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
-    const answer = Effect.runPromiseWith(context);
+export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+  const parked = yield* ParkedWaits;
+  const context = yield* Effect.context<RemoteLedger | ParkedWaits>();
+  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
+  const answer = Effect.runPromiseWith(context);
 
-    return {
-      append: (call) =>
-        answer(
-          Effect.gen(function* () {
-            const read = yield* decodeAppend(call);
-            const entry = yield* parsedEntry(read);
-            // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
-            const id = read.id as EntryId;
-            const options =
-              read.expectedRevision === undefined
-                ? undefined
-                : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
-                  { expectedRevision: read.expectedRevision as Revision };
+  return {
+    append: (call) =>
+      answer(
+        Effect.gen(function* () {
+          const read = yield* decodeAppend(call);
+          const entry = yield* parsedEntry(read);
+          // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
+          const id = read.id as EntryId;
+          const options =
+            read.expectedRevision === undefined
+              ? undefined
+              : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
+                { expectedRevision: read.expectedRevision as Revision };
 
-            return yield* encodeAppended(
-              yield* Effect.exit(underCaller(ledger.append(read.stream, id, entry, options), read.traceparent)),
-            );
-          }),
+          return yield* encodeAppended(
+            yield* Effect.exit(underCaller(ledger.append(read.stream, id, entry, options), read.traceparent)),
+          );
+        }),
+      ),
+    read: (call) =>
+      answer(
+        Effect.map(decodeRead(call), (read) => {
+          // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
+          const options: ReadOptions | undefined =
+            read.types === undefined ? undefined : ({ types: read.types } as ReadOptions);
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
+          const entries = ledger.read(read.stream, read.after as Revision, options);
+
+          return byteLines(lines(underCallerStream(entries, read.traceparent), encodeLine), context);
+        }),
+      ),
+    wait: (call) =>
+      answer(
+        Effect.gen(function* () {
+          const read = yield* decodeWait(call);
+          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
+          const waited = parked.wait(read.reader, read.stream, read.after as Revision);
+
+          return yield* encodeWaited(yield* Effect.exit(underCaller(waited, read.traceparent)));
+        }),
+      ),
+    streams: (call) =>
+      answer(
+        Effect.map(decodeStreams(call), (read) =>
+          byteLines(lines(underCallerStream(ledger.streams(read.prefix), read.traceparent), encodeName), context),
         ),
-      read: (call) =>
-        answer(
-          Effect.map(decodeRead(call), (read) => {
-            // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
-            const options: ReadOptions | undefined =
-              read.types === undefined ? undefined : ({ types: read.types } as ReadOptions);
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
-            const entries = ledger.read(read.stream, read.after as Revision, options);
-
-            return byteLines(lines(underCallerStream(entries, read.traceparent), encodeLine), context);
-          }),
-        ),
-      wait: (call) =>
-        answer(
-          Effect.gen(function* () {
-            const read = yield* decodeWait(call);
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
-            const waited = ledger.wait(read.stream, read.after as Revision).pipe(Effect.timeoutOption(turn));
-
-            return yield* encodeWaited(yield* Effect.exit(underCaller(waited, read.traceparent)));
-          }),
-        ),
-      streams: (call) =>
-        answer(
-          Effect.map(decodeStreams(call), (read) =>
-            byteLines(lines(underCallerStream(ledger.streams(read.prefix), read.traceparent), encodeName), context),
-          ),
-        ),
-    };
-  });
-
-/**
- * The four calls a Ledger object answers, from the RemoteLedger in this object. Each decodes its call, and a call that is not the wire's shape rejects,
- * naming the call. Every answer is data the wire writes, a refusal, a failure and a defect included, so the object's calls never reject otherwise. A wait
- * answers within one `TURN`, with none when the turn ended first.
- *
- * @category constructors
- */
-export const serve: Effect.Effect<Calls, never, RemoteLedger> = serveTurning(TURN);
+      ),
+  };
+});
 
 /**
  * A list of admissions with the layer that gives their services: one value, so the two cannot be passed apart or mismatched. The layer takes nothing and
@@ -229,22 +249,34 @@ export interface Admissions<List extends ReadonlyArray<AnyAdmission>> {
  *
  * @category models
  */
-export type LedgerClass = new (
+export type LedgerClass<Env = unknown> = new (
   ctx: cf.DurableObjectState,
-  env: unknown,
-) => cf.CloudflareWorkersModule.DurableObject<unknown> & Calls;
+  env: Env,
+) => cf.CloudflareWorkersModule.DurableObject<Env> & Calls;
 
-/** The four calls over `storage`, built at once: a build that fails throws its cause, so the object refuses to start. */
+/**
+ * What a Ledger object's class is made with besides its settings: the app's admissions, when it has any, and its Waker, made from the Worker's env, which
+ * reaches each reader's object. An app whose objects never wait passes a Waker that reaches no one (`Waker.layer(() => Effect.void)`).
+ *
+ * @category models
+ */
+export interface ObjectOptions<List extends ReadonlyArray<AnyAdmission>, Env> {
+  readonly admissions?: Admissions<List>;
+  readonly waker: (env: Env) => Layer.Layer<Waker>;
+}
+
+/** The four calls over `ctx`, built at once: a build that fails throws its cause, so the object refuses to start. */
 const started = <const List extends ReadonlyArray<AnyAdmission>>(
-  storage: Storage,
+  ctx: ObjectState,
   settings: Settings,
   admissions: Admissions<List>,
+  waker: Layer.Layer<Waker>,
 ): Calls =>
   // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the Ledger's build is too
   Effect.runSync(
     Effect.flatMap(
       Layer.buildWithScope(
-        layer(storage, settings, admissions.list).pipe(Layer.provide(admissions.layer)),
+        layer(ctx, settings, admissions.list).pipe(Layer.provide(Layer.merge(admissions.layer, waker))),
         Scope.makeUnsafe(),
       ),
       (built) => serve.pipe(Effect.provideContext(built)),
@@ -255,17 +287,19 @@ const started = <const List extends ReadonlyArray<AnyAdmission>>(
 const NONE: Admissions<readonly []> = { list: [], layer: Layer.empty };
 
 /**
- * The class an app extends, exports and binds as a SQLite Durable Object: `export class WorkspaceLedger extends LedgerObject(settings, { list: [Quota],
- * layer: quota }) {}`. Each object builds the Ledger on its own storage in its constructor, for its life, with these settings and admissions, and answers the
- * four calls. Settings that do not hold (a limit above `ROW_LIMIT` included) and a list holding a tag twice throw from the constructor, so the object
- * refuses to start and no table is made.
+ * The class an app extends, exports and binds as a SQLite Durable Object: `export class WorkspaceLedger extends LedgerObject(settings, { admissions: {
+ * list: [Quota], layer: quota }, waker: (env) => Waker.layer(...) }) {}`. Each object builds the Ledger on its own storage in its constructor, for its life,
+ * with these settings and admissions and the Waker made from its env, and answers the four calls. Settings that do not hold (a limit above `ROW_LIMIT`
+ * included) and a list holding a tag twice throw from the constructor, so the object refuses to start and no table is made.
  *
  * @category constructors
  */
-export const LedgerObject = <const List extends ReadonlyArray<AnyAdmission> = readonly []>(
-  settings: Settings = defaults,
-  admissions?: Admissions<List>,
-): LedgerClass =>
-  objectClass((storage) =>
-    admissions === undefined ? started(storage, settings, NONE) : started(storage, settings, admissions),
+export const LedgerObject = <const List extends ReadonlyArray<AnyAdmission> = readonly [], Env = unknown>(
+  settings: Settings,
+  options: ObjectOptions<List, Env>,
+): LedgerClass<Env> =>
+  objectClass<Env>((ctx, env) =>
+    options.admissions === undefined
+      ? started(ctx, settings, NONE, options.waker(env))
+      : started(ctx, settings, options.admissions, options.waker(env)),
   );

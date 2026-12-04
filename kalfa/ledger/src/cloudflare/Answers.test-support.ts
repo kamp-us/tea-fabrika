@@ -131,10 +131,10 @@ export const nameLines = (texture: AnswerTexture, end: End): ReadonlyArray<unkno
   ];
 };
 
-/** A wait's turns as the wire writes them: `nones` turns that ended with nothing, then the revision. */
+/** A wait's answers as the wire writes them: `nones` parked answers, then the revision, ready. */
 export const waitTurns = (texture: AnswerTexture): ReadonlyArray<unknown> => [
-  ...Arr.range(1, texture.nones).map(() => encodeWaited(Exit.succeed(Option.none()))),
-  encodeWaited(Exit.succeed(Option.some(Revision.make(texture.revision)))),
+  ...Arr.range(1, texture.nones).map(() => encodeWaited(Exit.succeed({ _tag: "Parked" } as const))),
+  encodeWaited(Exit.succeed({ _tag: "Ready", revision: Revision.make(texture.revision) } as const)),
 ];
 
 /** An answer as the laws compare it: a success's value, an error's tag and fields with no cause, or a defect's message. */

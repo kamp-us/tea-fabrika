@@ -14,7 +14,16 @@ type Value = {
   readonly autoMerge: boolean;
 };
 type Patch = { readonly [Field in keyof Value]?: Value[Field] };
-type ReadName = "changeRequest" | "changeRequests" | "reviews" | "checks" | "hostSettings";
+type ReadName =
+  | "changeRequest"
+  | "changeRequests"
+  | "reviews"
+  | "checks"
+  | "hostSettings"
+  | "issue"
+  | "issues"
+  | "issueComments"
+  | "closingIssues";
 
 const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, host: CodeHost.CodeHost["Service"]) => {
   expectTypeOf(HostSettings.HostSettings.fields).toHaveProperty("defaultBranch");

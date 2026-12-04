@@ -1,7 +1,9 @@
 // S1 and S2: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
-// The tracer is in memory (`tracing` in the test support) and every drawn run applies every class the plan names.
+// The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Predicate } from "effect";
+import { Effect, Exit, Predicate, Schema } from "effect";
+import { Program } from "./index.ts";
+import { tracing } from "./laws/support.ts";
 import {
   beforeEnd,
   draws,
@@ -14,7 +16,6 @@ import {
   reasons,
   SEED,
   stepsProgram,
-  tracing,
   typedSteps,
 } from "./Program.test-support.ts";
 
@@ -23,10 +24,11 @@ const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 const count = (messages: ReadonlyArray<Go>, kind: "read" | "set" | "update") =>
   messages.reduce((count, message) => count + message.ops.filter((op) => op.kind === kind).length, 0);
 
-// S1. Plant: name the step span `step`, and the step lines are red; put the written value in an attribute, and the no-value line is red; start the run
-// span after the boot, and the parent line is red; call the step's body outside its span, and a step that throws before it gives its Effect has no span.
+// S1. Plant: name the step span `step`, and the step lines are red; put the written value in an attribute, and the no-value line is red; leave the
+// delivery id off the step span, and the attribute line is red; start the run span after the boot, and the parent line is red; call the step's body
+// outside its span, and a step that throws before it gives its Effect has no span.
 it.effect.prop(
-  "S1 property: one run span per process, one step span per message, one that throws before it gives its Effect included, with the run span as its parent, one outputs span per step that ended well, and one read, set or update span per state call, each in the span it ran in, naming the program and the state and holding no value and no message",
+  "S1 property: one run span per process, one step span per message, one that throws before it gives its Effect included, with the run span as its parent, one outputs span per step that ended well, and one read, set or update span per state call, each in the span it ran in, naming the program and the state, a step's its delivery id too, and holding no value and no message",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -97,14 +99,20 @@ it.effect.prop(
       for (const span of spans) {
         expect(
           [...span.attributes.keys()].toSorted(),
-          `${span.name}: only the program's name, and the state's when it is a state call`,
+          `${span.name}: only the program's name, the state's when it is a state call, and the delivery id when it is a step`,
         ).toEqual(
           calls.some((name) => name === span.name)
             ? ["kalfa.program.name", "kalfa.program.state"]
-            : ["kalfa.program.name"],
+            : span.name === "program.step"
+              ? ["kalfa.program.delivery", "kalfa.program.name"]
+              : ["kalfa.program.name"],
         );
         expect(
-          [...span.attributes.values()].every((value) => Predicate.isString(value) && words.has(value)),
+          [...span.attributes.entries()].every(([key, value]) =>
+            key === "kalfa.program.delivery"
+              ? Schema.is(Program.DeliveryId)(value)
+              : Predicate.isString(value) && words.has(value),
+          ),
           `${span.name}: no value and no message in an attribute`,
         ).toBe(true);
       }

@@ -7,20 +7,19 @@
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import type { Calls, LedgerClass } from "../LedgerObject.ts";
-import type { Storage } from "./storage.ts";
 
 /**
- * A Durable Object class whose objects answer the four calls `start` gives for their storage, built once in the constructor, for the object's life. A
+ * A Durable Object class whose objects answer the four calls `start` gives for their state and env, built once in the constructor, for the object's life. A
  * `start` that throws throws from the constructor, so the object refuses to start. The four calls are prototype methods, since Workers RPC calls a class's
  * methods and never its instance fields, and the class has no other public member.
  */
-export const objectClass = (start: (storage: Storage) => Calls): LedgerClass =>
-  class extends DurableObject<unknown> {
+export const objectClass = <Env>(start: (ctx: cf.DurableObjectState, env: Env) => Calls): LedgerClass<Env> =>
+  class extends DurableObject<Env> {
     readonly #calls: Calls;
 
-    constructor(ctx: cf.DurableObjectState, env: unknown) {
+    constructor(ctx: cf.DurableObjectState, env: Env) {
       super(ctx, env);
-      this.#calls = start(ctx.storage);
+      this.#calls = start(ctx, env);
     }
 
     append(call: Parameters<Calls["append"]>[0]) {

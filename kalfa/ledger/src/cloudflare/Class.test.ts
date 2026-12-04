@@ -1,7 +1,7 @@
 // F1 to F3, the laws of the class `LedgerObject` gives (ticket 3221): the class an app extends, exports and binds as a SQLite Durable Object. Each law makes
 // the class with `LedgerObject(...)`, as an app does, and constructs it over the stand-in storage, as the platform does, with the stand-in's `ctx`. Node has
 // no `cloudflare:workers`, so the package's vitest.config.ts aliases it to `workers.test-support.ts`. They run in Node on every pull request; real workerd
-// runs the same class in `Laws.integration.test.ts` (C8).
+// runs the same class in `Laws.integration.test.ts` (C10).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema, Stream } from "effect";
 import { type Entry, Revision } from "../Entry.ts";
@@ -13,8 +13,8 @@ import * as LedgerTest from "../LedgerTest.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import { CHARGES, chargesLayer } from "../Sqlite.test-support.ts";
-import { bodyText, carried, channel } from "./Channel.test-support.ts";
-import { type Admissions, LedgerObject, ROW_LIMIT } from "./index.ts";
+import { bodyText, carried, channel, readers } from "./Channel.test-support.ts";
+import { type Admissions, type Calls, LedgerObject, ROW_LIMIT } from "./index.ts";
 import { Appended, Line, Name, Waited } from "./internal/wire.ts";
 import { type StandIn, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
@@ -25,20 +25,40 @@ const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_0
 /** The name the stub is handed. */
 const NAME = "app";
 
-/** An instance of a Ledger object's class, made as the platform makes one: over the stand-in's state, with an empty env. */
+/** The name of the reader a stub's waits are parked for. */
+const READER = "program-1";
+
+/** An instance of a Ledger object's class, and the readers its Waker reaches. */
+interface Made {
+  readonly object: Calls;
+  readonly world: ReturnType<typeof readers>;
+}
+
+/**
+ * An instance of a Ledger object's class, made as the platform makes one: over the stand-in's state, with an empty env, its Waker reaching new readers.
+ */
 const constructed = <const List extends ReadonlyArray<AnyAdmission>>(
   standIn: StandIn,
-  settings?: Settings,
+  settings: Settings = defaults,
   admissions?: Admissions<List>,
-) => {
-  const Made = LedgerObject(settings, admissions);
+): Made => {
+  const world = readers();
+  const Class =
+    admissions === undefined
+      ? LedgerObject(settings, { waker: () => world.waker })
+      : LedgerObject(settings, { admissions, waker: () => world.waker });
 
-  return new Made(standIn.state, {});
+  return { object: new Class(standIn.state, {}), world };
 };
 
-/** The RemoteLedger the stub gives over a channel to `object`. */
-const remoteOf = (object: Parameters<typeof channel>[0]) =>
-  Effect.flatMap(channel(object), (wire) => Effect.provide(Effect.service(RemoteLedger), stub(wire.namespace, NAME)));
+/** The RemoteLedger the stub gives over a channel to the object, parking its waits as `READER`: with a recheck of an hour, only a wake ends one. */
+const remoteOf = (made: Made) =>
+  Effect.flatMap(channel(made.object, made.world), (wire) =>
+    Effect.provide(
+      Effect.service(RemoteLedger),
+      stub(wire.namespace, NAME, { recheck: "1 hour" }).pipe(Layer.provide(wire.readers.reader(READER))),
+    ),
+  );
 
 // ---- F1: the suites through the class
 
@@ -208,9 +228,9 @@ it.effect.prop(
 
       const good: ReadonlyArray<{
         readonly id: string;
-        readonly make: (standIn: StandIn) => Parameters<typeof channel>[0];
+        readonly make: (standIn: StandIn) => Made;
       }> = [
-        { id: "no settings", make: (standIn) => constructed(standIn) },
+        { id: "defaults", make: (standIn) => constructed(standIn) },
         { id: `limits.bytes ${within}`, make: (standIn) => constructed(standIn, { limits: { bytes: within } }) },
         { id: "ROW_LIMIT", make: (standIn) => constructed(standIn, { limits: { bytes: ROW_LIMIT } }) },
         {
@@ -304,7 +324,7 @@ it.effect.prop(
     Effect.scoped(
       Effect.gen(function* () {
         const standIn = yield* standInScoped();
-        const object = constructed(standIn, { limits: { bytes: 400 } });
+        const { object } = constructed(standIn, { limits: { bytes: 400 } });
         const streams = ["s/a", "s/b"] as const;
 
         for (const [at, move] of texture.moves.entries()) {
@@ -341,7 +361,11 @@ it.effect.prop(
               yield* Effect.promise(() => object.read({ stream, after: 0 })),
             )).length > 0
           ) {
-            expectOneValue(`wait ${stream}`, Waited, yield* Effect.promise(() => object.wait({ stream, after: 0 })));
+            expectOneValue(
+              `wait ${stream}`,
+              Waited,
+              yield* Effect.promise(() => object.wait({ stream, after: 0, reader: "r" })),
+            );
           }
         }
 

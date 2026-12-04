@@ -3,12 +3,11 @@
  *
  * **Details**
  *
- * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. A null or undefined attachment reads back as missing, as Alchemy reads it, and a value read is a clone too.
+ * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event, which the platform does not promise (real workerd hands the same object to the events of one wake), so a gateway that keys on a socket's identity fails here. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. Its socket is a plain object with the platform's four synchronous calls, so kalfa's own wrapper runs over it as it runs over the platform's: a value kept and a value read are each a clone, and a refused write throws, as the platform's does.
  */
-import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
+import type * as cf from "@cloudflare/workers-types";
 import type { Scope } from "effect";
-import { Context, Duration, Effect, Layer, LayerRef, Option, Predicate, Schema } from "effect";
-import { HttpServerResponse } from "effect/http";
+import { Context, Duration, Effect, Fiber, Layer, LayerRef, Option, Predicate } from "effect";
 import { Socket } from "effect/socket";
 import * as MemorySocket from "../MemorySocket.ts";
 import { Gateway } from "./Gateway.ts";
@@ -20,9 +19,21 @@ const ATTACHMENT_LIMIT = 16_384;
 
 const encoder = new TextEncoder();
 
-/** Alchemy's own error for a failed attachment call, with the message Alchemy gives it, made for a given reason. */
-const refused = (reason: WebSocketAttachmentError["reason"]) => (cause: unknown) =>
-  new WebSocketAttachmentError({ reason, message: `Could not ${reason} WebSocket attachment`, cause });
+/** What the platform's `send` takes, as the bytes or text a memory socket writes. */
+const chunkOf = (data: string | ArrayBuffer | ArrayBufferView): string | Uint8Array =>
+  Predicate.isString(data)
+    ? data
+    : data instanceof ArrayBuffer
+      ? new Uint8Array(data)
+      : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+
+/**
+ * The response `upgrade` gives in the stand-in. Node refuses a `101` (it allows 200 to 599), and no law reads it, since `connect` drops it:
+ * an empty `200`, typed as the platform's response.
+ */
+const upgraded = (): cf.Response =>
+  // The one cast: Node's Response stands in for the platform's, which Node has none of; nothing reads past its status.
+  new Response(null, { status: 200 }) as unknown as cf.Response;
 
 /**
  * The server's end of one socket the object accepted, and what the platform keeps for it: its attachment, whether the server has sent its
@@ -40,19 +51,20 @@ class Accepted {
     this.write = write;
   }
 
-  /** Keeps a clone of `encoded`; null and undefined keep nothing to read. A value the platform cannot clone or holds too many bytes of is refused, and the value kept before stays. */
-  keep<A>(encoded: A): Effect.Effect<void, WebSocketAttachmentError> {
-    return Effect.try({ try: () => structuredClone(encoded), catch: refused("write") }).pipe(
-      Effect.filterOrFail(
-        (clone) => encoder.encode(JSON.stringify(clone)).length <= ATTACHMENT_LIMIT,
-        () => refused("write")(new RangeError(`an attachment holds at most ${ATTACHMENT_LIMIT} bytes`)),
-      ),
-      Effect.flatMap((clone) =>
-        Effect.sync(() => {
-          this.attachment = Option.fromNullishOr(clone);
-        }),
-      ),
-    );
+  /** Keeps a clone of `value`. A value the platform cannot clone, or one that holds too many bytes, throws, and the value kept before stays. */
+  keep(value: unknown): void {
+    const clone: unknown = structuredClone(value);
+
+    if (encoder.encode(JSON.stringify(clone)).length > ATTACHMENT_LIMIT) {
+      throw new RangeError(`an attachment holds at most ${ATTACHMENT_LIMIT} bytes`);
+    }
+
+    this.attachment = Option.some(clone);
+  }
+
+  /** A clone of what is kept, or null when nothing is. */
+  read(): unknown {
+    return Option.match(this.attachment, { onNone: () => null, onSome: (kept) => structuredClone(kept) });
   }
 }
 
@@ -103,48 +115,49 @@ export const make = (
     const event = (use: (gateway: Gateway["Service"]) => Effect.Effect<void>) =>
       Effect.flatMap(Gateway, use).pipe(Effect.provide(wake.get));
 
-    /** A socket as an event gets it: a new object each time, over the one the object accepted. */
+    // The services `make` ran with: a call of the socket made outside any fiber runs its effects with them.
+    const services = yield* Effect.context<never>();
+
+    /** The services of the fiber that made a synchronous call of the socket, so what the call starts runs under the caller's tracer. */
+    const caller = () => Fiber.getCurrent()?.context ?? services;
+
+    /** Runs an effect to its end, at once, from a synchronous call of the socket. */
+    const now = (effect: Effect.Effect<void>) => Effect.runSyncWith(caller())(effect);
+
+    /** Starts an event from a synchronous call of the socket: it runs after the call returns, as the platform delivers it. */
+    const soon = (effect: Effect.Effect<void>) => {
+      Effect.runForkWith(caller())(later(effect));
+    };
+
+    /** A socket as an event gets it: a new object each time, over the one the object accepted, with the platform's four synchronous calls. */
     const held = (accepted: Accepted): HeldSocket => ({
-      send: (data) =>
-        accepted.closed
-          ? Effect.die(new TypeError("send() after the server sent its Close frame"))
-          : Effect.orDie(accepted.write(data)),
-      close: (code, reason) =>
-        Effect.suspend(() => {
-          if (accepted.closed) {
-            return Effect.void;
-          }
+      send: (data) => {
+        if (accepted.closed) {
+          throw new TypeError("send() after the server sent its Close frame");
+        }
 
-          accepted.closed = true;
+        now(Effect.orDie(accepted.write(chunkOf(data))));
+      },
+      close: (code = 1000, reason = "") => {
+        if (accepted.closed) {
+          return;
+        }
 
-          const sent = Effect.orDie(accepted.write(new Socket.CloseEvent(code, reason)));
+        accepted.closed = true;
 
-          // The client's Close frame comes back as an event of its own, which may be delivered at any point after the close: with the
-          // server's code and no reason, whatever the server sent. When the client's Close frame came first, it was that event, and this is
-          // only the answer.
-          return accepted.clientClosed
-            ? sent
-            : Effect.andThen(sent, later(event((gateway) => gateway.webSocketClose(held(accepted), code, "", true))));
-        }),
-      // Both read and write when the effect runs, not when it is made, as Alchemy's do: an effect built before a write and run after it sees the write.
-      setAttachment: (schema, value) =>
-        Effect.suspend(() =>
-          Schema.encodeEffect(schema)(value).pipe(
-            Effect.mapError(refused("encode")),
-            Effect.flatMap((encoded) => accepted.keep(encoded)),
-          ),
-        ),
-      getAttachment: (schema) =>
-        Effect.suspend(() =>
-          Option.match(accepted.attachment, {
-            onNone: () =>
-              Effect.fail(
-                new WebSocketAttachmentError({ reason: "missing", message: "WebSocket attachment is missing" }),
-              ),
-            onSome: (kept) =>
-              Schema.decodeUnknownEffect(schema)(structuredClone(kept)).pipe(Effect.mapError(refused("decode"))),
-          }),
-        ),
+        now(Effect.orDie(accepted.write(new Socket.CloseEvent(code, reason))));
+
+        // The client's Close frame comes back as an event of its own, which may be delivered at any point after the close: with the
+        // server's code and no reason, whatever the server sent. When the client's Close frame came first, it was that event, and this is
+        // only the answer.
+        if (!accepted.clientClosed) {
+          soon(event((gateway) => gateway.webSocketClose(held(accepted), code, "", true)));
+        }
+      },
+      serializeAttachment: (value: unknown) => {
+        accepted.keep(value);
+      },
+      deserializeAttachment: () => accepted.read(),
     });
 
     /** Reads the server's end until it closes, and gives each message to the gateway at once, as its own event. */
@@ -191,7 +204,7 @@ export const make = (
 
         yield* listen(accepted);
 
-        return [HttpServerResponse.empty({ status: 101 }), held(accepted)] as const;
+        return [upgraded(), held(accepted)] as const;
       }).pipe(Effect.withSpan("transport.upgrade")),
     });
 

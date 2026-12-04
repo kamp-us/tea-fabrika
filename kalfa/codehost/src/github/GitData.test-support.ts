@@ -5,7 +5,7 @@ import type * as Tree from "@kalfa/git/Tree";
 // repository in a cell, answered in GitHub's own JSON through `@kalfa/github/test`, so the client's real decoding runs. It is the
 // subject the shared H1 to H11 laws run on (`commitSubject`), it keeps every request the layer sends, and it can be made to fail a
 // ref write, to let a person move a branch right before one, to refuse one route, or to change one route's answer. Beside it:
-// the README's recorder over the commit writer, and the helpers that read a run back. The world the laws draw is
+// the recorder of docs/how-to/record-every-write.md over the commit writer, and the helpers that read a run back. The world the laws draw is
 // GitDataWorld.test-support.ts.
 //
 // The fake answers by GitHub's route text, written here and not imported from `Routes.ts`, so a layer that sends another route dies
@@ -679,10 +679,10 @@ export const commitSubject: CodeHostTest.CommitSubject<GitDataCell> = {
 };
 
 // ---------------------------------------------------------------------------------------------------------
-// The README's recorder over the commit writer, for the forge laws
+// The recorder of docs/how-to/record-every-write.md over the commit writer, for the forge laws
 // ---------------------------------------------------------------------------------------------------------
 
-/** The README's recorder over the commit writer: one built over the context's, keeping each write it is handed. */
+/** The recorder of docs/how-to/record-every-write.md over the commit writer: one built over the context's, keeping each write it is handed. */
 export const recordingCommits = (
   seen: Array<Recorded>,
 ): Layer.Layer<CodeHost.CommitWriter, never, CodeHost.CommitWriter> =>
