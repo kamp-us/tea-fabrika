@@ -13,6 +13,7 @@ import {
   answerTexture,
   answerValue,
   appendExits,
+  asSent,
   commandOver,
   entriesOf,
   lineCounts,
@@ -98,9 +99,10 @@ const append = (ledger: RemoteLedger["Service"]) =>
 
 const wait = (ledger: RemoteLedger["Service"]) => Effect.exit(ledger.wait("ci/requests", Revision.make(0)));
 
-// F3. Plant: decode an append's exit with the failures only (a refusal comes back as BadRow).
+// F3. Plant: decode an append's exit with the failures only (a refusal comes back as BadRow); send an Interrupt when any call's scope closes, answered or
+// not.
 it.effect.prop(
-  "F3 every answer a call can get reaches it as the call's own value or error, tag and fields: an append's Placed, each refusal, each failure and a defect; a wait's revision, failures and defect; a read's and a list's 0, 1, n and 300 lines, then each way they end, and a failure's hidden cause is empty on the caller's side",
+  "F3 every answer a call can get reaches it as the call's own value or error, tag and fields: an append's Placed, each refusal, each failure and a defect; a wait's revision, failures and defect; a read's and a list's 0, 1, n and 300 lines, then each way they end, and a failure's hidden cause is empty on the caller's side; a call that got its answer sends no Interrupt",
   { texture: answerTexture },
   ({ texture }) =>
     Effect.scoped(
@@ -147,6 +149,15 @@ it.effect.prop(
             ).toBe(end.id === "EmptyTypes" ? "BadRow" : answerKind(end.value));
           }
         }
+
+        // Frames come in the order they were sent, so once this last call is read, any Interrupt sent before it has been read too.
+        yield* answering(app, append(ledger), (ref) => [{ _tag: "Appended", ref, exit: Exit.succeed(placed) }]);
+        expect(
+          app.received
+            .flatMap((each) => Option.toArray(asSent(each.value)))
+            .filter((each) => each._tag === "Interrupt"),
+          "a call that got its answer sends no Interrupt",
+        ).toEqual([]);
       }),
     ),
   run(100),
@@ -176,10 +187,34 @@ const broken = (value: Schema.Json, edit: (copy: object) => void): Schema.Json =
 
 const placed = Placed.make({ revision: Revision.make(1), position: Position.make(1) });
 
+/** The two calls that answer as a stream of values and then an `Ended`. */
+const streamCalls: ReadonlyArray<{
+  readonly kind: string;
+  readonly call: (ledger: RemoteLedger["Service"]) => Stream.Stream<unknown, unknown>;
+}> = [
+  { kind: "read", call: (ledger) => ledger.read("ci/requests", Revision.make(0)) },
+  { kind: "list", call: (ledger) => ledger.streams("s/") },
+];
+
+/** Ends the schema lets through and no call can have: two failures, and an interrupt alone. */
+const impossibleEnds = [
+  {
+    id: "holds two failures",
+    exit: Exit.failCause(
+      Cause.combine(
+        Cause.fail(new Errors.Unreachable({ cause: Redacted.make("one") })),
+        Cause.fail(new Errors.StorageFailed({ cause: Redacted.make("two") })),
+      ),
+    ),
+  },
+  { id: "is only an interrupt", exit: Exit.interrupt(7) },
+] as const;
+
 /** A frame of another method than Transport's. */
 const OTHER_METHOD = JSON.stringify({ jsonrpc: "2.0", method: "other", params: { value: { ref: 0 } } });
 
-// F4. Plant: let a tag that does not fit the call through (a Name answers a wait as a revision); fail the connection on an answer for an unknown ref.
+// F4. Plant: let a tag that does not fit the call through (a Name answers a wait as a revision); fail the connection on an answer for an unknown ref; take
+// a read's or a list's Ended as it is, without asking whether it is possible.
 it.effect.prop(
   "F4 an answer with a readable ref that does not decode, is not possible or does not fit its call's kind fails that call BadRow, never a defect, and other calls still answer; an answer for an unknown ref changes nothing; a value with no ref, text that is no frame and a frame of another method fail every waiting call BadRow and every later call Unreachable",
   { texture: answerTexture },
@@ -238,6 +273,13 @@ it.effect.prop(
           call: (ledger: RemoteLedger["Service"]) => wait(ledger),
           answer: (ref: number) => answerValue({ _tag: "Name", ref, name: texture.word }),
         },
+        ...streamCalls.flatMap(({ kind, call }) =>
+          impossibleEnds.map(({ id, exit }) => ({
+            id: `a ${kind}'s Ended ${id}`,
+            call: (ledger: RemoteLedger["Service"]) => Effect.map(collected(call(ledger)), (each) => each.exit),
+            answer: (ref: number) => answerValue({ _tag: "Ended", ref, exit }),
+          })),
+        ),
       ];
 
       yield* Effect.scoped(

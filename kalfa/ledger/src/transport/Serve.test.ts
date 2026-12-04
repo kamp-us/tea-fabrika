@@ -1,10 +1,10 @@
-// F12, the app's half against a hand-written client end (ticket 2090): frames the command's half never sends, and how `serve` meets each. It runs in Node
-// on every pull request, on the live clock, since a connection that does not end is what it looks for.
+// F12 and F14, the app's half against a hand-written client end (ticket 2090): frames the command's half never sends, and how `serve` meets and records
+// each. They run in Node on every pull request, on the live clock, since a connection that does not end is what they look for.
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
-import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Predicate, Schema, Tracer } from "effect";
 import { upTo } from "../laws/common.ts";
-import { defectText, NAME_CHARS, SEED, take, textBetween } from "../Ledger.test-support.ts";
+import { defectText, NAME_CHARS, SEED, take, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { Answer, type Sent } from "./internal/wire.ts";
@@ -47,9 +47,9 @@ const handTexture = Arbitrary.all({
 });
 
 // F12. Plant: serve calls sent before an Open against the app's log (a spans client whose first frame was lost writes to the app's log); die `serve` on a
-// bad call.
+// bad call; answer every bad call with Ended.
 it.live.prop(
-  "F12 frames a hand-written client sends: a call before Open and an Open naming no known log end the connection; a second Open, a value with no ref and an Interrupt for no running call change nothing; a call with a ref and a bad shape gets one defect answer naming the call; of two calls with one ref the first is stopped and the second answers; and in every case other calls keep answering",
+  "F12 frames a hand-written client sends: a call before Open and an Open naming no known log end the connection; a second Open, a value with no ref and an Interrupt for no running call change nothing; a call with a ref and a bad shape gets one defect answer naming the call, of the kind that call is answered with; of two calls with one ref the first is stopped and the second answers; and in every case other calls keep answering",
   { texture: handTexture },
   ({ texture }) =>
     Effect.gen(function* () {
@@ -119,11 +119,11 @@ it.live.prop(
           expect(yield* take(spans, stream, 0), "the span log holds none").toEqual([]);
 
           // A call with a ref and a bad shape: one defect naming the call.
-          for (const [tag, call] of [
-            ["Append", "append"],
-            ["Wait", "wait"],
-            ["Read", "read"],
-            ["Streams", "streams"],
+          for (const [tag, call, kind] of [
+            ["Append", "append", "Appended"],
+            ["Wait", "wait", "Waited"],
+            ["Read", "read", "Ended"],
+            ["Streams", "streams", "Ended"],
           ] as const) {
             yield* client.send({ _tag: tag, ref: ref + 2, stream: 7, after: "no", prefix: 9 });
 
@@ -134,9 +134,9 @@ it.live.prop(
             });
 
             expect(
-              Option.map(answer, (each) => each.ref),
-              `a bad ${tag}: its answer names its ref`,
-            ).toEqual(Option.some(ref + 2));
+              Option.map(answer, (each) => [each._tag, each.ref]),
+              `a bad ${tag}: its answer is the kind its call gets, and names its ref`,
+            ).toEqual(Option.some([kind, ref + 2]));
             expect(
               exit !== undefined && Exit.isFailure(exit) && Cause.hasDies(exit.cause),
               `a bad ${tag}: a defect`,
@@ -163,6 +163,84 @@ it.live.prop(
             client.received.map((each) => asSent(each.value)).filter(Option.isSome),
             "the client got no value it sends",
           ).toEqual([]);
+        }),
+      );
+    }),
+  run(100),
+);
+
+/** The names of the events a span holds. */
+const eventsOf = (span: Tracer.Span): ReadonlyArray<string> =>
+  Predicate.hasProperty(span, "events") && Array.isArray(span.events)
+    ? span.events.flatMap((each) => (Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : []))
+    : [];
+
+// F14. Plant: end a refused connection with no event; drop a value with no ref with no event; add the dropped event for a bad call with a ref too.
+it.live.prop(
+  "F14 the app's half leaves a record of what it turns away: a connection whose first value is no Open ends with one ledger.serve.refused span event, and each value with no ref is dropped with one ledger.serve.dropped span event; a good call and a bad call with a ref add neither",
+  { texture: handTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const stream = `h/${texture.word}`;
+      const append: Sent = { _tag: "Append", ref: texture.ref, stream, id: "one", entry: { type: "T", body: {} } };
+
+      /** One connection served under a watching tracer, a hand-written client on it, and the names of every event the app's spans hold. */
+      const connection = Effect.gen(function* () {
+        const watch = yield* watching;
+        const app = Context.get(yield* Layer.build(MemoryLedger.layer()), RemoteLedger);
+        const spans = Context.get(yield* Layer.build(MemoryLedger.layer()), RemoteLedger);
+        const [near, far] = yield* MemorySocket.pair;
+
+        yield* servedOn(far, { app, spans }).pipe(Effect.withTracer(watch.tracer));
+
+        return { client: yield* rawEnd(near), events: () => watch.spans.flatMap(eventsOf) };
+      });
+
+      for (const first of [sentValue(append), { hello: texture.word }]) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { client, events } = yield* connection;
+
+            yield* client.send(first);
+            expect(yield* endsSoon(client), `${JSON.stringify(first)} first: the connection ends`).toBe(true);
+            expect(
+              events().filter((name) => name.startsWith("ledger.serve.")),
+              `${JSON.stringify(first)} first: one refused event`,
+            ).toEqual(["ledger.serve.refused"]);
+          }),
+        );
+      }
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { client, events } = yield* connection;
+          const served = () => events().filter((name) => name.startsWith("ledger.serve."));
+
+          yield* client.send(sentValue({ _tag: "Open", log: "app" }));
+          yield* client.send(sentValue(append));
+          expect(
+            Option.map(yield* nextAnswer(client), (each) => each._tag),
+            "a good call answers",
+          ).toEqual(Option.some("Appended"));
+          yield* client.send({ _tag: "Append", ref: texture.ref + 1, stream: 7 });
+          expect(
+            Option.map(yield* nextAnswer(client), (each) => each._tag),
+            "a bad call with a ref answers",
+          ).toEqual(Option.some("Appended"));
+          expect(served(), "a good call and a bad call with a ref: no event").toEqual([]);
+
+          yield* client.send({ hello: texture.word });
+          yield* client.send(texture.word);
+          yield* client.send(sentValue({ ...append, ref: texture.ref + 2, id: "two" }));
+          expect(
+            Option.map(yield* nextAnswer(client), (each) => each._tag),
+            "a later call answers",
+          ).toEqual(Option.some("Appended"));
+          expect(served(), "two values with no ref: two dropped events").toEqual([
+            "ledger.serve.dropped",
+            "ledger.serve.dropped",
+          ]);
+          expect(client.ended(), "the connection still serves").toBe(false);
         }),
       );
     }),
