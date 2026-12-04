@@ -1,9 +1,10 @@
 // N1 and R1 to R13: process names, pids, children and the registry. Every law runs in memory on every pull request: the memory journal, or a
 // journal in memory that keeps one place per name, the memory records, `Process.layerMemory`, and Effect's TestClock. A child is reached
 // through the package's own mailbox, a stand-in for 2137's send.
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { ENDS, keptRecords, layerWith, recordingFacts, runEnd } from "./Facts.test-support.ts";
 import { Journal, Process, Program } from "./index.ts";
 import {
   badNames,
@@ -844,4 +845,34 @@ it.effect.prop(
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(10),
+);
+
+// ---- F14: the memory layer is unchanged
+
+/** What one end shows the app on a process layer: the start's answer, the records' tags and counts, and nothing of any pid. */
+const shownOn = (end: (typeof ENDS)[number], drawn: string, seconds: number, process: Layer.Layer<Process>) => {
+  const kept = keptRecords();
+
+  return Effect.map(runEnd(end, drawn, seconds, Layer.mergeAll(Journal.layerMemory, kept.layer, process)), (seen) => ({
+    answer: seen.answer._tag === "not_started" ? seen.answer : seen.answer._tag,
+    records: kept.records.map((record) => [record._tag, record.restarts]),
+  }));
+};
+
+// F14. Plant: make the memory layer's port die on `started`, and every end that gets ready is red: the start answers `not_started`. The end
+// whose `started` never answers is left out: it needs a port that hangs, which the memory layer is not.
+it.effect.prop(
+  "F14 property: memory is unchanged: for every drawn end, `Process.layerMemory` answers the start and keeps the records exactly as the same registry does with a port that hears every fact, so the facts change nothing the app sees, and the memory layer asks for no Ledger",
+  { end: pick(ENDS.filter((end) => end !== "startedHangs")), drawn: goodNames, seconds: between(1, 5) },
+  ({ end, drawn, seconds }) =>
+    Effect.gen(function* () {
+      const memory = yield* shownOn(end, drawn, seconds, Process.layerMemory());
+      const port = recordingFacts();
+      const heard = yield* shownOn(end, drawn, seconds, layerWith(port.facts));
+
+      expect(memory, `${end}: what the app sees`).toEqual(heard);
+      expectTypeOf(Process.layerMemory()).toEqualTypeOf<Layer.Layer<Process>>();
+      expect(port.told.length > 0, `${end}: the port heard the run`).toBe(end !== "initTyped" && end !== "initDies");
+    }),
+  check(50),
 );

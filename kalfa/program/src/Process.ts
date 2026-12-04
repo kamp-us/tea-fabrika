@@ -14,7 +14,7 @@
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
-import { type CallOptions, type MonitorOptions, makeRegistry, remember } from "./internal/registry.ts";
+import { type CallOptions, type MonitorOptions, makeRegistry, type Registry, remember } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
 import type { Journal } from "./Journal.ts";
@@ -199,37 +199,7 @@ export class Process extends Context.Service<
   static readonly layerMemory = (options?: { readonly place?: Place | undefined }): Layer.Layer<Process> =>
     Layer.effect(
       Process,
-      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) =>
-        remember(
-          Process.of({
-            startChild: (child, call) =>
-              registry
-                .start(child, call)
-                .pipe(Effect.tap(annotatePid), traced("program.startChild", attributesOf(child.name, call.caller))),
-            terminateChild: (name, call) =>
-              registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
-            whereis: (name) => registry.whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
-            link: (name, caller) =>
-              registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
-            unlink: (pid, caller) =>
-              registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
-            exit: (pid, signal, call) =>
-              registry
-                .exit(pid, signal, call)
-                .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
-            monitor: (name, call) =>
-              registry.monitor(name, call).pipe(
-                Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
-                traced("program.monitor", monitorAttributes(call.caller, name)),
-              ),
-            demonitor: (ref, call) =>
-              registry
-                .demonitor(ref, call)
-                .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
-          }),
-          registry,
-        ),
-      ),
+      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) => serviceOver(registry)),
     );
 
   /** Inside a step: starts a child, as a tool, so a step run again gets the first answer and starts nothing new. */
@@ -272,6 +242,43 @@ export class Process extends Context.Service<
   /** Inside a step: stops the step's own monitor, as a tool. */
   static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
 }
+
+/**
+ * The process service over a registry: its calls, each with its span, and `whereis` the table's, or the one handed in. Every layer of the
+ * service builds it here, so they differ only in their registry's facts and in where `whereis` reads.
+ */
+export const serviceOver = (
+  registry: Registry,
+  whereis: (name: Name) => Effect.Effect<Option.Option<Where>> = registry.whereis,
+): Process["Service"] =>
+  remember(
+    Process.of({
+      startChild: (child, call) =>
+        registry
+          .start(child, call)
+          .pipe(Effect.tap(annotatePid), traced("program.startChild", attributesOf(child.name, call.caller))),
+      terminateChild: (name, call) =>
+        registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
+      whereis: (name) => whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+      link: (name, caller) => registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
+      unlink: (pid, caller) =>
+        registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
+      exit: (pid, signal, call) =>
+        registry
+          .exit(pid, signal, call)
+          .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
+      monitor: (name, call) =>
+        registry.monitor(name, call).pipe(
+          Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
+          traced("program.monitor", monitorAttributes(call.caller, name)),
+        ),
+      demonitor: (ref, call) =>
+        registry
+          .demonitor(ref, call)
+          .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
+    }),
+    registry,
+  );
 
 /** What a start keeps on the journal beside its answer: the name and the program's name, never the program or its args. */
 const StartParameters = Schema.Struct({ name: schemas.Name, program: Schema.String });

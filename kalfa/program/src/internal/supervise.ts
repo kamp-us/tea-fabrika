@@ -72,9 +72,9 @@ class Watch {
 const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
- * One supervised process, as a stream: it opens one place under its process name and pulls its input once, then lives one life after another
+ * One supervised process, as a stream: it opens one journal under its journal key and pulls its input once, then lives one life after another
  * on them, each with a new pid. A life that
- * ends on a defect of the process starts again on the same place, once the restart policy's delay has passed, so the step that died runs again
+ * ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
