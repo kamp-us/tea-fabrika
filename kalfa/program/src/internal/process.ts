@@ -1,4 +1,4 @@
-import { run } from "@demlik/tea/effect";
+import { answerOf, run } from "@demlik/tea/effect";
 import { Cause, Effect, ErrorReporter, Exit, Schema, Stream } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
@@ -6,8 +6,8 @@ import type { HasInit, Program } from "../Program.ts";
 import type * as State from "../State.ts";
 import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
 import { isDelivery } from "./delivery.ts";
-import { lifeOn } from "./journal.ts";
-import { arrival, dropped, machine } from "./machine.ts";
+import { lifeOn, storeFor } from "./journal.ts";
+import { type Answered, arrival, dropped, logged, machine } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts, partsOf } from "./parts.ts";
 import {
   bufferContext,
@@ -19,6 +19,7 @@ import {
   type StepDelivery,
   StepFailed,
 } from "./step.ts";
+import { Uses } from "./tool.ts";
 
 /**
  * Inside the package only: an output, and the delivery id of the step it follows. The public stream gives the value alone; the code that writes
@@ -167,17 +168,53 @@ const runLife = (
       };
 
       /**
+       * A step's tool uses: answers are kept on the log through the cell's `answerOf`, and a step run again at boot gets the answers its
+       * earlier runs kept, read from the place's committed Model: boot folds every kept answer before it runs a step again. A new step has
+       * none, so it reads nothing. Every run is logged, so a cell with no `answerOf` is a defect.
+       */
+      const usesFor = (id: DeliveryId, ctx: unknown): Effect.Effect<Uses> => {
+        const keep = answerOf<Answered>(ctx);
+
+        if (keep === undefined) {
+          return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
+        }
+
+        const saved = booting
+          ? Effect.flatMap(
+              Effect.promise(() => storeFor(opened).load()),
+              (raw) => {
+                const read = logged.state.safeParse(raw);
+
+                return read.success
+                  ? Effect.succeed<ReadonlyArray<Answered>>(read.data.answers[id] ?? [])
+                  : Effect.die(
+                      new Error(`program ${parts.name}: the saved Model does not fit, so step ${id} has no answers`),
+                    );
+              },
+            )
+          : Effect.succeed<ReadonlyArray<Answered>>([]);
+
+        return Effect.map(
+          saved,
+          (found) => new Uses(parts.name, id, found, (answered) => keep(answered, answered.use)),
+        );
+      };
+
+      /**
        * One step, as the engine runs it, with the delivery its message arrived with. A typed error is reported to the app's `ErrorReporter`
        * here, with the step's delivery as `Program.Step` in the reporting fiber's context, before it is answered as `dropped`, so the log
        * confirms the step only once someone heard why it failed: a stop between the two reports it again in the next life, never not at all.
        * Any other failure dies with `StepFailed`, which holds the `Cause` whole, so the step stays unconfirmed.
        */
-      const step = (cmd: {
-        readonly message: Schema.Json;
-        readonly id: DeliveryId;
-        readonly metadata: Metadata;
-        readonly states: Readonly<Record<string, Schema.Json>>;
-      }) => {
+      const step = (
+        cmd: {
+          readonly message: Schema.Json;
+          readonly id: DeliveryId;
+          readonly metadata: Metadata;
+          readonly states: Readonly<Record<string, Schema.Json>>;
+        },
+        ctx: unknown,
+      ) => {
         const body = parts.step;
         const delivery: StepDelivery = { id: cmd.id, metadata: handed.get(cmd.id) ?? cmd.metadata };
 
@@ -191,10 +228,15 @@ const runLife = (
           recovered += 1;
         }
 
-        return runStep(names, body, extras, { message: cmd.message, states: cmd.states, delivery }, messages.read, {
-          span: "program.step",
-          recovered: booting,
-        }).pipe(
+        const again = booting;
+
+        return usesFor(cmd.id, ctx).pipe(
+          Effect.flatMap((uses) =>
+            runStep(names, body, extras, { message: cmd.message, states: cmd.states, delivery, uses }, messages.read, {
+              span: "program.step",
+              recovered: again,
+            }),
+          ),
           Effect.flatMap((exit) => {
             if (Exit.isSuccess(exit)) {
               ended ??= { _tag: "ok", delivery };
@@ -231,7 +273,7 @@ const runLife = (
           names,
           (_message, handed) => body(handed),
           extras,
-          { message: null, states: {}, delivery: undefined },
+          { message: null, states: {}, delivery: undefined, uses: undefined },
           Effect.succeed,
           { span: "program.init", recovered: life.found() },
         ).pipe(
