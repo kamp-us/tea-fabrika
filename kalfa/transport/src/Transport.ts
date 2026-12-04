@@ -5,13 +5,13 @@
  *
  * Each is a plain function of streams that keeps nothing from one frame to the next, so a socket sits in a chain of stages as one more stage: `encode`, `socket`, `decode`. The format is the `Format` service and the socket is Effect's own `Socket`, so any Layer of either works.
  */
-import { Array as Arr, Data, Effect, Option, Predicate, Stream } from "effect";
-import type { Schema } from "effect";
+import { Array as Arr, Data, Effect, Option, Predicate, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import { text } from "./internal/connection.ts";
 import * as Message from "./internal/message.ts";
+import { Stalled } from "./Ping.ts";
 import type { Traced } from "./Traced.ts";
 
 const send = Message.send("value");
@@ -87,13 +87,13 @@ export const decodeTraced =
  *
  * **Details**
  *
- * A frame of text comes out as it was sent, and each frame of bytes is read as text on its own, so half a character at the end of one frame is no part of the next. Writing and reading run together, so an end can answer what it reads while it is still sending. A close with code 1000 ends the stream cleanly after every frame read before it, and any other close fails it with Effect's own `SocketError`. A failure of `out` fails the stream as it is. The stream runs inside one span named `transport.socket`. When `out` ends nothing is closed, since the far end may still send. The socket closes, with code 1000 written by this function, when the scope of the chain ends.
+ * A frame of text comes out as it was sent, and each frame of bytes is read as text on its own, so half a character at the end of one frame is no part of the next. Writing and reading run together, so an end can answer what it reads while it is still sending. A close with code 1000 ends the stream cleanly after every frame read before it, and any other close fails it with Effect's own `SocketError`. A socket `connect` gave pings while the stream runs, never passes a pong on, and fails the stream with `Stalled` when a ping's pong has not come by the next ping; a socket of any other making never pings. A failure of `out` fails the stream as it is. The stream runs inside one span named `transport.socket`. When `out` ends nothing is closed, since the far end may still send. The socket closes, with code 1000 written by this function, when the scope of the chain ends.
  *
  * @category sockets
  */
 export const socket = <E, R>(
   out: Stream.Stream<Frame, E, R>,
-): Stream.Stream<Frame, E | Socket.SocketError, R | Socket.Socket> =>
+): Stream.Stream<Frame, E | Socket.SocketError | Stalled, R | Socket.Socket> =>
   Stream.unwrap(
     Effect.map(Socket.Socket, (connection) =>
       out.pipe(
@@ -101,12 +101,22 @@ export const socket = <E, R>(
         Stream.mapError((error) => new Staged({ error })),
         Stream.pipeThroughChannel(Socket.toChannelString<Staged<E>>(framed(connection))),
         Stream.catchIf(isNormalClose, () => Stream.empty),
+        // The socket's own stall, before a stage's failure is unwrapped: a stage's own `SocketError` comes out as it is.
+        Stream.mapError(stallOf),
         Stream.mapError((error) => (error instanceof Staged ? error.error : error)),
       ),
     ),
   ).pipe(Stream.withSpan("transport.socket"));
 
 class Staged<E> extends Data.TaggedClass("@kalfa/transport/Staged")<{ readonly error: E }> {}
+
+// The stall a socket `connect` gave reads as: a read failure whose cause is the `Stalled` itself.
+const stallOf = <F>(error: F): F | Stalled =>
+  Socket.isSocketError(error) &&
+  Predicate.isTagged(error.reason, "SocketReadError") &&
+  Schema.is(Stalled)(error.reason.cause)
+    ? error.reason.cause
+    : error;
 
 const isNormalClose = (error: Socket.SocketError | Staged<unknown>): error is Socket.SocketError =>
   Socket.isSocketError(error) && Predicate.isTagged(error.reason, "SocketCloseError") && error.reason.code === 1000;
@@ -128,6 +138,15 @@ const framed = (connection: Socket.Socket): Socket.Socket =>
     ),
     writer: connection.writer,
   });
+
+export {
+  /**
+   * The ping and the pong, as the format writes them: the two fixed frames a gateway sets as its platform's answer.
+   *
+   * @category gateway
+   */
+  pingFrames,
+} from "./Ping.ts";
 
 export {
   /**

@@ -1,7 +1,7 @@
 // What the stamp laws share (ticket 2084): the wrapped and bare ledgers of a subject, the twins, and the textures they draw.
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Inspectable, Layer, Option, Predicate, Stream } from "effect";
 import type { Entry, NewEntry } from "../Entry.ts";
-import * as Errors from "../Errors.ts";
+import type * as Errors from "../Errors.ts";
 import {
   abandonTexture,
   heldBefore,
