@@ -1,6 +1,6 @@
 // N1 and R1 to R13: process names, pids, children and the registry. Every law runs in memory on every pull request: the memory journal, or a
-// journal in memory that keeps one place per name, the memory records, `Process.layerMemory`, and Effect's TestClock. A child is reached
-// through the package's own mailbox, a stand-in for 2137's send.
+// journal in memory that keeps one place per name, the memory records, `Process.layerMemory`, and Effect's TestClock. A child is fed by the
+// plain service's send, with a new id each time.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";

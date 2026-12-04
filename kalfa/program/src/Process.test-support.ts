@@ -1,7 +1,7 @@
 // What the process laws share: made-up programs whose init and steps end where their args say, a lab outside every journal that counts each run
 // and holds each gate, the generators of the plan, a plain model of the registry with no Effect in it, and the small tools a law runs children
 // with. The package names no app's words, so every program here is made up.
-import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
+import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { Journal, Process, Program, State } from "./index.ts";
 import { logOf } from "./internal/journal.ts";
 import { registryOf, remember } from "./internal/registry.ts";
@@ -257,18 +257,18 @@ export const servicesOf = (
 const callerOf = (name: (typeof CALLERS)[number]) =>
   name === "app" ? {} : { caller: { name, pid: Process.Pid.make(`pid-of-${name.replace(":", "-")}`) } };
 
-/** Puts a message in a child's mailbox, as only this package can: a law's stand-in for 2137's send. */
+/** How many sends the laws made: each takes a new id, so none is a repeat. */
+let sent = 0;
+
+/** Sends a message to a name as the app, on the plain service, with a new id: what a law that only feeds a child calls. */
 export const send = (name: Name, message: unknown) =>
-  Effect.gen(function* () {
-    const process = yield* Process;
-    const mailbox = registryOf(process)?.mailbox(name);
+  Effect.flatMap(Process, (process) =>
+    Effect.suspend(() => {
+      sent += 1;
 
-    if (mailbox === undefined) {
-      return yield* Effect.die(new Error(`no mailbox for ${name}`));
-    }
-
-    yield* Queue.offer(mailbox, message);
-  });
+      return process.send(name, message, { id: `law-send-${sent}` });
+    }),
+  ).pipe(Effect.orDie);
 
 /** The live pid under a name, or none. */
 export const pidOf = (name: Name) =>
