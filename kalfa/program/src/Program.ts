@@ -19,8 +19,8 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { Effect, Pipeable, Result, type Schema, Stream, type Types } from "effect";
-import { partsOf, register } from "./internal/parts.ts";
-import { type Args, type InitError, type Parts, runProcess } from "./internal/process.ts";
+import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
@@ -141,7 +141,14 @@ export const make: {
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
 } = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({ name, hasArgs: options !== undefined, init: undefined, step: undefined, output: undefined });
+  build({
+    name,
+    hasArgs: options !== undefined,
+    input: undefined,
+    init: undefined,
+    step: undefined,
+    output: undefined,
+  });
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
@@ -167,10 +174,11 @@ export const inputs: {
     self: Program<Name, Args, never, Out, E, R, I>,
   ) => ClashOr<R | StepServices<R1>, Program<Name, Args, M["Type"], Out, E | E1, R | StepServices<R1>, I>>;
 } =
-  (_schema: Schema.Top, step: (message: any, given: any) => any) =>
+  (schema: Schema.Top, step: (message: any, given: any) => any) =>
   (self: object): any =>
     build({
       ...partsOf(self),
+      input: schema,
       step: (message, given) => {
         const made = step(message, given);
 
