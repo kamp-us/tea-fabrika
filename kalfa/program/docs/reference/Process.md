@@ -132,7 +132,12 @@ down or owed a restart, it answers none.
 | `shutdown` | It ended well after `terminateChild` or a `shutdown` signal asked. |
 | `killed` | It was interrupted, its shutdown time passed, a `kill` came, or the app's scope closed. |
 | `defect { class }` | It died. `class` is the error's class, never its message. |
-| `taken_over` | In the schema for takeover, [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142). Nothing on main writes it, and no down message or `exited` fact takes it. |
+| `taken_over` | Its journal was opened again elsewhere, and its next save was refused with [`Journal.TakenOver`](./Journal.md#journaltakenover). See [Takeover](./ledger.md#takeover). |
+
+A taken-over pid lives on where its journal was opened again, so this place tells no one it ended: no watcher gets a down
+message, no linked pid gets an exit signal, and no `exited` fact is written. The pid leaves this place's table, `whereis`
+answers none, and a later start of the name is a fresh start. A start taken over before it was ready answers
+`not_started` with `defect { class: "TakenOver" }`.
 
 A supervised pid that died on a defect has its reason written at the death, before the restart policy's wait, so a kill
 during the wait leaves the defect on record.

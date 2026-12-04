@@ -5,9 +5,9 @@ whole, so every stream of one kind is found under its prefix, and a name with `/
 
 | Stream | Written by | Entries |
 | --- | --- | --- |
-| `journal/<key>` | [`JournalLedger.layer`](./ledger.md#journalledger) | A process's saved steps: each message, answer and confirmation is one entry. The entries are the journal's own; read them through the journal. |
+| `journal/<key>` | [`JournalLedger.layer`](./ledger.md#journalledger) | A process's saved steps: each message, answer and confirmation is one entry, and each open of the key one `opened` entry, `opened:<count>`. The entries are the journal's own; read them through the journal. |
 | `processes/<process name>` | [`ProcessLedger.layer`](./ledger.md#processledger) | `started` and `exited` facts, one each per life, under the ids `started:<pid>` and `exited:<pid>`. |
-| `supervisor/<process name>` | [`SupervisorLedger.layer`](./ledger.md#supervisorledger) | `restart` and `stop` records, under the ids `restart:<pid>.<count>` and `stop:<pid>.<count>`. |
+| `supervisor/<process name>` | [`SupervisorLedger.layer`](./ledger.md#supervisorledger) | `restart`, `stop` and `taken_over` records, under the ids `restart:<pid>.<count>`, `stop:<pid>.<count>` and `taken_over:<pid>`. |
 | `inbox/<process name>` | the app's page | A process's waiting messages. Only [`InboxAdmission`](./view.md#the-inbox-admission) reads it today: each body must decode with the inputs of the program the name runs. |
 
 The journal key of a raw run call is its program's name. A started child's is its process name, `#` and its start.
