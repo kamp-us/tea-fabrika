@@ -1003,10 +1003,16 @@ importers:
       '@octokit/auth-app':
         specifier: 'catalog:'
         version: 8.3.1
+      '@octokit/openapi-types':
+        specifier: 'catalog:'
+        version: 29.0.1
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
         version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.22.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      '@arethetypeswrong/core':
+        specifier: 'catalog:'
+        version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -1016,12 +1022,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@octokit/openapi-types':
-        specifier: 'catalog:'
-        version: 29.0.1
-      '@rslib/core':
-        specifier: 'catalog:'
-        version: 1.0.5(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1034,6 +1034,12 @@ importers:
       graphql:
         specifier: 16.15.0
         version: 16.15.0
+      publint:
+        specifier: 'catalog:'
+        version: 0.3.25
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.8(patch_hash=5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077)(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
