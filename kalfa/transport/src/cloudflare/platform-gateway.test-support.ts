@@ -93,9 +93,10 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
             const answer = (body: Json) =>
               say(socket, GateReport.cases.Reply.make({ wake, seq: at, fresh, active, body }));
 
+            // `kalfa` says the refusal is kalfa's own error, not the platform's throw or another library's error.
             const refusal = (error: WebSocketAttachmentError): Json => ({
               refused: error.reason,
-              alchemy: error instanceof WebSocketAttachmentError,
+              kalfa: Predicate.isTagged(error, "AttachmentError"),
             });
 
             const stored = (value: Json | object | undefined) =>
