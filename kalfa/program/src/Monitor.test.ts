@@ -499,9 +499,10 @@ it.effect.prop(
 const WATCHER_ENDS = ["restarts", "reused"] as const;
 
 // M7. Plant: hold a monitor by the watcher's pid, and the restart kind is red, no down message; hold it by the watcher's name string, and the
-// reuse kind is red, the new process gets the old one's down message.
+// reuse kind is red, the new process gets the old one's down message; keep the old start's monitors when it ends, and the reuse kind is red,
+// the new process's demonitor of an old ref dies; keep the old start's answers, and the reuse kind is red, the same id answers the old ref.
 it.effect.prop(
-  "M7 property: a monitor lives by the watcher's name: a supervised watcher that dies and restarts after its monitor was kept still gets the down message; a new process under the name of a watcher that ended gets none",
+  "M7 property: a monitor lives by the watcher's name: a supervised watcher that dies and restarts after its monitor was kept still gets the down message; a new process under the name of a watcher that ended holds none of the old one's monitors and answers: a demonitor of an old ref does nothing, the old monitors send it nothing, and a monitor with an id the old one used is a new one, with its own down message",
   { kind: pick(WATCHER_ENDS) },
   ({ kind }) => {
     const lab = makeLab();
@@ -518,14 +519,24 @@ it.effect.prop(
       yield* until(() => notesOf(lab.bench, "w/refs").length === 1, "the watcher monitored");
 
       const [ref = Process.Ref.make("no-ref")] = refsOf(lab.bench, "w");
+      const old = yield* monitorFrom({ name: "w", pid: first }, "t", "m");
       let label = "w";
+      let fresh: typeof Process.Ref.Type | undefined;
 
       if (kind === "restarts") {
         yield* send(W, Die.make({ key: "once" }));
         yield* untilEffect(pidOf(W), (now) => Option.isSome(now) && now.value !== first, "the watcher restarted");
       } else {
         yield* process.terminateChild(W, { id: "end-w" });
-        yield* startPid({ name: W, program: watcher, args: { label: "w2" } }, "w2");
+
+        const second = { name: "w", pid: yield* startPid({ name: W, program: watcher, args: { label: "w2" } }, "w2") };
+        const stopped = yield* Effect.exit(process.demonitor(ref, { caller: second }));
+
+        expect(Exit.isSuccess(stopped), "a demonitor of the old start's ref does nothing").toBe(true);
+
+        fresh = yield* monitorFrom(second, "t", "m");
+
+        expect(fresh, "the old start's id answers a new ref").not.toEqual(old);
         label = "w2";
       }
 
@@ -535,7 +546,11 @@ it.effect.prop(
       expect(yield* pidOf(T), "the target ended").toEqual(Option.none());
 
       expect(downsOf(lab.bench, label), `${kind}: what the watcher's name gets`).toEqual(
-        kind === "restarts" ? [downOf(ref, "t", { pid, reason: { _tag: "shutdown" } })] : [],
+        kind === "restarts"
+          ? [ref, old].map((one) => downOf(one, "t", { pid, reason: { _tag: "shutdown" } }))
+          : fresh === undefined
+            ? []
+            : [downOf(fresh, "t", { pid, reason: { _tag: "shutdown" } })],
       );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
