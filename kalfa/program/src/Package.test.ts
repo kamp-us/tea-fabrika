@@ -39,7 +39,7 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 const LEDGER = part("@kal", "fa/ledger");
 
 // P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/identity` to the dependencies; drop the `./ledger` export; drop the `./memory` export; drop
-// the `./test` export; make the package public; make `vitest` a required peer; make `effect` optional.
+// the `./test` export; make the package public; make `vitest` a required peer; make `effect` optional; point `./ledger` at `JournalLedger.ts`.
 it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
@@ -91,7 +91,7 @@ it("P1 scenario: the manifest is a private package with the engine and the Ledge
     ".": "./src/index.ts",
     "./test": "./src/ProgramTest.ts",
     "./memory": "./src/SupervisorMemory.ts",
-    "./ledger": "./src/JournalLedger.ts",
+    "./ledger": "./src/ledger.ts",
     "./package.json": "./package.json",
   });
 
@@ -278,9 +278,9 @@ it("P3 scenario: every patch of the engine names its upstream issue: each entry 
   }
 });
 
-/** The imports a source file names, `import x from "y"` and a bare `import "y"` alike. */
+/** The modules a source file names, `import x from "y"`, a bare `import "y"` and a re-export `export * as x from "y"` alike. */
 const importsOf = (text: string): ReadonlyArray<string> =>
-  [...text.matchAll(/^import\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
+  [...text.matchAll(/^(?:import|export)\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
     found[1] === undefined ? [] : [found[1]],
   );
 
@@ -310,14 +310,33 @@ const ledgerFiles = (): ReadonlyArray<string> => {
   });
 };
 
-// L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red.
-it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and JournalLedger.ts imports only effect, the Ledger's root and files of this package", () => {
+// P1's ledger line. Plant: export `JournalLedger`'s members at the top of the entry, and it is red; leave `SupervisorLedger` out, and it is red.
+it("P1 scenario: the ledger entry point is `./src/ledger.ts`, and it exports exactly `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
+  // scenario: the entry point's source at head, read as text, since the core's laws import none of the ledger entry point.
+  const text = readFileSync(join(root, "src", "ledger.ts"), "utf8");
+  const exported = [...text.matchAll(/^export\s+(.+?)\s+from\s+"([^"]+)";$/gms)].map((found) => [found[1], found[2]]);
+
+  expect(manifest().exports["./ledger"], "the manifest points at the index").toBe("./src/ledger.ts");
+  expect(exported, "its three namespaces, each a module whole").toEqual([
+    ["* as JournalLedger", "./JournalLedger.ts"],
+    ["* as ProcessLedger", "./ProcessLedger.ts"],
+    ["* as SupervisorLedger", "./SupervisorLedger.ts"],
+  ]);
+  expect(text.match(/^export\s+(?:const|class|function|type|interface|let)\b/m), "nothing else").toBeNull();
+});
+
+// L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red; import it in
+// `ProcessLedger.ts`, and it is red.
+it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and JournalLedger.ts, ProcessLedger.ts and SupervisorLedger.ts import only effect, the Ledger's root and files of this package", () => {
   // scenario: the entry point's sources at head; no generated input says what a file imports.
   const files = ledgerFiles();
 
   expect(files.toSorted(), "the rule's product files").toEqual([
     "kalfa/program/src/JournalLedger.ts",
+    "kalfa/program/src/ProcessLedger.ts",
+    "kalfa/program/src/SupervisorLedger.ts",
     "kalfa/program/src/internal/ledger.ts",
+    "kalfa/program/src/ledger.ts",
   ]);
 
   for (const file of files) {
@@ -330,11 +349,13 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     ).toEqual([]);
   }
 
-  const entry = importsOf(readFileSync(join(root, "src", "JournalLedger.ts"), "utf8"));
+  for (const file of ["JournalLedger.ts", "ProcessLedger.ts", "SupervisorLedger.ts"]) {
+    const entry = importsOf(readFileSync(join(root, "src", file), "utf8"));
 
-  expect(
-    entry.filter((from) => from !== "effect" && from !== LEDGER && !from.startsWith("./")),
-    "JournalLedger.ts imports only effect, the Ledger's root and this package's files",
-  ).toEqual([]);
-  expect(entry, "the Ledger's root").toContain(LEDGER);
+    expect(
+      entry.filter((from) => from !== "effect" && from !== LEDGER && !from.startsWith("./")),
+      `${file} imports only effect, the Ledger's root and this package's files`,
+    ).toEqual([]);
+    expect(entry, `${file} imports the Ledger's root`).toContain(LEDGER);
+  }
 });
