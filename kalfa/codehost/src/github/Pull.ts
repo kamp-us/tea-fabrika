@@ -28,10 +28,10 @@ const classOf = (pull: Pull): Option.Option<Tag> =>
 const GHOST = "ghost";
 
 /**
- * A pull request's author, in the core's encoded form: GitHub says a deleted account two ways, `user: null` and its `ghost` stand-in, and both
+ * An author of a pull request or a comment, in the core's encoded form: GitHub says a deleted account two ways, `user: null` and its `ghost` stand-in, and both
  * are the ghost. Any other login is an account, one that only starts or ends with `ghost` too.
  */
-const authorOf = (user: Pull["user"]) =>
+export const authorOf = (user: Pull["user"]) =>
   user === null || user.login === GHOST
     ? { _tag: "Ghost" as const }
     : { _tag: "Account" as const, account: { id: user.id, name: user.login } };

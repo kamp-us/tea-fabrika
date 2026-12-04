@@ -4,21 +4,17 @@
  *
  * **Details**
  *
- * GitHub's issue list is sorted by update time, and an edit moves an issue to its end. Following page numbers would then shift every
- * later issue back one place, and the first of the next page would never be seen. So after each GitHub page the read asks page 1
- * again from the newest time it has seen (keyset paging); the rows of that second it gets again are kept once, by number. It uses a
- * page number only while one second fills a whole GitHub page. Each request goes through `GitHub.call`.
+ * GitHub's issue list is sorted by update time, and an edit moves an issue to its end, so the list read is `Keyset.ts`'s loop: page 1
+ * again from the newest time seen, with the numbers of that second (`Issue.Since`). Each request goes through `GitHub.call`.
  */
 import * as GitHub from "@kalfa/github";
-import { DateTime, Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { HostUnreadable, type ReadError } from "../Errors.ts";
 import * as Issue from "../Issue.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import { readError, split } from "./Client.ts";
+import * as Keyset from "./Keyset.ts";
 import { type IssueRow, ListIssues, ReadIssue } from "./Routes.ts";
-
-// GitHub's largest page ("max 100"): a smaller one only costs more requests.
-const PAGE = 100;
 
 // GitHub's `state_reason` words of a closed issue. An issue closed before GitHub kept a reason has none: completed.
 const CLOSED_AS: ReadonlyMap<string, Issue.ClosedAs> = new Map([
@@ -117,73 +113,28 @@ export const one = (id: Issue.IssueId): Effect.Effect<Option.Option<Issue.Issue>
     ),
   );
 
-/** Where the next GitHub request starts: from a time (none at the very start), and the page number inside its second. */
-interface Cursor {
-  readonly from: Option.Option<DateTime.Utc>;
-  readonly page: number;
-}
-
 /**
- * The cursor after a full GitHub page, pull requests counted: its newest time, from page 1. When the time did not move, one second
- * filled the page, so the same time and the next page number. Rows asked again from that second are kept once, by number.
- */
-const after = ({ from, page }: Cursor, rows: ReadonlyArray<IssueRow>): Cursor => {
-  const newest = rows.reduce(
-    (at, row) => DateTime.max(at, row.updated_at),
-    rows[0]?.updated_at ?? DateTime.makeUnsafe(0),
-  );
-  const moved = Option.match(from, { onNone: () => true, onSome: (at) => DateTime.isGreaterThan(newest, at) });
-
-  return moved ? { from: Option.some(newest), page: 1 } : { from, page: page + 1 };
-};
-
-const ask = (repository: RepositoryPath, filter: Issue.Filter, { from, page }: Cursor) =>
-  GitHub.call(ListIssues, {
-    params: split(repository),
-    query: {
-      ...query(filter),
-      sort: "updated",
-      direction: "asc",
-      per_page: PAGE,
-      ...(page > 1 ? { page } : {}),
-      // One second early: GitHub's description says "after", and the rest of that second is still to be read.
-      ...Option.match(from, {
-        onNone: () => ({}),
-        onSome: (at) => ({ since: DateTime.formatIso(DateTime.subtract(at, { seconds: 1 })) }),
-      }),
-    },
-  }).pipe(Effect.mapError(readError));
-
-/**
- * The issues of a repository the filter passes, oldest update first, at most `most` and one, by the keyset loop. Pull requests are
- * dropped here. An issue seen twice in one read, because it was edited while the read ran, is kept once, as last seen.
+ * The issues of a repository the filter passes, oldest update first, at most `most` and one, by the keyset loop (`Keyset.ts`). Pull
+ * requests are dropped here. An issue seen twice in one read, because it was edited while the read ran, is kept once, as last seen.
  */
 export const scan = (
   repository: RepositoryPath,
   filter: Issue.Filter,
   most: number,
 ): Effect.Effect<ReadonlyArray<Issue.Issue>, ReadError, GitHub.GitHub> =>
-  Effect.gen(function* () {
-    const kept = new Map<number, Issue.Issue>();
-    let cursor: Cursor = { from: Option.fromNullishOr(filter.updatedSince?.at), page: 1 };
-
-    while (true) {
-      const rows = yield* ask(repository, filter, cursor);
-
-      for (const row of rows) {
-        if (row.pull_request !== undefined) continue;
-
-        const each = yield* issue(repository, row);
-        if (filter.matches(each)) {
-          kept.delete(each.id.number);
-          kept.set(each.id.number, each);
-        }
-      }
-
-      if (kept.size > most || rows.length < PAGE) {
-        return [...kept.values()].toSorted((a, b) => DateTime.Order(a.updatedAt, b.updatedAt)).slice(0, most + 1);
-      }
-
-      cursor = after(cursor, rows);
-    }
-  });
+  Keyset.scan(
+    {
+      request: (ask) =>
+        GitHub.call(ListIssues, {
+          params: split(repository),
+          query: { ...query(filter), sort: "updated", direction: "asc", per_page: Keyset.PAGE, ...ask },
+        }).pipe(Effect.mapError(readError)),
+      row: (row) => ({ at: row.updated_at, key: row.number }),
+      isKey: Schema.is(Issue.IssueNumber),
+      read: (row) => (row.pull_request === undefined ? Effect.asSome(issue(repository, row)) : Effect.succeedNone),
+      stamp: (each) => ({ at: each.updatedAt, key: each.id.number }),
+      keeps: (each) => filter.matches(each),
+    },
+    Option.fromNullishOr(filter.updatedSince),
+    most,
+  );
