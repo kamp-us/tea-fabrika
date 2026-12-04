@@ -30,6 +30,10 @@ _Avoid_: topic, room, channel, group, label
 The gateway sending one value, as one frame, to the open connections a tag or an id picks, from outside any handler.
 _Avoid_: broadcast, publish, notify, fan-out
 
+**Target**:
+Who one push goes to: every open connection that carries a tag, or the one connection with an id.
+_Avoid_: audience, recipients, destination, selector
+
 **Note**:
 The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
 _Avoid_: attachment, session, state, assigns
