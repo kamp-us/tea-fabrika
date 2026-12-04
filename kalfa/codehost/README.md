@@ -101,6 +101,41 @@ fields in declaration order. An omitted field asks for nothing, `false` is a val
 Decoding either schema drops unrecognized settings. The `codehost.get` span keeps only the read name and exact repository
 path, not the answer, error or status of this read.
 
+### Issues
+
+```ts
+import { Issue, Read } from "@kalfa/codehost";
+import { Option } from "effect";
+
+const one = yield* host.get(Read.Read.issue(id)); // Option<Issue.Issue>
+
+// A whole read, and a catch-up later, are the same loop: read from where the last page said, until it says nothing.
+const seen = new Map<number, Issue.Issue>();
+let since = Option.some(Issue.Since.from(lastTimeSeen));
+while (Option.isSome(since)) {
+  const filter = new Issue.Filter({ states: ["Open"], updatedSince: since.value });
+  const page = yield* host.get(Read.Read.issues(repository, filter));
+  for (const each of page.issues) seen.set(each.id.number, each); // a later one replaces an earlier
+  since = page.next;
+}
+```
+
+- **An issue** is `Open` or `Closed`, told apart by `_tag`, with its `id` (a repository path and an `IssueNumber`), title, labels (exact
+  text, host order), milestone (an `Option`; one milestone is another when their numbers are, and its title is only shown), assignees
+  (`HostAccount`s), and when it was made and last updated. Only a `Closed` holds `closedAs` (`Completed`, `NotPlanned` or `Duplicate`) and
+  `closedAt`. No body and no author.
+- **`Read.issue(id)`** gives none when the host has no issue of that number in that repository: a pull request's number, one gone, or one
+  moved to another repository. An answer for another id is `HostUnreadable`.
+- **`Read.issues(repository, filter)`** gives one `Issue.Page`: at most `codehost.list.most` issues, oldest update first, and `next`, where
+  the next page starts, or none at the end. It never fails `TooMany`. The filter takes `states`, `labels` (every one, by exact text),
+  `milestone` (by number) and `updatedSince`. An answer of another repository, or one the filter does not pass, is `HostUnreadable`.
+- **`Issue.Since`** is where a read starts: a time, and the numbers of the issues of that very second an earlier page already gave.
+  `Since.from(time)` starts a first read. A host lists the issues of one second in no promised order, so the numbers, not a count to skip,
+  say which were given. `Since.admits` and `Page.cut` are the one rule the core and every host share.
+- **An issue edited while a read goes on** moves to a later time, so the loop may give it twice: keep the last of each number.
+- **The span** names `kalfa.codehost.issue.id` (the number), `kalfa.codehost.found` and `kalfa.codehost.issue.state` (`open` or `closed`) on
+  the one read, and `kalfa.codehost.count` and `kalfa.codehost.more` on a page. No title, label, milestone title or account name is ever on it.
+
 ## Post a check
 
 ```ts
@@ -391,7 +426,7 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 ## The memory host
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
-for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
+for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file`, `changeIssue` and `comment` for issues and comments) and one
 service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
 nothing. The controls live on `/memory` and use `MemoryHost`. The service's value
 holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member, and a write to the
@@ -408,7 +443,12 @@ branch as a person's push would, with no lease, and `trouble` makes the next com
 failure even then, since the host answered that clearly. `clear` makes writes answer again. A new commit's id is the 40-hex text of how many
 commits the host has made, skipping any id it already holds.
 
-For comments, `file` holds an issue as a person files one, and `comment` posts by the rule: the target is held as the kind it names, in its
+For issues, `file` holds a whole `Issue` as a person files one (`BadHost` `held` when its id is held), and `changeIssue` replaces a held
+one as a person edits it, its update time and all (`BadHost` `not held` when it is not). A posted comment changes no issue's update time.
+The issue reads give a held issue by its id, and a page of the repository's held issues the filter passes, by update time; `fail` and
+`answer` take `"issue"` and `"issues"`.
+
+For comments, `comment` posts by the rule: the target is held as the kind it names, in its
 repository, else `HostRefused` (`kind` or `missing`). Issues and change requests are two number lists here, as on some hosts. The comments are kept in the order
 posted, each with an id one past how many the host holds, and a link under `https://memory.invalid/`. `trouble` and `clear` take `"comment"`
 as they take `"commit"`, with the same meaning.
@@ -504,6 +544,11 @@ The suite reads only through `CodeHost` and records `REVIEW_CHECK_LAWS` (RC1 to 
 `CodeHostTest.postChecks(name, { host, stored, trouble }, options)` seeds held repository commits, inspects raw check rows and
 injects post trouble. Its shared laws appear as `POST_CHECK_LAWS` in `lawsRun(name)`.
 
+`CodeHostTest.issueReads(name, { host, change, fail }, options)` takes an `IssueSubject`: a host holding some issues, a person's edit, and
+a failure set on `"issue"` or `"issues"`. The suite (I1 to I8) reads every class of issue back, holds each page to the limit, its order, its
+repository and the filter, runs the whole loop and a catch-up from every kind of start point, edits issues between pages, never fails
+`TooMany`, and checks failures and the span. `ISSUE_LAWS` names them in `lawsRun(name)`.
+
 `CodeHostTest.hostSettings(name, { host, set, fail }, options)` checks exact repository reads and replacement, injected
 failures and recovery, and the payload-free `codehost.get` span. Memory and synthetic GitHub both run these laws through
 `CodeHost.get`. `HOST_SETTINGS_LAWS` names the shared laws in `lawsRun(name)`.
@@ -548,6 +593,20 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts
   and the source branch, is checked on this side. Paging stops once one change request past `codehost.list.most` passes the filter, so a long
   list asks no more pages than it needs before it fails `TooMany`.
+- **An issue read** is `GET /repos/{owner}/{repo}/issues/{issue_number}`. GitHub's 404 and 410 are none, and so is an answer with the
+  `pull_request` key (a pull request's number), of another number, or whose `repository_url` names another repository (letter case aside, under github.com's API or a GitHub Enterprise `/api/v3`):
+  GitHub followed an issue moved away.
+- **A page of issues** reads `GET /repos/{owner}/{repo}/issues` with `sort=updated`, `direction=asc` and `per_page=100`, `since` one second
+  before where the page starts (GitHub's description says "after"; asking early is right either way), `state` from the filter's states,
+  `labels` when no label name holds a comma, and `milestone` by number. Pull requests come back in the same list and are dropped here; labels
+  are checked again by exact text, since GitHub's filter ignores letter case. After each GitHub page it asks page 1 again from the newest
+  time seen (keyset paging), keeping the rows of that second it gets again once, by number, so an issue edited during the read, which moves to the end, shifts no
+  other one out of sight. It follows page numbers only while one second fills a whole GitHub page; each request goes through `GitHub.call`.
+  It stops at one issue past `codehost.list.most`, or at a short GitHub page.
+- **What it reads of an issue:** its number, title, state, `state_reason`, labels (text or an object's `name`), milestone, assignees and
+  times. A closed issue's `state_reason` of `null`, none or `completed` is `Completed`, `not_planned` is `NotPlanned` and `duplicate` is
+  `Duplicate`; any other word on a closed issue (`reopened`, or one GitHub adds later), a closed issue with no `closed_at`, or a label with no
+  name is `HostUnreadable`. Both issue reads need `read` under a grant.
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
   GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,

@@ -51,6 +51,7 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
+import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -161,7 +162,7 @@ export interface Host {
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
-  readonly issues: HashSet.HashSet<Issue.IssueId>;
+  readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
   readonly comments: ReadonlyArray<HeldComment>;
 }
 
@@ -187,7 +188,7 @@ export const empty: Host = {
   repositories: HashMap.empty(),
   troubles: new Map(),
   made: 0,
-  issues: HashSet.empty(),
+  issues: HashMap.empty(),
   comments: [],
 };
 
@@ -259,15 +260,13 @@ export const dismissReview = (
   return Result.succeed({ ...host, reviews: HashMap.set(host.reviews, id, reviews.toSpliced(index, 1)) });
 };
 
-/**
- * Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both.
- *
- * @category constructors
- */
-export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost> =>
-  HashSet.has(host.issues, id)
-    ? Result.fail(new BadHost({ reason: "held" }))
-    : Result.succeed({ ...host, issues: HashSet.add(host.issues, id) });
+/** Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both. */
+export const file = (host: Host, issue: Issue.Issue): Result.Result<Host, BadHost> =>
+  Result.fromOption(filed(host, issue), () => new BadHost({ reason: "held" }));
+
+/** Changes a held issue, as a person edits one: the one given replaces the held one of its id, its update time and all. It fails `BadHost` with `not held` when its id is not held. */
+export const changeIssue = (host: Host, issue: Issue.Issue): Result.Result<Host, BadHost> =>
+  Result.fromOption(changed(host, issue), () => new BadHost({ reason: "not held" }));
 
 /**
  * Makes one kind of read fail with an error from now on.
@@ -520,8 +519,9 @@ const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missin
   const same = (each: { readonly repository: string; readonly number: number }) =>
     each.repository === on.id.repository && each.number === on.id.number;
   const [held, other] = Match.valueTags(on, {
-    OnChangeRequest: ({ id }) => [HashMap.has(host.changeRequests, id), [...host.issues].some(same)] as const,
-    OnIssue: ({ id }) => [HashSet.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
+    OnChangeRequest: ({ id }) =>
+      [HashMap.has(host.changeRequests, id), [...HashMap.keys(host.issues)].some(same)] as const,
+    OnIssue: ({ id }) => [HashMap.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
   });
 
   return held ? Option.none() : Option.some(other ? "kind" : "missing");
@@ -767,6 +767,8 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
         const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
         return Option.some([...(checks?.values() ?? [])]);
       }).pipe(Effect.flatMap(requireHeld)),
+    issue: (id) => answering("issue", (now) => readIssue(now, id)),
+    issues: (repository, filter, most) => answering("issues", (now) => readIssues(now, repository, filter, most)),
   };
 };
 

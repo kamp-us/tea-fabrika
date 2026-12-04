@@ -71,7 +71,7 @@ export * as HostCommit from "./HostCommit.ts";
 export * as HostSettings from "./HostSettings.ts";
 
 /**
- * An issue's number and id.
+ * An issue: its id, its two states, and the filter, start point and page of an issue read.
  *
  * @category models
  */
