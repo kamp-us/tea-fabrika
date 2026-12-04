@@ -33,7 +33,7 @@ export interface Pull {
 export const PULLS_FROM = 50_000;
 
 /** What the fake holds now. */
-export interface Held {
+interface Held {
   issues: ReadonlyArray<Issue.Issue>;
   pulls: ReadonlyArray<Pull>;
   readonly failing: Map<"issue" | "issues", Errors.ReadError>;
@@ -112,7 +112,7 @@ export const pullRow = (pull: Pull): Record<string, unknown> => ({
 });
 
 /** The pull requests the shared suite's fake adds: one beside each issue in its second, and 101 in the second three after the first. */
-export const pullsFor = (issues: ReadonlyArray<Issue.Issue>): ReadonlyArray<Pull> => {
+const pullsFor = (issues: ReadonlyArray<Issue.Issue>): ReadonlyArray<Pull> => {
   const repositories = [...new Set(issues.map((each) => each.id.repository))];
 
   return repositories.flatMap((repository, place) => {

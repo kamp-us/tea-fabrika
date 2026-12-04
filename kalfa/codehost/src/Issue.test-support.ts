@@ -21,7 +21,7 @@ export const second = (seconds: number): DateTime.Utc => DateTime.makeUnsafe(sec
 /** A time's whole seconds. */
 export const secondsOf = (at: DateTime.Utc): number => Math.floor(DateTime.toEpochMillis(at) / 1000);
 
-export const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
+const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
 export const issueIdOf = (repository: RepositoryPath, number: number): Issue.IssueId =>
   new Issue.IssueId({ repository, number: issueNumber(number) });
@@ -32,12 +32,12 @@ const milestone = (number: number, title: string): Issue.Milestone =>
   new Issue.Milestone({ number: Schema.decodeUnknownSync(Issue.MilestoneNumber)(number), title });
 
 /** What an issue is: open, or closed with one of the three reasons. */
-export type Kind = "Open" | Issue.ClosedAs;
+type Kind = "Open" | Issue.ClosedAs;
 
-export const KINDS: ReadonlyArray<Kind> = ["Open", "Completed", "NotPlanned", "Duplicate"];
+const KINDS: ReadonlyArray<Kind> = ["Open", "Completed", "NotPlanned", "Duplicate"];
 
 /** Everything an issue is made of, as plain parts. */
-export interface Spec {
+interface Spec {
   readonly id: Issue.IssueId;
   readonly kind: Kind;
   readonly title: string;
@@ -150,7 +150,7 @@ const extra = Arbitrary.all({
 });
 
 /** Everything an issue world is made of, as plain drawn values. */
-export const issueScene = Arbitrary.all({
+const issueScene = Arbitrary.all({
   base: scene,
   start: between(1_600_000_000, 1_900_000_000),
   first: between(1, 4000),
@@ -160,7 +160,7 @@ export const issueScene = Arbitrary.all({
   extras: Arbitrary.array(extra, { minLength: 0, maxLength: 6 }),
 });
 
-export type IssueScene = typeof issueScene extends Arbitrary.Arbitrary<infer A> ? A : never;
+type IssueScene = typeof issueScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 export interface IssueWorld {
   /** The repository the laws read. */
@@ -195,7 +195,7 @@ export interface IssueWorld {
 }
 
 /** The world of a scene. Its seconds, from `start`: a run of `most + 1` (c, at the start), one alone, a run of `most + 2` (c, in the middle), then the four classes (a) and the drawn ones. */
-export const issueWorld = (drawn: IssueScene): IssueWorld => {
+const issueWorld = (drawn: IssueScene): IssueWorld => {
   const base = worldFrom(drawn.base);
   const { repository, other, empty, marker } = base;
   const { start, most } = drawn;
