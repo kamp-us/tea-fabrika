@@ -24,10 +24,9 @@ import { Effect, Layer, Option, Schema, Stream } from "effect";
 import * as facts from "./internal/facts.ts";
 import { makeRegistry } from "./internal/registry.ts";
 import { Name, Pid, Place } from "./internal/schemas.ts";
+import { PROCESSES as PREFIX } from "./internal/streams.ts";
 import { ProgramUnavailable } from "./JournalLedger.ts";
 import { Process, serviceOver } from "./Process.ts";
-
-const PREFIX = "processes/";
 
 /**
  * A process's facts stream: the kind first, then the process name whole.

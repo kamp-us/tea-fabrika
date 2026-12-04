@@ -1,7 +1,8 @@
 import { Effect, Exit, Schema } from "effect";
 import type * as State from "../State.ts";
+import { mint } from "./delivery.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
-import { mint, mintPid } from "./process.ts";
+import { mintPid } from "./process.ts";
 import { Names, runStep } from "./step.ts";
 import { Uses } from "./tool.ts";
 
