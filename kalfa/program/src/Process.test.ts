@@ -6,16 +6,16 @@ import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } 
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
 import {
-  type Bench,
   badNames,
+  type Bench,
   between,
   bossSupervised,
-  CUTS,
-  type Cut,
   callRun,
   callRuns,
   calm,
   counting,
+  type Cut,
+  CUTS,
   End,
   goodNames,
   INIT_CALLS,
@@ -23,24 +23,25 @@ import {
   kid,
   Lab,
   makeLab,
-  Nest,
   nameOf,
+  Nest,
   nester,
   notesOf,
   open,
-  Poke,
   pick,
   pidOf,
+  Poke,
   policyOf,
+  registryOf,
   reuseName,
   runsOf,
   SECRET,
-  type Seen,
   SEED,
-  Spawn,
+  type Seen,
   send,
   servicesOf,
   settle,
+  Spawn,
   TICKET_NAMES,
   tracker,
   until,
@@ -422,9 +423,9 @@ it.effect.prop(
 // ---- R9: a kill during a restart wait
 
 // R9. Plant: write the `restart` record before the wait, and the records line is red; leave the name `restarting` after the kill, and the
-// start-again line is red.
+// start-again line is red; overwrite the reason on the kill, and the `lastExit` line is red, `killed`.
 it.effect.prop(
-  "R9 property: a kill during a restart wait ends the name: a supervised child whose step died, ended while its policy waits ten minutes and killed once its shutdown time passes, has no new pid, no `restart` record and no second life, even after the wait would have ended, and its name starts again",
+  "R9 property: a kill during a restart wait ends the name: a supervised child whose step died, ended while its policy waits ten minutes and killed once its shutdown time passes, has no new pid, no `restart` record and no second life, even after the wait would have ended, `lastExit` says `ended` with the dead pid and its defect, and its name starts again",
   { seconds: between(1, 5), drawn: goodNames },
   ({ seconds, drawn }) => {
     const lab = makeLab();
@@ -434,7 +435,7 @@ it.effect.prop(
       const name = nameOf(drawn);
       const program = Program.supervise(kid, { restart: policyOf(1, "10 minutes") });
 
-      yield* process.startChild(
+      const first = yield* process.startChild(
         { name, program, args: calm(drawn, { stepDies: 1 }), shutdown: `${seconds} seconds` },
         { id: "s" },
       );
@@ -455,6 +456,11 @@ it.effect.prop(
       expect(yield* pidOf(name), "no new pid").toEqual(Option.none());
       expect(records, "no restart record").toEqual([]);
       expect(runsOf(lab.bench, `${drawn}/init`), "no second life").toBe(1);
+      expect(registryOf(process)?.lastExit(name), "ended, with the dead pid's defect").toEqual({
+        _tag: "ended",
+        last: first._tag === "started" ? first.pid : undefined,
+        reason: { _tag: "defect", class: "Crash" },
+      });
       expect(
         (yield* process.startChild({ name, program: tracker }, { id: "again" }))._tag,
         "the name starts again",

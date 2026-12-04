@@ -10,12 +10,13 @@
  * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
  * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
  * arrives. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit signal; a
- * program traps exits by listing `Process.Exit` among its inputs. Nothing here checks who may start, end, send to, link or signal a process:
- * a guard pipes onto the call.
+ * program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the watched pid
+ * ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who
+ * may start, end, send to, link, signal or watch a process: a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
-import { type CallOptions, makeRegistry, remember } from "./internal/registry.ts";
+import { type CallOptions, type MonitorOptions, makeRegistry, remember } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
 import type { Journal } from "./Journal.ts";
@@ -41,6 +42,8 @@ type ExitSignal = schemas.ExitSignal;
 type LinkAnswer = schemas.LinkAnswer;
 
 type NoProcess = schemas.NoProcess;
+
+type Ref = schemas.Ref;
 
 /** What a start takes: a program, or a supervised program. */
 type Startable = Program.Any;
@@ -96,6 +99,12 @@ const attributesOf = (name: Name, caller: Caller | undefined) => ({
   ...(caller === undefined ? {} : { "kalfa.program.caller": caller.name }),
 });
 
+/** The attributes of a monitor call by `caller`: its target's name, when it has one, and the caller's. */
+const monitorAttributes = (caller: Caller, name?: Name) => ({
+  ...(name === undefined ? {} : { "kalfa.program.process": name }),
+  "kalfa.program.caller": caller.name,
+});
+
 /** The attributes of a call on `pid` by `caller`. */
 const pidAttributesOf = (pid: Pid, caller: Caller | undefined) => ({
   "kalfa.program.pid": pid,
@@ -109,8 +118,8 @@ const annotatePid = (answer: StartAnswer) =>
     : Effect.void;
 
 /**
- * The process service: start a child, end one, find a name's live pid, send a name a message. Outside a program each call that changes the
- * table takes an id, and a repeat with the same caller and id gets the first answer.
+ * The process service: start a child, end one, find a name's live pid, send a name a message, watch a name's pid and stop watching. Outside
+ * a program each call that changes the table takes an id, and a repeat with the same caller and id gets the first answer.
  *
  * @category services
  */
@@ -144,6 +153,13 @@ export class Process extends Context.Service<
      * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
      */
     readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
+    /**
+     * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
+     * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
+     */
+    readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
+    /** Stops the caller's monitor, so its down message never comes. One that fired or never was does nothing; another's is a defect. */
+    readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   }
 >()("@kalfa/program/Process") {
   /**
@@ -165,7 +181,8 @@ export class Process extends Context.Service<
   /** The error of ending a process the caller did not start, or a name nothing runs under. */
   static readonly NotChild = schemas.NotChild;
   /**
-   * Schema for why a pid ended: `normal`, `shutdown`, `killed`, `defect` with the error's class, never its message, or `taken_over`.
+   * Schema for why a pid ended: `normal`, `shutdown` after someone asked, `killed`, `defect` named by the error's class, never its message, or
+   * `taken_over`, seen only in the Supervisor's records.
    */
   static readonly ExitReason = schemas.ExitReason;
   /** Schema for what `exit` sends: `shutdown` asks, `kill` stops at once and cannot be trapped. */
@@ -177,10 +194,17 @@ export class Process extends Context.Service<
   static readonly Exit = schemas.Exit;
   /** Schema for what a link answers: `linked` with the live pid, or `noproc`. */
   static readonly LinkAnswer = schemas.LinkAnswer;
-  /** Schema for the answer when a name has no live process. */
+  /** Schema for what a link or a monitor answers when the name had no live process. Never an exit reason. */
   static readonly NoProc = schemas.NoProc;
   /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
   static readonly NoProcess = schemas.NoProcess;
+  /** Schema for a monitor's ref: the id it answers with, carried by its down message. */
+  static readonly Ref = schemas.Ref;
+  /**
+   * Schema for the down message: the ref, the process name, the pid and its exit reason when a monitored pid ended, or the ref, the process
+   * name and `noproc`, with no pid, when the name had no live process. A program lists it among its inputs to monitor.
+   */
+  static readonly Down = schemas.Down;
 
   /** Every child in one place, in memory, named `memory` unless the app names it. All of it is lost when the app stops. */
   static readonly layerMemory = (options?: { readonly place?: Place | undefined }): Layer.Layer<Process> =>
@@ -206,6 +230,15 @@ export class Process extends Context.Service<
                 .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
             send: (name, message, call) =>
               registry.send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
+            monitor: (name, call) =>
+              registry.monitor(name, call).pipe(
+                Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
+                traced("program.monitor", monitorAttributes(call.caller, name)),
+              ),
+            demonitor: (ref, call) =>
+              registry
+                .demonitor(ref, call)
+                .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
           }),
           registry,
         ),
@@ -259,6 +292,12 @@ export class Process extends Context.Service<
           Effect.flatMap(Process, (process) => process.send(name, message, { id: key, caller })),
         ).pipe(Effect.provideService(InTool, true)),
     })(name);
+
+  /** Inside a step: watches a name's live pid, as a tool, so a step run again gets the first ref and makes no second monitor. */
+  static readonly monitor = (name: Name): Effect.Effect<Ref, never, Process> => monitorTool(name);
+
+  /** Inside a step: stops the step's own monitor, as a tool. */
+  static readonly demonitor = (ref: Ref): Effect.Effect<void, never, Process> => demonitorTool(ref);
 }
 
 /** What a start keeps on the journal beside its answer: the name and the program's name, never the program or its args. */
@@ -293,4 +332,21 @@ const exitTool = Tool.make("program.exit", {
     Effect.flatMap(callerOf, (caller) =>
       Effect.flatMap(Process, (process) => process.exit(pid, signal, { id: key, caller })),
     ).pipe(Effect.provideService(InTool, true)),
+});
+
+const monitorTool = Tool.make("program.monitor", {
+  parameters: schemas.Name,
+  success: schemas.Ref,
+  execute: (name, key) =>
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.monitor(name, { id: key, caller })),
+    ).pipe(Effect.provideService(InTool, true)),
+});
+
+const demonitorTool = Tool.make("program.demonitor", {
+  parameters: schemas.Ref,
+  execute: (ref) =>
+    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.demonitor(ref, { caller }))).pipe(
+      Effect.provideService(InTool, true),
+    ),
 });

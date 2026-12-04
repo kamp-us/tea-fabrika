@@ -34,7 +34,7 @@ export interface Hooks {
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
    * A supervised life died on a defect, this one, and its restart policy is about to be asked: the pid has ended, and no pid is live until
-   * the next life is ready.
+   * the next life is ready. The pid's exit reason is known here, before the policy is asked, so a kill in the wait still leaves it on record.
    */
   readonly down: (pid: Pid, reason: Defect) => Effect.Effect<void>;
   /** The restart policy answered for the life that died: a restart is owed, or none is and the process ends. */

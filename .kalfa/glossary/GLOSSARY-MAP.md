@@ -277,3 +277,5 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
+- **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
+  message a monitor sends.

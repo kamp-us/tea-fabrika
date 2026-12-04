@@ -4,7 +4,6 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Process, Program } from "./index.ts";
-import { registries } from "./internal/registry.ts";
 import { land } from "./internal/signal.ts";
 import {
   Die,
@@ -37,11 +36,12 @@ import {
   Lab,
   makeLab,
   nameOf,
-  policyOf,
   notesOf,
   open,
   pick,
   pidOf,
+  policyOf,
+  registryOf,
   runsOf,
   send,
   servicesOf,
@@ -966,7 +966,7 @@ it.effect(
       const process = yield* Process;
       const survivor = yield* startNode("survivor", { traps: true, supervised: false });
       const partner = yield* startNode("partner", { traps: false, supervised: false });
-      const registry = registries.get(process) ?? (yield* Effect.die(new Error("no registry")));
+      const registry = registryOf(process) ?? (yield* Effect.die(new Error("no registry")));
 
       yield* process.link(nameOf("partner"), as("survivor", survivor));
 
