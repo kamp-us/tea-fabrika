@@ -546,7 +546,7 @@ it.effect.prop(
 // O5. Plant: treat every conflict as stale, and (h0) is red; skip the read after a conflict, and (h) is red: the copy is refused on a stale view,
 // or its save lands over the newer open.
 it.effect.prop(
-  "O5 property: the ledger's held save: for every drawn run whose append k is held after its read until a newer open on another layer and 0 to 2 of its saves landed (h), the held append conflicts, the copy reads the stream once more, writes nothing and ends with TakenOver naming open 1 and newest 2, and the stream is as the newer open left it; with a conflict and no newer open (h0), the copy reads again and its save is kept",
+  "O5 property: the ledger's held save: for every drawn run whose append k is held after its read until a newer open on another layer and 0 to 2 of its saves landed (h), the held append is refused, as a moved head, as a resend of the newer open's own record kept elsewhere, or as its id held with another body, the copy reads the stream once more, writes nothing and ends with TakenOver naming open 1 and newest 2, and the stream is as the newer open left it; with a conflict and no newer open (h0), the copy reads again and its save is kept",
   { draw: draws, spot: spots, saves: between(0, 2), none: pick([true, false]) },
   ({ draw, spot, saves, none }) =>
     Effect.scoped(
@@ -589,10 +589,15 @@ it.effect.prop(
 
         expect(Exit.isSuccess(theirs.exit), "the newer open's life ends well").toBe(true);
         expect(takenOverOf(one.exit), "the held copy ends with TakenOver").toEqual({ open: 1, newest: 2 });
+        const [answer, ...rest] = stand.calls
+          .slice(seen)
+          .map((call) => (call.kind === "append" ? call.answer : call.kind));
+
         expect(
-          stand.calls.slice(seen).map((call) => (call.kind === "append" ? call.answer : call.kind)),
-          "its append conflicts, it reads once more, and calls nothing after",
-        ).toEqual(["RevisionConflict", "read"]);
+          ["RevisionConflict", "Placed", "IdReused"].includes(answer ?? ""),
+          `its append is refused by the newer open's records: ${answer}`,
+        ).toBe(true);
+        expect(rest, "it reads once more, and calls nothing after").toEqual(["read"]);
         expect(
           shapeOf(yield* entriesOf(ledger, "journal/counting")),
           "the stream is as the newer open left it",
@@ -659,7 +664,7 @@ it.effect.prop(
 
 // O7. Plant: skip the open's schema, and (f) is red; answer every `IdReused` as a conflict, and (i) is red, the save goes on.
 it.effect.prop(
-  "O7 property: the log's open records are checked: an entry another writer put on journal/<name> that looks like an open, with count 0, a count that is not whole, or a count the log already holds (f), ends the next life with a defect naming the stream, before its first step and with no append; and an IdReused on a save that is not an open (i) ends the life with IdReused as its defect, and the life calls the Ledger no more",
+  "O7 property: the log's open records are checked: an entry another writer put on journal/<name> that looks like an open, with count 0, a count that is not whole, or a count the log already holds (f), ends the next life with a defect naming the stream, before its first step and with no append; and an IdReused on a save that is not an open (i), with no newer open, ends the life with IdReused as its defect, never tried again: the life reads the stream once to look for a newer open, and appends no more",
   { draw: draws, spot: spots, bad: pick(["zero", "fraction", "repeat", "reused"] as const) },
   ({ draw, spot, bad }) =>
     Effect.scoped(
@@ -680,7 +685,10 @@ it.effect.prop(
           expect(Schema.is(Schema.Struct({ _tag: Schema.Literal("IdReused") }))(defectOf(life.exit)), "IdReused").toBe(
             true,
           );
-          expect(stand.calls.slice(reused + 1), "and no Ledger call after it").toEqual([]);
+          expect(
+            stand.calls.slice(reused + 1).map((call) => call.kind),
+            "one read for a newer open, and no append after it",
+          ).toEqual(["read"]);
 
           return;
         }
