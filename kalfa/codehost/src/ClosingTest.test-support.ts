@@ -1,4 +1,4 @@
-// The closing-issues laws every code host adapter passes, CI1 to CI6, exported through `/test` as `closingIssues`. A runner gives a
+// The closing-issues laws every code host adapter passes, CI1 to CI6, run through `CodeHostTest.test-support.ts`'s `closingIssues`. A runner gives a
 // `ClosingSubject`: how to make a host that holds change requests, issues and what each change request closes, how a person changes what one
 // closes, and how the read is made to fail. Each law draws a world (`Closing.test-support.ts`), puts it in a new host and asks the service.
 import { describe, expect, it } from "@effect/vitest";
@@ -28,7 +28,7 @@ import {
 } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
-import { recordLaw } from "./internal/lawTally.ts";
+import { recordLaw } from "./internal/lawTally.test-support.ts";
 import type * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";

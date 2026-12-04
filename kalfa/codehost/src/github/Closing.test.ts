@@ -14,7 +14,7 @@ import {
 } from "../Closing.test-support.ts";
 import { failureWord, listing, SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { Read } from "../Read.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import {

@@ -1,6 +1,6 @@
 /**
- * The tally of the shared laws that ran: each suite of `/test` records a law's id under the suite's name when the law finishes, and a runner's
- * own file checks that every one of them ran. `CodeHostTest.ts` re-exports `lawsRun`; `recordLaw` stays inside the package.
+ * The tally of the shared laws that ran: each suite of the shared laws records a law's id under the suite's name when the law finishes, and a runner's
+ * own file checks that every one of them ran. `CodeHostTest.test-support.ts` re-exports `lawsRun`; `recordLaw` stays inside the package.
  */
 import { Effect } from "effect";
 

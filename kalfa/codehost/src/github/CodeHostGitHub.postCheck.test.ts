@@ -5,7 +5,7 @@ import { DateTime, Effect, Redacted } from "effect";
 import * as Check from "../Check.ts";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { HostUnreadable } from "../Errors.ts";
 import { postCheckScene } from "../PostCheck.test-support.ts";
 import { Read } from "../Read.ts";

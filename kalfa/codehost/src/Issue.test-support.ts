@@ -1,6 +1,6 @@
 // The values and generators the issue laws share: a scene drawn from the core's own scene, the world of issues it makes (classes (a)
 // to (f) and (h) of the plan's Generators section), the filters, the model of what a read must give, written here by its rule and not
-// by `Filter.matches` or `Since.admits`, and the edits a person makes. `IssueTest.ts` (part of the `/test` entry point) and this
+// by `Filter.matches` or `Since.admits`, and the edits a person makes. `IssueTest.test-support.ts` and this
 // package's own laws both read them, so a host adapter passes the same laws as `/memory` does.
 //
 // Times are whole seconds from a small window, so issues of one second are common. A generator's reach is part of its law:

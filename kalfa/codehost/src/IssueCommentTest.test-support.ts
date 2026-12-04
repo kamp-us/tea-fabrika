@@ -1,4 +1,4 @@
-// The issue comment read laws every code host adapter passes, IC1 to IC7, run through `issueComments` of the `/test` entry point. A
+// The issue comment read laws every code host adapter passes, IC1 to IC7, run through `issueComments` of `CodeHostTest.test-support.ts`. A
 // runner gives an `IssueCommentSubject`: how to make a host that holds some issues, change requests and comments, how a person posts or
 // edits a comment, and how the comment read is made to fail. Each law draws a world (`IssueComment.test-support.ts`), puts it in a new
 // host for each run and asks the service, so a host that passes reads comments as every other one does.
@@ -14,7 +14,7 @@ import {
   traced,
   withMost,
 } from "./CodeHost.test-support.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import { CodeHost, Comment, type Errors, type Issue, Read, type RepositoryPath, type Settings } from "./index.ts";
 import {
   before,

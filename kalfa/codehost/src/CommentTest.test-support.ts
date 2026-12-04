@@ -1,11 +1,11 @@
-// The comment write laws, W1 to W7, run through `CodeHostTest.ts`'s `comments`. A runner gives a `CommentSubject`: how to make a host that holds
+// The comment write laws, W1 to W7, run through `CodeHostTest.test-support.ts`'s `comments`. A runner gives a `CommentSubject`: how to make a host that holds
 // some change requests and issues, how to read its comments back, and how the next comment writes fail. Each law draws a scene, makes the world it
 // describes, puts it in a new host for each case and asks the comment writer.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, Result, Schema } from "effect";
 import { failureWord, forms, SEED, shown, traced } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import {
   COMMENT_REACHED,
   type CommentSeed,

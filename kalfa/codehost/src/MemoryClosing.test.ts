@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Result } from "effect";
 import { closingScene, closingWorld, issueId } from "./Closing.test-support.ts";
 import { changeId, SEED, withMost } from "./CodeHost.test-support.ts";
-import { CLOSING_LAWS, type ClosingSubject, closingIssues, lawsRun } from "./CodeHostTest.ts";
+import { CLOSING_LAWS, type ClosingSubject, closingIssues, lawsRun } from "./CodeHostTest.test-support.ts";
 import { openIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 

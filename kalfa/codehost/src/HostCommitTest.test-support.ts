@@ -1,4 +1,4 @@
-// The host commit laws every code host adapter passes, H1 to H11, loaded by the `/test` entry point (`CodeHostTest.hostCommits`). A runner gives a
+// The host commit laws every code host adapter passes, H1 to H11, run through `CodeHostTest.test-support.ts`'s `hostCommits`. A runner gives a
 // `CommitSubject`: how to make a host that holds some commits and branches, how to read a branch and a commit back, how a person moves a branch,
 // and how the next commit writes fail. Each law draws a scene, makes the world it describes (every class of the plan's Generators section), puts
 // it in a new host for each case and asks the service.

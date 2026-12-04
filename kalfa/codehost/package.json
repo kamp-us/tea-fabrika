@@ -11,7 +11,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/MemoryHost.ts",
-    "./test": "./src/CodeHostTest.ts",
     "./github": "./src/github/CodeHostGitHub.ts",
     "./package.json": "./package.json"
   },
