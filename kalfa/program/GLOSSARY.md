@@ -165,8 +165,24 @@ cannot be trapped.
 _Avoid_: Bind, pair
 
 **Child**:
-A process another process started. The one that started it is its parent.
+A process another process started, or the app. Its parent is known by process name, so a parent
+that restarts still owns it.
 _Avoid_: Subprocess, worker
+
+**Child spec**:
+What a start takes: the process name, the program, its args when it has them, and its shutdown
+time.
+_Avoid_: Options, config, start params
+
+**Shutdown time**:
+How long ending a child waits for it to finish before it is killed. Five seconds unless its child
+spec says.
+_Avoid_: Grace period, timeout, deadline
+
+**Restart owed**:
+A supervised process between lives: its last life ended on a defect and its restart policy has not
+run out. Its name has no live pid.
+_Avoid_: Pending restart, backoff
 
 **Registry**:
 The list of live processes: each process name with its pid and its place.

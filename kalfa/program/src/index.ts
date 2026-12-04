@@ -40,6 +40,16 @@ export {
 
 export {
   /**
+   * The process service: `startChild`, `terminateChild` and `whereis`, as tools inside a step and as a plain service outside one, the
+   * process name, pid and place schemas, and `Process.layerMemory`, every child in one place in memory.
+   *
+   * @category services
+   */
+  Process,
+} from "./Process.ts";
+
+export {
+  /**
    * The Supervisor service, which records each restart and each stop of a supervised program. `@kalfa/program/memory` keeps them in memory.
    *
    * @category services

@@ -33,24 +33,28 @@ export interface Opened {
 export class Journal extends Context.Service<
   Journal,
   {
-    /** Opens a new place for one process. Two opens never share what they hold. */
-    readonly open: Effect.Effect<Opened, never, Scope.Scope>;
+    /**
+     * Opens the place of one process, by its process name: a raw run call opens under its program's name. A journal that keeps places past
+     * the app's life finds a name's place again by it.
+     */
+    readonly open: (name: string) => Effect.Effect<Opened, never, Scope.Scope>;
   }
 >()("@kalfa/program/Journal") {
   /**
-   * A journal in memory: each open is a new, empty place, and all of it is lost when the app stops. A process started again on a place it
-   * opened recovers from it.
+   * A journal in memory: each open is a new, empty place, whatever the name, and all of it is lost when the app stops. A process started
+   * again on a place it opened recovers from it.
    */
   static readonly layerMemory: Layer.Layer<Journal> = Layer.sync(Journal, () => {
     const text = memoryText();
     let opened = 0;
 
     return Journal.of({
-      open: Effect.sync(() => {
-        opened += 1;
+      open: () =>
+        Effect.sync(() => {
+          opened += 1;
 
-        return fromJournal(text, `journal/${opened}`);
-      }),
+          return fromJournal(text, `journal/${opened}`);
+        }),
     });
   });
 }

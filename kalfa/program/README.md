@@ -239,9 +239,50 @@ Stream.make(1, 2, 3).pipe(
   step that dies on every run still runs the Schedule out, and a process that dies now and then, with good steps between, never does.
 - **The `Supervisor` records each restart and each stop.** It decides nothing, and has no default: the app picks it.
   `SupervisorMemory.layer`, from `@kalfa/program/memory`, keeps the records in memory, and `SupervisorMemory.records` reads them back in
-  order. A record holds the program's name, the restart's number, the defect's class, the wait and the time the life stopped; never the
-  defect's message.
+  order. A record holds the program's name, the process name (a raw run's is its program's), the pid of the life that died, the
+  restart's number, the defect's class, the wait and the time the life stopped; never the defect's message.
 - **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
+
+## Processes
+
+```ts
+import { Effect, Layer, Schema } from "effect";
+import { Journal, Process, Program } from "@kalfa/program";
+
+const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
+
+const boss = Program.make("boss").pipe(
+  Program.inputs(Spawn, function* ({ n }) {
+    // In a step, each call is a tool: a step run again gets the first answer and starts nothing new.
+    const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
+    const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`)); // Option of { pid, place, program }
+  }),
+);
+
+// Outside a program, the plain service takes an id; a repeat with the same id gets the first answer.
+Effect.flatMap(Process, (process) =>
+  process.startChild({ name: Process.Name.make("boss"), program: boss }, { id: "start-boss" }),
+).pipe(Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory)));
+```
+
+- **A process name** is one or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`,
+  `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. `Process.Name` checks it. Two processes of one program run side by side
+  under two names, each with its own states: the journal is opened under the process name.
+- **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
+  start answers `already_present`.
+- **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when
+  the name is held with no live pid; or `not_started` with why, when its init failed, `error` for a typed error or `defect`, each named
+  by its class, never its message. After `not_started` the name is free. The child runs with the services of the call that started it,
+  and its `program.run` span is a root, linked to the call's span.
+- **`terminateChild`** ends the caller's own child: its input ends, so the step in flight finishes, and after its shutdown time, five
+  seconds unless the child spec says, it is killed. It answers once the child has ended. A name the caller did not start fails
+  `NotChild`. A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
+  when its parent ends. A kill while a restart is owed ends the name: no new life, and no restart record.
+- **`Process.layerMemory()`** runs every child in one place, in memory, named `memory` unless the app passes `{ place }`. No program
+  reads its place.
+- **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
+- Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
+  `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
 
 ## Testing: `@kalfa/program/test`
 

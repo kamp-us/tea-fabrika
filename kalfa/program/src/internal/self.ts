@@ -1,0 +1,40 @@
+import { Context, Effect, type Tracer } from "effect";
+import type { Pid } from "./schemas.ts";
+
+/** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
+export interface Self {
+  readonly name: string;
+  readonly pid: Pid;
+}
+
+/** Where a step's context holds its `Self`. Only a step provides it. */
+export class SelfKey extends Context.Service<SelfKey, Self>()("@kalfa/program/Self") {}
+
+/** The `Self` of the step a context belongs to, or none outside a step. */
+export const selfIn = (context: Context.Context<never>): Self | undefined => Context.getOrUndefined(context, SelfKey);
+
+/**
+ * Set while a process call runs as a step's tool: the tool's span is the call's span, so the service it reaches adds none of its own.
+ */
+export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", { defaultValue: () => false });
+
+/**
+ * What a run is told about the process it runs as, by whoever started it: its process name, the span to link its run to, and what to say when
+ * a life is ready and when a restart is owed. A raw run call is told nothing: its name is its program's, and nobody listens.
+ */
+export interface Hooks {
+  readonly name: string;
+  readonly link: Tracer.AnySpan | undefined;
+  /** A life booted, its init or its step run again included, and takes its first message next. */
+  readonly ready: (pid: Pid) => Effect.Effect<void>;
+  /** A supervised life died on a defect and its restart policy is asked for another: no pid is live until the next life is ready. */
+  readonly restarting: (pid: Pid) => Effect.Effect<void>;
+}
+
+/** The hooks of a raw run call: the program's own name, and nobody listens. */
+export const rawHooks = (program: string): Hooks => ({
+  name: program,
+  link: undefined,
+  ready: () => Effect.void,
+  restarting: () => Effect.void,
+});

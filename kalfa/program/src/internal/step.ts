@@ -1,7 +1,8 @@
-import { Cause, Context, Effect, type Exit, Schema } from "effect";
+import { Cause, Context, Effect, type Exit, Schema, Tracer } from "effect";
 import type * as State from "../State.ts";
 import { Step } from "../Step.ts";
-import { type Uses, usesContext } from "./tool.ts";
+import { InTool, type Self, SelfKey } from "./self.ts";
+import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -173,29 +174,46 @@ export const bufferContext = (buffer: StepBuffer): Context.Context<unknown> =>
 export type StepDelivery = Step["Service"];
 
 /**
- * The context a step gets: its buffer, its delivery under `Program.Step`, and its tool uses. An init has no delivery and no uses, so neither
- * `Program.Step` nor a tool works there.
+ * The context a step gets: its buffer, its delivery under `Program.Step`, its tool uses and the process it belongs to. An init has no
+ * delivery, no uses and no `Self`, so neither `Program.Step`, a tool nor a process call works there.
  */
 const stepContext = (
   buffer: StepBuffer,
   delivery: StepDelivery | undefined,
   uses: Uses | undefined,
+  self: Self | undefined,
 ): Context.Context<unknown> => {
   const withDelivery =
     delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
+  const withUses = uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
 
-  return uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
+  return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
 };
+
+/**
+ * A caller's context without what belongs to its step or its span: what a child it starts inherits. The child's run provides its own step
+ * keys, and its run span is a root of its own. The call's public type says the caller holds what the child needs, so the run, its types
+ * erased, takes it as all it needs.
+ */
+export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
+  Context.merge(erased, Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context));
+
+/** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
+const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
 
 /** What a program's step or outputs body is, once erased: it takes the message or nothing, and the values it is given. */
 export type Body = (input: Message, given: object) => Effect.Effect<unknown, unknown, unknown>;
 
-/** What a step starts from: the one message and the states, both in their JSON form, its delivery and its tool uses; an init has neither. */
+/**
+ * What a step starts from: the one message and the states, both in their JSON form, its delivery, its tool uses and its process; an init has
+ * none of the last three.
+ */
 interface StepInput {
   readonly message: Schema.Json;
   readonly states: Readonly<Record<string, Schema.Json>>;
   readonly delivery: StepDelivery | undefined;
   readonly uses: Uses | undefined;
+  readonly self: Self | undefined;
 }
 
 /** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
@@ -231,7 +249,7 @@ export const runStep = (
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.orDie(read(input.message)).pipe(
     Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
-    Effect.provideContext(stepContext(buffer, input.delivery, input.uses)),
+    Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
     Effect.withSpan(run.span, { attributes }),
