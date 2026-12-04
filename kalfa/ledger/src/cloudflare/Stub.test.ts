@@ -1,4 +1,4 @@
-// S1 to S9, the stub's laws on the channel (tickets 2088 and 3221): `stub` over `Channel.test-support.ts`, an object call as Workers RPC makes one, with
+// S1 to S10, the stub's laws on the channel (tickets 2088 and 3221): `stub` over `Channel.test-support.ts`, an object call as Workers RPC makes one, with
 // nothing of Alchemy's, to a Ledger object on the stand-in storage, or to answers a law puts in its place. They run in Node on every pull request; the real
 // object call runs the same stub in `Laws.integration.test.ts`.
 import { expect, it } from "@effect/vitest";
@@ -697,4 +697,51 @@ it.effect.prop(
       }
     }),
   run(200),
+);
+
+// ---- S10: a reader that stops early
+
+// S10. Plant: drop the byte stream's `cancel` in `internal/lines.ts` (the object's stream is never freed, so its span never ends); read with
+// `releaseLockOnEnd` in the stub (the body is never cancelled).
+it.effect.prop(
+  "S10 a read or a list whose caller stops before the stream ends frees the Ledger object's stream: once the caller has taken its values and stopped, the object's own ledger.read or ledger.streams span has ended",
+  { count: between(1, 8), stop: between(1, 8), word: textBetween(NAME_CHARS, 1, 10) },
+  ({ count, stop, word }) =>
+    Effect.gen(function* () {
+      const watch = yield* watching;
+      // At least one value, and at most every one: either way the caller stops before the end, so the object's stream is still open then.
+      const taken = 1 + ((stop - 1) % count);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wire = yield* objectChannel(defaults);
+          const ledger = yield* remoteOver(wire);
+          const stream = `ci/${word}`;
+          const objectSpans = (name: string) =>
+            watch.spans.filter((span) => span.name === name && span.kind !== "client");
+
+          for (const at of Arr.range(1, count)) {
+            yield* ledger.append(stream, EntryId.make(`${word}-${at}`), { type: "T", body: {} });
+            yield* ledger.append(`${stream}/${at}`, EntryId.make(`${word}-${at}`), { type: "T", body: {} });
+          }
+
+          for (const [label, name, values] of [
+            ["a read", "ledger.read", ledger.read(stream, Revision.make(0))],
+            ["a list", "ledger.streams", ledger.streams(`${stream}/`)],
+          ] as const) {
+            const before = objectSpans(name).length;
+            const seen = yield* Stream.runCollect(Stream.take(values, taken));
+
+            expect(seen.length, `${label}: the caller took ${taken} of ${count}`).toBe(taken);
+            expect(
+              objectSpans(name)
+                .slice(before)
+                .map((span) => span.status._tag),
+              `${label} stopped after ${taken} of ${count}: the object's stream is freed`,
+            ).toEqual(["Ended"]);
+          }
+        }),
+      ).pipe(Effect.withTracer(watch.tracer));
+    }),
+  run(100),
 );
