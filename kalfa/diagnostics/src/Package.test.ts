@@ -210,7 +210,7 @@ const codeBlocks = (page: string): ReadonlyArray<string> =>
 // reads the README, every page under docs/ and that file, and checks that every code block of each page is in the
 // file, so an example cannot change in the docs without the compiler seeing it, and a block cannot leave the file.
 // Plant: edit one block of the tutorial so it no longer matches the types file, and that page and block are in the
-// failure. And in the types file: drop `: Diagnostic.Place` from one example, and `tsc` refuses `formatPlace` on it.
+// failure; fence a block `typescript`, and that fence is in the failure. And in the types file: drop `: Diagnostic.Place` from one example, and `tsc` refuses `formatPlace` on it.
 it.effect("D24 scenario: every code block of the docs is in the file the compiler checks, each place typed", () =>
   Effect.gen(function* () {
     // scenario: the package's own docs and types file at head; no generated input says what a docs example holds.
@@ -222,8 +222,15 @@ it.effect("D24 scenario: every code block of the docs is in the file the compile
     const checked = (yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts"))).replace(/\s+/g, " ");
     const blocks = pages.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
 
+    // A code block fenced any other way would escape the check above, so each fence is `ts`, `sh` or `text`.
+    const fences = pages.flatMap(({ file, text }) =>
+      [...text.matchAll(/^```(\S*)$/gm)].map(([, language = ""], at) => ({ file, language, at })),
+    );
+
     expect(blocks.length).toBeGreaterThan(0);
     expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
+    // Fences come in pairs: an opening one names its language and the closing one is bare.
+    expect(fences.filter(({ language, at }) => at % 2 === 0 && !["ts", "sh", "text"].includes(language))).toEqual([]);
     // A place written as a bare object is not typed, so the compiler would see only a string for its tag.
     expect(checked).not.toMatch(/(?:const|let) \w+ = \{ _tag:/);
   }).pipe(Effect.provide(NodeServices.layer)),

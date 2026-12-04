@@ -44,6 +44,6 @@ improve; check the code, the severity and the place instead.
 Each build of the layer starts with an empty list. Provide the layer once per test, and reports from one test never
 show up in another.
 
-`TestDiagnostics.reported` needs the test service in its type, so a read without the layer does not compile.
+`TestDiagnostics.reported` needs the test service in its type, so running a read without the layer does not compile.
 
 See [`TestDiagnostics` in the reference](../reference/TestDiagnostics.md).

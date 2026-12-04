@@ -30,8 +30,8 @@ Provides [`Diagnostics`](./Diagnostics.md#diagnostics-1) and `TestDiagnostics`, 
 reported: Effect<ReadonlyArray<Diagnostic.Reported>, never, TestDiagnostics>
 ```
 
-The diagnostics reported so far under [`layer`](#layer), in order. It needs `TestDiagnostics` in its type, so a read
-without the layer does not compile.
+The diagnostics reported so far under [`layer`](#layer), in order. It needs `TestDiagnostics` in its type, so running a
+read without the layer does not compile.
 
 ```ts
 const program = found.pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));

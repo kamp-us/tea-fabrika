@@ -16,7 +16,7 @@ Schema. A hidden cause: an Effect `Redacted` in memory.
 - The type is `Redacted<unknown>`. A value that is not a `Redacted` does not compile, and fails a check at run time.
 - The outward codecs write `<redacted>` whatever the cause was. A `Redacted`'s label is not written either.
 - A read of any wire text other than `<redacted>` is refused.
-- Make a cause with `Redacted.make(cause)`. Read it with `Redacted.value(error.cause)`.
+- A cause is made with `Redacted.make(cause)` and read with `Redacted.value(error.cause)`.
 - `Schema.optional(Hidden.Cause)` leaves the key out when there is no cause.
 
 ```ts

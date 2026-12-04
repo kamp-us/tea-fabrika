@@ -32,7 +32,7 @@ const written = Schema.encodeSync(Schema.toCodecJson(StoreFailed))(failed);
 ```
 
 The output is the same whatever the cause was. If you gave the `Redacted` a label, the label is not written either.
-`JSON.stringify(failed)` writes the same object.
+Encode with the codec, not `JSON.stringify`: `JSON.stringify` writes a labeled cause as `<redacted:label>`.
 
 ## Read the cause on purpose
 

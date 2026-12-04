@@ -17,7 +17,7 @@ and each field answers one question an agent asks:
 - **Hint**: what to do next. Every diagnostic has one, so an agent is never left with a problem and no step.
 
 A person still reads diagnostics. They read the text form, such as `notes/today.md:1`, which the command builds from
-the same fields with `formatPlace`. The data comes first and the text is derived from it, never the other way round.
+the same fields with `formatPlace`. The data comes first and the text is derived from it, never the other way around.
 
 ## A code is declared once
 
@@ -39,7 +39,7 @@ someone would have to catch.
 
 A carried diagnostic is the one place that is not checked at once. A typed error builds its diagnostic in a getter,
 where there is no Effect to fail in, so `carry` keeps the fields as given. They meet the checks when the handler
-reports them, through the same `report`. A package's tests report each of its errors, so a bad one shows there.
+reports them, through the same `report`. A package whose tests report each of its errors sees a bad one there.
 
 ## The package never prints
 
