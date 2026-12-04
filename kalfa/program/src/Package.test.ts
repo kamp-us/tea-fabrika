@@ -1,10 +1,11 @@
-// P1, P2 and P3: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file. They
-// run in memory on every pull request. The core stands alone in this slice (decision 0047): it names no other package of this repository, and its one
-// dependency is the engine under it, held at the catalog's version. The words P2 looks for are written in pieces, so this file does not hold them whole.
+// P1 to P4 and L15: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file,
+// L15 the ledger entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): it names no other package
+// of this repository. Its dependencies are the engine under it, held at the catalog's version, and the Ledger, which only the ledger entry point
+// imports. The words P2 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as Program from "./index.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
@@ -33,9 +34,12 @@ const manifest = () =>
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; add a `./memory` export; drop the `./test` export; make the
-// package public; make `vitest` a required peer; make `effect` optional.
-it("P1 scenario: the manifest is a private package with the engine as its one dependency, effect its one required peer and the two test packages its optional peers, every version from the catalog, no package of this repository in any list, and the root, test and manifest exports, each to a file that exists", () => {
+// The one package of this repository the package depends on: the Ledger, which the ledger entry point imports.
+const LEDGER = part("@kal", "fa/ledger");
+
+// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/identity` to the dependencies; drop the `./ledger` export; drop the `./memory` export; drop
+// the `./test` export; make the package public; make `vitest` a required peer; make `effect` optional.
+it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -48,7 +52,11 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
 
   expect(found.name).toBe(part("@kal", "fa/program"));
   expect(found.private, "private").toBe(true);
-  expect(Object.keys(found.dependencies ?? {}), "the engine is the one dependency").toEqual([part("@dem", "lik/tea")]);
+  expect(Object.keys(found.dependencies ?? {}).toSorted(), "the engine and the Ledger are the dependencies").toEqual([
+    part("@dem", "lik/tea"),
+    LEDGER,
+  ]);
+  expect(found.dependencies?.[LEDGER], "the Ledger from the workspace").toBe("workspace:*");
   expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test packages are the peers").toEqual([
     part("@eff", "ect/vitest"),
     "effect",
@@ -60,22 +68,29 @@ it("P1 scenario: the manifest is a private package with the engine as its one de
   });
 
   for (const list of lists) {
-    for (const [name, version] of Object.entries(list)) {
+    for (const [name, version] of Object.entries(list).filter(([name]) => name !== LEDGER)) {
       expect(version, `${name} takes its version from the catalog`).toBe("catalog:");
     }
   }
 
   expect(
     lists.flatMap((list) =>
-      Object.keys(list).filter((name) =>
-        [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
+      Object.keys(list).filter(
+        (name) =>
+          name !== LEDGER && [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
       ),
     ),
     "no other package of this repository, in any list",
   ).toEqual([]);
+  expect(
+    lists.slice(1).flatMap((list) => Object.keys(list).filter((name) => name === LEDGER)),
+    "the Ledger in no other list",
+  ).toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./test": "./src/ProgramTest.ts",
+    "./memory": "./src/SupervisorMemory.ts",
+    "./ledger": "./src/JournalLedger.ts",
     "./package.json": "./package.json",
   });
 
@@ -101,18 +116,30 @@ const ENGINE_WORDS = [
   part("Logged", "Store"),
   part("eventSourced", "Store"),
   part("memory", "Journal"),
+  part("Store", "ConflictError"),
 ];
 
 // P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
-// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the three
-// from the root; leave `Journal` out of the root; add a `reset` to `State`'s exports.
-it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State and Journal, each with exactly its names, and the public source files hold none of the engine's words", () => {
+// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the four
+// from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
+// `StoreConflictError` in `JournalLedger.ts`.
+it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal and Supervisor, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
   const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
 
   expect(files, "the public files the plan names").toEqual(
-    expect.arrayContaining(["index.ts", "Program.ts", "State.ts", "Journal.ts", "Step.ts", "ProgramTest.ts"]),
+    expect.arrayContaining([
+      "index.ts",
+      "Program.ts",
+      "State.ts",
+      "Journal.ts",
+      "Step.ts",
+      "ProgramTest.ts",
+      "Supervisor.ts",
+      "SupervisorMemory.ts",
+      "JournalLedger.ts",
+    ]),
   );
 
   for (const file of files) {
@@ -121,20 +148,47 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     expect(text.match(words)?.[0], `${file} names none of the engine's words`).toBeUndefined();
   }
 
-  expect(Object.keys(Program).toSorted(), "the root exports its three names and no other").toEqual([
+  expect(Object.keys(Program).toSorted(), "the root exports its four names and no other").toEqual([
     "Journal",
     "Program",
     "State",
+    "Supervisor",
   ]);
   expect(
     Object.keys(Program.Program).toSorted(),
-    "Program has init, make, inputs and outputs, and a step's delivery: DeliveryId, Metadata, Step and deliver",
-  ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs"]);
+    "Program has init, make, inputs, outputs and supervise, and a step's delivery: DeliveryId, Metadata, Step and deliver",
+  ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
     "layerMemory",
   );
+  expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
+    expect.arrayContaining(["Defect", "Entry", "Restart", "Stop"]),
+  );
 });
+
+// P4. Plant: export a memory journal layer from `SupervisorMemory.ts` too; export the record schemas from it.
+it.effect(
+  "P4 scenario: the memory entry point holds only the Supervisor's records: its exports are exactly SupervisorMemory, and its layer gives the Supervisor and its records and no Journal",
+  () =>
+    // scenario: the entry point at head; no generated input says what a file exports.
+    Effect.gen(function* () {
+      const memory = yield* Effect.promise(() => import("./SupervisorMemory.ts"));
+
+      expect(Object.keys(memory), "exactly SupervisorMemory").toEqual(["SupervisorMemory"]);
+
+      const [journal, supervisor, records] = yield* Effect.all([
+        Effect.serviceOption(Program.Journal),
+        Effect.serviceOption(Program.Supervisor),
+        Effect.serviceOption(memory.SupervisorMemory),
+      ]).pipe(Effect.provide(memory.SupervisorMemory.layer));
+
+      expect(
+        [Option.isSome(journal), Option.isSome(supervisor), Option.isSome(records)],
+        "no Journal; the Supervisor and its records",
+      ).toEqual([false, true, true]);
+    }),
+);
 
 /** The keys under one top-level key of the workspace file, and the one value the default catalog gives a package. */
 const workspace = () => {
@@ -183,4 +237,65 @@ it("P3 scenario: the engine runs unpatched: the workspace file's patched depende
     patched.filter((key) => key === `${tea}@${version}`),
     "no patch for the engine at the catalog's version",
   ).toEqual([]);
+});
+
+/** The imports a source file names, `import x from "y"` and a bare `import "y"` alike. */
+const importsOf = (text: string): ReadonlyArray<string> =>
+  [...text.matchAll(/^import\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
+    found[1] === undefined ? [] : [found[1]],
+  );
+
+const LayerRules = Schema.Struct({
+  layers: Schema.Array(Schema.Struct({ name: Schema.String, paths: Schema.Array(Schema.String) })),
+});
+
+/** The product files of the ledger entry point: every file the `kalfa-program-ledger` layer rule names, but tests and test support. */
+const ledgerFiles = (): ReadonlyArray<string> => {
+  const rules = Schema.decodeUnknownSync(Schema.fromJsonString(LayerRules))(
+    readFileSync(join(root, "..", "..", "layer-rules.json"), "utf8"),
+  );
+  const rule = rules.layers.find((layer) => layer.name === part("kalfa-program", "-ledger"));
+
+  return (rule?.paths ?? []).flatMap((path) => {
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    const name = new RegExp(
+      `^${path
+        .slice(path.lastIndexOf("/") + 1)
+        .replaceAll(".", "\\.")
+        .replaceAll("*", ".*")}$`,
+    );
+
+    return readdirSync(join(root, "..", "..", folder))
+      .filter((file) => name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+      .map((file) => join(folder, file));
+  });
+};
+
+// L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red.
+it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and JournalLedger.ts imports only effect, the Ledger's root and files of this package", () => {
+  // scenario: the entry point's sources at head; no generated input says what a file imports.
+  const files = ledgerFiles();
+
+  expect(files.toSorted(), "the rule's product files").toEqual([
+    "kalfa/program/src/JournalLedger.ts",
+    "kalfa/program/src/internal/ledger.ts",
+  ]);
+
+  for (const file of files) {
+    const imported = importsOf(readFileSync(join(root, "..", "..", file), "utf8"));
+
+    expect(imported.length, `${file}'s imports are read`).toBeGreaterThan(0);
+    expect(
+      imported.filter((from) => from.startsWith(`${LEDGER}/`)),
+      `${file} imports no subpath of the Ledger`,
+    ).toEqual([]);
+  }
+
+  const entry = importsOf(readFileSync(join(root, "src", "JournalLedger.ts"), "utf8"));
+
+  expect(
+    entry.filter((from) => from !== "effect" && from !== LEDGER && !from.startsWith("./")),
+    "JournalLedger.ts imports only effect, the Ledger's root and this package's files",
+  ).toEqual([]);
+  expect(entry, "the Ledger's root").toContain(LEDGER);
 });

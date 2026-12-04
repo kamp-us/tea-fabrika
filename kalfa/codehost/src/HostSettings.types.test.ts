@@ -22,6 +22,7 @@ type ReadName =
   | "hostSettings"
   | "issue"
   | "issues"
+  | "issueComments"
   | "closingIssues";
 
 const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, host: CodeHost.CodeHost["Service"]) => {

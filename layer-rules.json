@@ -499,6 +499,12 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-program-ledger",
+      "layer": 2,
+      "paths": ["kalfa/program/src/JournalLedger*.ts", "kalfa/program/src/internal/ledger*.ts"],
+      "imports": ["kalfa-program", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-secrets-ledger",
       "layer": 3,
       "paths": ["kalfa/secrets/src/Ledger*.ts"],
