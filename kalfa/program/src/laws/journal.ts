@@ -435,10 +435,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
 
               const runs = gotBy(desk, job.id);
 
-              expect(runs, `job ${job.id}: each run got the first answers of the uses it reached`).toEqual(
-                runs.map((got) => want.slice(0, got.length)),
+              expect(runs, `job ${job.id}: each run got the first answer of each use it reached`).toEqual(
+                runs.map((got) => got.map((outcome, index) => (outcome === undefined ? undefined : want[index]))),
               );
-              expect(runs.at(-1)?.length, `job ${job.id}: its last run reached every use`).toBe(job.uses.length);
+              expect(runs.at(-1), `job ${job.id}: its last run got every use's first answer`).toEqual(want);
             }
 
             expect(desk.runs.get(drawn.k.id), "step k's body ran once per life it reached").toBe(
