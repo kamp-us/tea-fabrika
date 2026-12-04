@@ -16,7 +16,7 @@ import type * as Setting from "./Declaration.ts";
 import * as change from "./internal/change.ts";
 import * as disk from "./internal/disk.ts";
 import { SettingsError } from "./internal/error.ts";
-import { type FlagValues, type Flags, make as build } from "./internal/flags.ts";
+import type { FlagValues } from "./internal/flags.ts";
 import { frozen } from "./internal/frozen.ts";
 import type { Live } from "./internal/live.ts";
 import { clashes, refusedApp, variable } from "./internal/names.ts";
@@ -41,17 +41,11 @@ export {
 
 export type {
   /**
-   * What a command's handler gets for the group's flags: each flag's text, or none when the person did not give it. Pass it to `layer` as its `flags`.
+   * What a command's handler gets for `Cli.flags(group)`: each flag's text, or none when the person did not give it. Pass it to `layer` as its `flags`.
    *
    * @category models
    */
   FlagValues,
-  /**
-   * One `effect/cli` flag per setting a flag may set, by setting name. A file-only setting has no key, so a record that names one does not compile, and each other key is optional.
-   *
-   * @category models
-   */
-  Flags,
   /**
    * The value of a live setting, an Effect to yield for the value now with a `changes` stream of each new value, a different type from the plain value of a restart setting.
    *
@@ -216,29 +210,13 @@ export const make = <const App extends string, const R extends ReadonlyArray<Set
 };
 
 /**
- * One `effect/cli` flag per setting, for the app's own command: named as the setting is, as `--instance.port`, with the setting's description as its help text. A file-only setting has no flag.
- *
- * **Gotchas**
- *
- * Throws an `Error` for a setting whose name is a flag Effect's command line keeps for itself, as `help` or `version`.
- *
- * @category combinators
- */
-export const flags = <App extends string, R extends ReadonlyArray<Setting.Any>>(
-  group: SettingGroup<App, R>,
-): Flags<R> =>
-  // SAFETY: `build` gives one key for each setting that is not file-only, named by the setting, and the quiet window's
-  // for a group with a live setting, which is `Flags` written as a type.
-  build(watched(group.settings)) as Flags<R>;
-
-/**
  * Starts a group's settings once and provides them to every program that reads the group.
  *
  * **Details**
  *
  * The start reads only the group's own keys in each configuration file: a key no setting of the group names is left out, since another package of the app may own it, and every fault on an own key still stops the start. The `config` command, which joins every group of the app, reports a key no group names.
  *
- * It runs in a span named `config.layer` with the attribute `kalfa.config.app`, and no value goes in the span. A group with a live setting also gets the restart setting `config.watch.debounce`, the quiet window, 100 milliseconds by default. In order: it reads the repo configuration at `<repo>/.<app>/<app>.toml`, checks the minimum version `<app>-version` against `version`, checks the repo configuration whole, then finds, reads and checks the user configuration whole, and only then resolves each setting by precedence: command-line flag, environment variable, repo configuration, user configuration, default. Fails with one `SettingsError`, the repo configuration's first, which holds the fault's `place` and, with a place, a `diagnostic` (`config/...` code, message, place, hint). A running `version` that is not a version is the program's own fault and stops the program, never a `SettingsError`. `repo` is the folder that holds `.<app>/`, the current folder by default. `flags` is what the command's handler got for `flags(group)`: a flag's text is read as the variable's text is, and with no `flags`, no flag was given. A file-only setting is read from its files and its default only, and a flag or a variable that names it stops the start with `scope`. A refusal says why: an `invalid` one names the rule the value broke, from its schema's declared title, description or rule, and a `read` one names the reason the read failed. Neither holds a value, a secret or an absolute path, and the error's `cause` is hidden in a `Redacted`.
+ * It runs in a span named `config.layer` with the attribute `kalfa.config.app`, and no value goes in the span. A group with a live setting also gets the restart setting `config.watch.debounce`, the quiet window, 100 milliseconds by default. In order: it reads the repo configuration at `<repo>/.<app>/<app>.toml`, checks the minimum version `<app>-version` against `version`, checks the repo configuration whole, then finds, reads and checks the user configuration whole, and only then resolves each setting by precedence: command-line flag, environment variable, repo configuration, user configuration, default. Fails with one `SettingsError`, the repo configuration's first, which holds the fault's `place` and, with a place, a `diagnostic` (`config/...` code, message, place, hint). A running `version` that is not a version is the program's own fault and stops the program, never a `SettingsError`. `repo` is the folder that holds `.<app>/`, the current folder by default. `flags` is what the command's handler got for `flags(group)` from `@kalfa/config/Cli`: a flag's text is read as the variable's text is, and with no `flags`, no flag was given. A file-only setting is read from its files and its default only, and a flag or a variable that names it stops the start with `scope`. A refusal says why: an `invalid` one names the rule the value broke, from its schema's declared title, description or rule, and a `read` one names the reason the read failed. Neither holds a value, a secret or an absolute path, and the error's `cause` is hidden in a `Redacted`.
  *
  * A group with a live setting then watches the folder of each configuration file for as long as the layer lives. A file that has been quiet for the window is read again and checked whole as the start does, every setting is resolved again, and each live value that differs is published to its `changes`. A refused file is logged as a warning with its file and line, the last good values hold, and nothing fails. A restart setting whose value changed is logged once and applies at the next start. A file that cannot be watched is logged once and followed only at a restart. The watch ends with the layer.
  *

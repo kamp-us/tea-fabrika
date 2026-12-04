@@ -44,7 +44,7 @@ Its other runtime dependencies are the TOML parser and serializer, and Ajv for J
 | Import | What it gives |
 |---|---|
 | `@kalfa/config` | `Setting`, to declare a setting, and `SettingGroup`, to join settings, start them and read them. |
-| `@kalfa/config/Cli` | `config`, the `effect/cli` command that reads, sets and lists every setting of an app. |
+| `@kalfa/config/Cli` | `config`, the `effect/cli` command that reads, sets and lists every setting of an app, and `flags`, one `effect/cli` flag per setting for your own command. |
 | `@kalfa/config/JsonSchema` | `rule`, a check written as JSON Schema, for a rule no Effect check says. |
 
 The package also exports older modules: `App`, `Setting`, `Sources`, `Toml`, `TomlParser`, `Codec`, `Files`,
