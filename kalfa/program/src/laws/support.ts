@@ -30,11 +30,11 @@ export const SEED = 212901;
 // ---- the small tools the generators are built from
 
 /** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
+export const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
 
 /** One of the choices. */
-const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
+export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(
     Arbitrary.map((index) => {
       const found = choices[index];
@@ -73,10 +73,11 @@ const Op = Schema.Struct({
 type Op = typeof Op.Type;
 
 /**
- * How a step ends: well; with a typed error; with a defect every time (`die`) or on its first run only (`dieOnce`); or, on its first run, by
- * telling the law it waits and waiting for a stop from outside (`wait`), and well on any later run.
+ * How a step ends: well; with a typed error every time (`fail`) or on its first run only (`failOnce`); with a defect every time (`die`) or on
+ * its first run only (`dieOnce`); or, on its first run, by telling the law it waits and waiting for a stop from outside (`wait`), and well on
+ * any later run.
  */
-const Ending = Schema.Literals(["ok", "fail", "die", "dieOnce", "wait"]);
+const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait"]);
 
 type Ending = typeof Ending.Type;
 
@@ -144,6 +145,8 @@ const end = (world: World, message: Move, run: number): Effect.Effect<void, Refu
       return Effect.void;
     case "fail":
       return Effect.fail(new Refused({ id: message.id }));
+    case "failOnce":
+      return run === 1 ? Effect.fail(new Refused({ id: message.id })) : Effect.void;
     case "die":
       return Effect.die(defectFor(message.id));
     case "dieOnce":
@@ -215,6 +218,16 @@ export const counting = (world: World, name = "counting") =>
     }),
   );
 
+/** The counting program with an init, whose body does what the `start` message says and is counted under its id. */
+export const starting = (world: World, start: Move, name = "counting") =>
+  Program.make(name).pipe(
+    Program.init(() => act(world, name, start, plainCount)),
+    Program.inputs(Move, (message) => act(world, name, message, plainCount)),
+    Program.outputs(Totals, function* () {
+      return { count: yield* Count, text: yield* Text, when: (yield* When).getTime() };
+    }),
+  );
+
 /** The same program as a second life may declare it, with the count's name given a text schema; its outputs do not read the count. */
 export const changed = (world: World, name = "counting") =>
   Program.make(name).pipe(
@@ -258,7 +271,7 @@ export const fold = (
 
 /** Whether a run of a message's body ends well. */
 const endsWell = (ending: Ending, run: number): boolean =>
-  ending === "ok" || ((ending === "dieOnce" || ending === "wait") && run > 1);
+  ending === "ok" || ((ending === "failOnce" || ending === "dieOnce" || ending === "wait") && run > 1);
 
 /** The values after a list of messages, each folded at the run that counts for it (its first, unless `runOf` says), from `from`. */
 export const after = (
@@ -333,6 +346,14 @@ export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
   same: pick([true, false]),
 });
 
+/** How an init ends in its first life: well, cut off while it runs, with a typed error, or with a defect; well on any later run. */
+export const startings: Arbitrary.Arbitrary<"ok" | "wait" | "failOnce" | "dieOnce"> = pick([
+  "ok",
+  "wait",
+  "failOnce",
+  "dieOnce",
+] as const);
+
 const op = (target: Op["target"], kind: Op["kind"], value = 0): Op => ({ target, kind, value });
 
 /** A message numbered `id`, its date a second per id after the run's base. */
@@ -385,14 +406,17 @@ export const untouched = (draw: Draw, from: number): ReadonlyArray<Move> =>
 export const touching = (draw: Draw, id: number): Move =>
   move(draw, id, [op("text", "add", draw.value), op("count", "read")]);
 
+/** What an init does, as a message numbered -1: it reads the count, moves every state, reads them back, and ends as `ending` says. */
+export const opening = (draw: Draw, ending: Ending): Move => subject(draw, -1, ending);
+
 /** A step whose write depends on its run, so a body run again writes something else (j). */
 export const outside = (draw: Draw, id: number): Move =>
   move(draw, id, [op("count", "addRun"), op("text", "add", draw.value), op("count", "read")]);
 
 // ---- running a life
 
-/** A program's run call, applied. */
-type Run = (input: Stream.Stream<Move>) => Stream.Stream<unknown, never, Journal>;
+/** A program's run call, applied: its error is a failed init's. */
+type Run = (input: Stream.Stream<Move>) => Stream.Stream<unknown, unknown, Journal>;
 
 /** The journal a second life gets: one whose open hands back the place the first life opened. */
 const on = (opened: Opened): Layer.Layer<Journal> =>
@@ -541,6 +565,10 @@ export const kept = (opened: Opened) =>
       when: Option.match(when, { onNone: () => FIRST.when, onSome: (date) => date.getTime() }),
     } satisfies Values;
   });
+
+/** The ids of the steps whose typed errors a reporter heard, in the order it heard them. */
+export const refusals = (heard: ReadonlyArray<Cause.Cause<unknown>>): ReadonlyArray<number> =>
+  heard.map((cause) => Cause.squash(cause)).flatMap((error) => (Schema.is(Refused)(error) ? [error.id] : []));
 
 /** The first defect a life ended with, when it ended with one. */
 export const defectOf = (exit: Exit.Exit<unknown, unknown>): unknown =>

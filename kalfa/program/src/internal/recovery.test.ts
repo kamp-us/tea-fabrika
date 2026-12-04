@@ -1,21 +1,26 @@
 import type { Journal as TextJournal } from "@demlik/tea/persistence";
-// J7: a kept answer is kept once. A step's answer and its confirmation are two writes of the engine under the run, so a life cut between them
-// leaves an answered step unconfirmed, and the next life runs its body again. The law pins what happens then: the first answer stands, and the
-// second run's writes are not folded on top of it. It runs in memory on every pull request, on a stand-in text journal that refuses one append.
+// The laws of what the engine writes around a step, each on a stand-in text journal in memory, so they run on every pull request. J7: a kept
+// answer is kept once. A step's answer and its confirmation are two writes of the engine under the run, so a life cut between them leaves an
+// answered step unconfirmed, and the next life runs its body again; the first answer stands, and the second run's writes are not folded on top
+// of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step.
 import { expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Deferred, Effect, Option, Schema } from "effect";
 import {
   after,
   before,
   counting,
+  cut,
   draws,
   kept,
   later,
   live,
   makeWorld,
   outside,
+  refusals,
   runsOf,
   SEED,
+  shown,
+  subject,
 } from "../laws/support.ts";
 import { fromJournal, memoryText } from "./journal.ts";
 
@@ -77,6 +82,66 @@ it.effect.prop(
       ).toEqual(first.map(() => 1));
       expect(second.outputs.at(-1), "the second life shows what the first answer gave").toEqual(want);
       expect(yield* kept(opened), "and the place keeps it").toEqual(want);
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+/**
+ * A text journal in memory that, once, keeps the append carrying the `nth` confirmation, then tells `stopped` and never answers it: the life
+ * stops right after the engine confirmed that step.
+ */
+const stopping = (nth: number, stopped: Deferred.Deferred<void>): TextJournal => {
+  const memory = memoryText();
+  let seen = 0;
+  let held = false;
+
+  return {
+    read: (stream, after) => memory.read(stream, after),
+    append: async (stream, records) => {
+      const counted = records.filter(confirms).length;
+      const written = await memory.append(stream, records);
+
+      seen += counted;
+
+      if (!held && counted > 0 && seen >= nth) {
+        held = true;
+        Deferred.doneUnsafe(stopped, Effect.void);
+
+        return new Promise(() => {});
+      }
+
+      return written;
+    },
+    close: () => memory.close(),
+  };
+};
+
+// J9. Plant: report a typed error only after its step, when the life reads the step's end, and (l) is red, nobody hears step k's error.
+it.effect.prop(
+  "J9 property: a typed error is reported at least once: when step k ends with a typed error and the life stops right after the engine confirmed it, the two lives together report step k's error at least once, the second life runs no body again, and it shows the values a plain fold gives",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const first = before(draw);
+      const k = subject(draw, first.length, "fail");
+      const next = later(draw, k.id + 1);
+      // Every step of the first life is confirmed once, a typed error too, so step k's confirmation is the one after theirs.
+      const opened = fromJournal(stopping(first.length + 1, world.entered), "journal/stopped");
+      const program = counting(world)();
+
+      const one = yield* cut(program, world, opened, [...first, k]);
+      const second = yield* live(program, opened, next);
+
+      expect(
+        refusals([...one.heard, ...second.heard]).includes(k.id),
+        "step k's typed error was reported",
+      ).toBe(true);
+      expect(
+        [...first, k].map((message) => runsOf(world, "counting", message.id)),
+        "no body of the first life ran again",
+      ).toEqual([...first, k].map(() => 1));
+      expect(second.outputs, "the second life shows only its new steps").toEqual(shown(next, after([...first, k])));
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
