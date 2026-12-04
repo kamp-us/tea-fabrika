@@ -743,9 +743,10 @@ export const platformLaws = <R>(
 
   // M7. Plant, in the stand-in: count raw entries, not distinct ones: the 12 entries with 10 distinct are refused, red on the stand-in (workerd
   // keeps the law honest); count characters, not bytes: the 129 characters of two bytes are taken, red; never take a closed socket off the list:
-  // it is still listed after its close event, red; keep the list in the wake's memory: after a sleep nothing is listed, red.
+  // it is still listed after its close event, red; keep the list in the wake's memory: after a sleep nothing is listed, red; never take a
+  // socket off the list after its error event (the stand-in's `drop`, as G15 uses it): it is still listed, red.
   tester.prop(
-    "M7 property: a socket accepted with raw tags is listed by find for each of them, once, on every wake; 10 distinct tags of 256 bytes are taken, and 12 entries with 10 distinct; an 11th distinct tag, a tag of 257 bytes, or 129 characters of two bytes throws at accept and no socket is accepted; a socket is no longer listed once its close event has run",
+    "M7 property: a socket accepted with raw tags is listed by find for each of them, once, on every wake; 10 distinct tags of 256 bytes are taken, and 12 entries with 10 distinct; an 11th distinct tag, a tag of 257 bytes, or 129 characters of two bytes throws at accept and no socket is accepted; a socket is no longer listed once its close event has run, or, on the stand-in, its error event",
     { seeds: draws(rawTags) },
     ({ seeds }) =>
       each(seeds, (world, seed) =>
@@ -838,6 +839,34 @@ export const platformLaws = <R>(
                 kept: [],
               });
             }
+          }
+
+          // An error event: only the stand-in can make one, as with G15.
+          if (world.drop !== undefined) {
+            const tag = `e:${seed.mark}`;
+            const broken = yield* world.open({ tags: [tag] });
+
+            expect(yield* find(world, probe, tag), "a socket about to break is listed").toEqual({
+              found: 1,
+              kept: [null],
+            });
+
+            yield* world.drop(broken);
+
+            let errored: Report | undefined;
+
+            while (errored === undefined) {
+              const report = yield* nextReport(world, broken);
+
+              errored = GateReport.guards.ErrorEvent(report) ? report : undefined;
+            }
+
+            yield* world.settle;
+
+            expect(
+              yield* find(world, probe, tag),
+              "once its error event has run, the socket is no longer listed",
+            ).toEqual({ found: 0, kept: [] });
           }
 
           yield* world.settle;
