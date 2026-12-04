@@ -24,38 +24,43 @@ declare const Response: typeof cf.Response;
 export type HeldSocket = Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">;
 
 /**
- * The service that accepts a socket the object may sleep with.
+ * The service that accepts a socket the object may sleep with, and finds the sockets it holds.
  *
  * **Details**
  *
- * `upgrade` accepts the socket of the request being handled and gives the `101` response to return from `fetch`, with the server's end of the socket. Its Cloudflare Layer is `Hibernation.layer(ctx)`; the stand-in's is made by `@kalfa/transport/cloudflare/memory`. The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that is sent before any frame can arrive.
+ * `upgrade(tags)` accepts the socket of the request being handled with the platform tags given, and gives the `101` response to return from `fetch`, with the server's end of the socket. `find(tag)` gives every socket the object holds with a platform tag, asked of the platform on every call, so it finds them after a sleep too. Both take the platform's raw tags: the gateway has made and checked them. Its Cloudflare Layer is `Hibernation.layer(ctx)`; the stand-in's is made by `@kalfa/transport/cloudflare/memory`. The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that is sent before any frame can arrive.
  *
  * @category services
  */
 export class Hibernation extends Context.Service<
   Hibernation,
   {
-    readonly upgrade: Effect.Effect<readonly [cf.Response, HeldSocket]>;
+    readonly upgrade: (tags: ReadonlyArray<string>) => Effect.Effect<readonly [cf.Response, HeldSocket]>;
+    readonly find: (tag: string) => Effect.Effect<ReadonlyArray<HeldSocket>>;
   }
 >()("@kalfa/transport/cloudflare/Hibernation") {
   /**
-   * Layer that accepts a held socket on the object's own `ctx`.
+   * Layer that accepts and finds held sockets on the object's own `ctx`.
    *
    * **Details**
    *
-   * `upgrade` makes a `WebSocketPair`, hands its server end to `ctx.acceptWebSocket`, and gives a `101` response holding the client end. A `ctx` that refuses the socket (the platform's limit of sockets for one object) throws, and `upgrade` dies. It makes one span, `transport.upgrade`.
+   * `upgrade` makes a `WebSocketPair`, hands its server end to `ctx.acceptWebSocket` with the tags, and gives a `101` response holding the client end. A `ctx` that refuses the socket (the platform's limit of sockets for one object, or of tags: more than 10 distinct, or one over 256 bytes) throws, and `upgrade` dies. It makes one span, `transport.upgrade`. `find` is `ctx.getWebSockets(tag)`, which lists a socket until its close or error event has run, so a socket it gives may be closing.
    */
-  static readonly layer = (state: Pick<cf.DurableObjectState, "acceptWebSocket">): Layer.Layer<Hibernation> =>
+  static readonly layer = (
+    state: Pick<cf.DurableObjectState, "acceptWebSocket" | "getWebSockets">,
+  ): Layer.Layer<Hibernation> =>
     Layer.succeed(
       Hibernation,
       Hibernation.of({
-        upgrade: Effect.sync(() => {
-          const pair = new WebSocketPair();
+        upgrade: (tags) =>
+          Effect.sync(() => {
+            const pair = new WebSocketPair();
 
-          state.acceptWebSocket(pair[1]);
+            state.acceptWebSocket(pair[1], [...tags]);
 
-          return [new Response(null, { status: 101, webSocket: pair[0] }), pair[1]] as const;
-        }).pipe(Effect.withSpan("transport.upgrade")),
+            return [new Response(null, { status: 101, webSocket: pair[0] }), pair[1]] as const;
+          }).pipe(Effect.withSpan("transport.upgrade")),
+        find: (tag) => Effect.sync(() => state.getWebSockets(tag)),
       }),
     );
 }
