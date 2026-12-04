@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * `suite` is the laws, J1 to J6, as one Vitest `describe` block: a journal's own test file calls it with a fresh layer for each run. `step`
+ * `suite` is the laws, J1 to J6 and J10, as one Vitest `describe` block: a journal's own test file calls it with a fresh layer for each run. `step`
  * runs one step of a program from the state values a test names, with no stream and no journal, and gives how it ended and each value after
  * it. It imports Vitest, so only a test imports this entry point.
  */
