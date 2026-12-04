@@ -81,7 +81,7 @@ const takenOver = (exit: Exit.Exit<unknown, unknown>) =>
 - A started child's journal key is its process name, `#` and its start, so a new start of the name opens a new journal,
   not the old one. Carrying a started child to a new place with its pid is
   [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305).
-- A taken-over pid writes no `exited` fact, so the ledger lists the old pid until then.
+- A taken-over pid writes no `exited` fact, so the ledger lists the old pid until the name is started again.
 
 ## See also
 

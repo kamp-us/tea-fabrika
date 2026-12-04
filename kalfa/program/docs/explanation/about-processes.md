@@ -73,7 +73,7 @@ about one journal, opened twice.
 ## Not yet
 
 - **The new place keeping the old pid, and sweeping a dead place's processes.** A taken-over pid writes no `exited`, so
-  the ledger lists the old place's pid until the new place keeps it. Two places that start one name still both run it,
+  the ledger lists the old place's pid until the name is started again. Two places that start one name still both run it,
   each start on its own journal key, and a place that stops without ending its processes leaves them live on the ledger.
   Both are [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305).
 - **Links and monitors across places**, [#2145](https://github.com/kamp-us/tea-fabrika/issues/2145).
