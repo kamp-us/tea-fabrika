@@ -8,7 +8,7 @@
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
     "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
   },
   "exports": {
     ".": "./src/index.ts",

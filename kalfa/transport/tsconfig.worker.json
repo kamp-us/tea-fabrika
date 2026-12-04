@@ -1,0 +1,10 @@
+{
+  // W1's check: the base's strict settings, with the platform's global types in place of Node's.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "lib": ["ES2023"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["test/worker-mount.ts"]
+}
