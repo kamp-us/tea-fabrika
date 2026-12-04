@@ -426,7 +426,8 @@ app; the package gives these pieces.
   wait is one row of a second table, `ledger_parked`, one per reader and stream with the lower `after`. After an append or a transaction that succeeded, the
   rows whose stream grew past their `after` are taken out in one transaction of their own, and each is handed to the `Waker` as one wake, through the
   platform's `waitUntil`: the write answers without waiting on any wake. A wake that fails, dies or hangs past its timeout is dropped, and so is a take-out
-  that fails: each leaves only a `ledger.wake` span, and the reader's recheck catches the lost wake.
+  that fails: each leaves only a `ledger.wake` span, and the reader's recheck catches the lost wake. A row that does not read back is taken out and
+  dropped on its own span (`BadRow`), and the other rows are still woken.
 - **`serve`** gives the four `Calls` the class hands the platform: `append`, `read`, `wait` and `streams`. Each takes a plain record and answers data: an
   `Exit` written by an Effect schema, a refusal, a failure and a defect included, so no call ever fails across the platform. A call that is not that shape dies
   naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text leaves the object. `serve` asks for the `RemoteLedger`, so the class
