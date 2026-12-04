@@ -17,7 +17,7 @@ import { git, processFetchSubject } from "./ProcessSeed.test-support.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import type * as Repository from "./Repository.ts";
-import * as RepositoryTest from "./RepositoryTest.ts";
+import * as RepositoryTest from "./RepositoryTest.test-support.ts";
 
 const refNameFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
 

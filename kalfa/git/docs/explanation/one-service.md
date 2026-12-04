@@ -11,7 +11,7 @@ adapters that answer every call alike.
 git's commands: `readRefs` does not mean `git for-each-ref`, it means "the ref and every ref below it, sorted by UTF-8
 bytes, or `[]`". The `/process` adapter answers it by running git. The `/memory` adapter answers it from a plain value.
 
-What makes the two the same is the laws. `@kalfa/git/test` holds one suite of laws that draws many histories and checks
+What makes the two the same is the laws. One suite of laws, in the package's source, draws many histories and checks
 every call on both adapters against a model of what the answer should be. An adapter that passes the laws answers as
 the other does. That is why a program can be tested on the memory adapter and run on git with confidence, and why a
 third adapter, say one over a host's API, has a bar to meet.

@@ -4,7 +4,7 @@
 and `FileSystem`. On Node, `@effect/platform-node`'s `NodeServices.layer` gives both:
 
 ```sh
-npm install @effect/platform-node@4.1.3
+npm install @effect/platform-node
 ```
 
 ## Build the layer

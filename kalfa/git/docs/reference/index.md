@@ -22,6 +22,6 @@ The facts of the package, for looking up while you work. Each page mirrors one e
 
 | Import | What it is |
 |---|---|
-| `@kalfa/git/test`, `@kalfa/git/test/History` | [The laws](laws.md) every adapter passes, for an adapter's author. They may leave the published entry points before the first release. |
+| The law suite files | [The laws](laws.md) every adapter passes. Not published. |
 
 `internal/` and test files are private: they are not entry points.

@@ -1,6 +1,6 @@
 // The laws of `fetch` (F1 to F8), run on each adapter's store. A runner gives a `FetchSubject`: how to seed a remote and a local
 // repository that fetches from it. Each law draws one texture, makes the remote's history, the local one and every case from it, and
-// compares each answer with the model of the remote's refs. They sit beside RepositoryTest.ts, which is `/test`, as the commit edit laws
+// compares each answer with the model of the remote's refs. They sit beside RepositoryTest.test-support.ts, the suite a runner calls, as the commit edit laws
 // do: a law of `fetch` needs the slot's module, and a runner that did not run them would never load it.
 //
 // The cases: (a) `under` names one ref exactly, a branch or a ref outside the branches; (b) a folder with two refs or more; (c) a remote ref
@@ -16,7 +16,7 @@ import { credentials } from "./Fetch.credentials.test-support.ts";
 import { holds } from "./Fetch.holds.test-support.ts";
 import { remotes } from "./Fetch.remotes.test-support.ts";
 import type { FetchSubject } from "./Fetch.subject.test-support.ts";
-import type { SuiteOptions } from "./RepositoryTest.ts";
+import type { SuiteOptions } from "./RepositoryTest.test-support.ts";
 
 export {
   type Hold,

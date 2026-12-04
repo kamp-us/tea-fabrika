@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and `fetch` adds the objects of a remote's refs; no other call writes. Each adapter is its own entry point, `memory` and `process`, and `test` holds the laws they all pass.
+ * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and `fetch` adds the objects of a remote's refs; no other call writes. Each adapter is its own entry point, `memory` and `process`.
  */
 import { Clock, Context, type Duration, Effect, Option, Order, Predicate, Schema, type Scope } from "effect";
 import { isReadonlyArrayNonEmpty, lastNonEmpty, sort, type NonEmptyReadonlyArray } from "effect/Array";

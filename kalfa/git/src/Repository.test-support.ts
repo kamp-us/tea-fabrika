@@ -1,5 +1,5 @@
 // What this package's own laws share: how a failure is checked and the settings a law seeds a store with. The suite and the
-// runner's types are in RepositoryTest.ts, which is `/test`; it exports `settings` from here too.
+// runner's types are in RepositoryTest.test-support.ts, the suite a runner calls; it exports `settings` from here too.
 import { expect } from "@effect/vitest";
 import { Schema } from "effect";
 import type { Committer } from "./History.test-support.ts";

@@ -10,7 +10,7 @@ import * as Credentials from "./Credentials.ts";
 import { bareRepository, openRepository } from "./ProcessSeed.test-support.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 

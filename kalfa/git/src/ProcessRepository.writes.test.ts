@@ -32,7 +32,7 @@ import {
 import * as Ref from "./Ref.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import { gitTable, mergeTreeOutput, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
 
 /** The failure of a call that must fail: an answer is a defect that says so. */

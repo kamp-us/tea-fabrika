@@ -14,7 +14,7 @@ import * as MemoryRepository from "./MemoryRepository.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import { settle } from "./Settle.test-support.ts";
 import * as Tree from "./Tree.ts";

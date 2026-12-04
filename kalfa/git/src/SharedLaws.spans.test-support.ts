@@ -1,5 +1,5 @@
 // The laws of the spans (S9): each call ends one span, with its attributes and no secret.
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.spans.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
@@ -38,7 +38,7 @@ import {
 } from "./Laws.test-support.ts";
 import { settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded } from "./RepositoryTest.ts";
+import type { Seeded } from "./RepositoryTest.test-support.ts";
 import { everyShape, pathFrom, type Laws } from "./SharedChecks.test-support.ts";
 import * as Tree from "./Tree.ts";
 
