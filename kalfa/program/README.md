@@ -214,7 +214,7 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
 
 ```ts
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import * as JournalLedger from "@kalfa/program/ledger";
+import { JournalLedger } from "@kalfa/program/ledger";
 
 Stream.make(Lookup.make({ user: "octocat" })).pipe(
   github(),
@@ -244,6 +244,8 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   the same name are not made safe yet: that is takeover, a later ticket.
 - **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
   the code that opened the process; no span is ever an entry on a journal stream.
+- **The entry point has three parts.** `@kalfa/program/ledger` gives `JournalLedger`, `ProcessLedger` and `SupervisorLedger`. See
+  [Processes across places](#processes-across-places).
 
 ## Supervise
 
@@ -365,6 +367,43 @@ Effect.flatMap(Process, (process) =>
 - **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
 - Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
   `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
+
+## Processes across places
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+
+// Each app or tab names its own place; all of them share one ledger.
+const tab1 = Layer.mergeAll(
+  ProcessLedger.layer({ place: Process.Place.make("tab-1") }),
+  SupervisorLedger.layer,
+  JournalLedger.layer(),
+);
+
+// In any place on the same ledger, even one that runs nothing of `tracker:1`:
+const where = yield* Effect.flatMap(Process, (process) => process.whereis(Process.Name.make("tracker:1")));
+const live = yield* ProcessLedger.readRegistry; // every live process: { process, pid, place, program }, sorted by name
+```
+
+- **The swap is one line.** `ProcessLedger.layer({ place })` runs the place's children exactly as `Process.layerMemory()` does. The
+  place is required, so two apps never share one by default.
+- **Two facts per life.** When a life is ready, the stream `processes/<process name>` gets a `started` fact: its pid, process name,
+  program name, parent (the process that started it, by name and pid, left out when the app did), place, and journal key. When the life
+  ends, it gets an `exited` fact: its pid and its exit reason, `normal`, `shutdown`, `killed` or `defect` with its class. Time and sender
+  are never fields: the entry says them, and args stay in the journal.
+- **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
+- **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live pid, unless its
+  pid has an `exited`. `readRegistry` lists every stream under `processes/`.
+- **The Supervisor's records go on `supervisor/<process name>`**, each under its tag, its pid and its count, as `restart:<pid>.2`.
+- **A failed Ledger is `ProgramUnavailable`,** with the Ledger's failure as its `reason`, never tried again. A `started` that fails ends
+  that life, so a plain child answers `not_started` and a supervised one restarts. An `exited` or a Supervisor record that fails is
+  reported to Effect's `ErrorReporter`, and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies
+  with it.
+- **A broken entry is loud.** A stream under `processes/` whose name is no process name, or an entry no fact schema reads, ends
+  `readRegistry` and `whereis` with a defect naming the stream.
+- **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
+  places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
 
 ## Testing: `@kalfa/program/test`
 

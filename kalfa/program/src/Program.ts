@@ -282,7 +282,7 @@ export interface SuperviseOptions<RS> {
 }
 
 /**
- * Supervises a program with a restart policy. A process that ends on a defect starts again on its own place in the journal, once the
+ * Supervises a program with a restart policy. A process that ends on a defect starts again on its own journal, once the
  * Schedule's delay has passed, and the step that died runs again first. When the Schedule ends, the stream fails with that defect's `Cause`.
  * A typed error, the input's own failure and a stop from outside never restart anything. Each restart and each stop is a record of the
  * `Supervisor`, and each restart is a `program.restart` span. The Schedule counts again from zero once a restarted process gets past the step it

@@ -18,7 +18,7 @@ import { Pid } from "./internal/schemas.ts";
 export const Defect = Schema.TaggedStruct("defect", { class: Schema.String });
 
 /**
- * Schema for a restart: the restart policy started the process again on its own place, after a wait.
+ * Schema for a restart: the restart policy started the process again on its own journal, after a wait.
  *
  * @category models
  */
