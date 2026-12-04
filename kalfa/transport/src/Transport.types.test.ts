@@ -2,10 +2,10 @@
 // function the test never calls, so no value is declared and the file also runs under vitest. D3 also runs the sketch's chain.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Context, Effect, Stream } from "effect";
-import type { Option, Scope, Tracer, Schema } from "effect";
+import type { Duration, Option, Scope, Tracer, Schema } from "effect";
 import { Socket } from "effect/socket";
-import { Format, Transport } from "./index.ts";
-import type { FormatError, Frame, Traced } from "./index.ts";
+import { ConnectWait, Format, Transport } from "./index.ts";
+import type { FormatError, Frame, Stalled, Traced } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 import { between, end, finished, mailbox, Message, Progress, SEED, settled } from "./Transport.test-support.ts";
 
@@ -19,7 +19,7 @@ const functionTypes = <E, R>(values: Stream.Stream<Message, E, R>, frames: Strea
   expectTypeOf(encoded).toEqualTypeOf<Stream.Stream<Frame, E | FormatError, R | Format>>();
 
   const sent = frames.pipe(Transport.socket);
-  expectTypeOf(sent).toEqualTypeOf<Stream.Stream<Frame, E | Socket.SocketError, R | Socket.Socket>>();
+  expectTypeOf(sent).toEqualTypeOf<Stream.Stream<Frame, E | Socket.SocketError | Stalled, R | Socket.Socket>>();
 
   const decoded = frames.pipe(Transport.decode(Message));
   expectTypeOf(decoded).toEqualTypeOf<Stream.Stream<Message, E | FormatError, R | Format>>();
@@ -27,7 +27,7 @@ const functionTypes = <E, R>(values: Stream.Stream<Message, E, R>, frames: Strea
   return [encoded, sent, decoded];
 };
 
-it("D1 type: encode, socket and decode are plain functions of streams with the sketched types, and a socket's errors are Effect's own SocketError", () => {
+it("D1 type: encode, socket and decode are plain functions of streams with the sketched types, and a socket's errors are Effect's own SocketError and Stalled (D12, ticket 2069)", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(functionTypes).toBeFunction();
 });
@@ -81,8 +81,26 @@ const sketch = (clicks: Stream.Stream<number>) =>
     );
   }).pipe(Effect.provide(Format.layerJsonRpc));
 
-it("D3 type: the sketch's chain, provided one end of the memory pair and the JSON-RPC format, needs a Scope alone and fails with a FormatError or a SocketError", () => {
-  expectTypeOf(sketch).returns.toEqualTypeOf<Effect.Effect<void, FormatError | Socket.SocketError, Scope.Scope>>();
+it("D3 type: the sketch's chain, provided one end of the memory pair and the JSON-RPC format, needs a Scope alone and fails with a FormatError, a SocketError or a Stalled", () => {
+  expectTypeOf(sketch).returns.toEqualTypeOf<
+    Effect.Effect<void, FormatError | Socket.SocketError | Stalled, Scope.Scope>
+  >();
+});
+
+// D12 (ticket 2069). Plant: leave `Stalled` out of `socket`'s type (D1's line red); type `pingFrames` as needing no `Format`; let
+// `ConnectWait.layer` take a number.
+const pingTypes = () => {
+  expectTypeOf(Transport.pingFrames).toEqualTypeOf<
+    Effect.Effect<{ readonly ping: Frame; readonly pong: Frame }, never, Format>
+  >();
+  expectTypeOf(ConnectWait.layer).parameter(0).toEqualTypeOf<Duration.Duration>();
+  expectTypeOf<Stalled["waiting"]>().toEqualTypeOf<"challenge" | "answer" | "pong">();
+
+  return [Transport.pingFrames];
+};
+
+it("D12 type: socket's error is E | SocketError | Stalled (D1), pingFrames is Effect<{ ping: Frame; pong: Frame }, never, Format>, ConnectWait.layer takes a Duration, and Stalled says what it waited for", () => {
+  expectTypeOf(pingTypes).toBeFunction();
 });
 
 // Plant: make the sketch's chain drop the stage between `decode` and the end (the echoed values come back untouched), or stall it.
