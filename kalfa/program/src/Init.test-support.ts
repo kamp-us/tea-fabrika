@@ -117,7 +117,7 @@ export const twinRun = (twin: InitTwin) => {
 // ---- the programs
 
 /** What the init of one process did: how many steps had begun each time its body ran, what it read, and what it was handed. */
-export interface InitRecord {
+interface InitRecord {
   readonly began: Array<number>;
   readonly reads: Array<Array<number>>;
   readonly given: Array<object>;
@@ -173,7 +173,7 @@ export const seedFor = (draw: Draw, tag: { readonly label: string; readonly size
 });
 
 /** A program with args, whose init runs the init its args hold, and keeps what it was handed. */
-export const seededProgram = (record: InitRecord, reads: Array<Array<number>>) =>
+const seededProgram = (record: InitRecord, reads: Array<Array<number>>) =>
   Program.make("seeded", { args: Seed }).pipe(
     Program.init(function* (given) {
       record.began.push(reads.length);
