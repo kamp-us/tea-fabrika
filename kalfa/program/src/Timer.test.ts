@@ -7,26 +7,12 @@ import { Arbitrary, Cause, Clock, Deferred, Effect, Exit, Fiber, Schema, Stream 
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
 import { between, tracing } from "./laws/support.ts";
-import {
-  Act,
-  type Call,
-  DAY,
-  firedLabels,
-  keptOn,
-  life,
-  makeLab,
-  pointOf,
-  policyOf,
-  Probe,
-  runsOf,
-  timers,
-  until,
-  withInit,
-} from "./laws/timers.ts";
-import { keyedJournal } from "./Process.test-support.ts";
+import { Act, type Call, DAY, keptOn, life, makeLab, Probe, runsOf, timers, until } from "./laws/timers.ts";
+import { keyedJournal, policyOf } from "./Process.test-support.ts";
 import {
   badWhens,
   childKinds,
+  firedLabels,
   futureAt,
   memoryPlace,
   model,
@@ -35,6 +21,7 @@ import {
   oneOf,
   type Planned,
   plan,
+  pointOf,
   runPlanned,
   SEED,
   type Script,
@@ -305,9 +292,13 @@ it.effect.prop(
       const zero = yield* now;
       const when = whenAt(drawn, zero);
       const point = pointOf(when, zero);
-      const one = yield* life(withInit(lab, [{ _tag: "start", label: 0, when }], "ok")(), opened, {
-        first: [Probe.make({ n: 1 })],
-      });
+      const one = yield* life(
+        timers(lab, "timers", { calls: [{ _tag: "start", label: 0, when }], end: "ok" })(),
+        opened,
+        {
+          first: [Probe.make({ n: 1 })],
+        },
+      );
 
       yield* one.shows(1);
 
@@ -335,9 +326,12 @@ it.effect.prop(
       const restartAt = yield* now;
       const again = yield* makeLab;
       const place = yield* memoryPlace;
-      const cut = Program.supervise(withInit(again, [{ _tag: "start", label: 0, when }], "dieOnce"), {
-        restart: policyOf(3),
-      });
+      const cut = Program.supervise(
+        timers(again, "timers", { calls: [{ _tag: "start", label: 0, when }], end: "dieOnce" }),
+        {
+          restart: policyOf(3),
+        },
+      );
       const two = yield* life(cut(), place, { first: [Probe.make({ n: 1 })] });
 
       yield* two.shows(1);
@@ -509,7 +503,10 @@ it.effect.prop(
         })),
         { _tag: "cancel", label: 0 },
       ];
-      const program = withInit(lab, [{ _tag: "start", label: 100, when: { _tag: "utc", at: zero + length } }], "ok");
+      const program = timers(lab, "timers", {
+        calls: [{ _tag: "start", label: 100, when: { _tag: "utc", at: zero + length } }],
+        end: "ok",
+      });
       const first = yield* life(program(), opened, { traced });
 
       yield* first.send(

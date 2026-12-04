@@ -2,7 +2,7 @@ import { Effect, Pull, Queue, Stream } from "effect";
 import type { Message } from "./step.ts";
 
 /** What a life takes next: a message of the input, or a nudge that a timer may be due. */
-export type Event = { readonly _tag: "message"; readonly value: Message } | { readonly _tag: "wake" };
+type Event = { readonly _tag: "message"; readonly value: Message } | { readonly _tag: "wake" };
 
 /**
  * The input of one process, pulled once, by one fiber in the process's scope, into a queue its lives take from in turn; a due timer nudges the

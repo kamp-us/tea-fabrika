@@ -5,21 +5,8 @@ import { Arbitrary, Clock, Context, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal } from "./Journal.ts";
 import { between, pick } from "./laws/support.ts";
-import {
-  Act,
-  type Call,
-  DAY,
-  life,
-  makeLab,
-  Probe,
-  policyOf,
-  pointOf,
-  runsOf,
-  timers,
-  until,
-  type When,
-} from "./laws/timers.ts";
-import { send as sendTo, settle as settleFor } from "./Process.test-support.ts";
+import { Act, type Call, DAY, life, makeLab, Probe, runsOf, timers, until, type When } from "./laws/timers.ts";
+import { policyOf, send as sendTo, settle as settleFor } from "./Process.test-support.ts";
 import { Process } from "./Process.ts";
 import * as Program from "./Program.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
@@ -33,6 +20,29 @@ const TWO_DAYS = 2 * DAY;
 export const memoryPlace = Effect.flatMap(Layer.build(Journal.layerMemory), (built) =>
   Context.get(built, Journal).open("timers"),
 );
+
+/** A lab, as `makeLab` makes it. */
+type Lab = Effect.Success<typeof makeLab>;
+
+/** The point a when names, made at `now`: a length from `now`, or the point itself. */
+export const pointOf = (when: When, now: number): number => {
+  switch (when._tag) {
+    case "utc":
+    case "zoned":
+      return when.at;
+    case "bad":
+      return Number.NaN;
+    default:
+      return now + when.n;
+  }
+};
+
+/** The labels of the refs that fired, in the order their timeout steps ran, from what the lab noted. */
+export const firedLabels = (lab: Lab): ReadonlyArray<number | string> => {
+  const labels = new Map([...lab.refs].map(([label, ref]) => [ref, label] as const));
+
+  return lab.fired.map((one) => labels.get(one.ref) ?? one.ref);
+};
 
 // ---- (a) good whens and (b) bad whens
 

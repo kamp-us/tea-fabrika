@@ -15,7 +15,6 @@ import {
   Layer,
   Option,
   Queue,
-  Schedule,
   Schema,
   type Scope,
   Stream,
@@ -30,7 +29,7 @@ import type { Supervisor } from "../Supervisor.ts";
 import { SupervisorMemory } from "../SupervisorMemory.ts";
 import { between, pick, type Tracing } from "./support.ts";
 
-export type TimerRef = typeof Process.TimerRef.Type;
+type TimerRef = typeof Process.TimerRef.Type;
 
 /** A day, in millis. */
 export const DAY = 86_400_000;
@@ -70,7 +69,7 @@ export type Call = typeof Call.Type;
  */
 const End = Schema.Literals(["ok", "fail", "dieOnce", "waitOnce"]);
 
-export type End = typeof End.Type;
+type End = typeof End.Type;
 
 /** A step that makes its calls, in order, then ends as it says. One that ends well notes its id in `Acted`. */
 export const Act = Schema.TaggedStruct("act", { id: Schema.Int, calls: Schema.Array(Call), end: End });
@@ -84,7 +83,7 @@ export const Probe = Schema.TaggedStruct("probe", { n: Schema.Int });
 const Inputs = Schema.Union([Act, Probe, Process.Timeout]);
 
 /** What a law hands a process: a plain message, or one delivered with its id. */
-export type Sent = typeof Inputs.Type | Program.Delivery<typeof Inputs.Type>;
+type Sent = typeof Inputs.Type | Program.Delivery<typeof Inputs.Type>;
 
 // ---- the states and the outputs
 
@@ -94,19 +93,19 @@ const Acted = State.make("acted", { schema: Schema.Array(Schema.Int), defaultVal
 
 const Shown = Schema.Struct({ mark: Schema.Int, acted: Schema.Array(Schema.Int) });
 
-export type Shown = typeof Shown.Type;
+type Shown = typeof Shown.Type;
 
 // ---- the lab: what every body run noted
 
 /** One timeout step's body run: the ref and point it carried, and the delivery id it ran under. */
-export interface Fired {
+interface Fired {
   readonly ref: TimerRef;
   readonly at: number;
   readonly delivery: string;
 }
 
 /** What the program's bodies noted, in the law's own memory, across every life. */
-export interface Lab {
+interface Lab {
   /** Each label's ref, as its start's first run got it. */
   readonly refs: Map<number, TimerRef>;
   /** Every ref each label's start got, one per run of its body. */
@@ -156,7 +155,7 @@ export const runsOf = (lab: Lab, key: string): number => lab.runs.get(key) ?? 0;
 const nothingFor = (label: number): TimerRef => Process.TimerRef.make(`nothing-${label}`);
 
 /** What a when hands to `startTimer`. */
-export const whenOf = (when: When): DateTime.DateTime | Duration.Input => {
+const whenOf = (when: When): DateTime.DateTime | Duration.Input => {
   switch (when._tag) {
     case "millis":
       return when.n;
@@ -187,19 +186,6 @@ const badOf = (kind: Extract<When, { _tag: "bad" }>["kind"]): Duration.Input => 
       return Duration.infinity;
     case "nan":
       return Number.NaN;
-  }
-};
-
-/** The point a when names, made at `now`: a length from `now`, or the point itself. */
-export const pointOf = (when: When, now: number): number => {
-  switch (when._tag) {
-    case "utc":
-    case "zoned":
-      return when.at;
-    case "bad":
-      return Number.NaN;
-    default:
-      return now + when.n;
   }
 };
 
@@ -280,12 +266,16 @@ const shown = function* () {
   return { mark: yield* Mark, acted: yield* Acted };
 };
 
-/** The timer program: it lists `Process.Timeout` among its inputs. */
-export const timers = (lab: Lab, name = "timers") =>
+const plain = (lab: Lab, name: string) =>
   Program.make(name).pipe(Program.inputs(Inputs, body(lab)), Program.outputs(Shown, shown));
 
-/** The timer program with an init that makes `calls`, then ends as `end` says. */
-export const withInit = (lab: Lab, calls: ReadonlyArray<Call>, end: End, name = "timers") =>
+/** What an init does: it makes `calls`, then ends as `end` says. */
+interface Init {
+  readonly calls: ReadonlyArray<Call>;
+  readonly end: End;
+}
+
+const initted = (lab: Lab, name: string, { calls, end }: Init) =>
   Program.make(name).pipe(
     Program.init(() =>
       Effect.gen(function* () {
@@ -299,13 +289,17 @@ export const withInit = (lab: Lab, calls: ReadonlyArray<Call>, end: End, name = 
     Program.outputs(Shown, shown),
   );
 
-/** A restart policy of `restarts` restarts, each at once. */
-export const policyOf = (restarts: number) => Schedule.recurs(restarts);
+/** The timer program: it lists `Process.Timeout` among its inputs, and with `init` it has an init that makes the calls. */
+export function timers(lab: Lab, name?: string): ReturnType<typeof plain>;
+export function timers(lab: Lab, name: string, init: Init): ReturnType<typeof initted>;
+export function timers(lab: Lab, name = "timers", init?: Init) {
+  return init === undefined ? plain(lab, name) : initted(lab, name, init);
+}
 
 // ---- the place a law runs on
 
 /** A journal whose open hands back the one place the law opened, whatever the name. */
-export const on = (opened: Opened): Layer.Layer<Journal> =>
+const on = (opened: Opened): Layer.Layer<Journal> =>
   Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
 
 /** The part of a saved Model the timer laws read. */
@@ -429,13 +423,6 @@ export const until = (check: () => boolean, what: string, limit = 2_000) =>
 
     return yield* Effect.die(new Error(`never happened: ${what}`));
   });
-
-/** The labels of the refs that fired, in the order their timeout steps ran, from what the lab noted. */
-export const firedLabels = (lab: Lab): ReadonlyArray<number | string> => {
-  const labels = new Map([...lab.refs].map(([label, ref]) => [ref, label] as const));
-
-  return lab.fired.map((one) => labels.get(one.ref) ?? one.ref);
-};
 
 // ---- T3, in the suite every journal passes
 
