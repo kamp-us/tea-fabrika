@@ -594,7 +594,7 @@ export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5"
 const commentOn = (on: Comment.Target, text: Comment.Text) =>
   Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
 
-type CommentAnswer = Result.Result<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
+type CommentAnswer = Result.Result<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>;
 
 /** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
 const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure));
@@ -614,7 +614,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
   describe(`${name}: the comment laws of a code host adapter`, () => {
     // Plant: trim the text in `/github`'s payload (t4); post on Y's target (c); give every comment id 1.
     it.effect.prop(
-      "W1 a comment: each text on each target of (a), (b) and (c) answers a Comment, the host then holds one more comment, on that target only, with the very text, and no two comments share an id",
+      "W1 a comment: each text on each target of (a), (b) and (c) answers a posted comment, the host then holds one more comment, on that target only, with the very text, and no two comments share an id",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -946,7 +946,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
           const forged = {
             write: () =>
               Effect.succeed(
-                new Comment.Comment({
+                new Comment.Posted({
                   id: Schema.decodeSync(Comment.CommentId)(drawn.id),
                   link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
                 }),

@@ -226,7 +226,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CommentWriter["Service"]>().toEqualTypeOf<{
     readonly write: (
       write: Write.Write<"comment">,
-    ) => Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
+    ) => Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>;
   }>();
   expectTypeOf(writerOf<"commit">).returns.toEqualTypeOf<CodeHost.CommitWriter["Service"]>();
   expectTypeOf(writerOf<"comment">).returns.toEqualTypeOf<CodeHost.CommentWriter["Service"]>();
@@ -322,7 +322,7 @@ interface CommentParts {
 const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber, repository }: CommentParts) => {
   expectTypeOf(Write.Write.comment(on, text)).toEqualTypeOf<Write.Write<"comment">>();
   expectTypeOf(writer.write(Write.Write.comment(on, text))).toEqualTypeOf<
-    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>
+    Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>
   >();
 
   // A host that offers comments and no commits: a program that comments runs over it, and one that commits still needs a commit writer.
@@ -334,7 +334,7 @@ const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber
   );
 
   expectTypeOf(comments).toEqualTypeOf<
-    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
+    Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError, never>
   >();
   expectTypeOf(commits).toEqualTypeOf<
     Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, CodeHost.CommitWriter>
@@ -437,7 +437,7 @@ const composedTypes = ({ memory, github, ask, on, text }: ComposedParts) => {
     Effect.Effect<CommitId, HostCommit.Failure | Errors.HostUnreadable | Errors.WriteError, never>
   >();
   expectTypeOf(commenting).toEqualTypeOf<
-    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
+    Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError, never>
   >();
 
   // The recheck's forge: a commit carried by the writer GitHub gave, over the two hosts composed. It no longer type-checks.
