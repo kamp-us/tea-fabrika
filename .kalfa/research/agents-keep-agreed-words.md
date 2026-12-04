@@ -203,6 +203,7 @@ What exists today, softer than lint:
   lists new domain words with their `_Avoid_` words.
 - **The glossaries already hold a reject list.** 24 `GLOSSARY.md` files hold 526 `_Avoid_:` lines (counted with `rg`
   today). That is the same data as Vale's `reject.txt`, kept per context.
+  2026-12-04: main now has 25 `GLOSSARY.md` files and 578 `_Avoid_:` lines.
 - **`next/AGENTS.md` "Words"** says a word means one thing and to `rg` a word under `next/` before using it
   ([next/AGENTS.md](https://github.com/kamp-us/tea-fabrika/blob/main/next/AGENTS.md)).
 - **No hooks.** `.claude/settings.json` sets permissions only.
