@@ -177,7 +177,7 @@ interface StepInput {
 }
 
 /** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
-export type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
+type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
 
 /** How one run of a body is told apart: its span (`program.step` or `program.init`), and whether the run started it again from its journal. */
 interface Run {

@@ -4,7 +4,7 @@ import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { Names, runStep } from "./step.ts";
 
 /** How one step alone ended, and each state's value after it, with the types erased. */
-export interface Alone {
+interface Alone {
   readonly exit: Exit.Exit<void, unknown>;
   readonly read: (state: State.Any) => unknown;
 }
