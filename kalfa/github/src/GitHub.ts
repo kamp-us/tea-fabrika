@@ -108,7 +108,7 @@ const split = (text: string): { readonly method: Method; readonly path: string }
  *
  * The route text must be one the description has, and the compiler refuses a typo in it. Each query key, payload key and
  * answer field the caller declares must be one the description has, with values it takes. A part checked at run time
- * only is named in the README. The call throws when a route text carries a method GitHub has not got, which only a
+ * only is named in the docs' types reference. The call throws when a route text carries a method GitHub has not got, which only a
  * caller that skipped the types can write.
  *
  * **Example** (Declaring the check runs of a commit)
