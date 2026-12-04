@@ -108,6 +108,8 @@ interface Registry {
   readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
   /** The mailbox of a name that has a run, for the package's own writers. */
   readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
+  /** The pids linked to `pid`, or none once it ended: for the laws. */
+  readonly linksOf: (pid: Pid) => ReadonlyArray<Pid> | undefined;
   /** How the last pid of an ended name ended, or none. */
   readonly exitOf: (name: Name) => { readonly pid: Pid; readonly reason: ExitReason } | undefined;
 }
@@ -141,18 +143,15 @@ class Answers<A> {
 }
 
 /**
- * The life of a name whose run ended with `reason`: a live one ends with its pid and that reason; one owed a restart keeps the pid and the
- * defect it died of, since no later pid was ever live.
+ * The life of a name whose run ended with `reason`: the pid that was current ends with it, whether or not that life was ever ready; with no
+ * pid current, a restart was owed, and the life keeps the pid and the defect it died of.
  */
-const endOf = (life: Life, reason: ExitReason): Life => {
-  switch (life._tag) {
-    case "live":
-      return { _tag: "ended", last: life.pid, reason };
-    case "restarting":
-      return { _tag: "ended", last: life.last, reason: life.reason };
-    default:
-      return life;
+const endOf = (life: Life, current: Pid | undefined, reason: ExitReason): Life => {
+  if (current !== undefined) {
+    return { _tag: "ended", last: current, reason };
   }
+
+  return life._tag === "restarting" ? { _tag: "ended", last: life.last, reason: life.reason } : life;
 };
 
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
@@ -307,7 +306,8 @@ export const makeRegistry = (place: Place) =>
 
         /**
          * The run ended: the pid it lived on ends, unless a restart owed already ended it, with the reason someone outside gave or else the
-         * one its end says. A child never ready did not start, and its name is free again; any other ends its name.
+         * one its end says, and the name records that pid, even one still booting. A child never ready did not start, and its name is
+         * free again; any other ends its name.
          */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
           locked(
@@ -320,7 +320,7 @@ export const makeRegistry = (place: Place) =>
               }
 
               if (ready) {
-                entry.life = endOf(entry.life, reason);
+                entry.life = endOf(entry.life, pid, reason);
 
                 return;
               }
@@ -462,10 +462,9 @@ export const makeRegistry = (place: Place) =>
             return { _tag: "noproc" };
           }
 
-          if (pid !== caller.pid) {
-            own.links.add(pid);
-            target.links.add(caller.pid);
-          }
+          // A link to oneself is nothing: the pid's own end finds itself gone from the table, so it tells nobody.
+          own.links.add(pid);
+          target.links.add(caller.pid);
 
           return { _tag: "linked", pid };
         }),
@@ -505,6 +504,11 @@ export const makeRegistry = (place: Place) =>
       unlink,
       exit,
       mailbox: (name) => table.get(name)?.mailbox,
+      linksOf: (pid) => {
+        const linked = pids.get(pid);
+
+        return linked === undefined ? undefined : [...linked.links];
+      },
       exitOf: (name) => {
         const life = table.get(name)?.life;
 

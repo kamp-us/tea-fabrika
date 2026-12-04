@@ -162,7 +162,7 @@ export class Process extends Context.Service<
   /** Schema for what `exit` sends: `shutdown` asks, `kill` stops at once and cannot be trapped. */
   static readonly ExitSignal = schemas.ExitSignal;
   /**
-   * Schema for the exit message, tagged `EXIT`: the pid that ended or sent the signal, left out when the app sent it, and the exit reason. A
+   * Schema for the exit message, tagged `exit`: the pid that ended or sent the signal, left out when the app sent it, and the exit reason. A
    * program that lists it among its inputs traps exits: a linked pid's end, or a `shutdown`, is a message it reads, not its end.
    */
   static readonly Exit = schemas.Exit;

@@ -80,7 +80,7 @@ export type ExitSignal = typeof ExitSignal.Type;
  * The exit message a process that traps exits reads: the pid that ended, or the process that sent the signal, and the reason. `pid` is left
  * out when the app sent the signal: the app has no pid.
  */
-export const Exit = Schema.TaggedStruct("EXIT", { pid: Schema.optionalKey(Pid), reason: ExitReason });
+export const Exit = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Pid), reason: ExitReason });
 
 export type Exit = typeof Exit.Type;
 

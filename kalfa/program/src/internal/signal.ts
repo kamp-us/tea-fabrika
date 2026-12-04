@@ -35,6 +35,6 @@ const lists = (ast: SchemaAST.AST): boolean => ast === Exit.ast || (SchemaAST.is
 
 /**
  * Whether a program traps exits: its input schema lists the exit message, alone or in a union at any depth. The check is by the schema
- * itself, never by whether an Exit fits: a program with its own message tagged `EXIT` does not trap by chance.
+ * itself, never by whether an Exit fits: a program with its own message tagged `exit` does not trap by chance.
  */
 export const traps = (input: Schema.Top | undefined): boolean => input !== undefined && lists(input.ast);
