@@ -376,6 +376,10 @@ it.effect.prop(
           Option.some(stand.given[0]),
         );
         expect(Option.getOrUndefined(reason) === stand.given[0], "the same object").toBe(true);
+        expect(
+          Option.getOrUndefined(unavailableOf(one.exit))?.cause === stand.given[0],
+          "and its cause, so a printed error shows what is under it",
+        ).toBe(true);
         expect(stand.calls.at(-1)?.answer, "and no Ledger call after it").toBe(drawn.failure);
 
         const next = later(draw, messages.length);
