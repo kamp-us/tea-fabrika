@@ -223,3 +223,13 @@ _Avoid_: Alarm, wake-up, deadline, schedule
 The message a timer sends when its time comes, with the timer's ref and the time it was set for. It
 never comes early. After the process was down it comes late, once.
 _Avoid_: Tick, alarm
+
+**Timer ref**:
+The id a timer start answers. The timeout carries it, and a cancel names it. It is unique among a
+process's timers and means nothing to any other process.
+_Avoid_: Timer id, handle, token
+
+**Due**:
+A timer is due once the app's clock has reached its time. A due timer fires as the process's next
+step, or at the next start when the process is down.
+_Avoid_: Expired, elapsed, ripe

@@ -1,7 +1,8 @@
-import { Cause, Context, Effect, type Exit, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, type Exit, Option, Schema, Tracer } from "effect";
 import type * as State from "../State.ts";
 import { Step } from "../Step.ts";
 import { InTool, type Self, SelfKey } from "./self.ts";
+import type { Changes, Link, Timer, TimerRef } from "./timers.ts";
 import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
@@ -60,6 +61,12 @@ export class StepBuffer {
   readonly writable: boolean;
   // biome-ignore lint/suspicious/noExplicitAny: each entry holds the value type of its own state, and a map cannot say so
   readonly writes = new Map<string, { readonly state: State.Any; readonly value: any }>();
+  /** The timers this body started and did not cancel, in start order. */
+  readonly started: Array<Timer> = [];
+  /** The refs this body canceled that it did not start. */
+  readonly canceled = new Set<TimerRef>();
+  /** The body's own span, read once when it begins: the link each timer it starts keeps. */
+  span: Link | undefined;
 
   constructor(names: Names, model: Readonly<Record<string, unknown>>, writable: boolean) {
     this.program = names.program;
@@ -105,6 +112,29 @@ export class StepBuffer {
     );
   }
 
+  /** Keeps a started timer for the end of the body, linked to the body's span. */
+  start(timer: { readonly ref: TimerRef; readonly at: number }): void {
+    this.started.push(this.span === undefined ? timer : { ...timer, link: this.span });
+  }
+
+  /** Keeps a cancel for the end of the body: a timer this body started is dropped at once, and any other ref leaves the Model then. */
+  cancel(ref: TimerRef): void {
+    const index = this.started.findIndex((timer) => timer.ref === ref);
+
+    if (index === -1) {
+      this.canceled.add(ref);
+    } else {
+      this.started.splice(index, 1);
+    }
+  }
+
+  /** What the body did to the timers, or nothing when it touched none. */
+  timers(): Changes | undefined {
+    return this.started.length === 0 && this.canceled.size === 0
+      ? undefined
+      : { started: [...this.started], canceled: [...this.canceled] };
+  }
+
   /** The writes in their JSON form. A value its schema cannot encode is a defect, and nothing of the step is saved. */
   encoded(): Effect.Effect<Record<string, Schema.Json>> {
     return Effect.forEach(
@@ -127,6 +157,13 @@ const bufferIn = (context: Context.Context<never>): StepBuffer => {
   }
 
   throw new Error("a state was used outside a step or an outputs run");
+};
+
+/** The buffer a timer call reaches: a step's or an init's, never an outputs run's, which writes nothing. None outside them. */
+export const timerBufferIn = (context: Context.Context<never>): StepBuffer | undefined => {
+  const found: unknown = Context.getOrUndefined(context, BufferKey);
+
+  return found instanceof StepBuffer && found.writable ? found : undefined;
 };
 
 /** One state call as a span of its own, in the span of the step or the outputs run it ran in. */
@@ -216,13 +253,21 @@ interface StepInput {
   readonly self: Self | undefined;
 }
 
-/** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
-type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
+/** What a step or an init ended with: its writes in their JSON form, and what it did to the timers, if anything. */
+interface Ended {
+  readonly writes: Record<string, Schema.Json>;
+  readonly timers?: Changes;
+}
+
+/** What a step ended with, or the `Cause` it failed with, untouched. */
+type Stepped = Exit.Exit<Ended, unknown>;
 
 /** How one run of a body is told apart: its span (`program.step` or `program.init`), and whether the run started it again from its journal. */
 interface Run {
   readonly span: "program.step" | "program.init";
   readonly recovered: boolean;
+  /** The span of the step or init that started the timer this step handles, when it is a timeout's. */
+  readonly link?: Link | undefined;
 }
 
 /**
@@ -246,13 +291,22 @@ export const runStep = (
     ...(run.recovered ? { "kalfa.program.recovered": true } : {}),
   };
 
+  const spanOf = Effect.map(Effect.currentSpan.pipe(Effect.option), (span) => {
+    buffer.span = Option.getOrUndefined(Option.map(span, ({ traceId, spanId }) => ({ traceId, spanId })));
+  });
+  const links = run.link === undefined ? [] : [{ span: Tracer.externalSpan(run.link), attributes: {} }];
+
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.orDie(read(input.message)).pipe(
+  return Effect.andThen(spanOf, Effect.orDie(read(input.message))).pipe(
     Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
     Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
-    Effect.map((writes) => ({ writes })),
-    Effect.withSpan(run.span, { attributes }),
+    Effect.map((writes): Ended => {
+      const timers = buffer.timers();
+
+      return timers === undefined ? { writes } : { writes, timers };
+    }),
+    Effect.withSpan(run.span, { attributes, links }),
     Effect.exit,
   );
 };

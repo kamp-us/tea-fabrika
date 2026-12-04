@@ -14,6 +14,7 @@ import { runnableOf } from "./internal/parts.ts";
 import { type CallOptions, makeRegistry, remember } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
+import * as timers from "./internal/timers.ts";
 import type { Journal } from "./Journal.ts";
 import type * as Program from "./Program.ts";
 import type * as State from "./State.ts";
@@ -167,6 +168,19 @@ export class Process extends Context.Service<
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
   static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> => whereisTool(name);
+
+  /** Schema for a timer's ref: what a start answers, what its timeout carries and what a cancel names. */
+  static readonly TimerRef = timers.TimerRef;
+  /** Schema for the message a timer sends its own process: its ref, and the point it was set for as `at`. */
+  static readonly Timeout = timers.Timeout;
+  /**
+   * Inside a step or an init: sets a timer on its own process, at a point (a `DateTime`) or after a length, and answers its ref. In a step the
+   * point is fixed once, when the call is saved, so a step run again gets the same ref and point. The program must list `Process.Timeout`
+   * among its inputs. A negative, infinite or `NaN` length is a defect.
+   */
+  static readonly startTimer = timers.startTimer;
+  /** Inside a step or an init: ends one of its own process's timers. A ref that already fired, was canceled, or never was changes nothing. */
+  static readonly cancelTimer = timers.cancelTimer;
 }
 
 /** What a start keeps on the journal beside its answer: the name and the program's name, never the program or its args. */

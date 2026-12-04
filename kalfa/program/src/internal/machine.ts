@@ -1,6 +1,7 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Effect, Schema } from "effect";
 import { DeliveryId, Metadata } from "../Step.ts";
+import { applied, Changes, Link, Ref, Timer } from "./timers.ts";
 
 /** A process's states: one key per state name, each holding that state's value in its JSON form. */
 const States = Schema.Record(Schema.String, Schema.Json);
@@ -35,10 +36,15 @@ export const Answered = Schema.TaggedStruct("answered", {
 export type Answered = typeof Answered.Type;
 
 /**
- * What a process keeps: its states, and the tool answers of the steps that may still run again, by delivery id. A step's answers stay until
- * a later step answers: a step answered but not yet confirmed runs again and needs them.
+ * What a process keeps: its states, the tool answers of the steps that may still run again, by delivery id, and its timers, in start order.
+ * A step's answers stay until a later step answers: a step answered but not yet confirmed runs again and needs them. A process with no timer
+ * has no `timers` key, so a log written before timers reads as none.
  */
-const Model = Schema.Struct({ states: States, answers: Schema.Record(Schema.String, Schema.Array(Answered)) });
+const Model = Schema.Struct({
+  states: States,
+  answers: Schema.Record(Schema.String, Schema.Array(Answered)),
+  timers: Schema.optionalKey(Schema.Array(Timer)),
+});
 
 export type Model = typeof Model.Type;
 
@@ -48,8 +54,23 @@ export type Model = typeof Model.Type;
  */
 const Input = Schema.TaggedStruct("input", { message: Schema.Json, id: Id, metadata: Slots });
 
-/** One step's work, as the log keeps it: the message, its delivery id and metadata, and the Model it starts from. */
-const StepWork = Schema.TaggedStruct("step", { message: Schema.Json, id: Id, metadata: Slots, states: States });
+/**
+ * A due timer, handed in by the life: its ref, its `Timeout` in its JSON form, and the delivery id of the step that handles it. The machine
+ * takes the timer out and starts that step in one fold, so a timeout comes once, even when its step is cut and runs again.
+ */
+export const Fired = Schema.TaggedStruct("fired", { ref: Ref, message: Schema.Json, id: Id });
+
+/** What a step starts from: the message, its delivery id and metadata, the Model's states, and a timeout's link to its starter. */
+const StepFields = {
+  message: Schema.Json,
+  id: Id,
+  metadata: Slots,
+  states: States,
+  link: Schema.optionalKey(Link),
+};
+
+/** One step's work, as the log keeps it. */
+const StepWork = Schema.TaggedStruct("step", StepFields);
 
 /** The init's work, as the log keeps it: nothing but its tag. */
 const InitWork = Schema.TaggedStruct("init", {});
@@ -58,16 +79,19 @@ const InitWork = Schema.TaggedStruct("init", {});
  * One step's work. It answers the step's writes, all at once, or `dropped`: a typed error, which folds nothing. A typed error is an answer,
  * so the log confirms its step and it never runs again. Its `Cause` is not JSON, so it never goes on the log: the run keeps it.
  */
+/** What a step or an init ends with: its writes, and what it did to the timers, when it touched any. */
+const Ended = Schema.Struct({ writes: States, timers: Schema.optionalKey(Changes) });
+
 const Step = Cmd.make("step", {
-  input: Schema.Struct({ message: Schema.Json, id: Id, metadata: Slots, states: States }),
-  ok: Schema.Struct({ writes: States }),
+  input: Schema.Struct(StepFields),
+  ok: Ended,
   err: ["dropped"],
 });
 
 /** The program's init: it starts from the empty Model, so every state reads its first value, and answers its writes, all at once. */
 const Init = Cmd.make("init", {
   input: Schema.Struct({}),
-  ok: Schema.Struct({ writes: States }),
+  ok: Ended,
   err: [],
 });
 
@@ -86,6 +110,20 @@ const keepOnly = (answers: Model["answers"], id: string): Model["answers"] => {
   return kept === undefined ? {} : { [id]: kept };
 };
 
+/** The Model with its timers, and no `timers` key when there are none. */
+const withTimers = (model: Model, timers: ReadonlyArray<Timer>): Model => {
+  const { timers: _old, ...rest } = model;
+
+  return timers.length === 0 ? rest : { ...rest, timers };
+};
+
+/** The Model after a body that ended well: its writes over the states, and its timer changes, when it made any. */
+const folded = (model: Model, ended: typeof Ended.Type, answers: Model["answers"]): Model => {
+  const states = { ...model, states: { ...model.states, ...ended.writes }, answers };
+
+  return ended.timers === undefined ? states : withTimers(states, applied(model.timers ?? [], ended.timers));
+};
+
 /**
  * The machine every process runs. At birth, a program with an init runs it once, as a Cmd of boot, and its writes come back as one result;
  * a process that loaded a saved Model does not run it again. Then a message becomes one step, and the step's writes come back as one
@@ -94,7 +132,7 @@ const keepOnly = (answers: Model["answers"], id: string): Model["answers"] => {
  */
 export const machine = Machine.make({
   model: Model,
-  msg: Schema.Union([Input, Answered]),
+  msg: Schema.Union([Input, Answered, Fired]),
   cmds: [Step, Init],
   types: { ctx: bootShape },
   init: (loaded, boot) => [loaded ?? { states: {}, answers: {} }, loaded === null && boot.hasInit ? [Init({})] : []],
@@ -108,13 +146,29 @@ export const machine = Machine.make({
       },
       [],
     ],
-    step_ok: (model, m) => [
-      { states: { ...model.states, ...m.value.writes }, answers: keepOnly(model.answers, m.cmd.id) },
-      [],
-    ],
+    // The timer leaves the Model in the fold that starts its step. A ref not there starts nothing: the life checks first.
+    fired: (model, m) => {
+      const timers = model.timers ?? [];
+      const timer = timers.find((one) => one.ref === m.ref);
+
+      if (timer === undefined) {
+        return [model, []];
+      }
+
+      const link = timer.link === undefined ? {} : { link: timer.link };
+
+      return [
+        withTimers(
+          model,
+          timers.filter((one) => one !== timer),
+        ),
+        [Step({ message: m.message, id: m.id, metadata: {}, states: model.states, ...link })],
+      ];
+    },
+    step_ok: (model, m) => [folded(model, m.value, keepOnly(model.answers, m.cmd.id)), []],
     // A typed error: nothing is folded, and the next message starts from the values before it.
     step_err: (model, m) => [{ ...model, answers: keepOnly(model.answers, m.cmd.id) }, []],
-    init_ok: (model, m) => [{ ...model, states: { ...model.states, ...m.value.writes } }, []],
+    init_ok: (model, m) => [folded(model, m.value, model.answers), []],
     // Init declares no failure, so this never arrives: an init that fails stays unconfirmed, and the run keeps its Cause to stop the start.
     init_err: (model) => [model, []],
   },
@@ -152,13 +206,13 @@ const reader = <A>(schema: Schema.Codec<A, unknown>) => ({
 
 /** An answer, as the log keeps it: when it was made, the work it answers, and what it says. */
 const answers = (tag: "step" | "init", work: typeof StepWork | typeof InitWork) => [
-  Schema.TaggedStruct(`${tag}_ok`, { at: Schema.Finite, cmd: work, value: Schema.Struct({ writes: States }) }),
+  Schema.TaggedStruct(`${tag}_ok`, { at: Schema.Finite, cmd: work, value: Ended }),
   Schema.TaggedStruct(`${tag}_err`, { at: Schema.Finite, cmd: work, error: Schema.Json }),
 ];
 
 /** What the log of a process holds: its Model, each message the machine took, a step's answer and a tool use's included, and each piece of work. */
 export const logged = {
   state: reader(Model),
-  message: reader(Schema.Union([Input, Answered, ...answers("step", StepWork), ...answers("init", InitWork)])),
+  message: reader(Schema.Union([Input, Answered, Fired, ...answers("step", StepWork), ...answers("init", InitWork)])),
   command: reader(Schema.Union([StepWork, InitWork])),
 };
