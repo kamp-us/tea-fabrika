@@ -27,11 +27,14 @@ and a published package together.
 npm offers a trusted-publisher registration only on a package that exists, so the first version goes by hand. Expect
 `publish` to go red on that version's merge.
 
-1. From a checkout at that merge (`git switch --detach <sha>`, `pnpm install --frozen-lockfile`): `pnpm --filter
+1. Once for this repository, before any package registers: in Settings, Environments, `npm` (make it if no run has yet), limit deployment
+   branches to `main`. This rule is what stops a branch that edits `publish.yaml` from publishing, since npm checks
+   the workflow file and the environment, not the branch.
+2. From a checkout at that merge (`git switch --detach <sha>`, `pnpm install --frozen-lockfile`): `pnpm --filter
    <name> publish --access public --no-git-checks`.
-2. On npmjs.com, the package's Settings, Publishing: add a GitHub Actions trusted publisher with organization
+3. On npmjs.com, the package's Settings, Publishing: add a GitHub Actions trusted publisher with organization
    `kamp-us`, repository `tea-fabrika`, workflow `publish.yaml`, environment `npm`.
-3. Dispatch `publish` once: it finds nothing to publish and goes green.
+4. Dispatch `publish` once: it finds nothing to publish and goes green.
 
 ## Why each line of `config.json`
 
