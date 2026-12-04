@@ -10,7 +10,7 @@ import type { RepositoryPath } from "../RepositoryPath.ts";
 import type { Most } from "../Settings.ts";
 
 /** A host value as far as its issues go. */
-export interface HoldsIssues {
+interface HoldsIssues {
   readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
 }
 

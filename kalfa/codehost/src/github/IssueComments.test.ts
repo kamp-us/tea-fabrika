@@ -11,7 +11,7 @@ import * as CodeHostTest from "../CodeHostTest.ts";
 import { commentText, onIssue } from "../Comment.test-support.ts";
 import { HostAccount } from "../HostAccount.ts";
 import { CodeHost, Comment, type Issue, Read, type RepositoryPath } from "../index.ts";
-import { issueIdOf, issueNumber, openIssue } from "../Issue.test-support.ts";
+import { issueIdOf, openIssue } from "../Issue.test-support.ts";
 import {
   before,
   commentOf,
@@ -20,6 +20,7 @@ import {
   hereOf,
   type IssueCommentHeld,
   issueCommentWorlds,
+  issueNumber,
   modelComments,
   plainComments,
   plainRead,

@@ -25,7 +25,7 @@ export { second, secondsOf } from "./Issue.test-support.ts";
 
 export const commentId = (value: number): Comment.CommentId => Schema.decodeUnknownSync(Comment.CommentId)(value);
 
-const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
+export const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
 /** A comment's link as GitHub writes it: on the issue's or the pull request's page, with the id. */
 export const linkFor = (on: Comment.Target, id: number): Comment.Link =>
