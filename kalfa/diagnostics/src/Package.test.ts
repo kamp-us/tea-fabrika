@@ -222,9 +222,9 @@ it.effect("D24 scenario: every code block of the docs is in the file the compile
     const checked = (yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts"))).replace(/\s+/g, " ");
     const blocks = pages.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
 
-    // A code block fenced any other way would escape the check above, so each fence is `ts`, `sh` or `text`.
+    // A code block fenced any other way would escape the check above, so each fence, backticks or tildes, indented or not, is `ts`, `sh` or `text`.
     const fences = pages.flatMap(({ file, text }) =>
-      [...text.matchAll(/^```(\S*)$/gm)].map(([, language = ""], at) => ({ file, language, at })),
+      [...text.matchAll(/^\s*(?:```|~~~)(\S*)\s*$/gm)].map(([, language = ""], at) => ({ file, language, at })),
     );
 
     expect(blocks.length).toBeGreaterThan(0);
