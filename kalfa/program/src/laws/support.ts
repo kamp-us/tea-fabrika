@@ -485,7 +485,7 @@ type Sent = Move | Delivery<Move>;
 
 /** The journal a second life gets: one whose open hands back the place the first life opened. */
 const on = (opened: Opened): Layer.Layer<Journal> =>
-  Layer.succeed(Journal, Journal.of({ open: Effect.succeed(opened) }));
+  Layer.succeed(Journal, Journal.of({ open: () => Effect.succeed(opened) }));
 
 /** What one life showed, what the reporter heard, and how it ended. */
 interface Life {

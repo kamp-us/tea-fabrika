@@ -2,8 +2,22 @@
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate, Schema } from "effect";
-import { Program } from "./index.ts";
+import { Process, Program } from "./index.ts";
 import { tracing } from "./laws/support.ts";
+import {
+  boss,
+  callRun,
+  callRuns,
+  makeLab,
+  nameOf,
+  notesOf,
+  SEED as PROCESS_SEED,
+  Spawn,
+  send,
+  servicesOf,
+  tracing as linking,
+  until,
+} from "./Process.test-support.ts";
 import {
   beforeEnd,
   draws,
@@ -204,4 +218,76 @@ it.effect.prop(
       }
     }),
   check(100),
+);
+
+/** The calls of a process: one span name each. */
+const CALL_SPANS = {
+  start: "program.startChild",
+  terminate: "program.terminateChild",
+  whereis: "program.whereis",
+} as const;
+
+// S3. Plant: make a span in the service as well as in the tool, and the in-step line is red, two spans for one call; run the child under the
+// caller's span, and the root lines are red.
+it.effect.prop(
+  "S3 property: each process call, in a step or not, makes exactly one span named `program.startChild`, `program.terminateChild` or `program.whereis`, with the target's name, and the caller's when a process called; a child's `program.run` span is a root, linked to the span of the call that started it",
+  { calls: callRuns },
+  ({ calls }) =>
+    Effect.gen(function* () {
+      const plain = linking();
+
+      yield* callRun(calls).pipe(Effect.withTracer(plain.tracer));
+
+      const spans = plain.spans();
+
+      for (const [kind, name] of Object.entries(CALL_SPANS)) {
+        const made = spans.filter((span) => span.name === name);
+
+        expect(
+          made.map((span) => span.attributes.get("kalfa.program.process")),
+          `one ${name} span per call, naming its target`,
+        ).toEqual(calls.filter((call) => call.kind === kind).map((call) => call.name));
+      }
+
+      const starts = new Set(spans.filter((span) => span.name === CALL_SPANS.start).map((span) => span.spanId));
+
+      for (const run of spans.filter((span) => span.name === "program.run")) {
+        expect(run.parent, "a child's run span is a root").toBeUndefined();
+        expect(run.links.filter((link) => starts.has(link)).length, "linked to the start that made it").toBe(1);
+      }
+
+      const lab = makeLab();
+      const inStep = linking();
+
+      yield* Effect.gen(function* () {
+        const process = yield* Process;
+
+        yield* process.startChild({ name: nameOf("boss"), program: boss }, { id: "boss" });
+        yield* send(nameOf("boss"), Spawn.make({ cut: "none", child: "kid:7" }));
+        yield* until(() => notesOf(lab.bench, "boss/answers").length === 1, "the boss started its kid");
+      }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(inStep.tracer));
+
+      const traced = inStep.spans();
+      const fromStep = traced.filter(
+        (span) => span.name === CALL_SPANS.start && span.attributes.get("kalfa.program.process") === "kid:7",
+      );
+
+      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+
+      expect(
+        traced.filter((span) => span.name === CALL_SPANS.start).length,
+        "two starts, the app's and the step's, and one span each",
+      ).toBe(2);
+      expect(fromStep.length, "one span for the call made in a step").toBe(1);
+      expect(stepSpans.has(fromStep[0]?.parent ?? ""), "it is the tool's span, in the step's").toBe(true);
+      expect(fromStep[0]?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("boss");
+
+      const kidRun = traced.find(
+        (span) => span.name === "program.run" && span.attributes.get("kalfa.program.name") === "kid",
+      );
+
+      expect(kidRun?.parent, "the kid's run span is a root").toBeUndefined();
+      expect(kidRun?.links, "linked to the step's start").toEqual([fromStep[0]?.spanId]);
+    }),
+  { arbitrary: { runs: 50, seed: PROCESS_SEED } },
 );

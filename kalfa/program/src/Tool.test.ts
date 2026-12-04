@@ -21,7 +21,7 @@ import {
 import { step } from "./ProgramTest.ts";
 
 /** A fresh place on the memory journal. */
-const place = Effect.flatMap(Layer.build(Journal.layerMemory), (context) => Context.get(context, Journal).open);
+const place = Effect.flatMap(Layer.build(Journal.layerMemory), (context) => Context.get(context, Journal).open("tool"));
 
 /** The key the plan's rule gives use `n` of delivery `d`: the Ledger's child id of `tool-<n>`, hashed past 255 characters. */
 const ruled = (n: number, delivery: string): string => {

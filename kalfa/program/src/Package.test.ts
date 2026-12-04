@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import * as Program from "./index.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
@@ -107,8 +107,8 @@ const ENGINE_WORDS = [
 // P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
 // factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`;
-// export `toLayer` from Tool; name `Cmd` in `Tool.ts`.
-it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal, Supervisor and Tool, each with exactly its names, and the public source files hold none of the engine's words", () => {
+// export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name.
+it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal, Supervisor, Tool and Process, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
   const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
@@ -124,6 +124,7 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "Supervisor.ts",
       "SupervisorMemory.ts",
       "Tool.ts",
+      "Process.ts",
     ]),
   );
 
@@ -133,8 +134,9 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     expect(text.match(words)?.[0], `${file} names none of the engine's words`).toBeUndefined();
   }
 
-  expect(Object.keys(Program).toSorted(), "the root exports its four names and no other").toEqual([
+  expect(Object.keys(Program).toSorted(), "the root exports its six names and no other").toEqual([
     "Journal",
+    "Process",
     "Program",
     "State",
     "Supervisor",
@@ -152,7 +154,36 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
     expect.arrayContaining(["Defect", "Entry", "Restart", "Stop"]),
   );
+  expect(Object.keys(Program.Process), "Process carries its schemas, its in-step calls and its memory layer").toEqual(
+    expect.arrayContaining([
+      "Name",
+      "NotChild",
+      "Pid",
+      "Place",
+      "StartAnswer",
+      "Where",
+      "layerMemory",
+      "startChild",
+      "terminateChild",
+      "whereis",
+    ]),
+  );
 });
+
+// P5. Plant: move `layerMemory` from `Process` to `./memory`, and the root line is red.
+it.effect(
+  "P5 scenario: a program that starts a child needs only the root entry point: with the root's `Journal.layerMemory` and `Process.layerMemory`, a start of a program made from the root answers `started`",
+  () =>
+    // scenario: the root entry point at head; no generated input says what a file exports.
+    Effect.gen(function* () {
+      const child = Program.Program.make("child").pipe(Program.Program.inputs(Schema.Finite, () => Effect.void));
+      const answer = yield* Effect.flatMap(Program.Process, (process) =>
+        process.startChild({ name: Program.Process.Name.make("child:1"), program: child }, { id: "start" }),
+      ).pipe(Effect.provide(Layer.mergeAll(Program.Journal.layerMemory, Program.Process.layerMemory())));
+
+      expect(answer._tag, "the child started").toBe("started");
+    }),
+);
 
 // P4. Plant: export a memory journal layer from `SupervisorMemory.ts` too; export the record schemas from it.
 it.effect(
