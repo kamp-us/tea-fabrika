@@ -29,7 +29,6 @@ import {
   streamsOf,
   unavailable,
 } from "./JournalLedger.test-support.ts";
-import * as JournalLedger from "./JournalLedger.ts";
 import {
   after,
   before,
@@ -53,6 +52,7 @@ import {
   tracing,
   typed,
 } from "./laws/support.ts";
+import { JournalLedger } from "./ledger.ts";
 import { suite } from "./ProgramTest.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });

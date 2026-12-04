@@ -59,7 +59,7 @@ export class Uses {
 }
 
 /** What a step's context holds for its tools. Only a step provides it, so a tool anywhere else finds nothing. */
-class UsesKey extends Context.Service<UsesKey, Uses>()("@kalfa/program/ToolUses") {}
+export class UsesKey extends Context.Service<UsesKey, Uses>()("@kalfa/program/ToolUses") {}
 
 /** The context a step's tools read. */
 export const usesContext = (uses: Uses): Context.Context<unknown> =>
