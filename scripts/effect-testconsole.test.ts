@@ -1,6 +1,6 @@
-// Shared Effect patch: today's version and next/. Ticket 1067, law L3: `TestConsole.warnLines`,
-// `infoLines` and `debugLines`, the readers patches/effect@4.1.3.patch adds for the `Console.warn`,
-// `Console.info` and `Console.debug` calls TestConsole already keeps.
+// Ticket 1067, law L3: `TestConsole.warnLines`, `infoLines` and `debugLines`, the readers for the `Console.warn`,
+// `Console.info` and `Console.debug` calls TestConsole keeps. effect 4.2.0 ships them (Effect 10665), so this law
+// guards upstream's on the build pin; today's version gets them from patches/effect@4.1.3.patch.
 import { Console, Effect } from "effect";
 import { TestConsole } from "effect/testing";
 import fc from "fast-check";
@@ -23,7 +23,7 @@ const print = {
 };
 
 // Plants L3: filter `warnLines` on "error", `infoLines` on "warn" or `debugLines` on "log" in the
-// patch's TestConsole: L3 red.
+// installed effect's TestConsole: L3 red.
 it("L3 warnLines, infoLines and debugLines give every parameter of their method in order, and logLines and errorLines answer as before", () => {
   const seen = new Set<string>();
   fc.assert(
