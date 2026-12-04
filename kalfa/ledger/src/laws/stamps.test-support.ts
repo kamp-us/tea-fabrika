@@ -67,7 +67,7 @@ import {
 } from "../Ledger.test-support.ts";
 import { Ledger } from "../Ledger.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
-import { type Subject, type SuiteOptions, ROOMY, PLAIN, OTHER, REQUESTS, everything } from "./common.ts";
+import { type Subject, type SuiteOptions, ROOMY, PLAIN, OTHER, REQUESTS, everything } from "./common.test-support.ts";
 import {
   leftRight,
   died,
@@ -79,8 +79,8 @@ import {
   walkedSteps,
   stampedStreams,
   stampKit,
-} from "./stamp-kit.ts";
-import { sendOp } from "./transactions.ts";
+} from "./stamp-kit.test-support.ts";
+import { sendOp } from "./transactions.test-support.ts";
 
 export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };

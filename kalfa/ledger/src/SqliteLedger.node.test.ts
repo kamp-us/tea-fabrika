@@ -1,4 +1,4 @@
-// Q1: every suite of `/test` passes on the SQLite ledger over node:sqlite, a new in-memory `DatabaseSync` for each run, with `suite`, `transactions` and `spans`
+// Q1: every suite of `LedgerTest.test-support.ts` passes on the SQLite ledger over node:sqlite, a new in-memory `DatabaseSync` for each run, with `suite`, `transactions` and `spans`
 // again under `wrap()`. Its own file, so it runs beside the better-sqlite3 suites and the SQLite ledger's own laws.
 import { everySuite } from "./Sqlite.test-support.ts";
 

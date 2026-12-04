@@ -8,7 +8,7 @@ import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
 import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, RevisionConflict, TooBig } from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
-import type * as LedgerTest from "./LedgerTest.ts";
+import type * as LedgerTest from "./LedgerTest.test-support.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
 
 type Service = Ledger.Ledger["Service"];

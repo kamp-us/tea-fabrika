@@ -1,4 +1,4 @@
-// The span and log laws (S1 to S5, T8, T9, X1, X2, L3 from `pages.ts` and S6 from `name-pages.ts`), which a provider that makes its spans on the Ledger's own side runs apart.
+// The span and log laws (S1 to S5, T8, T9, X1, X2, L3 from `pages.test-support.ts` and S6 from `name-pages.test-support.ts`), which a provider that makes its spans on the Ledger's own side runs apart.
 import { describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -77,9 +77,9 @@ import {
   waitRaw,
   waitTexture,
 } from "../Wait.test-support.ts";
-import { type Subject, type SuiteOptions, REQUESTS, clock, wanted, onFresh } from "./common.ts";
-import { listPageSpans } from "./name-pages.ts";
-import { readPageSpans } from "./pages.ts";
+import { type Subject, type SuiteOptions, REQUESTS, clock, wanted, onFresh } from "./common.test-support.ts";
+import { listPageSpans } from "./name-pages.test-support.ts";
+import { readPageSpans } from "./pages.test-support.ts";
 
 /** What the span laws draw once: where to write, what type, a leaf, a limit and a word. */
 const spanTexture = Arbitrary.all({

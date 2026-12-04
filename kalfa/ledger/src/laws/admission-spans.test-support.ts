@@ -34,9 +34,9 @@ import {
   watching,
 } from "../Ledger.test-support.ts";
 import { Ledger, type Transaction } from "../Ledger.ts";
-import type { AdmissionSubject } from "./admissions.ts";
-import { type SuiteOptions, ROOMY, REQUESTS } from "./common.ts";
-import { answerTexts } from "./stamp-kit.ts";
+import type { AdmissionSubject } from "./admissions.test-support.ts";
+import { type SuiteOptions, ROOMY, REQUESTS } from "./common.test-support.ts";
+import { answerTexts } from "./stamp-kit.test-support.ts";
 
 export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };

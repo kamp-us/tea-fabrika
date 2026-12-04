@@ -25,7 +25,7 @@ import {
   onFreshRemote,
   revisionList,
   upTo,
-} from "./common.ts";
+} from "./common.test-support.ts";
 
 // ---- the generators: the plan's classes (a) to (d), (f) and (g), one value made for every class in each run
 

@@ -28,7 +28,7 @@ import {
 } from "../Ledger.test-support.ts";
 import { Ledger, RemoteLedger, type Step } from "../Ledger.ts";
 import { appendRaw, type Remote } from "../Wait.test-support.ts";
-import { type Subject, ROOMY, clock, everything } from "./common.ts";
+import { type Subject, ROOMY, clock, everything } from "./common.test-support.ts";
 
 /** The ledger `inner` with each entry it is handed, plain or inside a transaction, replaced by what `each` makes of it. */
 const handing = (inner: Service, each: (entry: NewEntry) => NewEntry): Service =>
