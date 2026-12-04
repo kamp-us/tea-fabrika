@@ -1,0 +1,785 @@
+// K1 to K12: links and exit signals. Every law runs in memory on every pull request: the memory journal, the memory records,
+// `Process.layerMemory` and Effect's TestClock. A "signal" here is a fiber interrupt or a message in a mailbox; nothing sends a real one.
+import { expect, it } from "@effect/vitest";
+import { Arbitrary, Cause, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { Process, Program } from "./index.ts";
+import { land } from "./internal/signal.ts";
+import {
+  Die,
+  EXIT_TARGETS,
+  exitOf,
+  exitsOf,
+  graphs,
+  LINK_CALLERS,
+  LINK_TARGETS,
+  LinkTo,
+  labelOf,
+  listing,
+  listsExit,
+  model,
+  node,
+  observe,
+  reasons,
+  SCHEMA_KINDS,
+  SEED,
+  Signal,
+  settleOn,
+  startNode,
+  trapper,
+  UnlinkFrom,
+} from "./Links.test-support.ts";
+import {
+  calm,
+  goodNames,
+  kid,
+  Lab,
+  makeLab,
+  nameOf,
+  notesOf,
+  open,
+  pick,
+  pidOf,
+  runsOf,
+  send,
+  servicesOf,
+  settle,
+  until,
+  untilEffect,
+} from "./Process.test-support.ts";
+
+const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
+
+type Pid = typeof Process.Pid.Type;
+
+type ExitReason = typeof Process.ExitReason.Type;
+
+const KILLED: ExitReason = { _tag: "killed" };
+
+const SHUTDOWN: ExitReason = { _tag: "shutdown" };
+
+const CRASH: ExitReason = { _tag: "defect", class: "Crash" };
+
+/** A process as the caller of a plain call. */
+const as = (label: string, pid: Pid) => ({ name: label, pid });
+
+/** Tells a node to link to `target`, and waits for its answer. */
+const linkBy = (bench: ReturnType<typeof makeLab>["bench"], label: string, target: string) =>
+  Effect.gen(function* () {
+    const had = notesOf(bench, `${label}/links`).length;
+
+    yield* send(nameOf(label), LinkTo.make({ target, dieOnce: false }));
+    yield* until(() => notesOf(bench, `${label}/links`).length > had, `${label} linked to ${target}`);
+  });
+
+// ---- K1: the landing rule
+
+/** (h) One arrival: a partner's end with any reason, or a signal, at a receiver that traps or not. */
+const arrivals = Arbitrary.all({
+  kind: pick(["link", "exit"] as const),
+  reason: reasons,
+  signal: pick(["shutdown", "kill"] as const),
+  traps: pick([true, false]),
+});
+
+// K1. Plant: end a non-trapping receiver on `normal`, and a `link normal` case is red; let `traps` catch `kill`, and an `exit kill` case is
+// red; pass `kill` on as the reason, with no `killed`, and it is red; drop a trapped `normal`, and it is red.
+it.effect.prop(
+  "K1 property: the landing rule: for every drawn arrival, `kill` ends the receiver as `killed` whether it traps or not; `shutdown` is read as an Exit by a receiver that traps and ends one that does not as `shutdown`; a partner's `normal` is read by a receiver that traps and changes nothing at one that does not; any other reason of a partner is read by a receiver that traps and ends one that does not with that reason",
+  { arrival: arrivals },
+  ({ arrival }) =>
+    Effect.sync(() => {
+      if (arrival.kind === "exit") {
+        const landed = land({ _tag: "exit", signal: arrival.signal }, arrival.traps);
+
+        if (arrival.signal === "kill") {
+          expect(landed, "kill is never trapped").toEqual({ _tag: "end", reason: KILLED });
+        } else {
+          expect(landed, "shutdown").toEqual({ _tag: arrival.traps ? "trap" : "end", reason: SHUTDOWN });
+        }
+
+        return;
+      }
+
+      const landed = land({ _tag: "link", reason: arrival.reason }, arrival.traps);
+
+      if (arrival.traps) {
+        expect(landed, "a receiver that traps reads every reason").toEqual({ _tag: "trap", reason: arrival.reason });
+      } else if (arrival.reason._tag === "normal") {
+        expect(landed, "normal ends nothing").toEqual({ _tag: "ignore" });
+      } else {
+        expect(landed, "the partner's reason ends the receiver").toEqual({ _tag: "end", reason: arrival.reason });
+      }
+    }),
+  check(300),
+);
+
+// ---- K2: propagation follows the model
+
+/** Starts a drawn graph's processes, makes its links from the drawn ends, then its first end, and compares what came of it with the model. */
+const graphRun = (graph: Parameters<typeof model>[0]) => {
+  const lab = makeLab();
+
+  return Effect.gen(function* () {
+    const process = yield* Process;
+    const before: Array<Pid> = [];
+
+    for (const [index, spec] of graph.nodes.entries()) {
+      before.push(yield* startNode(labelOf(index), spec));
+    }
+
+    for (const [from, to] of graph.links) {
+      yield* linkBy(lab.bench, labelOf(from), labelOf(to));
+    }
+
+    const at = before[graph.at] ?? (yield* Effect.die(new Error("no process at the end's index")));
+    const name = nameOf(labelOf(graph.at));
+
+    switch (graph.end) {
+      case "die":
+        yield* send(name, Die.make({ key: "end" }));
+        break;
+      case "kill":
+      case "shutdown":
+        yield* process.exit(at, graph.end, { id: "end" });
+        break;
+      case "terminate":
+        yield* process.terminateChild(name, { id: "end" });
+        break;
+    }
+
+    const want = model(graph);
+
+    return { want, seen: yield* settleOn(observe(lab.bench, graph, before), want) };
+  }).pipe(Effect.provide(servicesOf(lab)));
+};
+
+// K2. Plant: signal only a dead pid's direct partners, with no chain, and a graph of three in a row is red; end a partner with `shutdown` in
+// place of the partner's reason, and a died or killed end is red; link one way only, and a link made from the far end is red; fire the links at
+// the name's end in place of the pid's, and a supervised process that died is red, its partners told nothing.
+it.effect.prop(
+  "K2 property: propagation follows the model: for every drawn graph of 2 to 5 processes, each trapping or not and supervised or not, linked 0 to 8 times from either end with repeats and self-links, then ended once by a step that dies, `kill`, `shutdown` or `terminateChild`, each process is live, live again on a new pid, or ended with the model's reason, and the Exits each trapping process read, by sender and reason, are the model's",
+  { graph: graphs },
+  ({ graph }) =>
+    Effect.gen(function* () {
+      const { want, seen } = yield* graphRun(graph);
+
+      expect(seen.after, "how each process is after the end").toEqual(want.after);
+      expect(seen.read, "the Exits each process read").toEqual(want.read);
+    }),
+  check(50),
+);
+
+// ---- K3: a link on a name with no live process
+
+// K3. Plant: link to a `restarting` name's last pid, and the restarting target is red, `linked`; link a child still in its init, and the
+// starting target is red, `linked`, and its end later with the caller.
+it.effect.prop(
+  "K3 property: `noproc`: for every drawn target, a name never started, ended, owed a restart, or still in its init, `link` answers `noproc` at once and ties nothing: once that name is live again, the caller's end leaves it as it was; a live name answers `linked` with `whereis`'s pid, and the caller's `kill` ends it as `killed`",
+  { target: pick(LINK_TARGETS) },
+  ({ target }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("target");
+      const caller = yield* startNode("caller", { traps: true, supervised: false });
+      let starting: Fiber.Fiber<unknown> | undefined;
+
+      switch (target) {
+        case "never":
+          break;
+        case "ended":
+          yield* startNode("target", { traps: false, supervised: false });
+          yield* process.terminateChild(name, { id: "end" });
+          break;
+        case "restarting":
+          yield* startNode("target", { traps: false, supervised: true }, "10 minutes");
+          yield* send(name, Die.make({ key: "once" }));
+          yield* until(() => runsOf(lab.bench, "target/die:once") === 1, "the target died");
+          yield* settle();
+          break;
+        case "starting":
+          starting = yield* Effect.forkChild(
+            process.startChild({ name, program: kid, args: calm("target", { initHold: true }) }, { id: "kid" }),
+          );
+          yield* until(() => runsOf(lab.bench, "target/init") === 1, "the target is in its init");
+          break;
+        case "live":
+          yield* startNode("target", { traps: false, supervised: false });
+          break;
+      }
+
+      const live = yield* pidOf(name);
+      const answer = yield* process.link(name, as("caller", caller));
+
+      if (target === "live") {
+        expect(answer, "a live name: linked, with its pid").toEqual({
+          _tag: "linked",
+          pid: Option.getOrUndefined(live),
+        });
+      } else {
+        expect(live, "no live pid").toEqual(Option.none());
+        expect(answer, "no live process: noproc").toEqual({ _tag: "noproc" });
+      }
+
+      switch (target) {
+        case "never":
+          yield* startNode("target", { traps: false, supervised: false });
+          break;
+        case "ended":
+          yield* process.startChild({ name, program: node, args: { label: "target" } }, { id: "again" });
+          break;
+        case "restarting":
+          yield* TestClock.adjust("10 minutes");
+          yield* untilEffect(pidOf(name), Option.isSome, "the target lives again");
+          break;
+        case "starting":
+          yield* open(lab.bench, "target/init");
+          yield* Fiber.join(starting ?? (yield* Effect.die(new Error("no start in flight"))));
+          break;
+        case "live":
+          break;
+      }
+
+      const targetPid = yield* pidOf(name);
+
+      expect(Option.isSome(targetPid), "the target is live").toBe(true);
+
+      yield* process.exit(caller, "kill", { id: "kill-caller" });
+
+      if (target === "live") {
+        expect(yield* settleOn(pidOf(name), Option.none()), "the linked target ended with the caller").toEqual(
+          Option.none(),
+        );
+        expect(
+          Option.map(yield* exitOf(name), (exit) => exit.reason),
+          "as killed",
+        ).toEqual(Option.some(KILLED));
+        return;
+      }
+
+      yield* settle();
+
+      expect(yield* pidOf(name), "a noproc link tied nothing: the target lives on").toEqual(targetPid);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+// ---- K4: a signal to a pid that is not live
+
+// K4. Plant: keep a pid in the table after it ends, so a signal acts on its entry, and the old pid is red: the name's new life reads it.
+it.effect.prop(
+  "K4 property: a signal to a dead pid does nothing: for every drawn target, a pid that ended, the old pid of a name live again on a new pid, or a pid never minted, `exit` with either signal leaves every process as it was: the same pid from `whereis`, no Exit read, nothing ended; the live pid, with `shutdown`, is read as an Exit by the trapping process, and with `kill` ends it as `killed`",
+  { target: pick(EXIT_TARGETS), signal: pick(["shutdown", "kill"] as const) },
+  ({ target, signal }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("t");
+      const first = yield* startNode("t", { traps: true, supervised: true });
+
+      yield* send(name, Die.make({ key: "once" }));
+      yield* untilEffect(
+        pidOf(name),
+        (pid) => Option.isSome(pid) && pid.value !== first,
+        "the trapping process lives again on a new pid",
+      );
+
+      const now = Option.getOrThrow(yield* pidOf(name));
+      const ended = yield* startNode("e", { traps: false, supervised: false });
+
+      yield* process.terminateChild(nameOf("e"), { id: "end" });
+
+      const pids: Record<(typeof EXIT_TARGETS)[number], Pid> = {
+        ended,
+        old: first,
+        never: Process.Pid.make("never-minted"),
+        live: now,
+      };
+
+      yield* process.exit(pids[target], signal, { id: "signal" });
+
+      if (target === "live" && signal === "shutdown") {
+        expect(
+          yield* settleOn(
+            Effect.sync(() => exitsOf(lab.bench, "t")),
+            [Process.Exit.make({ reason: SHUTDOWN })],
+          ),
+          "the trapping process read the app's shutdown",
+        ).toEqual([Process.Exit.make({ reason: SHUTDOWN })]);
+        expect(yield* pidOf(name), "and lives").toEqual(Option.some(now));
+        return;
+      }
+
+      if (target === "live") {
+        expect(yield* settleOn(pidOf(name), Option.none()), "kill ended it").toEqual(Option.none());
+        expect(
+          Option.map(yield* exitOf(name), (exit) => exit.reason),
+          "as killed",
+        ).toEqual(Option.some(KILLED));
+        return;
+      }
+
+      yield* settle();
+
+      expect(yield* pidOf(name), "the live process kept its pid").toEqual(Option.some(now));
+      expect(exitsOf(lab.bench, "t"), "it read no Exit").toEqual([]);
+      expect(yield* pidOf(nameOf("e")), "the ended name stays ended").toEqual(Option.none());
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+// ---- K5: kill ends a process that traps
+
+// K5. Plant: land `kill` through `traps`, and the target reads an Exit and lives: red.
+it.effect(
+  "K5 scenario: `kill` ends a process that traps: a trapping target of `exit(pid, kill)` reads nothing and ends `killed`, and its trapping partner reads `Exit { pid, killed }`",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("target", { traps: true, supervised: false });
+      const partner = yield* startNode("partner", { traps: true, supervised: false });
+      const want = [Process.Exit.make({ pid: target, reason: KILLED })];
+
+      expect(yield* process.link(nameOf("target"), as("partner", partner)), "linked").toEqual({
+        _tag: "linked",
+        pid: target,
+      });
+
+      yield* process.exit(target, "kill", { id: "kill" });
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "partner")),
+          want,
+        ),
+        "the partner read the kill",
+      ).toEqual(want);
+      expect(exitsOf(lab.bench, "target"), "the target read nothing").toEqual([]);
+      expect(yield* pidOf(nameOf("target")), "the target ended").toEqual(Option.none());
+      expect(yield* exitOf(nameOf("target")), "as killed").toEqual(Option.some({ pid: target, reason: KILLED }));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// ---- K6: a restart drops the links, and they fire before the wait
+
+// K6. Plant: fire the links at the run's end in place of the restart's start, and the before-the-wait line is red; keep the links on the name
+// across its lives, and the last line is red, a second Exit.
+it.effect(
+  "K6 scenario: a restart drops the links, and they fire before the wait: a trapping process linked to a supervised one reads `Exit { pid, defect }` while the ten-minute restart wait has not passed on the TestClock; after the restart, the supervised process's next death sends it nothing",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const boss = yield* startNode("boss", { traps: true, supervised: false });
+      const first = yield* startNode("land", { traps: false, supervised: true }, "10 minutes");
+      const name = nameOf("land");
+      const want = [Process.Exit.make({ pid: first, reason: CRASH })];
+
+      yield* linkBy(lab.bench, "boss", "land");
+      yield* send(name, Die.make({ key: "one" }));
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "boss")),
+          want,
+        ),
+        "the Exit came before the wait",
+      ).toEqual(want);
+      expect(yield* pidOf(name), "the restart is still owed").toEqual(Option.none());
+
+      yield* TestClock.adjust("10 minutes");
+      yield* untilEffect(pidOf(name), Option.isSome, "the second life is live");
+
+      const second = Option.getOrThrow(yield* pidOf(name));
+
+      yield* send(name, Die.make({ key: "two" }));
+      yield* untilEffect(pidOf(name), Option.isNone, "the second life died");
+      yield* TestClock.adjust("10 minutes");
+      yield* untilEffect(pidOf(name), (pid) => Option.isSome(pid) && pid.value !== second, "the third life is live");
+      yield* settle();
+
+      expect(exitsOf(lab.bench, "boss"), "the new life had no link: one Exit only").toEqual(want);
+      expect(yield* pidOf(nameOf("boss")), "the trapping process lives").toEqual(Option.some(boss));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
+
+// ---- K7: link is a plain call, true on a step run again
+
+// K7. Plant: put a pid in the table only once its life is ready, and the boot caller is red: its link dies; make `link` a saved tool, and the
+// boot caller is red: the new pid is not linked, so it reads nothing.
+it.effect.prop(
+  "K7 property: link is plain and true on a step run again: for every drawn caller, a step of a live process and a step run again while a restarted life boots both link their own pid, so the target's `kill` reaches the caller as an Exit; a step of a raw run call, which no layer started, dies",
+  { caller: pick(LINK_CALLERS) },
+  ({ caller }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("target", { traps: true, supervised: false });
+
+      if (caller === "raw") {
+        const ran = yield* Stream.make(LinkTo.make({ target: "target", dieOnce: false })).pipe(
+          trapper({ label: "raw" }),
+          Stream.runDrain,
+          Effect.exit,
+        );
+
+        expect(Exit.isFailure(ran) && Cause.hasDies(ran.cause), "the raw run's link died").toBe(true);
+        expect(notesOf(lab.bench, "raw/links"), "and answered nothing").toEqual([]);
+        return;
+      }
+
+      const first = yield* startNode("c", { traps: true, supervised: caller === "boot" });
+
+      yield* send(nameOf("c"), LinkTo.make({ target: "target", dieOnce: caller === "boot" }));
+      yield* until(
+        () => notesOf(lab.bench, "c/links").length === (caller === "boot" ? 2 : 1),
+        "every run of the link step answered",
+      );
+      yield* untilEffect(pidOf(nameOf("c")), Option.isSome, "the caller is live");
+
+      const now = Option.getOrThrow(yield* pidOf(nameOf("c")));
+
+      expect(now !== first, "a boot caller has a new pid").toBe(caller === "boot");
+
+      yield* process.exit(target, "kill", { id: "kill" });
+
+      const want = [Process.Exit.make({ pid: target, reason: KILLED })];
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "c")),
+          want,
+        ),
+        "the caller's live pid was linked",
+      ).toEqual(want);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(20),
+);
+
+// ---- K8: a link is a set, and unlink is both ways
+
+// K8. Plant: keep a list of links in place of a set, and the twice case is red, two Exits; unlink one way only, and an unlink case whose
+// victim is the one that unlinked is red.
+it.effect.prop(
+  "K8 property: a link is a set and `unlink` is both ways: after a second link from a drawn end, a partner's `kill` gives one Exit, not two; after `unlink` from a drawn end, the `kill` of a drawn side reaches the other side not at all",
+  { kind: pick(["twice", "unlink"] as const), side: pick(["a", "b"] as const), victim: pick(["a", "b"] as const) },
+  ({ kind, side, victim }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const pids = {
+        a: yield* startNode("a", { traps: true, supervised: false }),
+        b: yield* startNode("b", { traps: true, supervised: false }),
+      };
+      const other = (one: "a" | "b") => (one === "a" ? "b" : "a");
+
+      yield* linkBy(lab.bench, "a", "b");
+
+      if (kind === "twice") {
+        yield* linkBy(lab.bench, side, other(side));
+        yield* process.exit(pids[victim], "kill", { id: "kill" });
+
+        const want = [Process.Exit.make({ pid: pids[victim], reason: KILLED })];
+
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, other(victim))),
+          want,
+        );
+        yield* settle();
+
+        expect(exitsOf(lab.bench, other(victim)), "one Exit for two links").toEqual(want);
+        return;
+      }
+
+      yield* send(nameOf(side), UnlinkFrom.make({ pid: pids[other(side)] }));
+      yield* until(() => notesOf(lab.bench, `${side}/unlinked`).length === 1, "the unlink step ended");
+      yield* process.exit(pids[victim], "kill", { id: "kill" });
+      yield* untilEffect(pidOf(nameOf(victim)), Option.isNone, "the victim ended");
+      yield* settle();
+
+      expect(exitsOf(lab.bench, other(victim)), "the other side read nothing").toEqual([]);
+      expect(yield* pidOf(nameOf(other(victim))), "and lives").toEqual(Option.some(pids[other(victim)]));
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+// ---- K9: exit sends nothing twice
+
+// K9. Plant: keep no answer of `exit` in the service, and the plain case is red, two Exits; send it as a plain call in a step, not a tool, and
+// the step case is red, two Exits.
+it.effect.prop(
+  "K9 property: `exit` sends nothing twice: a step that sends `exit(pid, shutdown)` to a trapping process, then dies and runs again, leaves it one Exit, from the life that sent it; the plain service called twice with one id, by the app or a drawn process, sends once",
+  { kind: pick(["step", "plain"] as const), byApp: pick([true, false]) },
+  ({ kind, byApp }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("t", { traps: true, supervised: false });
+
+      if (kind === "step") {
+        const sender = yield* startNode("s", { traps: false, supervised: true });
+
+        yield* send(nameOf("s"), Signal.make({ pid: target, signal: "shutdown", dieOnce: true }));
+        yield* until(() => notesOf(lab.bench, "s/sent").length === 2, "the step ran again");
+        yield* settle();
+
+        expect(exitsOf(lab.bench, "t"), "one Exit, from the life that sent it").toEqual([
+          Process.Exit.make({ pid: sender, reason: SHUTDOWN }),
+        ]);
+        return;
+      }
+
+      const sender = Process.Pid.make("sender-pid");
+      const options = byApp ? { id: "x" } : { id: "x", caller: as("sender", sender) };
+
+      yield* process.exit(target, "shutdown", options);
+      yield* process.exit(target, "shutdown", options);
+      yield* until(() => exitsOf(lab.bench, "t").length >= 1, "the Exit arrived");
+      yield* settle();
+
+      expect(exitsOf(lab.bench, "t"), "one Exit").toEqual([
+        byApp ? Process.Exit.make({ reason: SHUTDOWN }) : Process.Exit.make({ pid: sender, reason: SHUTDOWN }),
+      ]);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(20),
+);
+
+// ---- K10: the trap is listing
+
+// K10. Plant: decide the trap by whether an Exit fits the input schema, and the copy is red: it reads the Exit; look only at the top-level
+// union, and the nested kind is red: it ends.
+it.effect.prop(
+  "K10 property: the trap is listing: for every drawn input schema, the exit message alone, in a union, in a union of a union, a copy of it built apart, or no inputs, a process linked to a partner that dies traps exactly when the exit message is listed: it reads `Exit { pid, defect }` and lives, and its step that died on it runs again on the same Exit, saved before the step ran; else it ends with the partner's defect",
+  { kind: pick(SCHEMA_KINDS) },
+  ({ kind }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf("l");
+      const answer = yield* process.startChild({ name, program: listing(kind, "l") }, { id: "l" });
+      const listener = answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no listener"));
+      const partner = yield* startNode("partner", { traps: false, supervised: false });
+
+      expect(yield* process.link(nameOf("partner"), as("l", listener)), "linked").toEqual({
+        _tag: "linked",
+        pid: partner,
+      });
+
+      yield* send(nameOf("partner"), Die.make({ key: "once" }));
+
+      if (listsExit(kind)) {
+        const read = Process.Exit.make({ pid: partner, reason: CRASH });
+
+        expect(
+          yield* settleOn(
+            Effect.sync(() => exitsOf(lab.bench, "l")),
+            [read, read],
+          ),
+          "the Exit, read again from the journal by the step run again",
+        ).toEqual([read, read]);
+        expect(Option.isSome(yield* settleOn(pidOf(name), Option.some(listener))), "it lives").toBe(true);
+        return;
+      }
+
+      expect(yield* settleOn(pidOf(name), Option.none()), "it ended").toEqual(Option.none());
+      expect(
+        Option.map(yield* exitOf(name), (exit) => exit.reason),
+        "with the partner's defect",
+      ).toEqual(Option.some(CRASH));
+      expect(exitsOf(lab.bench, "l"), "it read nothing").toEqual([]);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(20),
+);
+
+// ---- K11: the reused name
+
+// K11. Plant: fire links only on a defect, and the linked case is red: the child outlives its parent's shutdown.
+it.effect.prop(
+  "K11 property: the reused name: a parent that linked its child and is ended by the app takes the child with it, as `shutdown`, and a new parent under the reused name finds no child and starts it again, `started` on a new pid; an unlinked child lives on, and the new parent owns it",
+  { linked: pick([true, false]), drawn: goodNames },
+  ({ linked, drawn }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const parent = nameOf(drawn);
+      const child = nameOf(`${drawn}/c`);
+      const life = (answer: typeof Process.StartAnswer.Type) =>
+        answer._tag === "started" ? Effect.succeed({ name: parent, pid: answer.pid }) : Effect.die("no parent");
+      const before = yield* life(
+        yield* process.startChild({ name: parent, program: node, args: { label: drawn } }, { id: "p1" }),
+      );
+      const started = yield* process.startChild(
+        { name: child, program: node, args: { label: `${drawn}/c` } },
+        { id: "c", caller: before },
+      );
+      const first = started._tag === "started" ? started.pid : yield* Effect.die(new Error("no child"));
+
+      if (linked) {
+        yield* process.link(child, before);
+      }
+
+      yield* process.terminateChild(parent, { id: "tp" });
+
+      const after = yield* life(
+        yield* process.startChild({ name: parent, program: node, args: { label: drawn } }, { id: "p2" }),
+      );
+
+      if (linked) {
+        expect(yield* settleOn(pidOf(child), Option.none()), "the child ended with its parent").toEqual(Option.none());
+        expect(
+          Option.map(yield* exitOf(child), (exit) => exit.reason),
+          "as shutdown",
+        ).toEqual(Option.some(SHUTDOWN));
+
+        const again = yield* process.startChild(
+          { name: child, program: node, args: { label: `${drawn}/c` } },
+          { id: "c", caller: after },
+        );
+
+        expect(again._tag, "the new parent starts it again").toBe("started");
+        expect(again._tag === "started" && again.pid !== first, "on a new pid").toBe(true);
+        return;
+      }
+
+      yield* settle();
+
+      expect(yield* pidOf(child), "an unlinked child lives on").toEqual(Option.some(first));
+      expect(
+        yield* process.startChild(
+          { name: child, program: node, args: { label: `${drawn}/c` } },
+          { id: "c", caller: after },
+        ),
+        "the new parent finds it",
+      ).toEqual({ _tag: "already_started", pid: first });
+
+      yield* process.terminateChild(child, { id: "tc", caller: after });
+
+      expect(yield* pidOf(child), "and owns it").toEqual(Option.none());
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(20),
+);
+
+// ---- K12: a guard pipes on
+
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+
+const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+
+/** What the guarded process is told: link to the target and kill it, each through the guard. */
+const Both = Schema.TaggedStruct("both", { target: Schema.String, pid: Process.Pid });
+
+/** A trapping process whose step pipes the guard onto `link` and `exit`, and notes what each call did. */
+const guarded = Program.make("guarded").pipe(
+  Program.inputs(Schema.Union([Both, Process.Exit]), function* (message) {
+    const lab = yield* Lab;
+
+    if (message._tag === "EXIT") {
+      return yield* lab.note("guarded/exits", message);
+    }
+
+    const linked = yield* guard(Process.link(nameOf(message.target))).pipe(
+      Effect.as("linked"),
+      Effect.catchTag("Refused", () => Effect.succeed("refused")),
+    );
+    const sent = yield* guard(Process.exit(message.pid, "kill")).pipe(
+      Effect.as("sent"),
+      Effect.catchTag("Refused", () => Effect.succeed("refused")),
+    );
+
+    yield* lab.note("guarded/calls", [linked, sent]);
+  }),
+);
+
+// K12. Plant: do the plain link when the call is built rather than run, and the plain link line is red: the target's end reaches the caller.
+it.effect(
+  "K12 scenario: a guard pipes on: a stand-in guard on the plain `link` and `exit` and on `Process.link` and `Process.exit` in a step refuses with its own error; nothing is linked and no signal lands; the refused plain calls, run later with no guard, link and signal",
+  () => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const target = yield* startNode("target", { traps: true, supervised: false });
+      const caller = yield* startNode("caller", { traps: true, supervised: false });
+      const victim = yield* startNode("victim", { traps: true, supervised: false });
+      const link = process.link(nameOf("target"), as("caller", caller));
+      const signal = process.exit(victim, "shutdown", { id: "g" });
+
+      yield* settle();
+
+      expect((yield* Effect.flip(guard(link)))._tag, "the plain link: the guard's error").toBe("Refused");
+      expect((yield* Effect.flip(guard(signal)))._tag, "the plain exit: the guard's error").toBe("Refused");
+
+      yield* process.startChild({ name: nameOf("guarded"), program: guarded }, { id: "guarded" });
+      yield* send(nameOf("guarded"), Both.make({ target: "target", pid: victim }));
+      yield* until(() => notesOf(lab.bench, "guarded/calls").length === 1, "the guarded step ended");
+
+      expect(notesOf(lab.bench, "guarded/calls"), "the step's calls: the guard's error").toEqual([
+        ["refused", "refused"],
+      ]);
+
+      yield* settle();
+
+      expect(exitsOf(lab.bench, "victim"), "no signal landed").toEqual([]);
+      expect(yield* pidOf(nameOf("victim")), "the victim lives").toEqual(Option.some(victim));
+
+      yield* process.exit(target, "kill", { id: "kill" });
+      yield* untilEffect(pidOf(nameOf("target")), Option.isNone, "the target ended");
+      yield* settle();
+
+      expect(exitsOf(lab.bench, "caller"), "the plain link tied nothing").toEqual([]);
+      expect(notesOf(lab.bench, "guarded/exits"), "the step's link tied nothing").toEqual([]);
+
+      yield* process.startChild(
+        { name: nameOf("target"), program: trapper, args: { label: "target" } },
+        { id: "target-again" },
+      );
+
+      const now = Option.getOrThrow(yield* pidOf(nameOf("target")));
+
+      expect((yield* link)._tag, "the refused link, run later, links").toBe("linked");
+
+      yield* process.exit(now, "kill", { id: "kill-again" });
+
+      const linkedWant = [Process.Exit.make({ pid: now, reason: KILLED })];
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "caller")),
+          linkedWant,
+        ),
+        "the late link was real",
+      ).toEqual(linkedWant);
+
+      yield* signal;
+
+      const signalWant = [Process.Exit.make({ reason: SHUTDOWN })];
+
+      expect(
+        yield* settleOn(
+          Effect.sync(() => exitsOf(lab.bench, "victim")),
+          signalWant,
+        ),
+        "the refused exit, run later, lands",
+      ).toEqual(signalWant);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+);
