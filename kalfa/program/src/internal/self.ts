@@ -1,5 +1,5 @@
 import { Context, Effect, type Tracer } from "effect";
-import type { Pid } from "./schemas.ts";
+import type { Defect, Pid } from "./schemas.ts";
 
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
 export interface Self {
@@ -28,10 +28,15 @@ export interface Hooks {
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;
   readonly link: Tracer.AnySpan | undefined;
+  /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
+  readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly ready: (pid: Pid) => Effect.Effect<void>;
-  /** A supervised life died on a defect and its restart policy is asked for another: no pid is live until the next life is ready. */
-  readonly restarting: (pid: Pid) => Effect.Effect<void>;
+  /**
+   * A supervised life died on a defect, this one, and its restart policy is asked for another: the pid has ended, and no pid is live until
+   * the next life is ready.
+   */
+  readonly restarting: (pid: Pid, reason: Defect) => Effect.Effect<void>;
 }
 
 /** The hooks of a raw run call: the program's own name, as its name and its journal key, and nobody listens. */
@@ -39,6 +44,7 @@ export const rawHooks = (program: string): Hooks => ({
   name: program,
   journal: program,
   link: undefined,
+  begin: () => Effect.void,
   ready: () => Effect.void,
   restarting: () => Effect.void,
 });
