@@ -11,7 +11,7 @@
   "dependencies": {
     "@demlik/tea": "catalog:old",
     "@kampus/fabrika-old": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:old"
   },
   "peerDependencies": {
     "react": "catalog:"

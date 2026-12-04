@@ -67,11 +67,14 @@ export const spawner = (child: Child, seen: Seen) =>
           Effect.sync(() => {
             seen.spawns++;
 
+            const exitCode = child.endless
+              ? Deferred.await(killed).pipe(Effect.andThen(Effect.fail(spawnFailure())))
+              : Effect.succeed(ChildProcessSpawner.ExitCode(child.code));
+
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(4100 + seen.spawns),
-              exitCode: child.endless
-                ? Deferred.await(killed).pipe(Effect.andThen(Effect.fail(spawnFailure())))
-                : Effect.succeed(ChildProcessSpawner.ExitCode(child.code)),
+              exitCode,
+              exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
               isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => child.endless && !done)),
               kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
               stdin: Sink.drain,

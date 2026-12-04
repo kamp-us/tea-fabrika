@@ -1294,10 +1294,13 @@ export const make = Effect.fnUntraced(function* () {
     }
 
     return run(command).pipe(
-      Effect.map((done) =>
-        ChildProcessSpawner.makeHandle({
+      Effect.map((done) => {
+        const code = ChildProcessSpawner.ExitCode(done.code);
+
+        return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(pid++),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(done.code)),
+          exitCode: Effect.succeed(code),
+          exitStatus: Effect.succeed({ _tag: "Exited", code }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -1307,8 +1310,8 @@ export const make = Effect.fnUntraced(function* () {
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           unref: Effect.succeed(Effect.void),
-        }),
-      ),
+        });
+      }),
     );
   });
 });

@@ -16,7 +16,7 @@
     "@kampus/fabrika-old": "workspace:*",
     "@kampus/pipeline": "workspace:*",
     "@manti-ui/react": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:old"
   },
   "peerDependencies": {
     "react": "catalog:"

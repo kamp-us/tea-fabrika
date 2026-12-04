@@ -76,7 +76,8 @@ const split = (args: ReadonlyArray<string>): Pick<Call, "verb" | "rest"> => {
 
 // The stream a command was given as its stdin, if it was given one.
 const stdinStream = (stdin: ChildProcess.CommandOptions["stdin"]) => {
-  if (stdin === undefined || Predicate.isString(stdin)) {
+  // A file descriptor (a number) or a pipe setting (a string) carries no bytes of its own.
+  if (stdin === undefined || Predicate.isString(stdin) || Predicate.isNumber(stdin)) {
     return undefined;
   }
 
@@ -84,7 +85,7 @@ const stdinStream = (stdin: ChildProcess.CommandOptions["stdin"]) => {
     return stdin;
   }
 
-  return Predicate.isString(stdin.stream) ? undefined : stdin.stream;
+  return Stream.isStream(stdin.stream) ? stdin.stream : undefined;
 };
 
 // The bytes a standard command was given on stdin, whole: none at all when it has no stream.
@@ -104,7 +105,8 @@ const descriptors = (command: Command): Effect.Effect<Readonly<Record<string, De
     }
 
     for (const [name, config] of Object.entries(command.options.additionalFds ?? {})) {
-      if (config.type === "input" && config.stream !== undefined) {
+      // A number passes an open descriptor through, and carries no bytes the stand-in can read.
+      if (!Predicate.isNumber(config) && config.type === "input" && config.stream !== undefined) {
         const chunks = Array.from(yield* Effect.orDie(Stream.runCollect(config.stream)));
         found[name] = { bytes: Uint8Array.from(chunks.flatMap((chunk) => Array.from(chunk))), chunks };
       }
@@ -225,6 +227,9 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: stuck ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(reply.code)),
+          exitStatus: stuck
+            ? Effect.never
+            : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(reply.code) }),
           isRunning: Effect.succeed(stuck),
           kill: () => Effect.void,
           stdin: Sink.drain,
