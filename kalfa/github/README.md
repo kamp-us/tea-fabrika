@@ -51,8 +51,8 @@ export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{re
   in `call`.
 - **`auth: "app"`** declares a route only the App may call, such as `GET /repos/{owner}/{repo}/installation`: it is sent with
   the App's JWT, whether the service is logged in as the App or as one of its installations. It takes no `token` in `call`
-  either, and on a service logged in with a plain token it dies, naming the route, before anything is sent: a plain token
-  cannot sign as the App.
+  either, and on a service logged in with a plain token or with `Login.Injected` it dies, naming the route, before anything is
+  sent: neither holds a key to sign as the App with.
 - **`accept`** is the media type the route asks for, there only when declared.
 
 A path parameter's name comes from the route text, and its type from the description (the run id of a cancel is a
@@ -229,8 +229,8 @@ path, query, header or value is put in it. The package never logs and never prin
 
 ## Call the real GitHub
 
-`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`, a `Layer<GitHub, never, HttpClient>` for a plain token and a
-`Layer<GitHub, GitHubError | RateLimited, HttpClient>` for an App or an installation login. The app provides the HTTP client,
+`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`, a `Layer<GitHub, never, HttpClient>` for a plain token or
+`Login.Injected` and a `Layer<GitHub, GitHubError | RateLimited, HttpClient>` for an App or an installation login. The app provides the HTTP client,
 such as `FetchHttpClient.layer`.
 
 ```ts
@@ -263,11 +263,14 @@ const live = Layer.unwrap(
   `0 seconds` (a whole zero with any unit) or a length above zero in duration text, so a negative one, `Infinity` and a zero
   written any other way, as `0.4 nanos` or `-0 seconds`, stop the start. The Layer takes only a value that passed, so a
   plain text does not compile.
-- **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
-  `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
-  built, below.
+- **The login** is `GitHub.Login.Token`, `GitHub.Login.Injected`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain
+  token is held as a `Redacted`, and nothing is checked or sent when its Layer is built. `Login.Injected` holds no token: the
+  app's own HTTP client adds the credential, such as through an outbound proxy, and nothing is checked or sent when its Layer is
+  built ([how to call GitHub through a proxy](./docs/how-to/call-github-through-a-proxy.md)). An App or installation login is
+  checked when the Layer is built, below.
 - **Each request** goes with `accept` (the route's, else `application/vnd.github+json`), `X-GitHub-Api-Version`
-  (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
+  (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody or the login
+  is `Login.Injected` with no token of the call's own, and a JSON
   body with its content type when it has one. A query list is sent as its key with `[]` after it, once per item
   (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
 - **A token a header cannot carry** (not RFC 6750's `token68`) fails the call as `Undecodable` input, naming no part of it, before
