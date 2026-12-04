@@ -277,7 +277,7 @@ const runLife = (
           return Effect.succeed([]);
         }
 
-        const buffer = new StepBuffer(names, live.getState(), false);
+        const buffer = new StepBuffer(names, live.getState().states, false);
 
         return output(extras).pipe(
           Effect.provideContext(bufferContext(buffer)),

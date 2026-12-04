@@ -3,9 +3,9 @@ import { memoryJournal } from "@demlik/tea/mem";
 import { eventSourcedStore, type Journal as TextJournal } from "@demlik/tea/persistence";
 import type { Schema } from "effect";
 import type { Opened, OpenedTypeId } from "../Journal.ts";
-import { logged } from "./machine.ts";
+import { logged, type Model } from "./machine.ts";
 
-/** The Model a process keeps: one key per state name, each holding that state's value in its JSON form. */
+/** The states a process keeps: one key per state name, each holding that state's value in its JSON form. */
 export type Saved = Readonly<Record<string, Schema.Json>>;
 
 /** What one opened place holds: a text journal, and the key of this process's log inside it. */
@@ -36,13 +36,13 @@ export const logOf = (opened: Opened): Log => {
  * A fresh durable store over the place, one for each life, so each life reads the log from its journal: a message is written before its step
  * runs, and the step's answer and its confirmation after.
  */
-export const storeFor = (opened: Opened): Store<Saved> => lifeOn(opened).store;
+export const storeFor = (opened: Opened): Store<Model> => lifeOn(opened).store;
 
 /**
  * One life's store over the place, and whether the life found anything on the log when it read it at boot: work run at boot on a log that held
  * records is work run again.
  */
-export const lifeOn = (opened: Opened): { readonly store: Store<Saved>; readonly found: () => boolean } => {
+export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly found: () => boolean } => {
   const log = logOf(opened);
   let found = false;
 
