@@ -726,6 +726,12 @@
       "reason": "A test law, E1: the Ledger object's stand-in storage, which only the Ledger's test support holds (ticket 2091)."
     },
     {
+      "from": "kalfa/program/src/View.types.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: a view's admissions must fit the Ledger object's Admissions as they are; no product file of the view imports the Ledger's Cloudflare entry, which sits one layer up since ticket 2091 made it serve connections."
+    },
+    {
       "from": "kalfa/identity/src/LedgerSignIn.types.test.ts",
       "to": "kalfa/ledger/src/transport/index.ts",
       "sites": 1,
