@@ -31,6 +31,13 @@ export {
   NoSharedVersion,
 } from "./Hello.ts";
 
+export {
+  /**
+   * @category errors
+   */
+  Stalled,
+} from "./Ping.ts";
+
 export type {
   /**
    * @category models

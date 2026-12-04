@@ -12,15 +12,14 @@ import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import * as Connection from "./internal/connection.ts";
 import { receive, send } from "./internal/message.ts";
+import { pingFrames } from "./Ping.ts";
+import type { Stalled } from "./Ping.ts";
 
-/**
- * The close code of a refusal of Transport's own. A client may close with 1000 or with a code of 3000 to 4999 only, as a browser's `WebSocket.close` refuses any other, so the refusal takes the first code of the range an app's own protocol may use.
- */
-const REFUSED = 4000;
-
-// Transport's own refusals: the two errors it makes itself. A failure of the socket and the app's own are not.
-const isRefusal = (error: unknown): error is FormatError | NoSharedVersion =>
-  Predicate.isTagged(error, "FormatError") || Predicate.isTagged(error, "NoSharedVersion");
+// Transport's own refusals: the errors it makes itself, a stall among them. A failure of the socket and the app's own are not.
+const isRefusal = (error: unknown): error is FormatError | NoSharedVersion | Stalled =>
+  Predicate.isTagged(error, "FormatError") ||
+  Predicate.isTagged(error, "NoSharedVersion") ||
+  Predicate.isTagged(error, "Stalled");
 
 /** A protocol version: a whole number of 1 or more. */
 const Version = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -160,7 +159,7 @@ export const connect = Effect.fn("transport.connect")(function* <
   readonly answer: A;
 }): Effect.fn.Return<
   Connected<A["Type"]>,
-  NoSharedVersion | Socket.SocketError | FormatError | E,
+  NoSharedVersion | Socket.SocketError | FormatError | Stalled | E,
   Socket.Socket | Format | Scope.Scope | R | C["DecodingServices"] | H["EncodingServices"] | A["DecodingServices"]
 > {
   const connection = yield* Connection.open(yield* Socket.Socket);
@@ -202,11 +201,18 @@ export const connect = Effect.fn("transport.connect")(function* <
         return yield* new NoSharedVersion({ client: options.versions, gateway: [value.version] });
       }
 
-      return { version: value.version, ping: value.ping, answer: value.answer, socket: connection.handOn };
+      const { ping, pong } = yield* pingFrames;
+
+      return {
+        version: value.version,
+        ping: value.ping,
+        answer: value.answer,
+        socket: connection.handOn({ interval: value.ping, ping, pong }),
+      };
     }).pipe(Effect.withSpan("transport.connect.answer"));
   }).pipe(
     Effect.tapError((error) =>
-      !theirs && isRefusal(error) ? connection.close(REFUSED, error._tag) : connection.close(1000),
+      !theirs && isRefusal(error) ? connection.close(Connection.REFUSED, error._tag) : connection.close(1000),
     ),
   );
 
