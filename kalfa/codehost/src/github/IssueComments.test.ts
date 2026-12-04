@@ -24,6 +24,7 @@ import {
   modelComments,
   plainComments,
   plainRead,
+  second,
   secondsOf,
   startsOf,
 } from "../IssueComment.test-support.ts";
@@ -65,15 +66,18 @@ const readAll = (
 ) =>
   Effect.gen(function* () {
     const last = new Map<number, Comment.Comment>();
+    const pages: Array<ReadonlyArray<number>> = [];
     let page = yield* ask(Read.Read.issueComments(repository, filterOf(issue, from)));
     let reads = 1;
+    pages.push(page.comments.map((each) => each.id));
     for (const each of page.comments) last.set(each.id, each);
     while (Option.isSome(page.next) && reads < 100) {
       page = yield* ask(Read.Read.issueComments(repository, filterOf(issue, page.next.value)));
       reads += 1;
+      pages.push(page.comments.map((each) => each.id));
       for (const each of page.comments) last.set(each.id, each);
     }
-    return { last, reads, ended: Option.isNone(page.next) };
+    return { last, pages, reads, ended: Option.isNone(page.next) };
   });
 
 const word = <A>(result: Result.Result<A, { readonly _tag: string }>) =>
@@ -231,9 +235,10 @@ it.effect.prop(
   property,
 );
 
+// Plant: `issue` keeps no single comment per id (an older comment edited past the start shifts the id order: one comment twice).
 // Plant: the repository's read built on `GitHub.pages`, following page numbers over an `updated` order (l, with (k) reordering ties).
 it.effect.prop(
-  "GC4 one read over several GitHub pages, while a comment already served is edited between two requests, still gives every comment once: the repository's list the edited one as it is now, one issue's list as it was served",
+  "GC4 one read over several GitHub pages, while a comment already served is edited between two requests, still gives every comment once: the repository's list the edited one as it is now, one issue's list as it was served; and when an older comment is edited past the start mid-read, each page holds each comment once and none after the start is lost",
   {
     start: between(1_600_000_000, 1_900_000_000),
     first: between(1, 4000),
@@ -277,6 +282,36 @@ it.effect.prop(
           // order: an edit moves nothing, and the comment already served stays as it was when served.
           const expected = issue === undefined ? now : comments;
           expect(plainComments(read.last.values()), `${label}: every comment once`).toEqual(plainComments(expected));
+        }
+      }
+
+      // An older comment, before the start, is edited past it after the first request: on one issue's list it joins the id order
+      // ahead of the rest and shifts every later one down a place. Each page still holds each comment once, and every comment that
+      // was after the start comes back.
+      const older = comments.map((each, index) =>
+        index === 0 ? each : new Comment.Comment({ ...each, updatedAt: second(start + 10) }),
+      );
+      const [head] = older;
+      if (head === undefined) return yield* Effect.die("the comment is held");
+      const joined = editedComment(head, start + 500);
+      for (const mode of MODES) {
+        for (const issue of [undefined, on.id.number]) {
+          const read = yield* Effect.gen(function* () {
+            yield* Hosted.use((cellHeld) => Effect.sync(() => cellHeld.edits.push({ after: 1, comment: joined })));
+            return yield* readAll(repository, issue, Comment.Since.from(second(start + 5)));
+          }).pipe(Effect.provide(over({ ...held, comments: older }, mode, withMost(1000))));
+
+          const label = `${mode}, ${issue ?? "the repository"}, an older comment edited past the start`;
+          expect(read.ended, `${label}: the read ends`).toBe(true);
+          for (const ids of read.pages)
+            expect(ids.length, `${label}: each comment once on a page`).toBe(new Set(ids).size);
+          expect(
+            older
+              .slice(1)
+              .filter((each) => !read.last.has(each.id))
+              .map((each) => each.id),
+            `${label}: every comment after the start comes back`,
+          ).toEqual([]);
         }
       }
     }),
