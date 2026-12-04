@@ -39,7 +39,7 @@ export class Hibernation extends Context.Service<
   }
 >()("@kalfa/transport/cloudflare/Hibernation") {
   /**
-   * Layer that accepts a hibernatable socket on the object's own `ctx`.
+   * Layer that accepts a held socket on the object's own `ctx`.
    *
    * **Details**
    *

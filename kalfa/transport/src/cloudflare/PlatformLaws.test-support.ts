@@ -374,7 +374,7 @@ export const platformLaws = <R>(
 
   // M2. Plant: keep the built Layer through `sleep`: the wake token stays after a sleep, the first check is red. It says nothing of a socket's
   // identity: real workerd hands a class the same `ws` object for the events of one wake (seen in ticket 3222), and Alchemy's wrapper was new
-  // for each event, so no rule of identity holds of the platform's raw socket.
+  // for each event, so no rule of identity holds of the platform's held socket.
   tester.prop(
     "M2 property: after each sleep memory and Layers are built again, every open socket stays open with its attachment",
     { seeds: draws(sleeps) },

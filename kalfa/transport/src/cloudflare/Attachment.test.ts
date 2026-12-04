@@ -1,5 +1,5 @@
 // W1 and W2: kalfa's one wrapper of a held socket (ticket 3222). `attach` turns the platform's four raw calls into Effects, and every
-// attachment failure is kalfa's own `AttachmentError` with the reason of the step that refused it. The laws run the wrapper over a raw socket
+// attachment failure is kalfa's own `AttachmentError` with the reason of the step that refused it. The laws run the wrapper over a held socket
 // written here: a plain object with the platform's four synchronous calls, keeping a clone of what it is given, as the platform does.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
@@ -12,15 +12,15 @@ const LIMIT = 16_384;
 
 const encoder = new TextEncoder();
 
-/** What a raw socket is told to do on each of its calls. */
+/** What a held socket is told to do on each of its calls. */
 interface Faults {
   readonly sizeChecked?: boolean;
   readonly readThrows?: boolean;
   readonly sendThrows?: boolean;
 }
 
-/** A raw socket as the platform gives one: four synchronous calls, a clone kept, and every call it is given recorded. */
-const rawSocket = (faults: Faults = {}, start?: { readonly held: unknown }) => {
+/** A held socket as the platform gives one: four synchronous calls, a clone kept, and every call it is given recorded. */
+const heldSocket = (faults: Faults = {}, start?: { readonly held: unknown }) => {
   let held: { readonly value: unknown } | undefined = start === undefined ? undefined : { value: start.held };
   const sent: Array<unknown> = [];
   const closed: Array<readonly [number, string]> = [];
@@ -91,12 +91,12 @@ const refusedWith = (exit: Exit.Exit<unknown, unknown>, reason: AttachmentError[
 // W1. Plant: read `null` as a value to decode (v4 red); map a `serializeAttachment` throw to `encode` (v3 red); fail with a plain `Error`
 // (every refusal class red); read in `attach` instead of in the Effect (v1's read after write red).
 it.effect.prop(
-  "W1 property: over a raw socket, a value that encodes and fits reads back equal and is read when the Effect runs, and each refusal (encode, write, missing, decode, read) is kalfa's AttachmentError with its reason, a failed write keeping the value before",
+  "W1 property: over a held socket, a value that encodes and fits reads back equal and is read when the Effect runs, and each refusal (encode, write, missing, decode, read) is kalfa's AttachmentError with its reason, a failed write keeping the value before",
   { drawn: attachments },
   ({ drawn }) =>
     Effect.gen(function* () {
       // (v1) A JSON value reads back equal, and a read built before a second write and run after it sees the second write.
-      const plain = rawSocket();
+      const plain = heldSocket();
       const attached = attach(plain.socket);
       const early = attached.getAttachment(Schema.Json);
 
@@ -110,14 +110,14 @@ it.effect.prop(
         "v1: a second wrapper of the same socket reads it",
       ).toEqual(drawn.second);
 
-      // (v2) A value the write schema refuses stops at the encode: the raw socket is never written and the value before stays.
+      // (v2) A value the write schema refuses stops at the encode: the held socket is never written and the value before stays.
       const writesBefore = plain.writes();
       refusedWith(yield* Effect.exit(attached.setAttachment(Schema.Int, drawn.n + 0.5)), "encode", "v2");
-      expect(plain.writes(), "v2: the raw socket is not written").toBe(writesBefore);
+      expect(plain.writes(), "v2: the held socket is not written").toBe(writesBefore);
       expect(plain.held(), "v2: the value before stays").toEqual(drawn.second);
 
       // (v3) A value that encodes, refused by the platform: one that cannot be cloned, and one too big.
-      const cloneFails = rawSocket({ sizeChecked: true });
+      const cloneFails = heldSocket({ sizeChecked: true });
       const kept = attach(cloneFails.socket);
       yield* kept.setAttachment(Schema.Json, drawn.first);
 
@@ -144,7 +144,7 @@ it.effect.prop(
         ["nothing", undefined],
       ] as const) {
         refusedWith(
-          yield* Effect.exit(attach(rawSocket({}, start).socket).getAttachment(Schema.Json)),
+          yield* Effect.exit(attach(heldSocket({}, start).socket).getAttachment(Schema.Json)),
           "missing",
           `v4 ${name}`,
         );
@@ -152,7 +152,7 @@ it.effect.prop(
 
       // (v5) A value held that the read schema refuses.
       refusedWith(
-        yield* Effect.exit(attach(rawSocket({}, { held: drawn.text }).socket).getAttachment(Schema.Int)),
+        yield* Effect.exit(attach(heldSocket({}, { held: drawn.text }).socket).getAttachment(Schema.Int)),
         "decode",
         "v5",
       );
@@ -160,7 +160,7 @@ it.effect.prop(
       // (v6) The platform's read throws.
       refusedWith(
         yield* Effect.exit(
-          attach(rawSocket({ readThrows: true }, { held: drawn.first }).socket).getAttachment(Schema.Json),
+          attach(heldSocket({ readThrows: true }, { held: drawn.first }).socket).getAttachment(Schema.Json),
         ),
         "read",
         "v6",
@@ -180,11 +180,11 @@ const sends = Arbitrary.all({
 
 // W2. Plant: wrap `send` in `Effect.try` (the defect check red); drop `reason` from `close` (the close call red).
 it.effect.prop(
-  "W2 property: send and close call the raw socket once each with the same arguments, only when the Effect runs, and a send the platform throws on is a defect, not a failure",
+  "W2 property: send and close call the held socket once each with the same arguments, only when the Effect runs, and a send the platform throws on is a defect, not a failure",
   { drawn: sends },
   ({ drawn }) =>
     Effect.gen(function* () {
-      const raw = rawSocket();
+      const raw = heldSocket();
       const attached = attach(raw.socket);
       const data = drawn.asBytes ? Uint8Array.from(drawn.bytes) : drawn.text;
 
@@ -198,7 +198,7 @@ it.effect.prop(
       expect(raw.sent, "send: once, with the same data").toEqual([data]);
       expect(raw.closed, "close: once, with the same code and reason").toEqual([[drawn.code, drawn.reason]]);
 
-      const thrown = yield* Effect.exit(attach(rawSocket({ sendThrows: true }).socket).send(data));
+      const thrown = yield* Effect.exit(attach(heldSocket({ sendThrows: true }).socket).send(data));
 
       expect(Exit.isFailure(thrown), "a throwing send ends the Effect").toBe(true);
       expect(

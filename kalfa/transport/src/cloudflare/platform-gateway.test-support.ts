@@ -81,9 +81,9 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
 
             return response;
           }),
-        webSocketMessage: (raw, message) =>
+        webSocketMessage: (held, message) =>
           Effect.gen(function* () {
-            const socket = attach(raw);
+            const socket = attach(held);
             const at = (seq += 1);
             active += 1;
 
@@ -209,9 +209,9 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
               ),
             );
           }),
-        webSocketClose: (raw, code, reason, wasClean) =>
+        webSocketClose: (held, code, reason, wasClean) =>
           Effect.gen(function* () {
-            const socket = attach(raw);
+            const socket = attach(held);
             const attachment = yield* attachmentHeld(socket);
 
             yield* report(GateReport.cases.CloseEvent.make({ wake, code, reason, wasClean, attachment, closing }));
@@ -222,9 +222,9 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
               yield* Effect.exit(closeSocket(socket, code, ""));
             }
           }),
-        webSocketError: (raw) =>
+        webSocketError: (held) =>
           Effect.gen(function* () {
-            yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(attach(raw)) }));
+            yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(attach(held)) }));
           }),
       });
     }),
