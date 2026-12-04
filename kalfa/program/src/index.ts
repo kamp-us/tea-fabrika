@@ -3,8 +3,8 @@
  *
  * **Details**
  *
- * The core on the memory journal: a typed error of a step keeps the process going, and a defect ends it. Init, recovery, tools and the
- * ledger journal come in later tickets.
+ * The core on the memory journal: a typed error of a step keeps the process going, a defect ends it, and a process started again on its
+ * place runs again only the step that did not end. Init, tools and the ledger journal come in later tickets.
  */
 /**
  * A program: `make`, `inputs` and `outputs`.

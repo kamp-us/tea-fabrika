@@ -4,7 +4,7 @@
  * **Details**
  *
  * It is a plain service with no default, so a program run without one does not compile. The app picks its backend with a layer, and this
- * slice has one, `Journal.layerMemory`, which is lost when the process ends.
+ * slice has one, `Journal.layerMemory`, which keeps steps for the app's life and is lost when the app stops.
  */
 import { Context, Effect, Layer, type Scope } from "effect";
 import { fromJournal, memoryText } from "./internal/journal.ts";
