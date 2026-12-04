@@ -35,6 +35,9 @@ Each group lives in a file of its own under `src/laws/`.
 ## How the providers run them
 
 ```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as LedgerTest from "@kalfa/ledger/test";
+
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.admissions("memory", { ledger: (settings, admissions) => MemoryLedger.layer(settings, admissions) }, { runs: 300, timeout: 60_000 });
 ```
