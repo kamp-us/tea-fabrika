@@ -1,10 +1,11 @@
 // Ticket 1840, kalfa/config (new work): F2 to F12 of the approved plan (.kalfa/quests/kalfa-config-flags-PLAN.md), for
 // `SettingGroup.flags` and the `flags` option of `SettingGroup.layer`, read through the package's root entry (index.ts).
-// Written before the code. F1, the type law, is in SettingGroup.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6,
-// R1) stay as they are: none passes `flags`.
+// Written before the code. Ticket 2055 (.kalfa/quests/t2055-PLAN.md) moved `flags` to `@kalfa/config/Cli` (Cli.ts), so
+// the root loads no command-line code; the laws call `Cli.flags` and are otherwise as they were. F1, the type law, is
+// in SettingGroup.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6, R1) stay as they are: none passes `flags`.
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):
-// - `SettingGroup.flags(group)` gives one optional text flag per setting that is not file-only, named as the setting is,
+// - `Cli.flags(group)` gives one optional text flag per setting that is not file-only, named as the setting is,
 //   with the setting's description as help text. It throws an `Error` naming a setting whose name Effect's runner keeps
 //   for its own built-in flags (`help`, `version`, `log-level`, their aliases, ...).
 // - A command that holds those flags gets each as `Option<string>` (none when the person did not give it), and its
@@ -39,6 +40,7 @@ import {
 import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
 import { ChildProcessSpawner } from "effect/process";
+import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { fileAt } from "./SettingGroup.edit.test-support.ts";
@@ -252,7 +254,7 @@ const startFromArguments = (group: Group, scene: Scene, args: ReadonlyArray<stri
   Effect.gen(function* () {
     const out = yield* Ref.make<Option.Option<Exit.Exit<Loaded, unknown>>>(Option.none());
 
-    const command = Command.make("demo", { settings: SettingGroup.flags(group) }, ({ settings }) =>
+    const command = Command.make("demo", { settings: Cli.flags(group) }, ({ settings }) =>
       read(group).pipe(
         Effect.provide(SettingGroup.layer(group, { version: scene.version ?? VERSION, repo: ROOT, flags: settings })),
         Effect.exit,
@@ -355,7 +357,7 @@ const FlagGroup = Schema.Struct({
 
 /** What a command made with the group's flags lists, from Effect's own read of it. */
 const listed = (group: Group) => {
-  const command = Command.make("demo", { settings: SettingGroup.flags(group) });
+  const command = Command.make("demo", { settings: Cli.flags(group) });
   const spec = Option.getOrThrow(CommandSpec.resolve(command, ["demo"], { builtIns: [] }));
 
   return spec.flags.map((flag) => ({
@@ -487,7 +489,7 @@ const INHERITED = Object.getOwnPropertyNames(Object.prototype).filter(
 
 /**
  * A group of settings named like keys of `Object.prototype`, none of them given a flag, started with no flags at all
- * (`flags: {}`) and through the command line with none typed, whose handler gets the flags `SettingGroup.flags` made. It
+ * (`flags: {}`) and through the command line with none typed, whose handler gets the flags `Cli.flags` made. It
  * answers as it does with no flag: the first of the variable (unless file-only), the repo file and the user file that
  * holds the setting, else its default.
  */
@@ -577,7 +579,7 @@ const expectWant = (
 // Plants: (a) put the flag's source after the environment's; (b) count a flag that was not given as given, with the
 // text empty.
 // Fix round 1: read the flag record with a plain index, so a setting named `constructor` finds `Object.prototype`'s key
-// as its flag: F3 and F8 red, with `flags: {}` and with the flags `SettingGroup.flags` made.
+// as its flag: F3 and F8 red, with `flags: {}` and with the flags `Cli.flags` made.
 it.effect.prop(
   "F3 each value is the first of flag, variable, repo file and user file that holds it, else its default, and a flag's origin names the flag",
   { app: Word, entries: Entries, picks: Picks, absent: Absent },
@@ -1298,7 +1300,8 @@ const OneWord = Schema.Union([Word, Schema.Literals(KEPT)]);
 
 const Fresh = Word.check(Schema.makeFilter((text) => !KEPT.includes(text)));
 
-// Plant: (l) drop the check, so a setting named `help` gets a flag the runner never passes on.
+// Plant: (l) drop the check, so a setting named `help` gets a flag the runner never passes on. Ticket 2055: (m) drop
+// the check in internal/cli/flags.ts; (n) make its `kept()` give an empty set.
 it.effect.prop(
   "F12 `flags` throws an `Error` naming a setting whose name is one of the runner's own flags or aliases, and makes the flags of any other one-word name",
   { app: Word, word: OneWord, fresh: Fresh },
@@ -1311,14 +1314,14 @@ it.effect.prop(
 
       for (const name of [...KEPT, word, fresh]) {
         const group = makeGroup(app, [declare(name)]);
-        const message = yield* thrown(() => SettingGroup.flags(group));
+        const message = yield* thrown(() => Cli.flags(group));
         reached.add(KEPT.includes(name) ? "kept" : "free");
 
         if (KEPT.includes(name)) {
           expect(message ?? "it made flags", name).toContain(name);
         } else {
           expect(message, name).toBeUndefined();
-          expect(Object.keys(SettingGroup.flags(group)), name).toEqual([name]);
+          expect(Object.keys(Cli.flags(group)), name).toEqual([name]);
         }
       }
 

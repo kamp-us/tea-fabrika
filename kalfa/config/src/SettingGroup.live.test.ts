@@ -44,6 +44,7 @@ import * as Command from "effect/cli/Command";
 import * as CommandSpec from "effect/cli/CommandSpec";
 import * as PubSub from "effect/PubSub";
 import { TestClock } from "effect/testing";
+import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 
@@ -1854,7 +1855,7 @@ describe("V17 the quiet window is a setting", () => {
 
 /** What a command made with the group's flags lists, from Effect's own read of it. */
 const listed = (group: Group) => {
-  const command = Command.make("demo", { settings: SettingGroup.flags(group) });
+  const command = Command.make("demo", { settings: Cli.flags(group) });
   const spec = Option.getOrThrow(CommandSpec.resolve(command, ["demo"], { builtIns: [] }));
 
   return spec.flags.map((flag) => ({ name: flag.name, description: flag.description }));

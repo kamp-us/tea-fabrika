@@ -47,6 +47,7 @@ import type * as Digest from "effect/crypto/Digest";
 import type * as Duration from "effect/Duration";
 import type * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import { Update } from "./internal/apply.ts";
 
@@ -167,7 +168,7 @@ type FileOnlySettings = typeof fileOnlyGroup.settings;
 
 type FileOnlyValues = Effect.Success<typeof fileOnlyGroup>;
 
-const fileOnlyFlags = SettingGroup.flags(fileOnlyGroup);
+const fileOnlyFlags = Cli.flags(fileOnlyGroup);
 
 type Values = Effect.Success<typeof group>;
 

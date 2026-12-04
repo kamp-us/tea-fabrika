@@ -13,6 +13,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
 import { type FileSystem, type Path, Schema, type Stream } from "effect";
 import type * as Layer from "effect/Layer";
+import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 
 const Rule = Schema.Literals(["people", "robots"]);
@@ -97,7 +98,7 @@ it("TL3 type: a live value holds nothing beyond an Effect and `changes`, and the
 });
 
 // TL4: the window `config.watch.debounce` is a setting the package adds to a group with a live setting. It is a flag and
-// an origin, so `SettingGroup.flags(group)`, the `flags` the layer takes and `SettingGroup.origins(group)` hold its name in
+// an origin, so `Cli.flags(group)`, the `flags` the layer takes and `SettingGroup.origins(group)` hold its name in
 // their types. It is not the program's: `values` holds only what the program declared. A group with no live setting has
 // none of it.
 const restart = SettingGroup.make(
@@ -105,9 +106,9 @@ const restart = SettingGroup.make(
   Setting.make("rest.count", Schema.Int).pipe(Setting.withDefault(1), described),
 );
 
-const flagsOfGroup = SettingGroup.flags(group);
+const flagsOfGroup = Cli.flags(group);
 
-const flagsOfRestart = SettingGroup.flags(restart);
+const flagsOfRestart = Cli.flags(restart);
 
 const originsRead = SettingGroup.origins(group);
 
