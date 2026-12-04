@@ -74,8 +74,8 @@ The main ones:
 
 ## Faults that are not a `SettingsError`
 
-- `SettingGroup.make`, `SettingGroup.flags`, `SettingGroup.jsonSchema`, `JsonSchema.rule` and `config` throw an `Error`
-  for a declaration that cannot work. A test that imports the module catches it.
+- `SettingGroup.make`, `flags` from `@kalfa/config/Cli`, `SettingGroup.jsonSchema`, `JsonSchema.rule` and `config`
+  throw an `Error` for a declaration that cannot work. A test that imports the module catches it.
 - A running `version` that is not a version stops the program with a defect.
 - Each refusal ends the span of its call: `config.layer`, `config.set`, `config.remove`, `config.edit` or the command's
   own.
