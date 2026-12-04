@@ -64,9 +64,11 @@ const TOKENS = [
   "turn-fill-hover",
   "turn-fg",
   "done",
+  "done-icon",
   "running",
   "running-icon",
   "stuck",
+  "stuck-icon",
   "closed",
   "scrim",
   "tile-edge",
@@ -108,6 +110,8 @@ const TYPES: Record<string, string> = {
   scrim: "background",
   "tile-wash": "background",
   "running-icon": "icon",
+  "done-icon": "icon",
+  "stuck-icon": "icon",
 };
 
 type Table = Record<string, unknown>;
@@ -187,7 +191,7 @@ const writeByHand = (dir: string, line: string) => {
 
 describe("one TOML file per color token, flat in tokens/color/", () => {
   // format: the committed tokens/color/*.toml file names are the public token names, exactly.
-  it("format: holds exactly today's 31 color tokens, under today's names", () => {
+  it("format: holds exactly today's 33 color tokens, under today's names", () => {
     const files = readdirSync(COLOR).sort();
     expect(files).toEqual(TOKENS.map((t) => `${t}.toml`).sort());
   });
@@ -757,7 +761,8 @@ describe("the build's edges", () => {
     await edit(dir, "focus", with_("type", "icon"));
     const code = run("--root", dir).code;
     const css = readFileSync(join(dir, "src", "tokens.css"), "utf8");
-    expect({ code, heading: css.includes("  /* The design's icons. */\n  --focus:") }).toEqual({
+    const icons = css.split("  /* The design's icons. */\n")[1]?.split("\n\n")[0] ?? "";
+    expect({ code, heading: icons.includes("  --focus:") }).toEqual({
       code: 0,
       heading: true,
     });

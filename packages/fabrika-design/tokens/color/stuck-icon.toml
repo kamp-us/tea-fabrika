@@ -1,0 +1,19 @@
+type = "icon"
+tier = "global"
+owner = "design"
+description = "the stuck mark, a cross beside its word; light takes red 11, since red 12 reads near-black as a mark"
+on = [
+	"surface-sunken",
+	"surface",
+	"surface-raised",
+	"surface-card",
+	"surface-hover/surface",
+	"surface-hover/surface-raised",
+	"surface-selected/surface",
+	"surface-selected/surface-raised",
+]
+floor = 3
+
+[colors]
+dark = "red.11"
+light = "red.11"

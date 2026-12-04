@@ -52,7 +52,9 @@
   --turn-text: light-dark(#002bb7c5, #9eb1ff); /* light indigo a11; dark indigo 11 */
 
   /* The design's icons. */
+  --done-icon: light-dark(#2a7e3b, #71d083); /* grass 11 */
   --running-icon: light-dark(#ab6400, #ffca16); /* amber 11 */
+  --stuck-icon: light-dark(#ce2c31, #ff9592); /* red 11 */
 
   /* The design's names for other tokens. */
   --closed: var(--text-faint);

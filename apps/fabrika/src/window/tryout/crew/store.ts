@@ -1,28 +1,35 @@
 import { useSyncExternalStore } from "react";
-import { CREW, type Member, NOW, type Step } from "./crew.ts";
+import { CREW, type Member, NOW, SEVEN_ASK, type Step } from "./crew.ts";
 
-// The tryout's stand-in for the host: what the pipe `crew | trace` carries (the member picked)
-// and the one answer a person can give here. In the app these are the host's: the crew sends its
-// pick down the pipe, and the answer is a fact on the ledger that both windows read back.
+// The tryout's stand-in for the host: what the pipe `crew | inbox | trace` carries, and the one
+// answer a person can give. The crew writes its pick; the inbox passes it on, or its own pick of a
+// question once you make one; the trace reads what reaches it. In the app these are the host's:
+// each window sends down the pipe, and the answer is a fact on the ledger every window reads back.
 
 export type Answer = "approve" | "no";
 
+/** Who picked last on the pipe: the trace shows the crew's member, or the inbox's question's. */
+type From = { readonly by: "crew"; readonly member: string } | { readonly by: "inbox"; readonly question: string };
+
 interface Shared {
+  readonly from: From;
+  /** The crew's pick: the row it marks, whatever the inbox does downstream. */
   readonly picked: string;
   readonly answer: Answer | null;
-  /** Later: the ask stays yours and stays here; it only stops asking for now. */
+  /** Later: the question stays yours and stays in the inbox; it only stops asking for now. */
   readonly later: boolean;
-  /** How many trace windows follow the pick: with none, the crew is alone and keeps the accent. */
-  readonly followers: number;
+  /** How many inboxes are drawn: with none on screen, the crew's row keeps the your-turn accent. */
+  readonly inboxes: number;
 }
 
-let shared: Shared = { picked: "you", answer: null, later: false, followers: 0 };
-
-/** A trace that follows the pick says so while it is open, as a pipe's reader is known to its writer. */
-export const follow = (): (() => void) => {
-  set({ ...shared, followers: shared.followers + 1 });
-  return () => set({ ...shared, followers: shared.followers - 1 });
+let shared: Shared = {
+  from: { by: "crew", member: "you" },
+  picked: "you",
+  answer: null,
+  later: false,
+  inboxes: 0,
 };
+
 const listeners = new Set<() => void>();
 
 const set = (next: Shared) => {
@@ -32,13 +39,24 @@ const set = (next: Shared) => {
   }
 };
 
-export const pick = (id: string) => set({ ...shared, picked: id });
+/** An inbox says it is drawn while it is mounted, as a pipe's reader is known to its writer. */
+export const drawn = (): (() => void) => {
+  set({ ...shared, inboxes: shared.inboxes + 1 });
+  return () => set({ ...shared, inboxes: shared.inboxes - 1 });
+};
+
+export const pick = (id: string) => set({ ...shared, picked: id, from: { by: "crew", member: id } });
+export const pickQuestion = (id: string) => set({ ...shared, from: { by: "inbox", question: id } });
 export const answer = (a: Answer) => set({ ...shared, answer: a });
 export const putOff = () => set({ ...shared, later: true });
 
+/** The member the trace shows: what reached the end of the pipe. */
+export const shownOf = (s: Shared): string =>
+  s.from.by === "crew" ? s.from.member : s.from.question === SEVEN_ASK.id ? SEVEN_ASK.about : s.picked;
+
 /** Start the page on another pick: the shots script sets it before the first draw. */
 export const startAt = (id: string, said: Answer | null = null) => {
-  shared = { ...shared, picked: id, answer: said };
+  shared = { ...shared, picked: id, from: { by: "crew", member: id }, answer: said };
 };
 
 const subscribe = (fn: () => void) => {

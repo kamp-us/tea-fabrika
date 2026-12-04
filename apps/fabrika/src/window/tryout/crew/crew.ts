@@ -1,6 +1,7 @@
 // A design tryout, B "the crew", for the family language study: not part of the app's bundle.
 // Everyone at work on one list (people, agents, programs, connectors), one signed state line each.
-// `crew | trace`: picking one shows its work in the trace tile beside it.
+// `crew | inbox | trace`: the crew picks who to look at; the inbox holds the questions waiting on
+// you, and answering one happens there alone; the trace shows the picked thing's record, read-only.
 //
 // The records are the five moments of the guideline page, as typed facts. Both faces read these
 // same records: the crew's rows and the trace's steps are views of them, never copies.
@@ -11,6 +12,12 @@
 //   @tracker   idle                                               made up, to show a quiet row
 //   @ledger    wrote an entry stamped with build 9bbd88e          fabrikalfa/src/LedgerWriter.ts
 //   @github    a check on #3139 running 35 min, no output yet     CI run 46815253109
+
+/**
+ * The middle program's name: a working name, not the owner's pick. Every place the page, the
+ * registry and the shots script name it reads this one constant, so a rename is one line.
+ */
+export const INBOX = "inbox";
 
 /** When a fact was written: on 2026-10-27, in UTC, as the `seven` stand-in's clock. */
 const at = (hour: number, minute: number): number => Date.UTC(2026, 9, 27, hour, minute);
@@ -209,8 +216,14 @@ export const CREW: readonly Member[] = distinct(crew);
  * picks, the rec with how sure it is, and the evidence behind it. The rec's words are made up.
  */
 export const SEVEN_ASK = {
+  id: "seven",
   what: "Approve plan v1?",
   by: "@lead",
+  /** The member whose record the trace shows when this question is picked in the inbox. */
+  about: "lead",
+  on: "#7",
+  title: SEVEN_TITLE,
+  since: at(10, 9),
   picks: [
     { pick: "approve", does: "Take the plan's two tasks and start the build" },
     { pick: "no", does: "Keep the lane parked for a new plan" },

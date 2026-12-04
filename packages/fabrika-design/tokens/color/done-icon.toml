@@ -1,0 +1,19 @@
+type = "icon"
+tier = "global"
+owner = "design"
+description = "the done mark, a check beside its word; light takes grass 11, since grass 12 reads near-black as a mark"
+on = [
+	"surface-sunken",
+	"surface",
+	"surface-raised",
+	"surface-card",
+	"surface-hover/surface",
+	"surface-hover/surface-raised",
+	"surface-selected/surface",
+	"surface-selected/surface-raised",
+]
+floor = 3
+
+[colors]
+dark = "grass.11"
+light = "grass.11"

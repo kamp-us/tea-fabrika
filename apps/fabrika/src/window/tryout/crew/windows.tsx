@@ -14,14 +14,18 @@ import {
   type State,
   type Step,
 } from "./crew.ts";
-import { answer, crewAfter, follow, pick, putOff, useShared } from "./store.ts";
+import { answer, crewAfter, drawn, pick, pickQuestion, putOff, shownOf, useShared } from "./store.ts";
 
-// Design B's two windows, drawn only from the six text styles and the design package's tokens.
+// Design B's three windows, `crew | inbox | trace`, drawn only from the six text styles and the
+// design package's tokens.
 //
 //   crew    everyone at work, grouped by kind; one row each: mark, name, where, how long, and one
 //           signed state line. Up and down (or j and k) move the pick, and the trace follows.
-//   trace   the picked member's work: what it is doing now, in words, then its signed steps. When
-//           the pick is you and an ask waits, the ask is here, and only here.
+//   inbox   the questions waiting on you, each with its answers: the one place you act. Its keys
+//           (y, n, o, h, Space) work while it has focus. Its name is a working name, kept in
+//           crew.ts as INBOX.
+//   trace   the picked thing's record, read-only: what it is doing now, its signed steps, its
+//           facts. No buttons.
 
 /** The six text styles of the typography note, spread onto Manti's own props. */
 const ts = {
@@ -88,15 +92,55 @@ const useFocusFromView = (ref: React.RefObject<HTMLElement | null>) => {
   }, [ref]);
 };
 
+/**
+ * Where the crew should stop: the scroll nearest to where it is that keeps the picked row whole
+ * and puts a whole row, or a group's name, right under the count and the sticky group name. A
+ * stop between two rows would leave a sliver of a name or a group name with no rows under it.
+ */
+const wholeRows = (view: HTMLElement, row: HTMLElement): number => {
+  const at = view.scrollTop;
+  const top = view.getBoundingClientRect().top - at;
+  const sum = view.querySelector<HTMLElement>(".cw-sum")?.offsetHeight ?? 0;
+  const name = view.querySelector<HTMLElement>(".cw-group-name")?.offsetHeight ?? 0;
+  const yOf = (el: Element) => el.getBoundingClientRect().top - top;
+  const max = view.scrollHeight - view.clientHeight;
+  const stops = [
+    0,
+    max,
+    ...[...view.querySelectorAll(".cw-group-name")].map((el) => yOf(el) - sum),
+    ...[...view.querySelectorAll(".cw-row")].map((el) => yOf(el) - sum - name),
+  ].filter((s) => s >= 0 && s <= max);
+  const rowTop = yOf(row);
+  const rowBottom = rowTop + row.offsetHeight;
+  // Whole means under the count and the sticky name above, and above the tile's bottom edge.
+  const keeps = (s: number) => rowTop >= s + sum + name - 1 && rowBottom <= s + view.clientHeight + 1;
+  // Better still, no group name is cut at the bottom edge either.
+  const names = [...view.querySelectorAll<HTMLElement>(".cw-group-name")].map((el) => [yOf(el), el.offsetHeight]);
+  const clean = (s: number) => {
+    const edge = s + view.clientHeight;
+    return names.every(([y = 0, h = 0]) => y + h <= edge + 1 || y >= edge - 1);
+  };
+  const fit = stops.filter(keeps);
+  const best = fit.some(clean) ? fit.filter(clean) : fit;
+  return best.reduce((b, s) => (Math.abs(s - at) < Math.abs(b - at) ? s : b), best[0] ?? at);
+};
+
 export function CrewWindow(): ReactNode {
-  const { picked, answer: said, followers } = useShared();
+  const { picked, answer: said, inboxes } = useShared();
   const crew = crewAfter(said);
   const order = KINDS.flatMap((k) => crew.filter((m) => m.kind === k.kind));
   const list = useRef<HTMLDivElement>(null);
   useFocusFromView(list);
   // The picked row is always in view, from the first draw on: a pick you cannot see is no pick.
+  // And the crew stops on whole rows, so no group name shows cut or with no rows under it.
   useEffect(() => {
-    document.getElementById(`cw-${picked}`)?.scrollIntoView({ block: "nearest" });
+    const row = document.getElementById(`cw-${picked}`);
+    const view = row?.closest<HTMLElement>(".cw-crew");
+    row?.scrollIntoView({ block: "nearest" });
+
+    if (row !== null && row !== undefined && view !== null && view !== undefined) {
+      view.scrollTop = wholeRows(view, row);
+    }
   }, [picked]);
   const counts = {
     turn: crew.filter((m) => m.state.tag === "turn").length,
@@ -157,7 +201,7 @@ export function CrewWindow(): ReactNode {
                 {k.word}
               </Text>
               {members.map((m) => (
-                <Row key={m.id} m={m} picked={m.id === picked} shown={m.id === picked && followers > 0} />
+                <Row key={m.id} m={m} picked={m.id === picked} inbox={inboxes > 0} />
               ))}
             </div>
           );
@@ -167,12 +211,12 @@ export function CrewWindow(): ReactNode {
   );
 }
 
-function Row(props: { readonly m: Member; readonly picked: boolean; readonly shown: boolean }): ReactNode {
+function Row(props: { readonly m: Member; readonly picked: boolean; readonly inbox: boolean }): ReactNode {
   const { m, picked } = props;
   const { words, when } = lineOf(m.state);
-  // The accent says your turn in one place on the desk: here, unless a trace that follows the
-  // crew shows the ask now, where Approve takes it.
-  const turn = m.state.tag === "turn" && !props.shown;
+  // The accent says your turn in one place on the desk: here, unless an inbox is on screen,
+  // where Take rec takes it.
+  const turn = m.state.tag === "turn" && !props.inbox;
   return (
     <div
       id={`cw-${m.id}`}
@@ -198,7 +242,11 @@ function Row(props: { readonly m: Member; readonly picked: boolean; readonly sho
       <div className="cw-line">
         <Mark tag={m.state.tag} />
         <Text
-          {...(turn ? ts.strong : m.state.tag === "done" || m.state.tag === "idle" ? ts.quiet : ts.body)}
+          {...(m.state.tag === "turn"
+            ? ts.strong
+            : m.state.tag === "done" || m.state.tag === "idle"
+              ? ts.quiet
+              : ts.body)}
           as="span"
           className={turn ? "cw-words cw-turn" : "cw-words"}
           truncate
@@ -213,11 +261,9 @@ function Row(props: { readonly m: Member; readonly picked: boolean; readonly sho
 export function TraceWindow({ who }: { readonly who: string | null }): ReactNode {
   const shared = useShared();
   const crew = crewAfter(shared.answer);
-  const m = crew.find((c) => c.id === (who ?? shared.picked));
+  const m = crew.find((c) => c.id === (who ?? shownOf(shared)));
   const root = useRef<HTMLDivElement>(null);
   useFocusFromView(root);
-  // A trace that follows the pick tells the crew, so the ask's accent moves here and is drawn once.
-  useEffect(() => (who === null ? follow() : undefined), [who]);
 
   if (m === undefined) {
     return (
@@ -241,21 +287,17 @@ export function TraceWindow({ who }: { readonly who: string | null }): ReactNode
         <Heading level={1} {...ts.heading} className="cw-title">
           <Words text={m.title} />
         </Heading>
-        {/* For an ask, the ask below says it: the head does not say it twice. */}
-        {m.state.tag !== "turn" && (
-          <p className="cw-now">
-            <Mark tag={m.state.tag} />
-            <Text {...ts.body} as="span">
-              <Words text={words} />
-              <Text {...ts.label} as="span">
-                {running ? ` · for ${when}` : ` · ${when}`}
-              </Text>
+        {/* What it is doing now, in words: a record, so even "your turn" is said, never asked. */}
+        <p className="cw-now">
+          <Mark tag={m.state.tag} />
+          <Text {...ts.body} as="span">
+            <Words text={words} />
+            <Text {...ts.label} as="span">
+              {running || m.state.tag === "turn" ? ` · for ${when}` : ` · ${when}`}
             </Text>
-          </p>
-        )}
+          </Text>
+        </p>
       </header>
-
-      {m.state.tag === "turn" && <Ask key={m.id} m={m} crew={crew} later={shared.later} />}
 
       <section aria-labelledby={`cw-steps-${m.id}`} className="cw-steps">
         <Heading level={2} {...ts.section} id={`cw-steps-${m.id}`} className="cw-sec">
@@ -349,16 +391,73 @@ const MARKS = [
 /** "approve" as a person reads it: "Approve". */
 const said = (pick: string) => pick.slice(0, 1).toUpperCase() + pick.slice(1);
 
+type Question = typeof SEVEN_ASK;
+
 /**
- * The ask, in the one place it shows, in the shape of the app's ask: the question, the four answers,
- * the rec and how sure it is, "Did this need you?", and the evidence behind a toggle. Take rec is
- * the one control that takes the accent. Its keys work while the trace has focus.
+ * The inbox: the questions waiting on you, and only those. The picked one opens in place with its
+ * answers; Take rec on it is the one accent on the desk while it waits. Once answered, it leaves
+ * the list for a quiet "Answered" line, and the inbox shows no accent at all.
  */
-function Ask(props: { readonly m: Member; readonly crew: readonly Member[]; readonly later: boolean }): ReactNode {
-  const { m, crew } = props;
-  const ask = SEVEN_ASK;
+export function InboxWindow(): ReactNode {
+  const shared = useShared();
+  const crew = crewAfter(shared.answer);
+  const root = useRef<HTMLDivElement>(null);
+  useFocusFromView(root);
+  // While it is drawn, the crew's your-turn row gives the accent up to it.
+  useEffect(() => drawn(), []);
+  const waiting: readonly Question[] = shared.answer === null ? [SEVEN_ASK] : [];
+  const picked = shared.from.by === "inbox" ? shared.from.question : waiting[0]?.id;
+  const sum = waiting.length === 0 ? "Nothing waits on you" : `${waiting.length} waits on you`;
+
+  return (
+    <div className="view cw-inbox" ref={root} tabIndex={-1}>
+      <Text {...ts.label} className="cw-sum" aria-live="polite">
+        {sum}
+      </Text>
+      {waiting.length > 0 && (
+        <ul className="cw-questions" aria-label="Waiting on you">
+          {waiting.map((q) => (
+            <li key={q.id} className="cw-question" aria-current={q.id === picked || undefined}>
+              {q.id === picked ? (
+                <Ask q={q} crew={crew} later={shared.later} />
+              ) : (
+                <Text {...ts.strong} as="p" onClick={() => pickQuestion(q.id)}>
+                  {q.what}
+                </Text>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {shared.answer !== null && (
+        <section aria-labelledby="cw-answered" className="cw-answered">
+          <Heading level={2} {...ts.section} id="cw-answered" className="cw-sec">
+            Answered
+          </Heading>
+          <p className="cw-now">
+            <Mark tag={shared.answer === "approve" ? "done" : "refused"} />
+            <Text {...ts.body} as="span">
+              {shared.answer === "approve" ? "Approved plan v1" : "Said no to plan v1"}
+              <Text {...ts.label} as="span">
+                {" "}
+                · {SEVEN_ASK.on} · {clock(NOW)}
+              </Text>
+            </Text>
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One question, open, in the shape of the app's ask: the question, the four answers right under
+ * it, the rec and how sure it is, "Did this need you?", and the evidence behind a toggle. Its
+ * keys reach it from anywhere in the inbox.
+ */
+function Ask(props: { readonly q: Question; readonly crew: readonly Member[]; readonly later: boolean }): ReactNode {
+  const { q: ask, crew } = props;
   const by = byHandle(crew, ask.by);
-  const since = m.state.tag === "turn" ? m.state.since : NOW;
   const [every, setEvery] = useState(false);
   const [needed, setNeeded] = useState<boolean | null>(null);
   const [evidence, setEvidence] = useState(false);
@@ -377,9 +476,8 @@ function Ask(props: { readonly m: Member; readonly crew: readonly Member[]; read
     }
   };
 
-  // The keys reach the ask from anywhere in the trace, as the app's ask keys do in its tile.
   useEffect(() => {
-    const trace = root.current?.closest<HTMLElement>(".cw-trace");
+    const inbox = root.current?.closest<HTMLElement>(".cw-inbox");
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
         return;
@@ -395,24 +493,24 @@ function Ask(props: { readonly m: Member; readonly crew: readonly Member[]; read
         setEvidence((v) => !v);
       }
     };
-    trace?.addEventListener("keydown", onKey);
-    return () => trace?.removeEventListener("keydown", onKey);
+    inbox?.addEventListener("keydown", onKey);
+    return () => inbox?.removeEventListener("keydown", onKey);
   }, []);
 
   return (
-    <section ref={root} className="cw-ask" aria-labelledby="cw-ask-q">
-      <Text {...ts.label} as="p" className="cw-by">
-        {by !== undefined && <Who m={by} small />}
-        <span>
-          {ask.by} asked at {clock(since)} · waiting {lasted(since)}
-        </span>
-      </Text>
-      <Heading level={2} {...ts.heading} id="cw-ask-q" className="cw-q">
+    <section ref={root} className="cw-ask" aria-labelledby={`cw-q-${ask.id}`}>
+      <Heading level={2} {...ts.heading} id={`cw-q-${ask.id}`} className="cw-q">
         <span className="cw-mark" data-state="turn" aria-hidden="true">
           {markOf("turn").mark}
         </span>
-        <span>Your turn: {ask.what}</span>
+        <span>{ask.what}</span>
       </Heading>
+      <Text {...ts.label} as="p" className="cw-by" onClick={() => pickQuestion(ask.id)}>
+        {by !== undefined && <Who m={by} small />}
+        <span className="cw-ctx">
+          {ask.by} asked at {clock(ask.since)} · waiting {lasted(ask.since)} · {ask.on} <Words text={ask.title} />
+        </span>
+      </Text>
       <div role="toolbar" aria-label="Answer" className="cw-picks">
         {TOOLS.map((name) => {
           const { label, keys } = ASK_COMMANDS[name];

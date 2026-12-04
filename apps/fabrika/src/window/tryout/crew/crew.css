@@ -5,6 +5,7 @@
  */
 
 .cw-crew,
+.cw-inbox,
 .cw-trace {
   overflow: auto;
   color: var(--text-primary);
@@ -12,6 +13,7 @@
 
 /* A view is a flex column: its parts keep their height and the view scrolls, never squeezes. */
 .cw-crew > *,
+.cw-inbox > *,
 .cw-trace > * {
   flex: none;
 }
@@ -97,18 +99,19 @@
   color: var(--text-faint);
 }
 
+/* Marks are icons, so they take the icon tokens: grass, amber and red 11 in both looks, each held
+   at 3:1 on every row it sits on. The text tokens are step 12 in light, which reads near-black as
+   a mark. */
 .cw-mark[data-state="done"] {
-  color: var(--done);
+  color: var(--done-icon);
 }
 
-/* The running mark is an icon, so it takes the icon token: amber 11 in both looks. The text token
-   --running is amber 12 in light, which holds 4.5:1 for words but reads brown as a dot. */
 .cw-mark[data-state="running"] {
   color: var(--running-icon);
 }
 
 .cw-mark[data-state="refused"] {
-  color: var(--stuck);
+  color: var(--stuck-icon);
 }
 
 .cw-mark[data-state="unknown"],
@@ -141,16 +144,19 @@
 
 /* The crew. */
 .cw-crew {
-  padding-block: var(--s-3) var(--s-4);
+  --cw-sum-h: 36px;
+  padding-block: 0 var(--s-4);
 }
 
 /* The count stays on top while the list scrolls, so a scrolled crew never shows it cut in half. */
 .cw-sum {
   position: sticky;
-  top: calc(-1 * var(--s-3));
-  z-index: 1;
+  top: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  block-size: var(--cw-sum-h);
   margin: 0;
-  padding: var(--s-1) var(--s-4) var(--s-2);
+  padding: var(--s-3) var(--s-4) 0;
   background: var(--surface);
   white-space: nowrap;
   overflow: hidden;
@@ -166,8 +172,14 @@
   margin-top: var(--s-3);
 }
 
+/* A group's name sticks under the count while its rows scroll, so it is whole or not there:
+   never a sliver cut off under the count. */
 .cw-group-name {
+  position: sticky;
+  top: var(--cw-sum-h);
+  z-index: 1;
   padding: var(--s-2) var(--s-4) var(--s-1);
+  background: var(--surface);
 }
 
 /* A row: two lines in a narrow crew, one line in a wide one, as Linear's list runs. */
@@ -185,7 +197,7 @@
   row-gap: 1px;
   padding: 7px var(--s-4) 8px;
   cursor: default;
-  scroll-margin-top: 36px;
+  scroll-margin-top: calc(var(--cw-sum-h) + 28px);
 }
 
 @container (min-width: 600px) {
@@ -211,8 +223,11 @@
   }
 }
 
+/* The picked row: the selected fill and a bar at its start edge, so the pick is not told by
+   color alone (1.4.1); the bar is text-primary, well over 3:1 on the fill (1.4.11). */
 .cw-row[aria-selected="true"] {
   background: var(--surface-selected);
+  box-shadow: inset 3px 0 0 var(--text-primary);
 }
 
 .cw-list:focus-visible .cw-row[aria-selected="true"] {
@@ -260,6 +275,47 @@
   color: var(--turn-text);
 }
 
+/* The inbox: the questions waiting on you. Its count sits where the crew's does, and the picked
+   question opens in place under it, with no card around it. */
+.cw-inbox {
+  --cw-sum-h: 36px;
+  padding-block: 0 var(--s-6);
+}
+
+.cw-inbox > .cw-sum {
+  margin-bottom: var(--s-3);
+  padding-inline: var(--s-5);
+}
+
+/* Who asked, and on what: the badge sits on the first line when the words wrap. */
+.cw-ask > .cw-by {
+  align-items: flex-start;
+}
+
+.cw-inbox:focus {
+  outline: none;
+}
+
+.cw-questions {
+  display: grid;
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0 var(--s-5);
+  list-style: none;
+}
+
+.cw-answered {
+  padding: 0 var(--s-5);
+}
+
+.cw-answered .cw-sec {
+  margin-bottom: var(--s-1);
+}
+
+.cw-ctx {
+  min-width: 0;
+}
+
 /* The trace. */
 .cw-trace {
   padding: var(--s-5) var(--s-6) var(--s-8);
@@ -296,13 +352,11 @@
   margin: 0;
 }
 
-/* The ask: no card. One rule above parts it from the head; the answers sit right under the
-   question, so Take rec, the one accent, stays on screen in a short tile. */
+/* The open question: no card. The answers sit right under the question, so Take rec, the one
+   accent, stays on screen in a short tile. */
 .cw-ask {
   display: grid;
   gap: var(--s-2);
-  padding-top: var(--s-4);
-  border-top: 1px solid var(--border-faint);
 }
 
 .cw-ask p,

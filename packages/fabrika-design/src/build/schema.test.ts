@@ -337,7 +337,7 @@ describe("what a value is", () => {
       closed: own.includes("closed"),
       focus: own.includes("focus"),
     }).toEqual({
-      count: 23,
+      count: 25,
       closed: false,
       focus: true,
     });
