@@ -175,9 +175,10 @@ const eventsOf = (span: Tracer.Span): ReadonlyArray<string> =>
     ? span.events.flatMap((each) => (Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : []))
     : [];
 
-// F14. Plant: end a refused connection with no event; drop a value with no ref with no event; add the dropped event for a bad call with a ref too.
+// F14. Plant: end a refused connection with no event; drop a value with no ref with no event; add the dropped event for a bad call with a ref too; record
+// the dropped event on the span log too.
 it.live.prop(
-  "F14 the app's half leaves a record of what it turns away: a connection whose first value is no Open ends with one ledger.serve.refused span event, and each value with no ref is dropped with one ledger.serve.dropped span event; a good call and a bad call with a ref add neither",
+  "F14 the app's half leaves a record of what it turns away: a connection whose first value is no Open ends with one ledger.serve.refused span event, and each value with no ref is dropped with one ledger.serve.dropped span event; a good call and a bad call with a ref add neither, and on the span log a dropped value adds none",
   { texture: handTexture },
   ({ texture }) =>
     Effect.gen(function* () {
@@ -241,6 +242,22 @@ it.live.prop(
             "ledger.serve.dropped",
           ]);
           expect(client.ended(), "the connection still serves").toBe(false);
+        }),
+      );
+
+      // On the span log no call makes a span (decision 0079), and neither does a dropped value.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { client, events } = yield* connection;
+
+          yield* client.send(sentValue({ _tag: "Open", log: "spans" }));
+          yield* client.send({ hello: texture.word });
+          yield* client.send(sentValue(append));
+          expect(
+            Option.map(yield* nextAnswer(client), (each) => each._tag),
+            "the span log answers",
+          ).toEqual(Option.some("Appended"));
+          expect(events(), "the span log: a value with no ref adds no event").toEqual([]);
         }),
       );
     }),
