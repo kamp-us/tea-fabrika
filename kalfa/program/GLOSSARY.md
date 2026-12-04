@@ -185,7 +185,8 @@ _Avoid_: Watch, subscription, listener
 The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
 name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
 process. A program gets it by listing `Process.Down` among its inputs.
-_Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
+_Avoid_: Bare "Down", which here is a name's state (see **Down**) and in the agents glossary an
+agent whose harness ended; exit notice, death message
 
 **Ref**:
 The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
@@ -225,10 +226,29 @@ How long ending a child waits for it to finish before it is killed. Five seconds
 spec says.
 _Avoid_: Grace period, timeout, deadline
 
+**Down**:
+A supervised process name between a life's death on a defect and its restart policy's answer. It
+has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
+name.
+_Avoid_: Dying, crashed. Not the **Down message**, `Process.Down`, that a monitor delivers when a
+pid ends, and not the agents glossary's **Down**.
+
 **Restart owed**:
 A supervised process between lives: its last life ended on a defect and its restart policy has not
-run out. Its name has no live pid.
+run out. Its name has no live pid. A message sent to its name is kept, and the restarted process
+reads it.
 _Avoid_: Pending restart, backoff
+
+**Send**:
+Handing one message to the process started under a process name. It arrives after every earlier
+message from the same sender. A name with no live process keeps it only while a restart is owed;
+any other fails with no process.
+_Avoid_: Tell (Agents' word, built on this), post, cast, mail
+
+**No process** (`NoProcess`):
+What a send fails with when its name has no live process and no restart is owed: the name never
+started, has not started yet, ended, or ran out of restarts.
+_Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
 **Registry**:
 The list of live processes: each process name with its pid, its place and its program, folded from

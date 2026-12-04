@@ -23,6 +23,7 @@ import {
   untilEffect,
 } from "./Process.test-support.ts";
 import { serviceOver } from "./Process.ts";
+import { gatedPolicy } from "./Send.test-support.ts";
 
 /** The registry under a `Process` service, or none for any other. */
 const registryOf = (service: object) => registries.get(service);
@@ -128,6 +129,7 @@ export const ENDS = [
   "supervisedRestart",
   "pastPolicy",
   "killInWait",
+  "killWhileDown",
   "scopeCloses",
   "initTyped",
   "initDies",
@@ -142,6 +144,7 @@ export const SUPERVISED_ENDS = [
   "supervisedRestart",
   "pastPolicy",
   "killInWait",
+  "killWhileDown",
   "supervisedInitDies",
 ] as const satisfies ReadonlyArray<End>;
 
@@ -159,6 +162,7 @@ export const WRITES: Record<End, ReadonlyArray<"started" | Ended>> = {
   supervisedRestart: ["started", CRASH, "started", { _tag: "shutdown" }],
   pastPolicy: ["started", CRASH, "started", CRASH],
   killInWait: ["started", CRASH],
+  killWhileDown: ["started", CRASH],
   scopeCloses: ["started", { _tag: "killed" }],
   initTyped: [],
   initDies: [],
@@ -296,6 +300,25 @@ export const runEnd = (
         yield* TestClock.adjust(shutdown);
         yield* Fiber.join(stopping);
         yield* TestClock.adjust("10 minutes");
+        yield* settle();
+        break;
+      }
+      case "killWhileDown": {
+        // The policy waits at a gate no one opens, so the name is down, its policy unanswered, when the kill comes.
+        const program = Program.supervise(kid, { restart: gatedPolicy("yes") });
+
+        answer = yield* run(
+          process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }), shutdown }, { id: "s" }),
+        );
+        yield* poke;
+        yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
+        yield* settle();
+
+        const stopping = yield* Effect.forkChild(run(process.terminateChild(name, { id: "t" })));
+
+        yield* settle();
+        yield* TestClock.adjust(shutdown);
+        yield* Fiber.join(stopping);
         yield* settle();
         break;
       }

@@ -1,4 +1,4 @@
-// S1 to S4 and S11: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
+// S1 to S5 and S11: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Predicate, Schema } from "effect";
@@ -35,6 +35,7 @@ import {
   stepsProgram,
   typedSteps,
 } from "./Program.test-support.ts";
+import { listener, optionsOf, Ping, Relay, relay, SEED as SEND_SEED, sendRuns, TARGETS } from "./Send.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -382,6 +383,61 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 30, seed: LINKS_SEED } },
+);
+
+// S5. Plant: make a span in the service as well as in the tool, and the in-step line is red, two spans for one send.
+it.effect.prop(
+  "S5 property: each send, in a step or not, makes exactly one span named `program.send`, with the target's name, and the caller's when a process called: for every drawn run of plain sends, one span per send, repeats included; and a relay's send in its step is one span, the tool's, in the step's span",
+  { sends: sendRuns },
+  ({ sends }) => {
+    const lab = makeLab();
+    const plain = tracing();
+    const inStep = tracing();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+
+      for (const target of TARGETS) {
+        yield* process.startChild({ name: nameOf(target), program: listener }, { id: `start-${target}` });
+      }
+
+      yield* Effect.gen(function* () {
+        for (const one of sends) {
+          yield* process.send(
+            nameOf(one.target),
+            Ping.make({ to: one.target, from: one.sender, id: one.id }),
+            optionsOf(one),
+          );
+        }
+      }).pipe(Effect.withTracer(plain.tracer));
+
+      const made = plain.spans().filter((span) => span.name === "program.send");
+
+      expect(
+        made.map((span) => [span.attributes.get("kalfa.program.process"), span.attributes.get("kalfa.program.caller")]),
+        "one program.send span per send, naming its target and its caller",
+      ).toEqual(sends.map((one) => [one.target, one.sender === "app" ? undefined : one.sender]));
+
+      yield* Effect.gen(function* () {
+        yield* process.startChild({ name: nameOf("relay"), program: relay }, { id: "relay" });
+        yield* send(nameOf("relay"), Relay.make({ cut: "none", to: "t:0", label: "spanned" }));
+        yield* until(() => notesOf(lab.bench, "relay/answers").length === 1, "the relay sent");
+      }).pipe(Effect.withTracer(inStep.tracer));
+
+      const traced = inStep.spans();
+      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      // Every program.send span but the law's own plain send to the relay.
+      const fromStep = traced.filter(
+        (span) => span.name === "program.send" && span.attributes.get("kalfa.program.process") !== "relay",
+      );
+
+      expect(fromStep.length, "one program.send span for the send made in a step").toBe(1);
+      expect(stepSpans.has(fromStep[0]?.parent ?? ""), "it is the tool's span, in the step's").toBe(true);
+      expect(fromStep[0]?.attributes.get("kalfa.program.process"), "it names the target").toBe("t:0");
+      expect(fromStep[0]?.attributes.get("kalfa.program.caller"), "it names the calling process").toBe("relay");
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  { arbitrary: { runs: 50, seed: SEND_SEED } },
 );
 
 // S11. Plant: make a span in the service as well as in the tool, for a monitor or a demonitor, and the in-step line of that call is red, two spans
