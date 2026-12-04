@@ -210,9 +210,11 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: pnpm exec changeset status --since="$BASE"
+      # zizmor's trusted-publishing audit reads any `publish` as a registry upload with a token. pkg.pr.new takes no
+      # token and has no trusted publishing to use: its GitHub App checks this run itself.
       - name: test release
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'
+        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' # zizmor: ignore[use-trusted-publishing]
 
   # The one required check (GitHub's ruleset for main requires it). It needs every other job and runs even when one
   # failed or the run was canceled: a skipped required check counts as passed on GitHub, so this job never skips, and
