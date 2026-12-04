@@ -1,4 +1,4 @@
-// The laws every journal passes (J1 to J6, J10, J12, U1, U2 and U16), seen through a program: a process cut off and started again on the place it
+// The laws every journal passes (J1 to J6, J10, J12, U1, U2, U16 and the takeover laws O1 to O4), seen through a program: a process cut off and started again on the place it
 // opened runs again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a
 // defect at its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; a step run again
 // reads its first delivery; and a tool's saved answer, a typed error among them, names its tool and parameters and is given back to a step
@@ -44,6 +44,7 @@ import {
   typed,
   untouched,
 } from "./support.ts";
+import { takeoverLaws } from "./takeover.ts";
 import {
   answeredLines,
   countAfter,
@@ -562,5 +563,7 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
         ),
       check,
     );
+
+    takeoverLaws(made, options.runs);
   });
 };

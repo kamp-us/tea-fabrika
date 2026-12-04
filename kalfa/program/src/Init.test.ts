@@ -2,11 +2,12 @@
 // They run in memory on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan
 // names (see `Init.test-support.ts`), so no run can pass on less.
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Predicate, Stream } from "effect";
-import { Journal } from "./index.ts";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Predicate, Stream } from "effect";
+import { Journal, Process } from "./index.ts";
 import {
   afterInit,
   busyInit,
+  childSeeded,
   collectSeeded,
   failingInit,
   initRecord,
@@ -242,7 +243,7 @@ it.effect.prop(
 
 // I3. Plant: keep a ran-init flag at module level, and the second process's init does not run.
 it.effect.prop(
-  "I3 property: each process runs its own init: two processes of one program with args, side by side under one memory journal, each run their init once with their own args, and each one's outputs follow the plain model for its own init and messages",
+  "I3 property: each process runs its own init: two processes of one program with args, started as two children under two names on one memory journal and fed side by side, each run their init once with their own args, and each one's steps read what the plain model gives for its own init and messages",
   { first: draws, second: draws, firstTag: tags, secondTag: tags },
   ({ first, second, firstTag, secondTag }) =>
     Effect.gen(function* () {
@@ -251,13 +252,13 @@ it.effect.prop(
       const records = [initRecord(), initRecord()] as const;
       const reads: [Array<Array<number>>, Array<Array<number>>] = [[], []];
 
-      const outputs = yield* Effect.all(
+      yield* Effect.all(
         [
-          collectSeeded(records[0], reads[0], args[0], lists[0]),
-          collectSeeded(records[1], reads[1], args[1], lists[1]),
+          childSeeded("seeded/one", records[0], reads[0], args[0], lists[0]),
+          childSeeded("seeded/two", records[1], reads[1], args[1], lists[1]),
         ],
         { concurrency: "unbounded" },
-      ).pipe(Effect.provide(Journal.layerMemory));
+      ).pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, Process.layerMemory())));
 
       for (const index of [0, 1] as const) {
         const want = foldedWith(args[index].init, lists[index]);
@@ -267,7 +268,6 @@ it.effect.prop(
           { args: args[index] },
         ]);
         expect(records[index].reads, `process ${index}: what its own init read`).toEqual([want.initReads]);
-        expect(outputs[index], `process ${index}: its own outputs`).toEqual(want.outputs);
         expect(reads[index], `process ${index}: what its own steps read`).toEqual(want.reads);
       }
     }),

@@ -4,7 +4,7 @@
 // error fails `tsc` as an unused directive. Every refusal is one line, so the directive sits on the line the compiler blames. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Schedule, Schema, Stream } from "effect";
-import { Journal, Program, State, Supervisor } from "./index.ts";
+import { Journal, Process, Program, State, Supervisor } from "./index.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -131,4 +131,25 @@ it("ST2 type: a supervised program is final: inputs, init, outputs and a second 
 it("ST3 type: the restart Schedule takes a defect's Cause: a Schedule of any input fits, one whose input is a string does not, and one that can fail does not", () => {
   expectTypeOf(scheduleTypes).toBeFunction();
   scheduleTypes();
+});
+
+// O11. Plant: leave `TakenOver` out of `Entry`, and the record line is red; let `Process.Down`'s reason hold `taken_over`, and the down line is red.
+const takeoverTypes = () => {
+  expectTypeOf<(typeof Supervisor.Entry.Type)["_tag"]>().toEqualTypeOf<"restart" | "stop" | "taken_over">();
+  expectTypeOf<Extract<typeof Supervisor.Entry.Type, { readonly _tag: "taken_over" }>>().toEqualTypeOf<
+    typeof Supervisor.TakenOver.Type
+  >();
+  expectTypeOf<typeof Journal.TakenOver.Type>().toMatchObjectType<{
+    readonly _tag: "TakenOver";
+    readonly key: string;
+    readonly open: number;
+    readonly newest: number;
+  }>();
+  expectTypeOf<Extract<(typeof Process.Down.Type)["reason"], { readonly _tag: "taken_over" }>>().toEqualTypeOf<never>();
+  expectTypeOf<Extract<typeof Process.ExitReason.Type, { readonly _tag: "taken_over" }>>().not.toEqualTypeOf<never>();
+};
+
+it("O11 type: a Supervisor record is restart, stop or taken_over; Journal.TakenOver names its key, its open and the newest open; a down message's reason never says taken_over, while an exit reason may", () => {
+  expectTypeOf(takeoverTypes).toBeFunction();
+  takeoverTypes();
 });
