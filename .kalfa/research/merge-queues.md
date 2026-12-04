@@ -1,3 +1,7 @@
+---
+summary: How bors-ng, Prow's Tide, GitLab merge trains, Gerrit, Mergify, Graphite and GitHub's merge queue each land a change; what they test together, what they skip as already tested, how they freeze or pause, what an approval is attached to, and the words each uses; every claim cited
+---
+
 # How do other merge queues land a change?
 
 Ticket: https://github.com/kamp-us/tea-fabrika/issues/1708 (child of the map https://github.com/kamp-us/tea-fabrika/issues/1706).
@@ -86,7 +90,10 @@ Every queue lands a change the same way. It builds a **candidate**: the newest b
 
 - I read docs and a few source files. I did not run any of these tools, so I did not check the behavior against the words, and I did not read their changelogs or issue trackers.
 - Many pages were silent on freezes, approvals and base moves (bors, GitLab, Graphite, GitHub). "Not documented" means I did not find it. It does not mean the tool cannot do it.
-- The two **guess** lines on bors and Prow are my reading of the code. Nobody wrote those rules down as promises.
+- The **guess** lines (bors, Prow, Mergify, Graphite) are my reading of the code or of what the docs leave out. Nobody wrote
+  those rules down as promises.
 - I did not cover Gerrit plugins (Zuul and similar gating tools), GitLab approval rules by role, or Mergify's partitions in depth.
-- Some of these tools have changed quickly. The pages were read on the date of this ticket and may not match older versions.
+  2026-12-04: Zuul's gate is now covered in [merge-queue-defaults.md](./merge-queue-defaults.md) and
+  [review-and-merge-gates.md](./review-and-merge-gates.md).
+- Some of these tools have changed quickly. The pages were read on 2026-11-19 and may not match older or newer versions.
 - It does not say which words kalfa should use. That is for the glossary ticket this feeds.
