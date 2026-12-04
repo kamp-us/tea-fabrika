@@ -7,6 +7,7 @@ where you read it. Here `main` and `branch` are the two tips, `candidate` is the
 ## By a merge commit
 
 ```ts
+import type { CommitId } from "@kalfa/git/CommitId";
 import * as MergeCommit from "@kalfa/git/MergeCommit";
 import * as Repository from "@kalfa/git/Repository";
 import { Effect, Option } from "effect";
