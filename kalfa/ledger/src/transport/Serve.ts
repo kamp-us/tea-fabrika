@@ -2,7 +2,7 @@
  * The app's half of the remote ledger over a connection: it answers every call a connection sends, against the log the connection named when it opened.
  */
 import { Format, Transport, type Traced } from "@kalfa/transport";
-import { Context, Effect, Exit, FiberMap, Layer, Option, Queue, Result, Schema, Stream } from "effect";
+import { Clock, Context, Effect, Exit, FiberMap, Layer, Option, Queue, Result, Schema, Stream } from "effect";
 import type { Socket } from "effect/socket";
 import { RemoteLedger } from "../Ledger.ts";
 import { answer } from "./internal/answer.ts";
@@ -48,6 +48,19 @@ const misshapen = (ref: number, tag: string | undefined): Answer => {
       : { _tag: "Ended", ref, exit: died };
 };
 
+/**
+ * Records what the app's half turned away as the event `name`, with nothing of the value itself, on a short `ledger.serve` span of its own: no span is
+ * current where a frame is read, since Transport's `transport.socket` span covers only its own work.
+ */
+const event = (name: string): Effect.Effect<void> =>
+  Effect.flatMap(Effect.currentSpan, (span) =>
+    Effect.flatMap(Clock.currentTimeNanos, (now) =>
+      Effect.sync(() => {
+        span.event(name, now);
+      }),
+    ),
+  ).pipe(Effect.withSpan("ledger.serve"), Effect.ignore);
+
 /** What one call runs under: the far caller's trace when the frame carried one, and on the span log no tracer at all (decision 0079). */
 const under =
   (log: Log, trace: Traced<unknown>["trace"]) =>
@@ -58,8 +71,8 @@ const under =
 
 /**
  * The app's half: answers every call on the connection the gateway hands it (the `Socket`), against the log its opening named, until the connection ends. A
- * first value that is no `Open` ends the connection, since it names no log. Calls run at the same time, so a wait never holds up an append, and their answers
- * go back as they come. `Interrupt` stops a call; a value with a `ref` that is no call gets one defect answer for that `ref`; anything else is dropped. On the
+ * first value that is no `Open` ends the connection, since it names no log, with a `ledger.serve.refused` span event. Calls run at the same time, so a wait never holds up an append, and their answers
+ * go back as they come. `Interrupt` stops a call; a value with a `ref` that is no call gets one defect answer for that `ref`; anything else is dropped, with a `ledger.serve.dropped` span event. On the
  * span log no call makes a span. It never fails: closing the connection, from either end, ends it and interrupts every call still running.
  *
  * @category serving
@@ -91,7 +104,7 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
           return Effect.succeed(true);
         }
 
-        return Effect.succeed(false);
+        return Effect.as(event("ledger.serve.refused"), false);
       }
 
       const log = opened.value;
@@ -101,7 +114,7 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
 
         return Result.isSuccess(refd)
           ? Effect.as(offer(misshapen(refd.success.ref, refd.success._tag)), true)
-          : Effect.succeed(true);
+          : Effect.as(event("ledger.serve.dropped"), true);
       }
 
       switch (sent.success._tag) {

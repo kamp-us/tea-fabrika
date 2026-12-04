@@ -8,14 +8,13 @@
  * start lists nothing, each with nothing sent. The texts and the order are the stub's (`cloudflare/Stub.ts`), which keeps its own copy until it moves onto
  * this file. No transport is named here: each function takes the send it guards.
  */
-import { Cause, Effect, Exit, Option, Predicate, Redacted, Result, Stream } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Result, Stream } from "effect";
 import type { Entry, NewEntry, Placed, Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import { BadRow, EmptyTypes, type Failure, type Refusal } from "../Errors.ts";
 import type { AppendOptions, ReadOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
 import * as Checks from "./checks.ts";
-import { otherError } from "./spans.ts";
 
 /** The checks of an append on the caller's side: every step but the size, which is the far Ledger's. */
 const NO_LIMIT: Settings = { limits: { bytes: Number.POSITIVE_INFINITY } };
@@ -171,21 +170,4 @@ export const possible = <A, E>(exit: Exit.Exit<A, E>, answer: unknown): Effect.E
   return reason !== undefined && more.length === 0 && (Cause.isFailReason(reason) || Cause.isDieReason(reason))
     ? Effect.succeed(exit)
     : Effect.fail(new BadRow({ cause: Redacted.make(answer) }));
-};
-
-/**
- * What a failed call's span says: the error's tag, or `_OTHER` for a defect. An interrupt says nothing.
- *
- * @category spans
- */
-export const errorType = (cause: Cause.Cause<unknown>): Option.Option<string> => {
-  if (Cause.hasInterruptsOnly(cause)) {
-    return Option.none();
-  }
-
-  const error = Cause.findErrorOption(cause);
-
-  return Option.isSome(error) && Predicate.hasProperty(error.value, "_tag")
-    ? Option.some(String(error.value._tag))
-    : Option.some(otherError);
 };

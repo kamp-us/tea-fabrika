@@ -5,7 +5,7 @@ import * as MemorySocket from "@kalfa/transport/memory";
 import { Effect, Exit, Fiber, Layer, Option, Schema, Stream, Tracer } from "effect";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { errorType } from "../internal/remote.ts";
+import { errorTypeOf } from "../internal/spans.ts";
 import { NAME_CHARS, SEED, spanText, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
@@ -283,7 +283,7 @@ it.effect.prop(
               `${label}: the span's RPC names`,
             ).toEqual(rpcOf(call));
             expect(span?.attributes.get("error.type"), `${label}: error.type`).toBe(
-              Exit.isFailure(exit) ? Option.getOrUndefined(errorType(exit.cause)) : undefined,
+              Exit.isFailure(exit) ? Option.getOrUndefined(errorTypeOf(exit.cause)) : undefined,
             );
           };
 

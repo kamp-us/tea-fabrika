@@ -4,7 +4,6 @@
 import { Format, Transport, type Traced } from "@kalfa/transport";
 import {
   Cause,
-  Context,
   Deferred,
   Effect,
   Exit,
@@ -24,6 +23,7 @@ import type { Socket } from "effect/socket";
 import type { Entry } from "../Entry.ts";
 import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
 import * as Remote from "../internal/remote.ts";
+import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { Answer, type Call, Refd, Sent, type Log } from "./internal/wire.ts";
 
@@ -56,24 +56,17 @@ const spanOf = (call: string) => ({
   attributes: { "rpc.system.name": SYSTEM, "rpc.method": `Ledger/${call}` },
 });
 
-const markFailed = <E>(cause: Cause.Cause<E>) =>
-  Option.match(Remote.errorType(cause), {
-    onNone: () => Effect.void,
-    onSome: (type) => Effect.annotateCurrentSpan("error.type", type),
-  });
-
 /**
- * The trace a call's frame carries: the current span's, unless no trace may leave, by `DisablePropagation` on the fiber or on the span, or with no tracer.
+ * The trace a call's frame carries: the current span's, unless `DisablePropagation` is on for the fiber, or there is no span. A span that carries
+ * `DisablePropagation` itself is a noop span, whose ids are no W3C ones, and Transport writes no trace for those.
  */
 const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.gen(function* () {
   if (yield* Tracer.DisablePropagation) {
     return Option.none();
   }
 
-  return Option.flatMap(yield* Effect.option(Effect.currentSpan), (span) =>
-    Context.get(span.annotations, Tracer.DisablePropagation)
-      ? Option.none()
-      : Option.some(Tracer.externalSpan({ traceId: span.traceId, spanId: span.spanId, sampled: span.sampled })),
+  return Option.map(yield* Effect.option(Effect.currentSpan), (span) =>
+    Tracer.externalSpan({ traceId: span.traceId, spanId: span.spanId, sampled: span.sampled }),
   );
 });
 
@@ -281,12 +274,12 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
       const traced =
         (call: string) =>
         <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          quiet(effect.pipe(Effect.tapCause(markFailed), Effect.withSpan(`ledger.${call}`, spanOf(call))));
+          quiet(effect.pipe(Effect.tapCause(Spans.markFailed), Effect.withSpan(`ledger.${call}`, spanOf(call))));
 
       const tracedStream =
         (call: string) =>
         <A, E, R>(stream: Stream.Stream<A, E, R>) =>
-          stream.pipe(Stream.tapCause(markFailed), Stream.withSpan(`ledger.${call}`, spanOf(call)));
+          stream.pipe(Stream.tapCause(Spans.markFailed), Stream.withSpan(`ledger.${call}`, spanOf(call)));
 
       const quietStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
         log === "spans" ? Stream.provideService(stream, References.TracerEnabled, false) : stream;
