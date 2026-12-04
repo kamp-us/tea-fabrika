@@ -62,7 +62,7 @@ const decodeOpen = Schema.decodeUnknownOption(OpenLine);
 const lineOf = (open: Open): string => JSON.stringify({ record: { _tag: "opened", count: open.count, id: open.id } });
 
 /** The key the engine keeps a log under, in a text journal: the stream, then `log`. */
-export const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
+const logKey = (stream: string): string => JSON.stringify([stream, "log"]);
 
 /** A whole read of a log: the engine's records, numbered 1, 2, ... as the engine wrote them; every open, in order; and the log's real head. */
 interface View {
@@ -138,7 +138,7 @@ export const claim = (journal: FencedJournal, stream: string, id: string, guard:
   });
 
 /** The text journal one life sees, and the check its every save ends with. */
-export interface Owned extends FencedJournal {
+interface Owned extends FencedJournal {
   /** Throws `TakenOver` when the newest open the last read found is not this one. */
   readonly check: () => void;
 }

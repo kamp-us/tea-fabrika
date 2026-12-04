@@ -3,7 +3,7 @@
 import type { FencedJournal } from "@demlik/tea/persistence";
 import { Effect, Layer, Option, Schema } from "effect";
 import { Journal } from "./index.ts";
-import { fromJournal, logOf, type Saved } from "./internal/journal.ts";
+import { logOf, type Saved } from "./internal/journal.ts";
 
 /** The record a line of the log holds, read only as far as the states of a Model it commits. */
 const Line = Schema.Struct({
@@ -59,7 +59,7 @@ export const recording = () => {
               places.push(saves);
               names.push(name);
 
-              return fromJournal({ ...log, journal: noting(log.journal, saves) });
+              return log.over(noting(log.journal, saves));
             }),
           ),
       });

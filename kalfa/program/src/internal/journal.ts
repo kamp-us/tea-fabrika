@@ -35,6 +35,11 @@ class Log implements Opened {
     this.guard = parts.guard;
     this.open = parts.open;
   }
+
+  /** The same place over another text journal: a test that wraps the text journal of a place it opened makes the new place with this. */
+  over(journal: FencedJournal): Log {
+    return new Log({ journal, key: this.key, name: this.name, guard: this.guard, open: this.open });
+  }
 }
 
 /** What an opened place is made of. */
@@ -45,9 +50,6 @@ interface Parts {
   readonly guard: Guard;
   readonly open: Open;
 }
-
-/** An opened place from its parts: a test that wraps the text journal of a place it opened makes the new one with this. */
-export const fromJournal = (parts: Parts): Opened => new Log(parts);
 
 /**
  * Opens the log of `stream`, under the journal key `name`, in a fenced text journal: counts the open on the log, inside the guard, and gives
