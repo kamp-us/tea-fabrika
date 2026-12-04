@@ -1,6 +1,6 @@
 // Ticket 1840, kalfa/config: F2 to F12 of the approved plan (.kalfa/quests/kalfa-config-flags-PLAN.md), for `flags`
 // (in `@kalfa/config/Cli` since ticket 2055) and the `flags` option of `SettingGroup.layer`, through the root entry.
-// Written before the code. F1, the type law, is in SettingGroup.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6,
+// Written before the code. F1, the type law, is in Cli.flags.types.test.ts. 1839's laws (B1 to B17, T1 to T6,
 // R1) stay as they are: none passes `flags`.
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):

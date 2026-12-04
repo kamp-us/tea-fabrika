@@ -47,7 +47,6 @@ import type * as Digest from "effect/crypto/Digest";
 import type * as Duration from "effect/Duration";
 import type * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import { Update } from "./internal/apply.ts";
 
@@ -168,8 +167,6 @@ type FileOnlySettings = typeof fileOnlyGroup.settings;
 
 type FileOnlyValues = Effect.Success<typeof fileOnlyGroup>;
 
-const fileOnlyFlags = Cli.flags(fileOnlyGroup);
-
 type Values = Effect.Success<typeof group>;
 
 const program = Effect.gen(function* () {
@@ -246,13 +243,11 @@ it("FO6 type: a setting piped through `fileOnly` and `live` with the others, in 
     readonly port: number;
   }>();
 
-  // The flags and the flag values have a key for each setting a flag may set, the quiet window beside them, and none for
-  // a file-only one.
+  // The flag values have a key for each setting a flag may set, the quiet window beside them, and none for a file-only
+  // one. The same check on `Cli.flags` is in Cli.flags.types.test.ts.
   type Keys = "instance.port" | "config.watch.debounce";
 
-  expectTypeOf<keyof typeof fileOnlyFlags>().toEqualTypeOf<Keys>();
   expectTypeOf<keyof SettingGroup.FlagValues<FileOnlySettings>>().toEqualTypeOf<Keys>();
-  expectTypeOf<"delivery.carry-rule">().not.toExtend<keyof typeof fileOnlyFlags>();
   expectTypeOf(refusals).toBeFunction();
 });
 
