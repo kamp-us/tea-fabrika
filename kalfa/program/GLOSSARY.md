@@ -185,7 +185,8 @@ _Avoid_: Watch, subscription, listener
 The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
 name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
 process. A program gets it by listing `Process.Down` among its inputs.
-_Avoid_: Down (Agents' word for an agent whose harness ended), exit notice, death message
+_Avoid_: Bare "Down", which here is a name's state (see **Down**) and in the agents glossary an
+agent whose harness ended; exit notice, death message
 
 **Ref**:
 The id a monitor answers with, carried by its down message, so a watcher can tell its monitors
@@ -229,8 +230,8 @@ _Avoid_: Grace period, timeout, deadline
 A supervised process name between a life's death on a defect and its restart policy's answer. It
 has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
 name.
-_Avoid_: Dying, crashed. Not 2138's `Process.Down` monitor message, and not the agents glossary's
-**Down**.
+_Avoid_: Dying, crashed. Not the **Down message**, `Process.Down`, that a monitor delivers when a
+pid ends, and not the agents glossary's **Down**.
 
 **Restart owed**:
 A supervised process between lives: its last life ended on a defect and its restart policy has not
