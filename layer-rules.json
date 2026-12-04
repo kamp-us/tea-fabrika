@@ -559,6 +559,12 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-ledger-transport",
+      "layer": 3,
+      "paths": ["kalfa/ledger/src/transport"],
+      "imports": ["kalfa-ledger", "kalfa-transport"]
+    },
+    {
       "name": "kalfa-transport",
       "layer": 2,
       "paths": ["kalfa/transport/src"],
@@ -569,12 +575,6 @@
       "layer": 1,
       "paths": ["kalfa/config/src"],
       "imports": ["kalfa-diagnostics", "next-vitest"]
-    },
-    {
-      "name": "kalfa-ledger-transport",
-      "layer": 2,
-      "paths": ["kalfa/ledger/src/transport"],
-      "imports": ["kalfa-ledger", "kalfa-transport"]
     },
     {
       "name": "kalfa-ledger",
