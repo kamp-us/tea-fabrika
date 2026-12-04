@@ -79,15 +79,15 @@ it.effect.prop(
 const LONG_SENDERS = [156, 157, 158, 320, 407] as const;
 
 // I3, long senders. Plant: put the whole base64url name in one `child`, with no parts, and a name past 156 letters dies: red; keep only the last
-// part, and two senders that differ only at the start share one entry: red.
+// part, and two senders that differ only at the start share one entry: red; keep only the first part, and two that differ only at the end do.
 it.effect.prop(
-  "I3 property, long senders: a send from a process whose name is too long for one entry name is still one entry under one valid id: for every drawn length, two relays whose names differ only in their first letter send with the same key, the inbox holds one entry for each, and a step run again after its send adds nothing",
-  { length: pick(LONG_SENDERS), cut: pick(["none", "afterKept"] as const) },
-  ({ length, cut }) =>
+  "I3 property, long senders: a send from a process whose name is too long for one entry name is still one entry under one valid id: for every drawn length, two relays whose names differ only in their first or only in their last letter send with the same key, the inbox holds one entry for each, and a step run again after its send adds nothing",
+  { length: pick(LONG_SENDERS), cut: pick(["none", "afterKept"] as const), where: pick(["first", "last"] as const) },
+  ({ length, cut, where }) =>
     Effect.gen(function* () {
       const w = yield* world();
-      const tail = "x".repeat(length - 1);
-      const senders = [`a${tail}`, `b${tail}`];
+      const rest = "x".repeat(length - 1);
+      const senders = where === "first" ? [`a${rest}`, `b${rest}`] : [`${rest}a`, `${rest}b`];
 
       yield* startHearer(w, "h:0", plain("h:0"));
 
@@ -102,14 +102,14 @@ it.effect.prop(
 
       const ids = (yield* inboxOf(w.raw, "h:0")).map((entry) => entry.id);
 
-      expect(ids.length, `${length} letters, ${cut}: one entry per relay`).toBe(2);
+      expect(ids.length, `${length} letters, ${cut}, differing at the ${where}: one entry per relay`).toBe(2);
       expect(new Set(ids).size, "two senders, two ids").toBe(2);
       expect(
         ids.every((id) => Schema.is(EntryId)(id) && id.startsWith("send:")),
         "each a valid send id",
       ).toBe(true);
     }).pipe(Effect.scoped),
-  check(10),
+  check(20),
 );
 
 // ---- I4 and I19: ids outside a program
