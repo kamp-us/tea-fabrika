@@ -1,13 +1,14 @@
-// L1 to L8, the App and installation logins (ticket 2661): who each route is sent as, the token ask and its narrowing, the token
-// auth-app keeps and renews, the check at build, a key that cannot sign, what never shows, and a plain token on an App route.
+// L1 to L7, the App and installation logins (ticket 2661): who each route is sent as, the token ask and its narrowing, the token
+// auth-app keeps and renews, the check at build, a key that cannot sign, and what never shows. L8, a login that cannot sign on an
+// App route, is in Login.app-route.test.ts.
 // L9 and L10, auth-app's two retries (ticket 2700): a JWT GitHub refuses for its time, and a new token's first 401.
 // Each runs the real `logIn` over the fake GitHub of Login.test-support.ts, which sits on `GitHubTest.layer`, with throwaway
 // keys made when the file loads. Nothing reaches the network. The live Layer's half is H11 (GitHubLive.test.ts), and workerd's
 // is W1 and W2 (Login.integration.test.ts).
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Predicate, Queue, Redacted, Schema } from "effect";
+import { Effect, Exit, Fiber, Predicate, Queue, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { between, failure, SEED, tokenForms, untyped } from "./GitHub.test-support.ts";
+import { between, failure, SEED } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import {
   app,
@@ -667,74 +668,6 @@ describe("L7, no secret shows", () => {
         }),
       ),
     { arbitrary: { seed: SEED, runs: 10 } },
-  );
-});
-
-// L8. Plant: send the app route with the login's token (the fake sees a request, and it goes red).
-describe("L8, a plain token on an App route", () => {
-  it.effect.prop(
-    "a Token login on an auth: app route dies naming the route and never the token, and sends nothing; a per-call token cast onto an auth: app route dies the same way",
-    { draw: drawn },
-    ({ draw }) =>
-      Effect.gen(function* () {
-        const token = `ghp_${markerOf(draw.marker, draw.length)}`;
-        const pair = keyAt(draw.key);
-        const known = { appId: draw.appId, publicPem: pair.publicPem };
-
-        const runs = [
-          {
-            name: "a Token login",
-            run: yield* observe(
-              new Login.Token({ token: Redacted.make(token) }),
-              known,
-              GitHub.call(FindInstallation, { params: REPO }),
-            ),
-            sent: 0,
-          },
-          ...(yield* Effect.forEach(
-            [
-              new Login.Token({ token: Redacted.make(`${token}x`) }),
-              app(draw, pair.privatePem),
-              installation(draw, pair.privatePem),
-            ],
-            (login) =>
-              Effect.map(
-                observe(
-                  login,
-                  known,
-                  GitHub.call(FindInstallation, { params: REPO }, untyped({ token: Redacted.make(token) })),
-                ),
-                (run) => ({
-                  name: `a per-call token cast past the types, ${login._tag}`,
-                  run,
-                  sent: login._tag === "Token" ? 0 : 1,
-                }),
-              ),
-          )),
-        ];
-
-        for (const each of runs) {
-          expect(Exit.isFailure(each.run.exit) && Cause.hasDies(each.run.exit.cause), `${each.name}: dies`).toBe(true);
-
-          // The check of an App or installation login is sent at build; the call itself sends nothing.
-          expect(
-            each.run.seen.filter((request) => request.route === FindInstallation.route),
-            `${each.name}: nothing sent`,
-          ).toEqual([]);
-          expect(each.run.seen, `${each.name}: only the check`).toHaveLength(each.sent);
-
-          if (Exit.isFailure(each.run.exit)) {
-            const rendered = Cause.pretty(each.run.exit.cause);
-
-            expect(rendered, `${each.name}: names the route`).toContain(FindInstallation.route);
-
-            for (const form of tokenForms(token)) {
-              expect(rendered, `${each.name}: shows ${form}`).not.toContain(form);
-            }
-          }
-        }
-      }),
-    { arbitrary: { seed: SEED, runs: 20 } },
   );
 });
 

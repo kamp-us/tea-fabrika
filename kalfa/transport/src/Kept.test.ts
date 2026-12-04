@@ -5,9 +5,9 @@
 // built answer schema is a union whose first member's `answer` is the app's.
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import type { Attached } from "./cloudflare/internal/attachment.ts";
 import * as Held from "./cloudflare/internal/held.ts";
 import { Format, Transport } from "./index.ts";
 import {
@@ -63,7 +63,7 @@ const answerIn = (schema: unknown): Option.Option<unknown> => {
 };
 
 /** A socket's attachment in memory, kept as the platform keeps it: encoded, and cloned. Every schema it is handed goes to `seen`. */
-const attachment = (seen: (schema: unknown) => void): Pick<Cloudflare.WebSocket, "getAttachment" | "setAttachment"> => {
+const attachment = (seen: (schema: unknown) => void): Pick<Attached, "getAttachment" | "setAttachment"> => {
   let kept: unknown = undefined;
 
   return {

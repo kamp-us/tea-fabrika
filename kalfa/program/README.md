@@ -40,6 +40,8 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   handed `{ args }`, typed by the schema, and the program is called with that value. A program with no args takes none.
 - **`Program.inputs(schema, step)`** says what the program reads. The step is a generator, or a function that gives an Effect. It
   runs once for each message. A program has one `inputs`.
+- **`Program.init(body)`** says what runs once when a process starts, before its first message. It is optional, and a program has at
+  most one. See [Init](#init).
 - **`Program.outputs(schema, output)`** says what it shows: one generator that only reads states, and returns a value of the schema. Show
   several things as one struct. A `set`, an `update`, another service or a typed failure inside it does not compile. A program has one
   `outputs`. A program with none emits nothing.
@@ -57,6 +59,87 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
 Each process opens its own place in the journal, so one declaration used by two processes, or by two programs, gives each its own value.
 A process takes one message at a time, and each message is one step.
 
+## Init
+
+```ts
+class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()("NoToken", {}) {}
+
+const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
+
+const counter = Program.make("counter", { args: Schema.Struct({ start: Schema.Finite }) }).pipe(
+  Program.init(function* ({ args }) {
+    if (args.start < 0) return yield* new NoToken(); // a failure stops the start
+    yield* Seen.set(args.start); // the first step reads it
+  }),
+  Program.inputs(Schema.Finite, function* (n) {
+    yield* Seen.update((s) => s + n);
+  }),
+  Program.outputs(Schema.Finite, function* () {
+    return yield* Seen;
+  }),
+);
+
+Stream.make(1, 2).pipe(counter({ start: 10 }), Stream.runCollect, Effect.provide(Journal.layerMemory));
+// [11, 13]
+```
+
+- It runs **once per process**, before the first message, even when the input is empty. Two processes of one program each run their own.
+- It is a generator, or a function that gives an Effect, as a step is. It is handed `{ args }` when the program declares them.
+- It may **set states** and **use services**. Its services join the stream's requirements, and its states leave them, as a step's do.
+  The first step reads what it wrote. A program without an init starts from each state's `defaultValue`.
+- **No output follows it.** The first output comes after the first step, as for a program without one.
+- **A failure stops the start.** No step runs, nothing is shown, and nothing is reported or saved. A typed error fails the stream with
+  init's typed errors, in order, so the stream's error type is the input's and init's (`E2 | NoToken` above). A defect, a typed error
+  beside one, a write its schema cannot encode or a clash of state names ends it as a defect, as for a step. An init that interrupts
+  itself ends it with the defect `program <program>: init interrupted itself`.
+- A hard stop during init interrupts it, as it would a step.
+
+## A step's delivery id and metadata
+
+Each message a step handles has a **delivery id** and **metadata**. The step reads them with `yield* Program.Step`:
+
+```ts
+const Refresh = Schema.TaggedStruct("refresh", {});
+
+const board = Program.make("board").pipe(
+  Program.inputs(Refresh, function* () {
+    const step = yield* Program.Step;
+
+    step.id; // "press-7f3a": the inbox entry id that was handed in
+    step.metadata; // { identity: { ... } }: carried to the step, never read by the program
+  }),
+);
+
+// The code that reads an inbox hands each entry in with its own id and metadata.
+Stream.make(
+  Program.deliver(Refresh.make({}), { id: Program.DeliveryId.make("press-7f3a"), metadata: { identity: {} } }),
+).pipe(board(), Stream.runDrain, Effect.provide(Journal.layerMemory));
+
+// A plain stream needs nothing: each message gets a new id when it arrives, and metadata {}.
+Stream.make(Refresh.make({})).pipe(board(), Stream.runDrain, Effect.provide(Journal.layerMemory));
+```
+
+- **Only a step can read it.** The run provides `Program.Step` to each step, so a step that reads it adds nothing to the stream's
+  requirements. An init that reads it leaves `Program.Step` in them, so the run does not compile until someone provides it. An output
+  cannot read it at all. Code outside a program that reads it does not compile without `Effect.provideService(Program.Step, ...)`.
+- **`Program.deliver(message, { id, metadata })`** hands a message in with its delivery id and metadata. The run call takes plain
+  messages and deliveries in one stream. Leave out `id` and the message gets a new one; leave out `metadata` and it is `{}`.
+- **A delivery id** (`Program.DeliveryId`) is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the Ledger entry id's shape, so an inbox
+  entry id is one as it is. A new id is a random UUID, made when the message arrives, from Effect's `WebCrypto` reference. An id that is
+  no delivery id, sent past the types, ends the process with the defect
+  `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`.
+- **Metadata** (`Program.Metadata`) is a record of JSON values in named slots that other packages own, such as `identity`. The step
+  reads the same object that was handed in; the program reads none of it and puts none of it on a span. Metadata that is no record of
+  JSON values, sent past the types, ends the process with the defect
+  `program <program>: a delivery's metadata must be a record of JSON values`.
+- The id and metadata ride with the message on the journal, so a step that runs again reads the ones its first run read.
+- The program does not drop a message whose id it has seen: two deliveries with one id are two steps. Telling a resend apart is the
+  inbox reader's job.
+- A step's **typed error** is reported with that step's `Program.Step` in the reporting fiber's context, for logs. Do not use a reporter
+  to record which message failed: `ErrorReporter.make` hears one error object once, so a second step that fails with the same object
+  is never heard. Inside this package, the run gives each step that did not die, in order, as shown (its output) or refused (its
+  `Cause`), with the step's delivery id, so the code that writes what a process answered has one stream to read.
+
 ## Two states of one name
 
 A program lists no states. So two declarations with one name are found at two moments:
@@ -71,7 +154,8 @@ A failed step keeps none of its writes and shows nothing. What happens next depe
 
 - **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
   the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
-  `ErrorReporter.layer`. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's alone.
+  `ErrorReporter.layer`, with the failed step's `Program.Step` in the reporting fiber's context. The public stream has no errors of
+  its own, and the stream's error is the input's and the init's, never a step's.
 - **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's reasons, in
   order, and nothing is reported. A typed error beside a defect in one `Cause` is a defect too: it becomes a defect that holds the same
   error value, as `Effect.orDie` does. So the stream's `Cause` holds no typed error of the step, and a `Stream.mapError` or
@@ -109,6 +193,7 @@ A process has no stop call. It stops the way any Effect stream stops:
 
 ## Spans
 
-Each process, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`, `program.step`,
-`program.outputs`, `program.read`, `program.set` and `program.update`. They carry `kalfa.program.name`, and a state call carries
-`kalfa.program.state`. No span holds a state value or a message.
+Each process, init, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`,
+`program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
+run's and ends before the first step's starts. They carry `kalfa.program.name`, a state call carries `kalfa.program.state`, and a step
+carries `kalfa.program.delivery`, its delivery id. No span holds a state value, a message or metadata.
