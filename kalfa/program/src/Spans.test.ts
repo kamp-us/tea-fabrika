@@ -1,9 +1,10 @@
-// S1 and S2: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
+// S1 to S3 and S11: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate, Schema } from "effect";
 import { Process, Program } from "./index.ts";
 import { tracing } from "./laws/support.ts";
+import { monitorRun, monitorRuns, Unwatch, Watch, watcher } from "./Monitor.test-support.ts";
 import {
   boss,
   callRun,
@@ -301,4 +302,77 @@ it.effect.prop(
       expect(kidRun?.links, "linked to the step's start").toEqual([started?.spanId]);
     }),
   { arbitrary: { runs: 50, seed: PROCESS_SEED } },
+);
+
+// S11. Plant: make a span in the service as well as in the tool, for a monitor or a demonitor, and the in-step line of that call is red, two spans
+// for one call; leave the ref off the monitor's span, and the plain line is red.
+it.effect.prop(
+  "S11 property: each monitor and demonitor, in a step or not, makes exactly one span named `program.monitor` or `program.demonitor`, the caller's name on each, the ref on each, and the target's name on a monitor's",
+  { calls: monitorRuns },
+  ({ calls }) =>
+    Effect.gen(function* () {
+      const plain = tracing();
+      const { pairs } = yield* monitorRun(calls).pipe(Effect.withTracer(plain.tracer));
+      const spans = plain.spans();
+      const attributesOf = (name: string) =>
+        spans
+          .filter((span) => span.name === name)
+          .map((span) =>
+            Object.fromEntries([...span.attributes.entries()].filter(([key]) => key.startsWith("kalfa."))),
+          );
+
+      expect(attributesOf("program.monitor"), "one span per monitor, with its target, caller and ref").toEqual(
+        pairs.flatMap((pair) =>
+          pair.call.kind === "monitor" && pair.real.kind === "monitor"
+            ? [
+                {
+                  "kalfa.program.process": pair.call.target,
+                  "kalfa.program.caller": pair.call.watcher,
+                  "kalfa.program.ref": pair.real.ref,
+                },
+              ]
+            : [],
+        ),
+      );
+      expect(
+        attributesOf("program.demonitor").map((attributes) => attributes["kalfa.program.caller"]),
+        "one span per demonitor, with its caller",
+      ).toEqual(pairs.flatMap((pair) => (pair.call.kind === "demonitor" ? [pair.call.watcher] : [])));
+      expect(
+        attributesOf("program.demonitor").every((attributes) => typeof attributes["kalfa.program.ref"] === "string"),
+        "each demonitor span has its ref",
+      ).toBe(true);
+
+      const lab = makeLab();
+      const inStep = tracing();
+
+      yield* Effect.gen(function* () {
+        yield* Effect.flatMap(Process, (process) =>
+          process.startChild({ name: nameOf("w"), program: watcher, args: { label: "w" } }, { id: "w" }),
+        );
+        yield* send(nameOf("w"), Watch.make({ name: "nobody", cut: "none" }));
+        yield* until(() => notesOf(lab.bench, "w/refs").length === 1, "the watcher monitored");
+        yield* send(nameOf("w"), Unwatch.make({ ref: String(notesOf(lab.bench, "w/refs")[0]) }));
+        yield* until(() => notesOf(lab.bench, "w/unwatch").length === 1, "the watcher stopped its monitor");
+      }).pipe(Effect.provide(servicesOf(lab)), Effect.withTracer(inStep.tracer));
+
+      const traced = inStep.spans();
+      const stepSpans = new Set(traced.filter((span) => span.name === "program.step").map((span) => span.spanId));
+      const ref = notesOf(lab.bench, "w/refs")[0];
+
+      for (const name of ["program.monitor", "program.demonitor"]) {
+        const made = traced.filter((span) => span.name === name);
+
+        expect(made.length, `one ${name} span for the call made in a step`).toBe(1);
+        expect(stepSpans.has(made[0]?.parent ?? ""), `${name}: it is the tool's span, in the step's`).toBe(true);
+        expect(made[0]?.attributes.get("kalfa.program.caller"), `${name}: it names the calling process`).toBe("w");
+        expect(made[0]?.attributes.get("kalfa.program.ref"), `${name}: it carries the ref`).toBe(ref);
+      }
+
+      expect(
+        traced.find((span) => span.name === "program.monitor")?.attributes.get("kalfa.program.process"),
+        "the monitor names its target",
+      ).toBe("nobody");
+    }),
+  { arbitrary: { runs: 30, seed: PROCESS_SEED } },
 );

@@ -123,7 +123,8 @@ const ENGINE_WORDS = [
 // P2. Plant: drop the `init` export from Program; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
 // factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
-// `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name.
+// `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name;
+// leave `Down` off `Process`.
 it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State, Journal, Supervisor, Tool and Process, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
   const files = publicSources();
@@ -173,13 +174,19 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   );
   expect(Object.keys(Program.Process), "Process carries its schemas, its in-step calls and its memory layer").toEqual(
     expect.arrayContaining([
+      "Down",
+      "ExitReason",
       "Name",
+      "NoProc",
       "NotChild",
       "Pid",
       "Place",
+      "Ref",
       "StartAnswer",
       "Where",
+      "demonitor",
       "layerMemory",
+      "monitor",
       "startChild",
       "terminateChild",
       "whereis",
