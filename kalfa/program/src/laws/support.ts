@@ -481,7 +481,7 @@ export const outside = (draw: Draw, id: number): Move =>
 type Run = (input: Stream.Stream<Sent>) => Stream.Stream<unknown, unknown, Journal>;
 
 /** What a law hands a process: a plain message, or one delivered with its id and metadata. */
-export type Sent = Move | Delivery<Move>;
+type Sent = Move | Delivery<Move>;
 
 /** The journal a second life gets: one whose open hands back the place the first life opened. */
 const on = (opened: Opened): Layer.Layer<Journal> =>
