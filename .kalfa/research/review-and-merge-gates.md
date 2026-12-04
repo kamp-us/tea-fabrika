@@ -73,6 +73,7 @@ Nothing here is a decision. It feeds the lead's pick.
   `research/merge-queue-defaults` (`.kalfa/research/merge-queue-defaults.md`). This file does not redo it. It adds the
   questions it did not ask: how a bot verdict is bound and carried, how every path meets one gate, and what GitHub does with
   auto-merge and a required status the queue never gets.
+  2026-12-04: that file is now on main, at [merge-queue-defaults.md](./merge-queue-defaults.md).
 
 ## 1. How each system binds a verdict to code, and what invalidates it
 
@@ -625,3 +626,4 @@ Read on 2026-11-26. Code and config were read at the commit named.
   `.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`,
   `.kalfa/quests/kalfa-git-diff-PLAN.md`; the earlier research on the branch `research/merge-queue-defaults`
   (`.kalfa/research/merge-queue-defaults.md`); the pull request histories read through GraphQL on 2026-11-26.
+  2026-12-04: the earlier research is now on main, at [merge-queue-defaults.md](./merge-queue-defaults.md).
