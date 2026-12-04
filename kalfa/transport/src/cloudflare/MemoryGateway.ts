@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event, which the platform does not promise (real workerd hands the same object to the events of one wake), so a gateway that keys on a socket's identity fails here. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. Its socket is a plain object with the platform's four synchronous calls, so kalfa's own wrapper runs over it as it runs over the platform's: a value kept and a value read are each a clone, and a refused write throws, as the platform's does. A socket is accepted with tags as workerd takes them: at most 10 distinct (a repeat counts once), each at most 256 bytes of UTF-8, or the accept throws and nothing is accepted. `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or error event has run, so a socket the server closed is listed until then.
+ * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event, which the platform does not promise (real workerd hands the same object to the events of one wake), so a gateway that keys on a socket's identity fails here. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. Its socket is a plain object with the platform's four synchronous calls, so kalfa's own wrapper runs over it as it runs over the platform's: a value kept and a value read are each a clone, and a refused write throws, as the platform's does. A socket is accepted with tags as workerd takes them, read in order: a repeat counts once, but any entry once 10 distinct tags are held throws, a repeat too, and so does a tag over 256 bytes of UTF-8; then nothing is accepted. `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or error event has run, so a socket the server closed is listed until then.
  */
 import type * as cf from "@cloudflare/workers-types";
 import type { Scope } from "effect";
@@ -58,18 +58,23 @@ class Accepted {
     this.write = write;
   }
 
-  /** Takes the tags the socket is accepted with, as workerd checks them; a list it refuses throws, and the tags before stay. */
+  /**
+   * Takes the tags the socket is accepted with, as workerd checks them: in order, an entry that comes once 10 distinct tags are held throws,
+   * a repeat too, and so does a tag over 256 bytes; a repeat before that counts once. A list it refuses throws, and the tags before stay.
+   */
   tag(tags: ReadonlyArray<string>): void {
-    const distinct = new Set(tags);
+    const distinct = new Set<string>();
 
-    if (distinct.size > TAG_LIMIT) {
-      throw new RangeError(`a socket takes at most ${TAG_LIMIT} tags`);
-    }
+    for (const tag of tags) {
+      if (distinct.size >= TAG_LIMIT) {
+        throw new RangeError(`a socket takes at most ${TAG_LIMIT} tags, and no entry after the last of them`);
+      }
 
-    for (const tag of distinct) {
       if (encoder.encode(tag).length > TAG_BYTES) {
         throw new RangeError(`a tag holds at most ${TAG_BYTES} bytes`);
       }
+
+      distinct.add(tag);
     }
 
     this.tags = distinct;

@@ -52,7 +52,8 @@ The whole idea.
 - **Cloudflare's platform** gives the parts: `ctx.acceptWebSocket(ws, tags)` and `ctx.getWebSockets(tag?)`
   ([state API](https://developers.cloudflare.com/durable-objects/api/state/), installed types
   `@cloudflare/workers-types/index.ts:700-709`). workerd's own source sets the limits: at most 10 **distinct** tags
-  (duplicates are ignored), each at most 256 bytes, since `kj::String::size()` counts UTF-8 bytes, though the message
+  (duplicates are ignored, but only before the 10th distinct: the count is checked before each entry, so any entry
+  after the 10th distinct throws, a repeat too, as the workerd run of M7 showed), each at most 256 bytes, since `kj::String::size()` counts UTF-8 bytes, though the message
   says "characters" (`cloudflare/workerd` `src/workerd/api/actor-state.c++:1302-1336`, constants in
   `actor-state.h:883-884`). `getWebSockets` returns every socket still in the hibernation manager, so a socket stays
   listed until its close or error event has run (`src/workerd/io/legacy-hibernation-manager.c++:231-249`, and the drop

@@ -45,7 +45,8 @@ The same laws run on the stand-in and on real workerd.
   second `close` changes nothing.
 - After a client close, one event comes, with the client's code and reason. A `close()` that answers it gives no second
   event.
-- A socket is accepted with tags as workerd takes them: at most 10 distinct, a repeat counting once, each at most 256
-  bytes of UTF-8 (workerd's message says characters, and it counts bytes). More throws, and no socket is accepted.
+- A socket is accepted with tags as workerd takes them, read in order. A repeat counts once, but any entry that comes
+  once 10 distinct tags are held throws, a repeat too. Each tag is at most 256 bytes of UTF-8 (workerd's message says
+  characters, and it counts bytes). A list it refuses throws, and no socket is accepted.
 - `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or
   error event has run. A socket the server closed is still listed until then.
