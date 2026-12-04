@@ -71,7 +71,7 @@ for tools that read the manifest. `internal/` and the test files are private.
 - [How-to guides](./docs/how-to/index.md): append with an expected revision, read a stream, wait for it to grow, bind
   the Ledger object in a Wrangler app, handle errors, run a transaction, add an admission, stamp every entry, keep the
   ledger in SQLite, and test with the memory ledger.
-- [Reference](./docs/reference/index.md): every export of the four entry points, the order of an append's checks, and
+- [Reference](./docs/reference/index.md): every export of the five entry points, the order of an append's checks, and
   the spans.
 - [Explanation](./docs/explanation/index.md): the log and its ids, read-decide-append, parked waits, stamps against
   admissions, and the one core every provider shares.
