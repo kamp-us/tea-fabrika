@@ -200,6 +200,13 @@ How long ending a child waits for it to finish before it is killed. Five seconds
 spec says.
 _Avoid_: Grace period, timeout, deadline
 
+**Down**:
+A supervised process name between a life's death on a defect and its restart policy's answer. It
+has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
+name.
+_Avoid_: Dying, crashed. Not 2138's `Process.Down` monitor message, and not the agents glossary's
+**Down**.
+
 **Restart owed**:
 A supervised process between lives: its last life ended on a defect and its restart policy has not
 run out. Its name has no live pid. A message sent to its name is kept, and the restarted process
