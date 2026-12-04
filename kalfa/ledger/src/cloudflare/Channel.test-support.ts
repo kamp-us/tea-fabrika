@@ -13,7 +13,7 @@ import type { Calls } from "./LedgerObject.ts";
 type Method = keyof Calls;
 
 /** What a law puts in place of the object's answer to the next call of a method. */
-export type Override =
+type Override =
   /** The call rejects before it reaches the object, as a call to an object that is gone or refused to start. */
   | { readonly kind: "reject" }
   /** The call answers this value, as the object's answer would be. */
@@ -48,7 +48,7 @@ export interface Channel {
 const encoder = new TextEncoder();
 
 /** A byte stream (`type: "bytes"`) that gives one chunk a pull, then closes, or errors when `breaks`. Each chunk is copied, since a byte stream takes it. */
-export const byteBody = (chunks: ReadonlyArray<Uint8Array>, breaks = false): ReadableStream<Uint8Array> => {
+const byteBody = (chunks: ReadonlyArray<Uint8Array>, breaks = false): ReadableStream<Uint8Array> => {
   let at = 0;
 
   return new ReadableStream({
