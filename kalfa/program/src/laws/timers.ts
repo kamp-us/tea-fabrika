@@ -29,7 +29,7 @@ import type { Supervisor } from "../Supervisor.ts";
 import { SupervisorMemory } from "../SupervisorMemory.ts";
 import { between, pick, type Tracing } from "./support.ts";
 
-type TimerRef = typeof Process.TimerRef.Type;
+type TimerRef = typeof Process.Ref.Type;
 
 /** A day, in millis. */
 export const DAY = 86_400_000;
@@ -155,7 +155,7 @@ const ran = (lab: Lab, key: string): number => {
 export const runsOf = (lab: Lab, key: string): number => lab.runs.get(key) ?? 0;
 
 /** A ref no start ever answers: what a cancel of a label never started names. */
-const nothingFor = (label: number): TimerRef => Process.TimerRef.make(`nothing-${label}`);
+const nothingFor = (label: number): TimerRef => Process.Ref.make(`nothing-${label}`);
 
 /** What a when hands to `startTimer`. */
 const whenOf = (when: When): DateTime.DateTime | Duration.Input => {

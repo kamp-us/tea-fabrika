@@ -235,13 +235,14 @@ it.effect(
 // P6. Plant: export the timer code from `./memory`, and the other-entry line is red; move `startTimer` off `Process`, and the root line is red.
 // The ledger entry's half is in JournalLedger.timers.test.ts, since this package's layer may not import the ledger.
 it.effect(
-  "P6 scenario: the root entry point's `Process` carries startTimer, cancelTimer, Timeout and TimerRef, and no other entry point exports a timer: the memory and test entries name nothing with timer or timeout in it, at their top or one level down",
+  "P6 scenario: the root entry point's `Process` carries startTimer, cancelTimer and Timeout, a timer's ref is the one `Process.Ref` a monitor's is, with no TimerRef of its own, and no other entry point exports a timer: the memory and test entries name nothing with timer or timeout in it, at their top or one level down",
   () =>
     // scenario: the entry points at head; no generated input says what a file exports.
     Effect.gen(function* () {
       expect(Object.keys(Program.Process), "Process carries the timer calls and schemas").toEqual(
-        expect.arrayContaining(["TimerRef", "Timeout", "cancelTimer", "startTimer"]),
+        expect.arrayContaining(["Ref", "Timeout", "cancelTimer", "startTimer"]),
       );
+      expect(Object.keys(Program.Process), "one ref schema for monitors and timers").not.toContain("TimerRef");
 
       const entries = yield* Effect.promise(() =>
         Promise.all([import("./SupervisorMemory.ts"), import("./ProgramTest.ts")]),

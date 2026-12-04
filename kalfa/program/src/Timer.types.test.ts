@@ -7,15 +7,15 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { type DateTime, type Duration, Effect, Schema, Stream } from "effect";
 import { Journal, Process, Program, State } from "./index.ts";
 
-type TimerRef = typeof Process.TimerRef.Type;
+type Ref = typeof Process.Ref.Type;
 
 type Timeout = typeof Process.Timeout.Type;
 
 const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Finite });
 
 const Refs = State.make("refs", {
-  schema: Schema.Array(Process.TimerRef),
-  defaultValue: (): ReadonlyArray<TimerRef> => [],
+  schema: Schema.Array(Process.Ref),
+  defaultValue: (): ReadonlyArray<Ref> => [],
 });
 
 /** A message another call answers with, as 2138's `Down` will: its `Listed` is not met by listing a `Timeout`. */
@@ -37,11 +37,11 @@ const nudge = (message: typeof Nudge.Type | Timeout) =>
 // `name` parameter, and the no-name refusals compile.
 const callTypes = () => {
   const start = Process.startTimer("5 minutes");
-  const cancel = Process.cancelTimer(Process.TimerRef.make("a-ref"));
+  const cancel = Process.cancelTimer(Process.Ref.make("a-ref"));
 
   expectTypeOf(Process.startTimer).parameters.toEqualTypeOf<[when: DateTime.DateTime | Duration.Input]>();
-  expectTypeOf(Process.cancelTimer).parameters.toEqualTypeOf<[ref: TimerRef]>();
-  expectTypeOf<Effect.Success<typeof start>>().toEqualTypeOf<TimerRef>();
+  expectTypeOf(Process.cancelTimer).parameters.toEqualTypeOf<[ref: Ref]>();
+  expectTypeOf<Effect.Success<typeof start>>().toEqualTypeOf<Ref>();
   expectTypeOf<Effect.Error<typeof start>>().toEqualTypeOf<never>();
   expectTypeOf<Effect.Services<typeof start>>().toEqualTypeOf<Program.Listed<Timeout>>();
   expectTypeOf<Effect.Success<typeof cancel>>().toEqualTypeOf<void>();
@@ -50,7 +50,7 @@ const callTypes = () => {
   // @ts-expect-error a start takes no process name
   const named = () => Process.startTimer(1, Process.Name.make("other"));
   // @ts-expect-error a cancel takes no pid
-  const byPid = () => Process.cancelTimer(Process.TimerRef.make("a-ref"), Process.Pid.make("pid"));
+  const byPid = () => Process.cancelTimer(Process.Ref.make("a-ref"), Process.Pid.make("pid"));
   // @ts-expect-error the service has no timer of its own
   const onService = () => Effect.flatMap(Process.asEffect(), (process) => process.startTimer(1));
 
