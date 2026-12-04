@@ -5,7 +5,7 @@ import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "eff
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program, Supervisor } from "./index.ts";
 import type { Ended, Fact, Facts } from "./internal/facts.ts";
-import { makeRegistry, registryOf, remember } from "./internal/registry.ts";
+import { makeRegistry, registries, remember } from "./internal/registry.ts";
 import {
   between,
   calm,
@@ -23,6 +23,9 @@ import {
   untilEffect,
 } from "./Process.test-support.ts";
 import { serviceOver } from "./Process.ts";
+
+/** The registry under a `Process` service, or none for any other. */
+const registryOf = (service: object) => registries.get(service);
 
 type Name = typeof Process.Name.Type;
 
