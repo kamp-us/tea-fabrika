@@ -49,6 +49,6 @@
     "access": "public"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:peers"
   }
 }
