@@ -400,8 +400,7 @@ describe("P10 WebAuthn SSHSIG", () => {
     ));
   it.effect("vector: p27: the independent ordinary ECDSA vector stays refused by the shared verifier", () =>
     Effect.gen(function* () {
-      const read = (file: string) =>
-        readFileSync(new URL(`../../../../../fixtures/next/sshsig/${file}`, import.meta.url), "utf8");
+      const read = (file: string) => readFileSync(new URL(`../../fixtures/sshsig/${file}`, import.meta.url), "utf8");
 
       expect(yield* check(read("ecdsa.sig"), Str.trim(read("ecdsa.pub")), read("text.txt"))).toEqual(refused);
     }),

@@ -1,0 +1,46 @@
+{
+  "name": "@kalfa/program",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
+  "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./test": "./src/ProgramTest.ts",
+    "./memory": "./src/SupervisorMemory.ts",
+    "./ledger": "./src/ledger.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@demlik/tea": "catalog:",
+    "@kalfa/ledger": "workspace:*"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

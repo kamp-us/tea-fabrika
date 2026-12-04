@@ -32,7 +32,7 @@ const Msg = Schema.TaggedUnion({
 
 const add = (n: number) => Msg.cases.add.make({ n });
 
-/** The error `save` declares, made by its schema (0562). */
+/** The error `save` declares, made by its schema. */
 const Disk = Schema.TaggedStruct("disk", {});
 
 const save = Cmd.make("save", {
@@ -1068,7 +1068,7 @@ const oldIsSteps = (u: unknown) =>
   "init" in u &&
   typeof u.init === "function";
 
-/** The key read, as before the change but on tea's `_tag` (0569): a raw value with a string key. */
+/** The key read, as before the change but on tea's `_tag`: a raw value with a string key. */
 const oldTyped = (u: unknown): u is Readonly<Record<"_tag", string>> =>
   typeof u === "object" && u !== null && "_tag" in u && typeof u._tag === "string";
 
@@ -1358,13 +1358,11 @@ describe("T737 Program guards keep acceptance and identity, next/", () => {
             throw new Error("has");
           }
 
-          // oxlint-disable-next-line eslint/no-restricted-properties -- the Proxy is the hostile value this law feeds in; the trap forwards every other key
           return Predicate.isString(key) && key in fields ? fields[key]!.present : Reflect.has(t, key);
         },
         get: (t, key, receiver) => {
           trace.push(`get:${String(key)}`);
 
-          // oxlint-disable-next-line eslint/no-restricted-properties -- the Proxy is the hostile value this law feeds in; the trap forwards every other key
           return Predicate.isString(key) && key in fields ? next(key) : Reflect.get(t, key, receiver);
         },
       });

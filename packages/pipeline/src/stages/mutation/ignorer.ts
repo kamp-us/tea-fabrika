@@ -37,7 +37,7 @@ export interface Path {
 export const IGNORER = "arid";
 
 const endsError = (node: Node | null | undefined) =>
-  node != null && node.type === "Identifier" && /Error$/.test(node.name ?? "");
+  node != null && node.type === "Identifier" && (node.name ?? "").endsWith("Error");
 
 /** Why a call's arguments are text nobody tests: an error's, a log line's, or neither. */
 function why(call: Path): "error text" | "log text" | undefined {

@@ -148,7 +148,6 @@ it("scenario: L4 throwing properties restore the global", () =>
         const result = yield* Arbitrary.checkEffect(
           strings,
           () => {
-            // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- scenario deliberately tests a throwing property and scope release.
             throw new Error("planted property failure");
           },
           options,

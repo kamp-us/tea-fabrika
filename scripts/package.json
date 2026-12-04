@@ -3,9 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its imports resolve from the root's dependencies.",
+  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own, and the package of its own tests (monorepo M7), which names each package they import.",
   "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@demlik/code-graph": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/config": "workspace:*",
+    "@kalfa/quality": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
   },
   "volta": {
     "extends": "../package.json"

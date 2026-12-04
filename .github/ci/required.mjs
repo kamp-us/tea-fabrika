@@ -1,42 +1,23 @@
-// Today's CI for both versions. The `ci-required` job's verdict: did every job in check.yaml pass,
-// or skip only where changes.mjs said it may? GitHub's ruleset for main requires this one check.
-// No installed dependencies and no type stripping, like changes.mjs, so the job
-// runs on the runner's own Node with no setup or install.
+// Today's CI for both versions. The `ci-required` job's verdict: did every job in check.yaml pass? GitHub's ruleset
+// for main requires this one check. No installed dependencies and no type stripping, so the job runs on the runner's
+// own Node with no setup or install.
 //
-// The same shape as phoenix's ci-required (packages/fabrika-cli/src/ci/required.ts there): a pure
-// judge, a thin main, and a skip that passes only when the job was not required. Here the
-// required-ness is the job's own changes outputs, the ones its `if:` reads, so the two cannot drift.
+// The same shape as phoenix's ci-required (packages/fabrika-cli/src/ci/required.ts there): a pure judge and a thin
+// main. Since monorepo M8 check.yaml has two jobs, config and turbo, which run on every event, so no job may skip.
 //
 // Edge cases, each a law in required.test.ts:
 // 1. Every job `success`: passes.
-// 2. A gated job `skipped`, changes `success` and each of its outputs exactly "false": passes.
-// 3. A gated job `skipped` with any of its outputs "true", empty or missing: fails.
-// 4. changes not `success`: fails, as changes is judged like any job, so no output of a failed
-//    changes can pass a skip.
-// 5. An ungated job (changes, or one added later) `skipped`: fails.
-// 6. `failure`, `cancelled`, an empty or unknown result: fails, whatever the output says.
-// 7. A gated job, or changes, absent from `needs`: fails.
-// 8. `needs` that is not an object, or JSON that does not parse: fails.
-// 9. A matrix job (next) is one `needs` entry; GitHub folds its shards into one result.
+// 2. A required job absent from `needs`: fails.
+// 3. `skipped`, `failure`, `cancelled`, an empty or unknown result, of any job: fails.
+// 4. `needs` that is not an object, or JSON that does not parse: fails.
+// 5. A `cancelled` job's line says why it may read so: a newer push to the same pull request cancels the run.
 import { fileURLToPath } from "node:url";
 
-/** The jobs that may skip, each a key of `gates`. */
-export const gated = /** @type {const} */ (["check", "typecheck", "next", "select", "related"]);
-
 /**
- * Each job that may skip, and the changes outputs it runs on: its `if:` starts it when any of them
- * is not "false", so its skip passes only when every one is.
- * next's `next` already holds the sizing: changes prints it false when no next/ test file is picked.
- * workflow-lint.ts reads this map, and `gated` lists its jobs.
- * @type {Readonly<Record<(typeof gated)[number], readonly string[]>>}
+ * The jobs that must be in `needs` and end `success`: config validates the CI config file and resolves the turbo job's
+ * numbers, and turbo runs every package's tasks a change reaches.
  */
-export const gates = {
-  check: ["check"],
-  typecheck: ["typecheck"],
-  next: ["next"],
-  select: ["related"],
-  related: ["related"],
-};
+export const required = /** @type {const} */ (["config", "turbo"]);
 
 /** @typedef {{ pass: boolean, lines: string[] }} Verdict */
 
@@ -56,24 +37,16 @@ export const judge = (needs) => {
     return { pass: false, lines: ["needs: unreadable, so nothing can pass"] };
   }
 
-  const outputs = field(needs["changes"], "outputs");
-  const absent = ["changes", ...gated].filter((name) => !(name in needs));
+  const absent = required.filter((name) => !(name in needs));
   const lines = absent.map((name) => `${name}: not in needs, fail`);
   let pass = absent.length === 0;
 
   for (const [name, job] of Object.entries(needs)) {
     const result = field(job, "result");
-    const flags = Object.entries(gates).find(([gate]) => gate === name)?.[1] ?? [];
-
-    const empty =
-      name === "related" &&
-      field(needs["select"], "result") === "success" &&
-      field(field(needs["select"], "outputs"), "run") === "false";
-
-    const meant = empty || (flags.length > 0 && flags.every((flag) => field(outputs, flag) === "false"));
-    const ok = result === "success" || (result === "skipped" && meant);
+    const ok = result === "success";
     const shown = typeof result === "string" && result !== "" ? result : "no result";
-    const note = result !== "skipped" ? "" : meant ? ", as changes said" : ", but it should have run";
+    const note = result === "cancelled" ? " (a newer push, or a person stopped the run)" : "";
+
     lines.push(`${name}: ${shown}${note}, ${ok ? "pass" : "fail"}`);
     pass &&= ok;
   }

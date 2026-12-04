@@ -60,7 +60,7 @@ import { Input, Program, ProgramDown } from "./Program.ts";
 import type { RecoveryStoreError } from "./RecoveryStore.ts";
 import type { WatchersError } from "./Watchers.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   fire_err: {},

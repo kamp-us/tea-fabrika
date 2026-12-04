@@ -28,9 +28,9 @@ tests = ["nice", "-n", "15", "pnpm", "exec", "vitest", "run", "--maxWorkers=3", 
 typecheck = ["nice", "-n", "15", "pnpm", "typecheck"]
 
 [format]
-# Code formats what an agent writes before it commits it: oxfmt with the repo's own settings, in place.
-# A file it skips, such as Markdown, is no failure.
-run = ["node", "oxlint-plugins/format.ts", "--no-error-on-unmatched-pattern", "{files}"]
+# Code formats what an agent writes before it commits it: oxfmt with the repo's own settings, in place,
+# as the root package.json's `format` runs it. A file it skips, such as Markdown, is no failure.
+run = ["node_modules/.bin/oxfmt", "-c", ".oxfmtrc.json", "--ignore-path", ".gitignore", "--no-error-on-unmatched-pattern", "{files}"]
 
 [review]
 rubrics = "packages/pipeline/rubrics"

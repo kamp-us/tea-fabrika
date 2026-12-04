@@ -7,8 +7,8 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { QuotasError, type Accounting } from "../processes/Quotas.ts";
-import { type Sql } from "../Sql.ts";
-import { changes, JournalState, Receipt, Work } from "./internal/recovery.ts";
+import { type Sql, type SqlValue } from "../Sql.ts";
+import { changes, JournalState, Receipt, receiptTexts, Work } from "./internal/recovery.ts";
 
 /**
  * Reason for a journal that could not be read or written: the `Sql` threw, or a save would grow
@@ -63,7 +63,7 @@ type Store<S extends Kept> = {
   /** The saved journal with every receipt merged back in, or null before the first save. */
   readonly load: Effect.Effect<S | null, RecoveryStoreError>;
   /** Checks the whole journal, then writes it and its changed receipts in one transaction. */
-  readonly save: (value: unknown) => Effect.Effect<void, RecoveryStoreError>;
+  readonly save: <J extends Kept>(value: J) => Effect.Effect<void, RecoveryStoreError>;
   /** The input one letter's receipt kept, or null. */
   readonly input: (letter: string) => Effect.Effect<Schema.Json | null, RecoveryStoreError>;
   /** One letter's receipt, or null. */
@@ -113,6 +113,11 @@ const generationIn = (value: unknown): number | null => (Predicate.isNumber(valu
  * past `capacity` fails with `storage` and keeps the old rows. A row that does not decode, or is
  * stored under another name, fails with `bad_row`.
  *
+ * **Gotchas**
+ *
+ * A receipt object given to `save` is taken as immutable: its text is kept by the object, so one
+ * changed in place after a save is not written again. Give a changed receipt as a new object.
+ *
  * @category constructors
  */
 export const recoveryStore = <S extends Kept>(
@@ -137,10 +142,19 @@ export const recoveryStore = <S extends Kept>(
   const encode = Schema.encodeUnknownSync(Row);
   const check = Schema.decodeUnknownSync(options.schema);
 
+  // The tables exist once one call has made them; a call that fails first leaves `ready` false.
+  let ready = false;
+
   const tables = () => {
+    if (ready) {
+      return;
+    }
+
     for (const query of TABLES) {
       sql.exec(query);
     }
+
+    ready = true;
   };
 
   // The store's own error, thrown in the step, passes through; anything else is kept under a reason.
@@ -199,6 +213,19 @@ export const recoveryStore = <S extends Kept>(
 
   const readJournal = () => sql.exec(JOURNAL, options.name)[0];
 
+  // Each receipt's text, kept by the object the caller gave: the caller never changes a receipt in place.
+  const textOf = receiptTexts();
+
+  /** The journal row this store last wrote or loaded, as its text and that text decoded. */
+  type Last = { readonly text: string; readonly journal: Kept };
+
+  // A copy of committed rows, never control state: a row with the same text decodes the same, so a
+  // row this store wrote or loaded last is not decoded again.
+  let last: Last | null = null;
+
+  const journalIn = (row: Record<string, SqlValue>): Kept =>
+    last !== null && textIn(row.value) === last.text ? last.journal : decode(row.value);
+
   const snapshot = (row = readJournal()) => {
     if (row === undefined) {
       return null;
@@ -235,6 +262,8 @@ export const recoveryStore = <S extends Kept>(
 
     const loaded = check({ ...saved, receipts: [...receipts.values()] });
     known = { generation: generationIn(journalRow?.generation), receipts: texts };
+    // An old single-row snapshot keeps its receipts in `saved`, so the next save still merges them.
+    last = { text: String(journalRow?.value), journal: saved };
 
     return loaded;
   });
@@ -254,7 +283,7 @@ export const recoveryStore = <S extends Kept>(
     });
   });
 
-  const save = (value: unknown) =>
+  const save = <J extends Kept>(value: J) =>
     Effect.clockWith((clock) =>
       stored(() => {
         const saved = check(value);
@@ -264,20 +293,25 @@ export const recoveryStore = <S extends Kept>(
         }
 
         const text = encode({ ...saved, receipts: [] });
+        // `check` gives copies; the caller's own receipts, in the same order, key their texts.
+        const givenAs = new Map(Arr.zip(saved.receipts, value.receipts));
 
         const committed = sql.transaction(() => {
           const old = readJournal();
           const journal = textIn(old?.value);
           const generation = generationIn(old?.generation);
+          const previous = old === undefined ? null : journalIn(old);
           // Omitted receipts are retained, including during migration from the old snapshot.
-          const receipts = new Map(Arr.map(old === undefined ? [] : decode(old.value).receipts, (r) => [r.letter, r]));
+          const receipts = new Map(Arr.map(previous?.receipts ?? [], (r) => [r.letter, r]));
 
           for (const receipt of saved.receipts) {
             receipts.set(receipt.letter, receipt);
           }
 
           const prior = rows(generation);
-          const { changed, growth: added } = changes(options.name, prior, receipts.values());
+          const { changed, growth: added } = changes(options.name, prior, receipts.values(), (r) =>
+            textOf(givenAs.get(r) ?? r, r),
+          );
           // A save that writes no row leaves the generation as it was, so it writes nothing at all.
           const writes = changed.length > 0 || journal !== text;
           // The first save that writes adds its generation row: the name, and an integer of up to 8 bytes.
@@ -295,7 +329,6 @@ export const recoveryStore = <S extends Kept>(
 
           // The journal's own rows are charged, its receipts and the journal row. The generation row
           // is bookkeeping: its bytes are in `growth`, and it adds no write of its own.
-          const previous = old === undefined ? null : decode(old.value);
           options.accounting?.change(
             "journal",
             changed.length + (journal === text ? 0 : 1),
@@ -332,8 +365,9 @@ export const recoveryStore = <S extends Kept>(
           return next;
         });
 
-        // Only rows that committed are kept, so a refused or cut save leaves `known` as it was.
+        // Only rows that committed are kept, so a refused or cut save leaves `known` and `last` as they were.
         known = committed;
+        last = { text, journal: { ...saved, receipts: [] } };
       }),
     );
 

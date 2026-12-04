@@ -136,7 +136,7 @@ const Kept = Schema.Struct({
 });
 type Kept = typeof Kept.Type;
 
-const publicOf = ({ opened: _, name: __, outbox: ___, ...record }: Kept): RunRecord => record;
+const publicOf = ({ opened: _opened, name: _name, outbox: _outbox, ...record }: Kept): RunRecord => record;
 
 /** A newer open holds the run: this handle's write failed, and nothing was written. */
 export class Stale extends Schema.TaggedError<Stale>()("Stale", {

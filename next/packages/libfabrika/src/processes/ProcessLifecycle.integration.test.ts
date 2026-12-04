@@ -35,9 +35,19 @@ import {
   type Storage,
   watcher,
 } from "./Process.test-support.ts";
-import { Activity, Dead, Owner, ProcessEvent, ProcessTable, Recipient, recoverActivity } from "./Process.ts";
+import {
+  Activity,
+  Dead,
+  Owner,
+  ProcessEvent,
+  ProcessTable,
+  Recipient,
+  recoverActivity,
+  type Start,
+} from "./Process.ts";
 import { ProcessIdGenerator } from "./ProcessIdGenerator.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import { invalidReasons, legacyReasons, legacyReasonExamples, overlongReasons } from "./RestartReason.test-support.ts";
 
 const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: NoInfer<A>[], law: (a: A) => Effect.Effect<void, E, R>) =>
   Effect.gen(function* () {
@@ -123,9 +133,17 @@ describe("P33, saved state and process authority", () => {
         until: fc.integer(),
         build: hash,
         exit: fcExitReason,
+        overlong: overlongReasons,
       }),
-      [],
-      ({ build, exit, ...policy }) => {
+      ["step", "saved_letter", "interrupted", "restart", ...legacyReasonExamples].map((reason) => ({
+        reason,
+        crashes: 1,
+        until: 0,
+        build: CODE.hash,
+        exit: CRASHED,
+        overlong: "x".repeat(258),
+      })),
+      ({ build, exit, overlong, ...policy }) => {
         const store = storage();
 
         return Effect.gen(function* () {
@@ -142,14 +160,27 @@ describe("P33, saved state and process authority", () => {
             _tag: "Failure",
             failure: { reason: "not_parent" },
           });
+          const before = store.rows();
           yield* processes.down(A, policy, from());
+          const written = store.rows().slice(before.length);
+          const state = { _tag: "down", process: A, code: { ...CODE, hash: build }, ...policy };
+          expect(yield* processes.status("counter:1")).toMatchObject({ state, restarts: [] });
           store.reopen();
-          expect(() => new ProcessTable(store.rows(), BRAIN), "down state still decodes").not.toThrow();
-          const life = new ProcessTable(store.rows(), BRAIN).life(A);
-          expect(life).toMatchObject({
-            _tag: "Some",
-            value: { state: { _tag: "down", process: A, code: { ...CODE, hash: build }, ...policy } },
+          const rebuilt = new ProcessTable(store.rows(), BRAIN);
+          const life = rebuilt.life(A);
+          expect(life).toMatchObject({ _tag: "Some", value: { state, exited: exit } });
+          expect(table.fold(written).life(A)).toEqual(life);
+          expect(yield* ProcessManager.use((p) => p.resolve(A)).pipe(Effect.provide(manager(store)))).toMatchObject({
+            state,
+            restarts: [],
           });
+
+          expect(written).toHaveLength(1);
+          for (const reason of invalidReasons(overlong)) {
+            const { crashes, until } = policy;
+            const body = { process: A, crashes, until, ...(reason === undefined ? {} : { reason }) };
+            expect(() => table.fold([{ ...written[0]!, body }])).toThrow();
+          }
         }).pipe(Effect.provide(manager(store)));
       },
     ),
@@ -353,67 +384,118 @@ describe("p79, predecessors and live info", () => {
       },
     ),
   );
-  it.effect("plant, omit after or count retries: predecessor and exact restart total survive reopen", () =>
-    check(hash, ["build-b"], (build) => {
-      const store = storage();
+  it.effect("predecessor, exact restart total and bounded reason retry survive reopen", () =>
+    check(
+      fc.tuple(hash, legacyReasons, overlongReasons),
+      legacyReasonExamples.map((reason): [string, string, string] => ["build-b", reason, "x".repeat(258)]),
+      ([build, reason, overlong]) => {
+        const store = storage();
+        const request = { ...again(B), reason };
+        const next = ids(A, W, B, X);
 
-      return Effect.gen(function* () {
-        yield* Effect.gen(function* () {
-          const processes = yield* ProcessManager;
-          yield* processes.start(first(), from());
-          yield* processes.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from());
-          yield* processes.exit(A, CRASHED, from());
-          const b = yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from());
-          expect(b.process).toBe(B);
-          expect(yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from())).toEqual(b);
-          yield* processes.exit(B, CRASHED, from());
-          const x = yield* processes.start(again(B), from());
-          expect(x.process).toBe(X);
-          const restarts = (yield* events("counter:1")).filter((row) => row._tag === "restarted");
-          expect(restarts.map((row) => row.body)).toEqual([
-            {
-              process: B,
-              after: A,
-              name: "counter:1",
-              reason: "crashed",
-              build,
-              asked: BRAIN,
-            },
-            {
-              process: X,
-              after: B,
-              name: "counter:1",
-              reason: "crashed",
-              build: "build-a",
-              asked: BRAIN,
-            },
-          ]);
-          expect(restarts.every((row) => row.parent === from().parent && row.build === "writer-build")).toBe(true);
-        }).pipe(Effect.provide(manager(store, brain(), ids(A, W, B, X).next)));
-        store.reopen();
-        yield* Effect.gen(function* () {
-          const processes = yield* ProcessManager;
-          expect(
-            (yield* processes.info)
-              .map(({ process, name, program, build, restarts }) => ({
-                process,
-                name,
-                program,
+        return Effect.gen(function* () {
+          const { answer, committed, folded } = yield* Effect.gen(function* () {
+            const processes = yield* ProcessManager;
+            yield* processes.start(first(), from());
+            yield* processes.start(
+              first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+              from(),
+            );
+            yield* processes.exit(A, CRASHED, from());
+            const b = yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from());
+            expect(b.process).toBe(B);
+            expect(yield* processes.start(again(A, "restart:a", { ...CODE, hash: build }), from())).toEqual(b);
+            yield* processes.exit(B, CRASHED, from());
+            const prefix = store.rows();
+            const x = yield* processes.start(request, from());
+            expect(x.process).toBe(X);
+            const committed = store.rows();
+            const folded = new ProcessTable(prefix, BRAIN).fold(committed.slice(prefix.length));
+            const restarts = (yield* events("counter:1")).filter((row) => row._tag === "restarted");
+            expect(restarts.map((row) => row.body)).toEqual([
+              {
+                process: B,
+                after: A,
+                name: "counter:1",
+                reason: "restart",
                 build,
-                restarts,
-              }))
-              .sort((a, b) => Str.localeCompare(b.name)(a.name)),
-          ).toEqual([
-            { process: X, name: "counter:1", program: "counter", build: "build-a", restarts: 2 },
-            { process: W, name: "watcher:1", program: "watcher", build: "build-a", restarts: 0 },
-          ]);
-          expect(yield* processes.isLive(A)).toBe(false);
-          expect(yield* processes.isLive(B)).toBe(false);
-          expect(yield* processes.isLive(X)).toBe(true);
-          expect(yield* processes.isLive(W)).toBe(true);
-        }).pipe(Effect.provide(manager(store, brain(), ids().next)));
-      });
-    }),
+                asked: BRAIN,
+              },
+              {
+                process: X,
+                after: B,
+                name: "counter:1",
+                reason,
+                build: "build-a",
+                asked: BRAIN,
+              },
+            ]);
+            expect(restarts.every((row) => row.parent === from().parent && row.build === "writer-build")).toBe(true);
+            return { answer: x, committed, folded };
+          }).pipe(Effect.provide(manager(store, brain(), next.next)));
+          store.reopen();
+          yield* Effect.gen(function* () {
+            const processes = yield* ProcessManager;
+            const rebuilt = new ProcessTable(store.rows(), BRAIN);
+            const saved = rebuilt.saved(request.id);
+            expect(saved).toMatchObject({ _tag: "Some", value: { request, rev: answer.rev } });
+            expect(rebuilt.life(X)).toEqual(saved);
+            expect(folded.saved(request.id)).toEqual(saved);
+            expect(folded.info).toEqual(rebuilt.info);
+            expect(yield* processes.start(copied(request), from())).toEqual(answer);
+            for (const [changed, caller] of [
+              [{ ...request, reason: reason === "x" ? "y" : "x" }, from()],
+              [{ ...request, reason: "restart" }, from()],
+              [request, from({ for: "different-person" })],
+              [request, from({ parent: null })],
+            ] as const) {
+              expect(yield* Effect.result(processes.start(changed, caller))).toMatchObject({
+                _tag: "Failure",
+                failure: { reason: "id_reused" },
+              });
+            }
+            for (const reason of invalidReasons(overlong)) {
+              // SAFETY: send malformed input past the static type to exercise runtime validation at the saved ID.
+              const malformed = { ...request, reason } as Start;
+              if (reason === undefined) {
+                Reflect.deleteProperty(malformed, "reason");
+              }
+              expect(yield* Effect.result(processes.start(malformed, from()))).toMatchObject({
+                _tag: "Failure",
+                failure: { reason: "bad_text" },
+              });
+            }
+            const foreign = ProcessManager.use((p) => p.start(request, from())).pipe(
+              Effect.provide(manager(store, watcher(W), next.next)),
+            );
+            expect(yield* Effect.result(foreign)).toMatchObject({
+              _tag: "Failure",
+              failure: { reason: "not_parent" },
+            });
+            expect(store.rows()).toEqual(committed);
+            expect(next.calls()).toBe(4);
+            expect(
+              (yield* processes.info)
+                .map(({ process, name, program, build, restarts }) => ({
+                  process,
+                  name,
+                  program,
+                  build,
+                  restarts,
+                }))
+                .sort((a, b) => Str.localeCompare(b.name)(a.name)),
+            ).toEqual([
+              { process: X, name: "counter:1", program: "counter", build: "build-a", restarts: 2 },
+              { process: W, name: "watcher:1", program: "watcher", build: "build-a", restarts: 0 },
+            ]);
+            expect(yield* processes.isLive(A)).toBe(false);
+            expect(yield* processes.isLive(B)).toBe(false);
+            expect(yield* processes.isLive(X)).toBe(true);
+            expect(yield* processes.isLive(W)).toBe(true);
+          }).pipe(Effect.provide(manager(store, brain(), next.next)));
+        });
+      },
+    ),
   );
   it.effect("plant, overwrite exit reason: the first exact reason is durable and written once", () =>
     check(fcExitReason, [SHUTDOWN], (reason) => {
@@ -572,7 +654,7 @@ const lawsFor = (
         process: A,
         after: B,
         name: "counter:1",
-        reason: "crashed",
+        reason: "restart",
         build: CODE.hash,
       });
       const info = yield* ProcessManager.use((p) => p.info).pipe(Effect.provide(manager(store)));
@@ -582,7 +664,7 @@ const lawsFor = (
       yield* forge("counter:1", {
         _tag: "down",
         process: A,
-        reason: "crashed",
+        reason: "step",
         crashes: 1,
         until: 0,
       });

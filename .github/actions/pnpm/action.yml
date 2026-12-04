@@ -13,17 +13,24 @@ description: pnpm and Node for a job that installs this workspace. It caches not
 # entries, over GitHub's 10 GB, 7.5 GB of it on refs other than main
 # (`gh api repos/kamp-us/tea-fabrika/actions/cache/usage`, and `.../actions/caches` for each entry).
 # Every Linux job of run 43615844695 then spent 3 to 7 s packing a copy it could not save.
+#
+# No node_modules cache either (ticket 2469): restoring it cost as much as the install it skipped.
+# The turbo job restored the root's and every workspace package's node_modules (514 MB packed) by an
+# exact key on the lockfile, then installed. On 3 hit runs (46392721980, 46393299315, 46393766401)
+# the restore took 10, 7 and 9 s and the install 2, 1 and 2 s, with nothing downloaded: a median of
+# 11 s, against the install's 10 s median with no cache (14 runs of 2026-11-30). The rule to keep it
+# was 7 s or less. Saving it took 7 s (run 46392026429).
 
 runs:
   using: composite
   steps:
     # The pnpm version comes from `packageManager` in package.json.
     - name: pnpm
-      uses: pnpm/action-setup@v6
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         run_install: false
 
     - name: node
-      uses: actions/setup-node@v7
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 26.13.0

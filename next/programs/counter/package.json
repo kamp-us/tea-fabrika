@@ -9,6 +9,8 @@
     "./window": "./src/window.tsx"
   },
   "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -20,6 +22,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@effect/vitest": "catalog:",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",

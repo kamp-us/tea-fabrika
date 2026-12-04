@@ -43,7 +43,6 @@ type Seen = {
 };
 
 const failure = (method: string) =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
   PlatformError.systemError({ _tag: "PermissionDenied", module: "FileSystem", method });
 
 export const open = Effect.fn("LaunchdTest.open")(function* (
@@ -152,7 +151,6 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
         const signaled = (signal: string) =>
           Effect.fail(
             PlatformError.systemError({
-              // oxlint-disable-next-line fabrika/no-hand-tag -- edge: match NodeChildProcessSpawner's native signal failure
               _tag: "Unknown",
               module: "ChildProcess",
               method: "exitCode",

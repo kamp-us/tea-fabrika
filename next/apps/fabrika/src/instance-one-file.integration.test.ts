@@ -131,7 +131,7 @@ const probeServer = (scope: Scope.Scope, hit: () => void) =>
         hit();
 
         return HttpServerResponse.text("reachable");
-      }),
+      }).pipe(Effect.delay("300 millis")),
     );
 
     if (!("port" in server.address)) {
@@ -344,7 +344,6 @@ const exportsWindow = (from: string, selected: ReadonlyArray<{ readonly package:
   );
 
 const localBar = (bar: Bar, digest: string, enforce: boolean, windowed: boolean) => {
-  // oxlint-disable-next-line fabrika/no-stage-word -- saved speed-bar results name experiment 238's driver exactly
   assert.equal(bar.driver, "experiments/238-local-stage-speed-bar.ts");
   assert.match(bar.capsFrom, /experiments?[/ ]241(?!\d)/, "capsFrom must name experiment 241");
   assert.equal(bar.base.length, 4);
@@ -734,12 +733,12 @@ describe("P16 copied-file real instance, serial", () => {
               // workerd refuses I/O at module scope whatever the policy, so a top-level fetch proves nothing.
               // The program fetches inside the init call and keeps it alive with waitUntil, as a hostile
               // program would; only the loader's own refusal counts as denied.
-              `import {env, waitUntil} from 'cloudflare:workers'; import {Machine} from '@demlik/tea/effect'; import {Schema} from 'effect'; let outbound='pending'; const probe=()=>{try {waitUntil(fetch(${JSON.stringify(target)}).then(()=>{outbound='allowed'},(e)=>{outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}))} catch (e) {outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}}; const Model=Schema.Struct({keys:Schema.Array(Schema.String),outbound:Schema.String}); const Msg=Schema.Struct({type:Schema.Literal('read')}); const machine=Machine.make({model:Model,msg:Msg,init:()=>{probe(); return [{keys:Object.keys(env),outbound},[]]},update:{read:s=>[{...s,outbound},[]]}}); export const program={name:'sealed',machine,state:{v:1,schema:Model,upgrades:[]},msg:Msg,view:{data:Model,select:s=>s},refuse:()=>null,inputs:{},outputs:{},writes:{},wake:()=>null};`,
+              `import {env, waitUntil} from 'cloudflare:workers'; import {Machine} from '@demlik/tea/effect'; import {Schema} from 'effect'; let outbound='pending'; const probe=()=>{try {waitUntil(fetch(${JSON.stringify(target)}).then(()=>{outbound='allowed'},(e)=>{outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}))} catch (e) {outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}}; const Model=Schema.Struct({keys:Schema.Array(Schema.String),outbound:Schema.String}); const Msg=Schema.TaggedStruct('read',{}); const machine=Machine.make({model:Model,msg:Msg,init:()=>{probe(); return [{keys:Object.keys(env),outbound},[]]},update:{read:s=>[{...s,outbound},[]]}}); export const program={name:'sealed',machine,state:{v:1,schema:Model,upgrades:[]},msg:Msg,view:{data:Model,select:s=>s},refuse:()=>null,inputs:{},outputs:{},writes:{},wake:()=>null};`,
             ),
           );
 
           const { build } = await import("./build.ts"),
-            { localInstance } = await import("./local-instance.ts"),
+            { SuiteRoot } = await import("../e2e/suite-root.test-support.ts"),
             { localState } = await import("alchemy/State/LocalState");
 
           const built = await Effect.runPromise(
@@ -779,7 +778,7 @@ describe("P16 copied-file real instance, serial", () => {
                 afterChildrenStop(
                   Effect.scoped(
                     Effect.gen(function* () {
-                      const instance = yield* localInstance(
+                      const { instance } = yield* SuiteRoot.instance(
                         { ...built, brain: path.join(alone, "brain.mjs") },
                         yield* RecordWireTest.startupFixture({
                           home: h,
@@ -823,11 +822,11 @@ describe("P16 copied-file real instance, serial", () => {
 
                             let model = (await turn(SealedTurn, program, "init", [null])).model;
 
-                            // Read until the program's own fetch settles. The test time limit bounds the wait.
-                            while (model.outbound === "pending") {
+                            // Read at least once, so the read step always runs, then until the fetch settles.
+                            do {
                               await Effect.runPromiseWith(services)(Effect.sleep("10 millis"));
-                              model = (await turn(SealedTurn, program, "step", [model, { type: "read" }])).model;
-                            }
+                              model = (await turn(SealedTurn, program, "step", [model, { _tag: "read" }])).model;
+                            } while (model.outbound === "pending");
 
                             const closed = (seen: typeof model) =>
                               assert.deepEqual(seen, { keys: [], outbound: "denied" });
@@ -877,7 +876,7 @@ describe("P16 copied-file real instance, serial", () => {
             key = await Effect.runPromise(SshsigTest.identity);
 
           const { build } = await import("./build.ts"),
-            { localInstance } = await import("./local-instance.ts");
+            { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
           const built = await Effect.runPromise(
             build({ out: path.join(h, "dist"), files: [], ledger: [] }).pipe(Effect.provide(NodeServices.layer)),
@@ -892,14 +891,14 @@ describe("P16 copied-file real instance, serial", () => {
             }),
           );
 
-          const options = (port: number) => ({
+          const fixture = {
             home: h,
             name: "p16-instance",
             person: "person_01m6v5270hf3c8x2q7w9z4k5mn",
             founder: key.line,
             window: key.raw,
-            port,
-          });
+          };
+          const startup = (port: number) => RecordWireTest.startupFixture({ ...fixture, port });
 
           const copied = { ...built, brain: path.join(alone, "brain.mjs") };
 
@@ -913,7 +912,7 @@ describe("P16 copied-file real instance, serial", () => {
               afterChildrenStop(
                 Effect.scoped(
                   Effect.gen(function* () {
-                    const runtime = yield* localInstance(copied, yield* RecordWireTest.startupFixture(options(port)));
+                    const { instance: runtime } = yield* SuiteRoot.instance(copied, yield* startup(port));
                     yield* Effect.tryPromise({
                       try: async () => {
                         const a = new Client(runtime.url, key, "a"),

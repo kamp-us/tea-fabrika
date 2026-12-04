@@ -8,6 +8,8 @@
 //   replay reads that saved value back, never the files as they are now.
 // - dev.ts takes the port as `--instance.port` (settings.md S5's words), keeps the founding flags
 //   it has, listens on that port, and stops naming `instance.port` when the port is taken.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
@@ -26,22 +28,22 @@ import {
   Formatter,
   Layer,
   Match,
+  Order,
   Path,
-  Ref,
   Schedule,
   Schema,
-  Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { ChildProcess } from "effect/process";
 
 import * as fc from "fast-check";
 import { rolldown } from "rolldown";
+import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
+import { alive } from "../e2e/suite-root.sweep.ts";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
-import { killWorkerd } from "./workerd.test-support.ts";
+import { killWorkerd, workerdPids } from "./workerd.test-support.ts";
 
 /** The proxy answered, but not yet with the reopened Worker: a reply that is retried. */
 class NotReopened extends Schema.TaggedError<NotReopened, { readonly brand: unique symbol }>()("NotReopened", {
@@ -60,12 +62,23 @@ const REPO = ".fabrika/fabrika.toml";
 
 const services = Layer.mergeAll(NodeServices.layer, TomlParser.layer, Digest.layerWebCrypto);
 
+/** A folder in the suite root, removed when the scope closes. Main Vitest's sweep removes it if this
+ *  worker is killed first. */
+const folder = Effect.fnUntraced(function* (prefix: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const suite = yield* SuiteRoot.provided;
+
+  return yield* Effect.acquireRelease(suite.folder(prefix), (dir) =>
+    fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+  );
+});
+
 /** A scoped temp home with the two file places, and a way to write the person's file. */
 const home = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t664-start-" });
+  const root = yield* folder("t664-start-");
   const person = path.join(root, "fabrika.toml");
 
   const write = (port: number | undefined) =>
@@ -293,8 +306,9 @@ describe("L14 [secrets], a start saves and says only declared settings", () => {
 const held = Effect.acquireRelease(heldPort(), (h) => h.release);
 
 /**
- * One real local instance in the test's scope. Its brain file is `entry`, bundled over the real build,
- * which `entry` imports as `./original.mjs`. All settings and consumer code is the real bundle.
+ * One real local instance in the test's scope, started through the suite root so its workerd is noted
+ * there. Its brain file is `entry`, bundled over the real build, which `entry` imports as
+ * `./original.mjs`. All settings and consumer code is the real bundle.
  */
 const instrumented = Effect.fnUntraced(function* (
   start: string,
@@ -302,7 +316,7 @@ const instrumented = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: "t753-worker-" });
+  const home = yield* folder("t753-worker-");
   const port = yield* held;
   const key = yield* SshsigTest.identity;
   const built = yield* build({ out: path.join(home, "dist") });
@@ -324,7 +338,7 @@ const instrumented = Effect.fnUntraced(function* (
   const brain = path.join(home, "instrumented.mjs");
   yield* Effect.promise(() => bundle.write({ file: brain, format: "esm" }));
 
-  return yield* localInstance({ ...built, brain }, { ...input, home });
+  return yield* SuiteRoot.instance({ ...built, brain }, { ...input, home });
 });
 
 it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm gates and reopens", () =>
@@ -332,7 +346,7 @@ it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm
   // Run only in the lead's isolated container. No socket or Docker allowance is requested by this law.
   Effect.gen(function* () {
     // The test changes platform answers and SQL failure cuts.
-    const instance = yield* instrumented(
+    const { instance } = yield* instrumented(
       "instance-start-scenario",
       ({ hash, build }) => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";
@@ -486,7 +500,7 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   // own I/O context and cancels as hung a request that waits on work another request started. The
   // Project answers each settings start 300 ms late, so every request arrives before any read ends.
   Effect.gen(function* () {
-    const instance = yield* instrumented(
+    const { instance } = yield* instrumented(
       "instance-start-at-once",
       () => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";
@@ -511,16 +525,77 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   ),
 );
 
-/** One dev.ts in its own scoped home, its output collected as it comes. Scope close kills it. */
-const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<string, string>>) {
-  const fs = yield* FileSystem.FileSystem,
-    path = yield* Path.Path;
+/** Whether the suite root holds a note for `pid`. */
+const notedIn = (root: SuiteRoot, pid: number) => existsSync(join(root.path, "pids", String(pid)));
 
-  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t664-dev-" });
+it.live(
+  "scenario: W3 a real instance's workerd is noted in the suite root while it runs, a restart's new one replaces it, and both are gone and forgotten after the scope closes",
+  () =>
+    // scenario: only the real stack shows the event crossing Alchemy's provider layers with the real
+    // workerd's pid. W1 holds the same rules on generated events first.
+    Effect.gen(function* () {
+      const root = yield* SuiteRoot.provided;
+
+      const [old, replacement] = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { workerd } = yield* instrumented(
+            "instance-start-noted",
+            () => `
+      import worker, { Project, Process, Connection, RecordPart, Control } from "./original.mjs";
+      export { Project, Process, Connection, RecordPart, Control };
+      export default worker;
+    `,
+          );
+
+          const running = yield* workerdPids(process.pid);
+          expect(running, "one workerd runs below this process").toHaveLength(1);
+          expect(Arr.sort(workerd(), Order.Number), "workerd names every workerd below this process").toEqual(running);
+          expect(
+            Arr.map(running, (pid) => notedIn(root, pid)),
+            "each one is noted",
+          ).toEqual([true]);
+
+          const killed = yield* killWorkerd(process.pid);
+          // Alchemy restarts it on the same ports; its new pid is heard once the new one listens.
+          const next = yield* Effect.sync(() => Arr.findFirst(workerd(), (pid) => pid !== killed)).pipe(
+            Effect.flatMap(Effect.fromOption),
+            Effect.retry({ times: 300, schedule: Schedule.spaced("100 millis") }),
+          );
+
+          expect(Arr.sort(workerd(), Order.Number), "workerd names only the restarted one").toEqual([next]);
+          expect(yield* workerdPids(process.pid), "the restarted workerd is the one running").toEqual([next]);
+          expect(notedIn(root, killed), "the killed workerd's note is gone").toBe(false);
+          expect(notedIn(root, next), "the new workerd is noted").toBe(true);
+
+          return [killed, next] as const;
+        }),
+      );
+
+      expect(Arr.map([old, replacement], alive), "both workerd processes are gone after the scope").toEqual([
+        false,
+        false,
+      ]);
+      expect(
+        Arr.map([old, replacement], (pid) => notedIn(root, pid)),
+        "neither is noted after the scope",
+      ).toEqual([false, false]);
+    }).pipe(
+      Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
+    ),
+);
+
+/** One dev.ts in its own home in the suite root, its output read as it comes. Scope close kills it.
+ *  Its home and its pid are the suite root's, so main Vitest sweeps both if this worker is killed. */
+const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<string, string>>) {
+  const path = yield* Path.Path;
+
+  const root = yield* SuiteRoot.provided;
+  const home = yield* folder("t664-dev-");
   const app = path.resolve(import.meta.dirname, "..");
   const key = yield* SshsigTest.identity;
 
-  const child = yield* ChildProcess.make(
+  // Noted in the suite root as it starts; scope close stops it, then drops the note.
+  const child = yield* root.spawn(
     process.execPath,
     [
       path.join(app, "dev.ts"),
@@ -539,7 +614,7 @@ const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<st
       cwd: app,
       extendEnv: true,
       env: {
-        FABRIKA_HOME: folder,
+        FABRIKA_HOME: home,
         DO_NOT_TRACK: "1",
         TYPESAFE_API_KEY: undefined,
         FABRIKA_FOREGROUND: undefined,
@@ -547,18 +622,14 @@ const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<st
         FABRIKA_INSTANCE_PORT: undefined,
         ...extra,
       },
-      forceKillAfter: "3 seconds",
     },
   );
 
-  const output = yield* Ref.make("");
-  yield* child.all.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((text) => Ref.update(output, (o) => o + text)),
-    Effect.forkScoped,
-  );
+  // stdout and stderr together, read as they come.
+  const output = yield* readOutput(child.all);
 
-  return { child, output: Ref.get(output) };
+  // Its exit code, then its output once the reader has read the last byte, bounded after the exit.
+  return { child, output: output.text, ended: afterExit(child.exitCode, output) };
 });
 
 describe("L12, startup uses the selected port, and a taken port stops naming instance.port", () => {
@@ -582,10 +653,8 @@ describe("L12, startup uses the selected port, and a taken port stops naming ins
       expect(answer.status).toBe(200);
 
       const second = yield* dev(port, { UNRELATED_TOKEN: word });
-      expect(yield* second.child.exitCode).not.toBe(0);
-      // The output stream may still be draining after the exit.
-      yield* Effect.sleep("200 millis");
-      const said = yield* second.output;
+      const { exit: code, text: said } = yield* second.ended;
+      expect(code).not.toBe(0);
       expect(said).toContain("instance.port");
       // It never takes another port in its place.
       expect(said).not.toContain('{"ready":');

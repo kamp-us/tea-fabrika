@@ -1,0 +1,1 @@
+{ "type": "kalfa-telemetry", "imports": ["kalfa-ledger"], "pure": false }

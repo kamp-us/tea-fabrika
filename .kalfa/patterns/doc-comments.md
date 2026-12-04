@@ -9,7 +9,7 @@ when: "Adding or changing a public export of a library, or its module file"
 flowchart TD
   file["a library module file, such as Deferred.ts"] --> moduleBlock["module block: prose, @since"]
   file --> exports["each public export"]
-  exports --> pair["a type right under its same-name schema: shares that block"]
+  exports --> pair["a type right under its same-name schema: its own block"]
   exports --> desc["one description paragraph"]
   desc --> sections["optional, in order: When to use, Details, Gotchas"]
   sections --> example["optional: Example (title), one ts fence"]
@@ -19,7 +19,7 @@ flowchart TD
 ```
 
 ````ts
-// node_modules/effect/src/Deferred.ts:153-178 (effect@4.1.2)
+// node_modules/effect/src/Deferred.ts:153-178 (effect@4.1.3), its `@stability` line cut
 /**
  * Creates a new `Deferred`.
  *
@@ -47,17 +47,17 @@ flowchart TD
 export const make = <A, E = never>(): Effect<Deferred<A, E>> => internalEffect.sync(() => makeUnsafe())
 ````
 
-Every public export in a `next/` library gets this block, in this order. The lint rule
-`fabrika/jsdocs` asks for it (`oxlint-plugins/jsdocs.ts`). The rules come from
+Every public export in a `next/` library gets this block, in this order. No lint rule asks for it
+today (see "What holds it"). The rules come from
 Effect's own doc skill at the tag (`.agents/skills/jsdocs/declarations.md`, `categories.md`,
-`examples.md` in [Effect-TS/effect at effect@4.1.2](https://github.com/Effect-TS/effect/tree/effect%404.1.2/.agents/skills/jsdocs)),
+`examples.md` in [Effect-TS/effect at effect@4.1.3](https://github.com/Effect-TS/effect/tree/effect%404.1.3/.agents/skills/jsdocs)),
 and each one is visible in the installed source:
 
 - **The module block comes first, above the imports.** Prose about the whole module, then
   `@since`, no `@category` (`node_modules/effect/src/Deferred.ts:1-10`).
   When a file's first statement is not an import (an `export { a }` list, a `const`), one block
-  above it is that statement's own, as Effect's checker reads it, so such a file puts two blocks
-  there and the first is the module's (`oxlint-plugins/jsdocs.ts:29-35`).
+  above it reads as that statement's own, so such a file puts two blocks there and the first is
+  the module's.
 - **The description is one paragraph.** A function starts with a present-tense verb: `Creates`,
   `Returns`, `Converts` (`node_modules/effect/src/Deferred.ts:154`). A value starts with its noun
   family: `Schema for`, `Layer that`, `Service that`.
@@ -73,8 +73,8 @@ and each one is visible in the installed source:
   `@category`, `@since`. `@see {@link name}` only for a real neighbour API, with a reason
   (`node_modules/effect/src/Deferred.ts:224-229`).
 - **There is no `@stability` tag here.** Effect's own checker tags it, but the Effect language
-  service reads `@stability unstable` as a use of an unstable API, so `fabrika/no-stability-tag`
-  deletes it.
+  service reads `@stability unstable` as a use of an unstable API. No file under `next/packages/`
+  carries one today; no lint rule refuses one.
 - **`@category` is a lowercase plural or gerund** reused from nearby: `constructors`, `models`,
   `guards`, `getters`, `services`, `layers`, `errors`, `error handling`, `combinators`
   (`node_modules/effect/src/Deferred.ts:57`, `:74`, `:175`).
@@ -82,31 +82,25 @@ and each one is visible in the installed source:
 - **Internal code gets `/** @internal */` and no public doc.** It lives in `src/internal/`
   (`node_modules/effect/src/internal/core.ts:18`), and the checker skips it.
 - **A barrel re-export gets a tag-only block:** `@since` above
-  `export * as Duration from "./Duration.ts"` (`node_modules/effect/src/index.ts:190-195`).
+  `export * as Duration from "./Duration.ts"` (`node_modules/effect/src/index.ts:191-195`).
 - **A member's doc is optional.** When present it takes `@since` and `@default`, never
   `@category`.
-- **A type directly under its same-name schema shares the schema's block.** The pair is one
-  thing to a reader, so it gets one block, above the schema. "Directly" means the statement right
-  before it (`oxlint-plugins/jsdocs.ts:21-24`). This is a kept difference from Effect, which gives
-  the type its own block:
+- **A type directly under its same-name schema gets its own block,** as Effect gives it:
 
   ```ts
-  // A sketch: no pair in a folder the rule is on has this shape yet.
+  // next/packages/libfabrika/src/mcp/Tools.ts:27-32
   /**
-   * Schema for ...
+   * One tool as an agent sees it, the type of {@link Tool}.
    *
-   * @category schemas
+   * @category models
    */
-  export const Sent = Schema.Struct({ /* ... */ });
-  export type Sent = typeof Sent.Type;
+  export type Tool = typeof Tool.Type;
   ```
 
-- **One doc block per export.** The rule reads only the last block right above the export
-  (`oxlint-plugins/jsdocs.ts:25-28`), so a description in one block and `@internal` in a second
-  loses the description. Put both in one block:
+- **One doc block per export.** Put the description and `@internal` in one block:
 
   ```ts
-  // next/packages/libfabrika/src/processes/internal/processTable.ts:66-71
+  // next/packages/libfabrika/src/processes/internal/processTable.ts:100-105
   /**
    * The canonical (recipient, ref) key a watch is held under.
    *
@@ -118,76 +112,46 @@ and each one is visible in the installed source:
 - **No plan codes, no history.** A comment never cites a plan row, a law number or a flag (`P6`,
   `law p92`, `flag 13`, `Tier 1`), and never points at a past version ("as before"). A stranger
   cannot read them, and they rot when the plan moves. Keep the reason in words; a decision number
-  such as `` may stay, since the record lasts. Effect's source cites no ticket.
+  such as `0095` may stay, since the record lasts. Effect's source cites no ticket.
 
 ## Where it applies
 
 Every public export of a library under `next/packages/` (today `libfabrika` and `tuval`), and its
-module files. `fabrika/jsdocs` is on at `error` for
-`next/packages/*/src/**` (`.oxlintrc.json:2028-2029`), so a new folder or package blocks from its
-first file. A folder not yet at zero has one line in the `warn` override right after it
-(`.oxlintrc.json:2036-2047`), where its fires print as advice and do not fail. The pull request that
-fills a folder deletes its line, and a whole `pnpm lint` fails until it does
-(ticket 948,
-Plan B, B2). Until then, review holds the
-shape in that folder.
+module files. Review holds the shape; no lint rule does (see "What holds it").
 
 It stops at what is not public: `internal/`, tests, test support (`*.test-support.ts`), shared
-suites (`*Test.ts`), fixtures and declaration files, where the rule is off
-(`.oxlintrc.json:2052-2061`). That override comes last, so a warn line never turns the rule on
-there. App code in `next/apps/` is not asked either. `@since` carries the library's own version,
-`0.0.0` while it is unpublished, so a block leaves the tag out until a first release, and the
-rule's `since: "absent"` fires on one
-(`oxlint-plugins/jsdocs.ts:114-115`).
+suites (`*Test.ts`), fixtures and declaration files. App code in `next/apps/` is not asked either.
+`@since` carries the library's own version, `0.0.0` while it is unpublished, so a block leaves the
+tag out until a first release.
 
-How far it is, counted by the rule on 2026-11-14 on main `c0aaf4a24`
-(`oxlint-plugins/README.md`, "The docs rule, E6"), beside the counts made before it:
+No count of how far `next/packages/` is from the shape is current. The counts this doc held were
+made by the gone rule.
 
-- **At zero then:** `ci` 9 of 9 exports pass and `codehost` 12 of 12, with both module blocks: 0
-  fires, as the plan's prototype found.
-- **Not at zero then:** the other public files of `libfabrika`, 136 in all, fire 666 times: 346
-  exports with no block, 232 with a block out of shape (most lack `@stability` and `@category`)
-  and 88 files with no module block or a wrong one. The README has the count by module.
-- **On 2026-11-13, ticket 948, at `cf03efb9f`:** 316 fires, all in the 9 folders that still
-  advise. The other 14 `libfabrika` folders block. The README has the count by folder
-  (`oxlint-plugins/README.md`, "Where a rule still advises").
-- **The counts before the rule:** Effect's checker run by hand found 92 places (2026-11-09); the
-  plan's grep found 333 exports with no block and 114 files with no module block. Neither read a
-  name in an `export { a }` list or a block out of shape, which is why the rule finds more.
-
-Not yet, in `next/packages/libfabrika/src`, and no rule catches them:
+Not yet, in `next/packages/libfabrika/src`:
 
 - Doubled blocks: `ledger/internal/ledgerPages.ts:7-8`, `ledger/internal/ledgerTrace.ts:3-4` and
-  `processes/internal/processMail.ts:9-14`, each a description block followed by a second
-  `/** @internal */` block. `fabrika/jsdocs` reads only the last block and is off in `internal/`.
-- Plan codes: a regex count on main `4cc93a8a0` found 89 comment lines in 52 product files, for
-  example `ledger/Log.ts:1-2` ("Tier 1, P6 (laws p68 and p92)") and
-  `ledger/internal/ledgerStore.ts:81` ("(flag 13)"). A count, not a list.
-- History: `processes/internal/processMail.ts:10` ("Historical mailbox replay stays unchanged").
+  `processes/internal/processMail.ts:10-15`, each a description block followed by a second
+  `/** @internal */` block.
+- Plan codes: a regex count on main `a673f0589` found 31 comment lines in 16 files outside tests,
+  test support and shared suites, for example `Testing.ts:1` ("Tier 1, P11") and
+  `transport/Link.ts:1` ("Tier 1, P14, law p5"). A count, not a list.
+- Shared blocks: 15 types under their same-name schema still share the schema's block, the shape
+  this doc used to ask for, for example `Rev.ts:7-9`.
+- History: `processes/internal/processMail.ts:11` ("Historical mailbox replay stays unchanged").
 
 ## What holds it
 
-- **`fabrika/jsdocs`, ours** (`oxlint-plugins/jsdocs.ts`), finds each export and its block through
-  oxlint's syntax tree: `export const`, `let`, `function` (the first overload), `class`,
-  `interface`, `type`, `declare namespace` and each export in it, `export * as` and each name of
-  `export { a }`. No kind of export is exempt; only `@internal` takes one out.
-- **Whether a block is right is Effect's own grammar,** copied from Effect's checker
-  (`packages/tools/jsdocs/src/Jsdocs.ts` at `effect@4.1.2`) into `oxlint-plugins/effect-jsdocs.ts`
-  with Effect's MIT notice; its head lists every line taken and every change. So the description,
-  the sections, the examples and the tag order are judged as Effect judges them, and an Effect bump
-  means diffing those lines again.
-- **Measured against Effect's own verdict:** on Effect 4.1.2's 432 files outside `internal/`, with
-  `since` set to `required`, it fires 10 times, each where Effect's own checker also reports: the 6
-  exports of `StandardSchema.ts`, which Effect's config leaves out, and 4 files with no module block
-  of their own. 0 false alarms. The laws are in `oxlint-plugins/jsdocs.test.ts`.
-- **What it cannot see:** whether a description is true, whether `@see {@link x}` names a real
-  thing, whether an example compiles, and a name sent on under a new binding. A review reads each
-  description against the code.
-- **No check finds plan codes or doubled blocks.** A plan-code rule on comments comes later, with
-  its own plan, once its false alarms are counted (Plan B, B2, item 9).
-- The lean before the rule (2026-11-09, about 70% sure) was a small rule of ours for presence and
-  tags only, with Effect's checker run by hand for the sections. It was wrong in part: copying
-  Effect's grammar holds the sections in the same rule.
+- **No lint rule holds this doc today.** The `fabrika/jsdocs` and `fabrika/no-stability-tag` rules
+  and their `oxlint-plugins/` folder are gone, and the root `.oxlintrc.json` loads no JS plugin.
+  `@kalfa/quality`'s oxlint rules (`kalfa/quality/src/oxlint/index.ts`) hold none of this shape.
+  A block with no `@category`, an `@example` tag or a missing module block passes `pnpm lint`.
+- **The rules come back with the Effect rules:**
+  [#2244](https://github.com/kamp-us/tea-fabrika/issues/2244) moves `jsdocs` into
+  `@kalfa/quality/oxlint` and [#2245](https://github.com/kamp-us/tea-fabrika/issues/2245) moves
+  `no-stability-tag`, in the same move as [#2242](https://github.com/kamp-us/tea-fabrika/issues/2242)
+  and [#2243](https://github.com/kamp-us/tea-fabrika/issues/2243).
+- **Until then, a review reads each block,** against this doc and the code: whether the description
+  is true, whether `@see {@link x}` names a real thing, and whether an example compiles.
 
 ## Why it is not obvious
 
@@ -196,4 +160,4 @@ tags. Both read as documented, and neither is Effect's shape. A reader who knows
 second dialect in the one library that should feel like Effect's, and a `@since` added later
 cannot recover when an export first shipped.
 
-> Derived from `effect@4.1.2`; re-verify on pin bump.
+> Derived from `effect@4.1.3`; re-verify on pin bump.

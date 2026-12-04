@@ -28,9 +28,9 @@ import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { type Access, admitted, MemberEvent, Saw } from "../access/Access.ts";
 import { foldAccess } from "../access/AccessFold.ts";
-import { appendAdmitted } from "../access/Authorization.ts";
 import { ClientManager, type Written } from "../access/ClientManager.ts";
 import type * as ClientManagerLedger from "../access/ClientManagerLedger.ts";
+import { makeAppendAdmitted } from "../access/internal/appendAdmitted.ts";
 import {
   type Envelope,
   NotGranted,
@@ -384,9 +384,7 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
   const transaction = yield* LedgerTransaction;
   const ids = yield* Id.Generator;
 
-  const appendChecked = Effect.fnUntraced(function* (key: string, write: Parameters<typeof appendAdmitted>[1]) {
-    return yield* appendAdmitted(key, write).pipe(Effect.provideService(LedgerTransaction, transaction));
-  });
+  const appendChecked = makeAppendAdmitted(transaction);
 
   const clients = yield* ClientManager;
   const sink = yield* SpanSink;
@@ -1646,7 +1644,6 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
         const selected =
           audit === undefined
             ? // The default audit keeps the input's name alone.
-              // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: the default audit names any program's input, so its key is an open string (as for ledger/Log.ts)
               Effect.succeed<Schema.Json>({ _tag: name })
             : Effect.suspend(() => audit(binding.process, stamped)).pipe(
                 Effect.provideContext(context),
@@ -2308,7 +2305,6 @@ const fingerprint = Effect.fnUntraced(function* (value: string, line: boolean) {
   const body = new Uint8Array(bytes.success);
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
   const crypto = yield* WebCrypto.WebCrypto;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes only through a Promise
   const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", body), catch: fail });
   const digest = yield* work;
 
@@ -2319,7 +2315,6 @@ const hash = Effect.fnUntraced(function* (text: string) {
   const bytes = new TextEncoder().encode(text);
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
   const crypto = yield* WebCrypto.WebCrypto;
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes only through a Promise
   const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
   const digest = yield* work;
 

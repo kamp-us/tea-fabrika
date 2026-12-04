@@ -115,9 +115,7 @@ const look = (
 const answered = (watch: Watch, watched: typeof Watched.Type, at: number) => ({
   id: `${watch.id}/answer`,
   m: {
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a host Cmd's answer in the shape the runner gives every one, keyed `_tag` as tea's own; the processes layer cannot reach the monitor Cmd's def
     _tag: "monitor_ok",
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a host Cmd's answer in the shape the runner gives every one, keyed `_tag` as tea's own; the processes layer cannot reach the monitor Cmd's def
     cmd: { _tag: "monitor", name: watch.name },
     value: encodeWatched(watched),
     at,

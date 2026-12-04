@@ -37,6 +37,17 @@ A stand-in for a platform object, such as a storage bucket, that answers the mem
 other member to one fallback.
 _Avoid_: mock, fake, double
 
+**Test base**:
+The test settings a package's Vitest config merges: one time limit for every test and hook, a global setup that makes
+the run folder, and a setup file that gives each test file a fresh home inside the run folder and one seed for both
+property engines. A package takes it; it never copies it.
+_Avoid_: shared config, preset, defaults
+
+**Run folder**:
+The one temp folder a main Vitest process makes for each project when it starts. Every fresh home of that run is
+inside it, and main removes it when it ends, whether the run ends plainly or is stopped.
+_Avoid_: suite root (fabrika's own end-to-end folder), run root, temp root, scratch dir
+
 **Test database**:
 A database file a test opens, either one the test owns and throws away, or one something else owns, which the test
 only reads.
@@ -104,5 +115,10 @@ A rule that a file has at most a number of lines. Which files, and the number, a
 _Avoid_: map size, line cap, length check
 
 **Diagnostic**:
-What a rule reports about one place in the code. CLI's word.
+What a rule reports about one place in the code. Diagnostics' word.
 _Avoid_: finding, violation, lint error, warning
+
+**Edge**:
+One line where the platform demands what a rule refuses, such as running an Effect or answering a Promise, marked where
+it stands by a disable comment that gives its reason.
+_Avoid_: exception, escape hatch, boundary

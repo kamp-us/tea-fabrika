@@ -5,17 +5,19 @@
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Effect, Exit, Layer, Schema, type Scope } from "effect";
+import { Context, Effect, Exit, Layer, Schema, Scope } from "effect";
 import * as Arr from "effect/Array";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
-import { Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
-import { A, brain, data, first, from, ids, PIDS, read } from "../processes/Process.test-support.ts";
+import { LedgerError, Mailbox, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
+import { A, B, brain, data, first, from, ids, PIDS, read } from "../processes/Process.test-support.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
+import { Supervision } from "./internal/supervisor.ts";
 import { Program } from "./Program.ts";
+import { recoveryStore } from "./RecoveryStore.ts";
 import { ProgramRunner } from "./Runner.ts";
 
 const SEED = 119120;
@@ -51,9 +53,14 @@ export type Database = { readonly sql: Sql; readonly reopen: () => void };
 export const suite = (
   files: Effect.Effect<(name: string) => Effect.Effect<Database, never, Scope.Scope>, never, Scope.Scope>,
 ) => {
+  const lives = read(`processes/${NAME}`);
+
   /** One process name's world. Each build's `init` gives its own first wake and no Cmd: init's Cmds
    *  are ticket 292's (0253, amendment A3). */
-  const world = Effect.fnUntraced(function* (wakes: Readonly<Record<string, number | null>>) {
+  const world = Effect.fnUntraced(function* (
+    wakes: Readonly<Record<string, number | null>>,
+    fault?: (cut: string) => Effect.Effect<void, LedgerError>,
+  ) {
     const database = yield* files;
     const ledger = yield* database("ledger");
     const state = yield* database("state");
@@ -115,11 +122,18 @@ export const suite = (
       }),
     ).pipe(Layer.provide(Mailbox.layer));
 
+    const recovery = { name: NAME, capacity: 1024 ** 3 };
+
     // One built layer is one life of the object; building it again is a wake with no memory.
     const layer = () =>
       ProgramRunner.layer(
         { id: A, name: NAME, program: "counter", build: controls.build, owner: person },
-        { policy, recovery: { sql: state.sql, name: NAME, capacity: 1024 ** 3 }, chunk: ANY_CHUNK },
+        {
+          policy,
+          recovery: { ...recovery, sql: state.sql },
+          chunk: ANY_CHUNK,
+          ...(fault === undefined ? {} : { fault }),
+        },
       ).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
@@ -140,6 +154,8 @@ export const suite = (
       alarms,
       layer,
       boot: ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager())),
+      lives: lives.pipe(Effect.provide(data(ledger.sql))),
+      loadRecovery: recoveryStore(state.sql, { ...recovery, schema: Supervision }).load,
       reopen: () => {
         ledger.reopen();
         state.reopen();
@@ -148,15 +164,11 @@ export const suite = (
     };
   });
 
-  const lives = read(`processes/${NAME}`);
-
   /** The object's alarm after the calls: the last one set, or none ever set. */
   const lastAlarm = (alarms: ReadonlyArray<number | null>) => alarms.at(-1) ?? null;
 
   describe("ticket 762 A2: a process's first turn arms its alarm", () => {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest awaits fast-check's unchanged async property
     it("L8: a start alone, init called 1 to 3 times, arms the first model's wake", async () => {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
       await fc.assert(
         fc.asyncProperty(
           fc.record({
@@ -165,9 +177,7 @@ export const suite = (
             // A resent configure may reach the same live object or a fresh wake of it.
             fresh: fc.boolean(),
           }),
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires a Promise-returning property
           async ({ wake, calls, fresh }: { wake: number | null; calls: number; fresh: boolean }) =>
-            // oxlint-disable-next-line fabrika/no-promises, fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated world
             await Effect.runPromise(
               Effect.gen(function* () {
                 const w = yield* world({ [BUILD]: wake });
@@ -196,15 +206,11 @@ export const suite = (
       );
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest awaits fast-check's unchanged async property
     it("L9: a restart alone, with no later open, msg or due, arms the successor's first wake", async () => {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
       await fc.assert(
         fc.asyncProperty(
           fc.record({ wake, id: fc.uuid() }),
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires a Promise-returning property
           async ({ wake, id }: { wake: number | null; id: string }) =>
-            // oxlint-disable-next-line fabrika/no-promises, fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated world
             await Effect.runPromise(
               Effect.gen(function* () {
                 // The first life wakes elsewhere, so an alarm left from it cannot pass for the successor's.
@@ -271,4 +277,78 @@ export const suite = (
       { arbitrary: { seed: SEED, runs: 50 } },
     );
   });
+
+  for (const retryOn of ["same", "rebuilt"] as const) {
+    it.effect(`scenario: committed init crash survives restart on the ${retryOn} Runner`, () =>
+      Effect.gen(function* () {
+        const at = 10000;
+        const client = "crash-evidence-client";
+        const failure = { process: A, letter: `${A}/init`, seq: 1, error: "RangeError" };
+        let cutHits = 0;
+        const w = yield* world({}, (cut) => {
+          if (cut !== "after_observation" || cutHits !== 0) {
+            return Effect.void;
+          }
+
+          cutHits++;
+
+          return Effect.fail(new LedgerError({ reason: "unreachable" }));
+        });
+        yield* TestClock.setTime(at);
+        yield* w.boot;
+        const parent = yield* Scope.Scope;
+        const firstScope = yield* Scope.fork(parent);
+        const firstContext = yield* Layer.buildWithScope(w.layer(), firstScope);
+        const firstRunner = Context.get(firstContext, ProgramRunner);
+        const firstStart = { _tag: "started", body: { process: A, hash: BUILD } };
+
+        w.controls.throws = true;
+        expect(yield* Effect.flip(firstRunner.open(client))).toMatchObject({ _tag: "ProgramDown", reason: "load" });
+        w.controls.throws = false;
+        expect(cutHits).toBe(1);
+        const saved = yield* w.loadRecovery;
+        expect(saved?.journal).toMatchObject({
+          _tag: "writing_exit",
+          process: A,
+          origin: { _tag: "crash", failure: { _tag: "saved", ...failure, build: BUILD } },
+        });
+        expect(saved?.observations).toEqual([{ ...failure, at, phase: "saved" }]);
+        expect(yield* w.lives).toMatchObject([firstStart]);
+
+        let runner = firstRunner;
+
+        if (retryOn === "rebuilt") {
+          yield* Scope.close(firstScope, Exit.void);
+          w.reopen();
+          const scope = yield* Scope.fork(parent);
+          const context = yield* Layer.buildWithScope(w.layer(), scope);
+          runner = Context.get(context, ProgramRunner);
+          expect(runner).not.toBe(firstRunner);
+        }
+
+        expect(yield* Effect.flip(runner.open(client))).toMatchObject({ _tag: "ProgramDown", reason: "saved_letter" });
+        const deadline = lastAlarm(w.alarms);
+        expect(deadline, "recovery arms a backoff alarm").toBeTypeOf("number");
+        const due = yield* Schema.decodeUnknownEffect(Schema.Number)(deadline);
+        yield* TestClock.setTime(due);
+        yield* runner.due(due);
+        yield* runner.open(client);
+
+        expect(yield* w.lives).toMatchObject([
+          firstStart,
+          {
+            _tag: "exited",
+            body: { process: A, reason: { _tag: "crashed", phase: "saved_letter", error: "RangeError" } },
+          },
+          { _tag: "started", body: { process: B, hash: BUILD } },
+          { _tag: "restarted", body: { after: A, process: B, reason: "saved_letter", build: BUILD } },
+        ]);
+        const settled = yield* w.loadRecovery;
+        expect(settled?.journal).toEqual({ _tag: "idle", process: B });
+        expect(settled?.observations, "settled observations must equal the committed init observation").toEqual(
+          saved?.observations,
+        );
+      }),
+    );
+  }
 };

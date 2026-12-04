@@ -3,19 +3,49 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The docs-only classifier (the lead admin-merges a docs-only pull request after checking it is not broken; an instruction file takes a quick edit with no test first): which changed path is code, instruction text or docs, shared by CI's changes job and the lead's tools, with no dependencies so CI can run it before any install.",
+  "description": "Our CI: ask for a build of a commit and read where it stands, with the builds of one repository seated by priority class into a fixed number of slots, every fact kept on the Ledger; a build host held in memory, and the laws every build host passes. Beside it, the docs-only classifier: which changed path is code, instruction text or docs, importing nothing at all.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
+    ".": "./src/index.ts",
     "./DocsOnly": "./src/DocsOnly.ts",
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
+    "./memory": "./src/MemoryBuildHost.ts",
+    "./test": "./src/BuildHostTest.ts",
+    "./github": "./src/github/index.ts",
     "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kalfa/git": "workspace:*",
+    "@kalfa/ledger": "workspace:*"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "@kalfa/github": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
+    "ajv": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
     "typescript": "catalog:",

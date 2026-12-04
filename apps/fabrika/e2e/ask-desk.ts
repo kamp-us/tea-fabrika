@@ -654,7 +654,7 @@ export const askDesk = async (tools: Tools) => {
           const recOpen = () =>
             opened.evaluate((row) =>
               [...row.querySelectorAll("button")].some(
-                (b) => /^Take rec/.test((b.textContent ?? "").trim()) && b.getBoundingClientRect().width > 0,
+                (b) => (b.textContent ?? "").trim().startsWith("Take rec") && b.getBoundingClientRect().width > 0,
               ),
             );
 
@@ -1197,7 +1197,7 @@ const inspectLine = async (when: string, where: Locator) => {
     };
 
     const marks = root.querySelector(".ask-marks");
-    const items = [...(marks === null ? [] : [...marks.children].filter(shown))].map((element) => ({
+    const items = (marks === null ? [] : [...marks.children].filter(shown)).map((element) => ({
       name: (element.textContent ?? "").trim(),
       top: element.getBoundingClientRect().top,
       edge: element.tagName === "BUTTON" ? edgeOf(element) : textLeft(element),

@@ -4,19 +4,23 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/ci": "workspace:*",
     "@kalfa/quality": "workspace:*",
-    "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/instrumenter": "catalog:",
-    "@stryker-mutator/vitest-runner": "catalog:",
     "effect": "4.1.3"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "esbuild": "catalog:",
+    "fast-check": "catalog:",
     "oxc-parser": "catalog:",
+    "vitest": "catalog:",
     "yaml": "catalog:"
   },
   "volta": {

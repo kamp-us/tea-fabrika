@@ -52,7 +52,7 @@ import {
   spanOutputs,
 } from "./reload.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   inc: {},
@@ -187,7 +187,6 @@ const driver = (p: Page, url: string, tab: string) =>
               return;
             }
 
-            // oxlint-disable-next-line eslint/no-restricted-properties -- this runs inside the browser page, where Effect Schema is not loaded
             const frame = JSON.parse(String(data));
             frames.push(frame);
 

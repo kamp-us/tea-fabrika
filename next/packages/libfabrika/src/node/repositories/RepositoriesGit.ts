@@ -32,6 +32,20 @@ import {
 } from "../../repositories/Repositories.ts";
 import * as Sources from "./Sources.ts";
 
+const Mode = Schema.Literals(["040000", "100644", "100755", "120000", "160000"]);
+
+const ObjectType = Schema.Literals(["blob", "tree", "commit"]);
+
+/** Decodes the fields of one `ls-tree` record before its tab: mode, type and object id. */
+const decodeFields = Schema.decodeUnknownEffect(Schema.Tuple([Mode, ObjectType, ObjectId]));
+
+/** One path's entry in the pinned commit's tree, as `ls-tree` lists it. */
+type Entry = {
+  readonly mode: typeof Mode.Type;
+  readonly type: typeof ObjectType.Type;
+  readonly id: typeof ObjectId.Type;
+};
+
 const failure = (operation: string, cause: unknown, unknown = false) =>
   RepositoriesError.make({
     message: `Selected repository: ${operation} failed.`,
@@ -73,9 +87,10 @@ const safeConfig = [
  * `open` asks the selected clone only for local facts: its root, its Git directory, its object
  * format and its origin's address. Every command that reaches the network or reads objects runs
  * in an empty bare Git directory made for the call, which borrows the clone's object store, so the
- * clone's own config never steers a transport. Hooks are off for every command. It fetches the
- * origin's default branch and pins the commit the origin advertised for it, and every later read
- * names that commit. `options.person` is the person's fabrika folder, where a person file's source
+ * clone's own config never steers a transport. Hooks are off for every command. It pins the commit
+ * the origin advertises for its default branch, fetching that branch only when the clone does not
+ * hold the commit, and every later read names that commit. A read that fails names the object it
+ * asked for. `options.person` is the person's fabrika folder, where a person file's source
  * paths start.
  *
  * **Gotchas**
@@ -168,13 +183,26 @@ export const layer = (options: { readonly person: string }) =>
               Effect.mapError((cause) => failure("location", cause, true)),
             );
 
-            const common = yield* text(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
-              Effect.flatMap((directory) => fs.realPath(directory)),
-              Effect.mapError((cause) => failure("location", cause, true)),
-            );
+            // "sha1\n/abs/.git": the format never holds a newline, so the rest is the path, which may.
+            const located = yield* text(root, [
+              "rev-parse",
+              "--show-object-format",
+              "--path-format=absolute",
+              "--git-common-dir",
+            ]).pipe(Effect.mapError((cause) => failure("location", cause, true)));
+
+            const newline = Function.pipe(located, Str.indexOf("\n"));
+
+            if (Option.isNone(newline) || newline.value === located.length - 1) {
+              return yield* failure("location", "no common directory", true);
+            }
+
+            const common = yield* fs
+              .realPath(Function.pipe(located, Str.slice(newline.value + 1)))
+              .pipe(Effect.mapError((cause) => failure("location", cause, true)));
 
             const format = yield* Schema.decodeUnknownEffect(Schema.Literals(["sha1", "sha256"]))(
-              yield* text(root, ["rev-parse", "--show-object-format"]),
+              Function.pipe(located, Str.slice(0, newline.value)),
             ).pipe(Effect.mapError((cause) => failure("object format", cause)));
 
             const destination = yield* text(root, [
@@ -282,52 +310,84 @@ export const layer = (options: { readonly person: string }) =>
               Function.pipe(heads[0] ?? "", Str.slice(0, -5)),
             ).pipe(Effect.mapError((cause) => failure("default branch", cause, true)));
 
-            // Pin the advertised object. A branch move during fetch is a refusal, never a different selection.
-            yield* isolated([
-              "fetch",
-              "--no-tags",
-              "--no-recurse-submodules",
-              "--no-write-fetch-head",
-              "--",
-              remote,
-              ref,
-            ]).pipe(Effect.mapError((cause) => failure("fetch", cause, true)));
+            // Pin the advertised object. A clone that holds it needs no fetch, as git's own fetch and Go's
+            // module fetcher decide. A branch move during fetch is a refusal, never a different selection.
+            const verify = isolated(["rev-parse", "--verify", `${advertisedCommit}^{commit}`]);
+            const held = yield* Effect.option(verify);
 
-            const commit = yield* isolated(["rev-parse", "--verify", `${advertisedCommit}^{commit}`]).pipe(
-              Effect.flatMap(decode),
+            const verified = yield* Option.match(held, {
+              onSome: Effect.succeed,
+              onNone: () =>
+                isolated([
+                  "fetch",
+                  "--no-tags",
+                  "--no-recurse-submodules",
+                  "--no-write-fetch-head",
+                  "--",
+                  remote,
+                  ref,
+                ]).pipe(
+                  Effect.mapError((cause) => failure("fetch", cause, true)),
+                  Effect.andThen(verify),
+                ),
+            });
+
+            yield* Effect.annotateCurrentSpan({ fetched: Option.isNone(held) });
+
+            const commit = yield* decode(verified).pipe(
               Effect.map(Str.replace(/\n$/, "")),
               Effect.flatMap(Schema.decodeUnknownEffect(ObjectId)),
               Effect.mapError((cause) => failure("commit", cause, true)),
             );
 
-            const entry = Effect.fnUntraced(function* (file: string) {
-              const listed = yield* decode(yield* isolated(["ls-tree", "-z", commit, "--", file]));
+            // One process lists every path asked. A path not listed is absent.
+            const entries = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
+              const listed = yield* decode(yield* isolated(["ls-tree", "-z", commit, "--", ...files]));
+              const found = new Map<string, Entry>();
 
               if (listed === "") {
-                return null;
+                return found;
               }
 
-              const [record] = yield* Schema.decodeUnknownEffect(
-                Schema.Tuple([Schema.NonEmptyString, Schema.Literal("")]),
-              )(Str.split(listed, "\0")).pipe(Effect.mapError((cause) => failure("tree", cause)));
-
-              const tab = Function.pipe(record, Str.indexOf("\t"));
-
-              if (Option.isNone(tab) || Function.pipe(record, Str.slice(tab.value + 1)) !== file) {
-                return yield* failure("tree", "unexpected path");
+              if (!Function.pipe(listed, Str.endsWith("\0"))) {
+                return yield* failure("tree", "unterminated record");
               }
 
-              const fields = Function.pipe(record, Str.slice(0, tab.value), Str.split(" "));
+              for (const record of Function.pipe(listed, Str.slice(0, -1), Str.split("\0"))) {
+                const tab = Function.pipe(record, Str.indexOf("\t"));
 
-              const [mode, type, id] = yield* Schema.decodeUnknownEffect(
-                Schema.Tuple([
-                  Schema.Literals(["040000", "100644", "100755", "120000", "160000"]),
-                  Schema.Literals(["blob", "tree", "commit"]),
-                  ObjectId,
-                ]),
-              )(fields).pipe(Effect.mapError((cause) => failure("tree", cause)));
+                if (Option.isNone(tab)) {
+                  return yield* failure("tree", "unexpected record");
+                }
 
-              return { mode, type, id };
+                const name = Function.pipe(record, Str.slice(tab.value + 1));
+
+                // A path not asked for, or asked once and listed twice, is not git's answer.
+                if (!files.includes(name) || found.has(name)) {
+                  return yield* failure("tree", "unexpected path");
+                }
+
+                const [mode, type, id] = yield* decodeFields(
+                  Function.pipe(record, Str.slice(0, tab.value), Str.split(" ")),
+                ).pipe(Effect.mapError((cause) => failure("tree", cause)));
+
+                found.set(name, { mode, type, id });
+              }
+
+              return found;
+            });
+
+            const entry = (file: string) => entries([file]).pipe(Effect.map((found) => found.get(file) ?? null));
+
+            // A failed read names the object it asked for, such as a blob a partial clone lacks.
+            const blob = Effect.fnUntraced(function* (found: Entry) {
+              if (found.type !== "blob") {
+                return yield* failure("blob", "not a blob");
+              }
+
+              return yield* isolated(["cat-file", "blob", found.id]).pipe(
+                Effect.mapError((cause) => failure("blob", { object: found.id, cause })),
+              );
             });
 
             const read = Effect.fnUntraced(function* (file: string) {
@@ -337,26 +397,23 @@ export const layer = (options: { readonly person: string }) =>
                 return null;
               }
 
-              if (found.type !== "blob") {
-                return yield* failure("blob", "not a blob");
-              }
-
-              return yield* isolated(["cat-file", "blob", found.id]);
+              return yield* blob(found);
             });
 
             const file = ".fabrika/fabrika.toml";
-            const old = yield* entry("fabrika.toml");
+            // The settings file is asked last, as the injected laws read the last argument.
+            const listed = yield* entries(["fabrika.toml", ".fabrika.jsonc", file]);
 
-            if (old !== null) {
+            if (listed.has("fabrika.toml")) {
               return yield* RepositoriesError.make({
                 reason: ReadFailed.make({ cause: Redacted.make("legacy root settings file") }),
                 message: "fabrika.toml moved to .fabrika/fabrika.toml: move it there",
               });
             }
 
-            const document = yield* entry(file);
+            const document = listed.get(file) ?? null;
 
-            if (document === null && (yield* entry(".fabrika.jsonc")) !== null) {
+            if (document === null && listed.has(".fabrika.jsonc")) {
               return yield* RepositoriesError.make({
                 reason: ReadFailed.make({ cause: Redacted.make("legacy-only settings file") }),
                 message: ".fabrika.jsonc moved to [review] in .fabrika/fabrika.toml: move it there",
@@ -367,7 +424,7 @@ export const layer = (options: { readonly person: string }) =>
               return yield* failure("settings", "not a regular file");
             }
 
-            const bytes = yield* read(file);
+            const bytes = document === null ? null : yield* blob(document);
             const body = bytes === null ? null : yield* decode(bytes);
 
             const documentHash = yield* hash(body === null ? "absent" : body).pipe(

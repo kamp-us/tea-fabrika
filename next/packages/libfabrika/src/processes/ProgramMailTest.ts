@@ -42,8 +42,9 @@ import { brainOnly, Owner, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
 import { type Grants, type MailRefusal, ProgramMail, ProgramMailError, type Receipt } from "./ProgramMail.ts";
 import * as ProgramMailLedger from "./ProgramMailLedger.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   land: {},
@@ -388,9 +389,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
               id: `restart:${life.process}`,
               name,
               after: life.process,
-              reason: "shutdown",
+              reason: "restart",
               code: CODE,
-            });
+            } satisfies RestartRequest);
 
       const answer = yield* run(ProcessManager.use((p) => p.start(request, from())));
       expect(Result.isSuccess(answer), `${name} starts`).toBe(true);
@@ -619,7 +620,6 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<Move>();
         const law = walk(open, moves, done);
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
 
         const checks = {
@@ -629,7 +629,6 @@ const prop = (
           endOnFailure: true,
         };
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
@@ -746,7 +745,6 @@ const FamilyTape = fc
     [
       FamilyCell.map((cell): fc.AsyncCommand<object, FamilyWalk> => ({
         check: () => true,
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits one real service move
         run: (_model, real) => Effect.runPromise(real.step(cell)),
         toString: () => JSON.stringify(cell),
       })),
@@ -978,9 +976,9 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
                   id: `restart:${held.process}`,
                   name,
                   after: held.process,
-                  reason: "shutdown",
+                  reason: "restart",
                   code: { program: held.program, hash: "build-a" },
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             ),
@@ -1033,7 +1031,6 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
       done.add(move);
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check owns the generated command walk
     yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: world, real: { step } }), tape));
   });
 
@@ -1069,7 +1066,6 @@ const CapTape = fc
     [
       CapCell.map((cell): fc.AsyncCommand<object, CapWalk> => ({
         check: () => true,
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits one real service move
         run: (_model, real) => Effect.runPromise(real.step(cell)),
         toString: () => JSON.stringify(cell),
       })),
@@ -1241,9 +1237,9 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
                   id: `restart:${process}`,
                   name: READER,
                   after: process,
-                  reason: "shutdown",
+                  reason: "restart",
                   code: CODE,
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             ),
@@ -1280,7 +1276,6 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
       expect(ackedPos(yield* acks()), "L8: the acked pos is the newest forward ack").toBe(world.acked);
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check owns the generated command walk
     yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: {}, real: { step } }), tape));
   });
 
@@ -1294,12 +1289,10 @@ const capLaw = (
     name,
     () =>
       Effect.gen(function* () {
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
         const done = new Set<string>();
         const law = capWalk(open, moves, done);
         const scoped = (cap: number, tape: Iterable<fc.AsyncCommand<object, CapWalk>>) => Effect.scoped(law(cap, tape));
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each walk
         const property = fc.asyncProperty(Caps, CapTape, (cap, tape) => runPromise(scoped(cap, tape)));
 
         const checks = {
@@ -1309,7 +1302,6 @@ const capLaw = (
           endOnFailure: true,
         };
 
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty walk cannot pass: every case the law is about was reached.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
@@ -1371,12 +1363,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       "L14: a child and the program that started it mail each other with no grant, across restarts; nobody else gains a right",
       () =>
         Effect.gen(function* () {
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
           const seen = new Set<string>();
           const done = new Set<FamilyMove>();
           const law = family(open, seen, done);
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
           const property = fc.asyncProperty(FamilyTape, (tape) => runPromise(Effect.scoped(law(tape))));
 
           const checks = {
@@ -1387,7 +1377,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             endOnFailure: true,
           };
 
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
           yield* Effect.promise(() => fc.assert(property, checks));
           // An empty walk cannot pass: every move ran, and every relation the law names was mailed across.
           expect([...done].sort()).toEqual(

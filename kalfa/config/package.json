@@ -6,16 +6,22 @@
   "scripts": {
     "build": "rslib build",
     "prepack": "node Pnpm.ts && rslib build",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
+    "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -24,9 +30,11 @@
   },
   "files": [
     "dist",
-    "!dist/.rsbuild"
+    "!dist/.rsbuild",
+    "docs"
   ],
   "exports": {
+    ".": "./src/index.ts",
     "./App": "./src/App.ts",
     "./Setting": "./src/Setting.ts",
     "./Sources": "./src/Sources.ts",
@@ -39,10 +47,15 @@
     "./Print": "./src/Print.ts",
     "./Snapshot": "./src/Snapshot.ts",
     "./Load": "./src/Load.ts",
+    "./Cli": "./src/Cli.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
       "./App": {
         "types": "./dist/App.d.ts",
         "default": "./dist/App.js"
@@ -91,11 +104,17 @@
         "types": "./dist/Load.d.ts",
         "default": "./dist/Load.js"
       },
+      "./Cli": {
+        "types": "./dist/Cli.d.ts",
+        "default": "./dist/Cli.js"
+      },
       "./package.json": "./package.json"
     }
   },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.2",
+    "@kalfa/diagnostics": "workspace:*",
+    "ajv": "catalog:",
     "toml-eslint-parser": "catalog:"
   },
   "peerDependencies": {

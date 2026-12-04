@@ -10,6 +10,8 @@
     "./TestDatabase": "./src/TestDatabase.ts"
   },
   "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -19,6 +21,7 @@
     "vitest": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:"

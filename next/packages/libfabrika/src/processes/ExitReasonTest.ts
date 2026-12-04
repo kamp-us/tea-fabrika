@@ -38,6 +38,7 @@ import {
 } from "./Process.test-support.ts";
 import { clientInbox, ProcessError, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 /** One real store. `reopen` closes it and opens the same database again, keeping only its rows. */
 export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
@@ -218,9 +219,9 @@ const startRequest = (world: World, slot: number) => {
       id: `restart:${known.process}`,
       name: known.name,
       after: known.process,
-      reason: "crashed",
+      reason: "restart",
       code: CODE,
-    }),
+    } satisfies RestartRequest),
   };
 };
 
@@ -470,10 +471,8 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<Move>();
         const law = walk(open, moves, done);
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
         const checks = { seed: 119120, numRuns: runsFor({ fast: 10, full: 40 }), includeErrorInReport: true };
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));

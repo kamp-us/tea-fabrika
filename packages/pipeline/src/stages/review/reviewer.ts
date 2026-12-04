@@ -426,9 +426,7 @@ const codeAt = (repo: string, head: string) =>
         try: () => mkdtemp(join(tmpdir(), "review-")).then((made) => realpath(made)),
         catch: () => "a temp folder for the code could not be made",
       }),
-      (made) =>
-        // oxlint-disable-next-line fabrika/no-effect-promise -- closing a scope has no way to fail with a typed error; a temp folder that cannot be removed is a bug
-        Effect.promise(() => rm(made, { recursive: true, force: true })),
+      (made) => Effect.promise(() => rm(made, { recursive: true, force: true })),
     );
     const tree = join(root, "code");
     yield* Effect.tryPromise({

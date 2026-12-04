@@ -442,7 +442,7 @@ export const startTiles = (options: {
 
           // The scope closing interrupts the runs, and a run interrupted may end before its host
           // says so. Every run of the tile is over now, said or not.
-          for (const [run, it] of [...live]) {
+          for (const [run, it] of Array.from(live)) {
             if (it.tile === tile) {
               over(run);
             }

@@ -33,7 +33,7 @@ writeFileSync(join(repo, "b.txt"), "b\n");
 const env: Record<string, string> = {};
 
 for (const [name, value] of Object.entries(process.env)) {
-  if (value !== undefined && !/API_KEY$/.test(name) && name !== "FABRIKA_FOREGROUND") {
+  if (value !== undefined && !name.endsWith("API_KEY") && name !== "FABRIKA_FOREGROUND") {
     env[name] = value;
   }
 }

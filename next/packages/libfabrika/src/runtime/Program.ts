@@ -228,7 +228,6 @@ const Declaration = Schema.Struct({
 /** A declaration the runner can load: one that also declares every port its built-in Cmds answer on. */
 const Loadable = Declaration.check(downDeclared);
 
-// oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases: any program's Msg or Cmd, so its key is an open string (as for ledger/Log.ts)
 type Typed = { readonly _tag: string };
 
 type ProgramMachine = Steps & {

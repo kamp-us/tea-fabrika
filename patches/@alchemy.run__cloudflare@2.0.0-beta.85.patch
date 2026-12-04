@@ -1,5 +1,5 @@
 diff --git a/lib/Fetcher.js b/lib/Fetcher.js
-index 33b7dbb6bfb623da207215b88d4fdb6bea6d3dff..382834205f6734ff4f95c34231b4dbdbb841f603 100644
+index 33b7dbb6bfb623da207215b88d4fdb6bea6d3dff..d56531da5e8f864b079f1e65f3801f1cf48f1111 100644
 --- a/lib/Fetcher.js
 +++ b/lib/Fetcher.js
 @@ -6,6 +6,7 @@ import * as HttpClient from "effect/http/HttpClient";
@@ -141,7 +141,7 @@ index a1dd2ed19b2ea24fa676fc2777a55bf27a8e7300..c8d7eaf79eee3da776c1dff5f62d32b4
      // Normalize `main` relative to the cwd, then let `domain.dns` naming a
      // non-Cloudflare DNS host compose Cloudflare for SaaS custom hostnames +
 diff --git a/src/Fetcher.ts b/src/Fetcher.ts
-index 964773941241199261127477c69d4e6c45912a1a..0871e1dee2e5f2e7ade4dffa6536bafe6d82d2ec 100644
+index 964773941241199261127477c69d4e6c45912a1a..2dd34705fd2ef1356ab324645e93645e40e6b162 100644
 --- a/src/Fetcher.ts
 +++ b/src/Fetcher.ts
 @@ -7,7 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";

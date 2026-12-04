@@ -157,12 +157,13 @@ type World = typeof world;
 const interpret = (w: World = world) => ({
   ticket_read: (c: ReturnType<typeof readTicket>) =>
     c.id === "404" ? Effect.fail({ _tag: "gone" as const }) : Effect.succeed(w.ticket as Ticket),
-  ticket_size: (_: ReturnType<typeof sizeOf>) => Effect.succeed(w.size as "small"),
-  ticket_label: (_: ReturnType<typeof addLabel>) => Effect.succeed(null),
-  ticket_test: (_: ReturnType<typeof runTests>) => Effect.succeed(w.verdict as { passed: boolean; failed: string[] }),
+  ticket_size: (_arg: ReturnType<typeof sizeOf>) => Effect.succeed(w.size as "small"),
+  ticket_label: (_arg: ReturnType<typeof addLabel>) => Effect.succeed(null),
+  ticket_test: (_arg: ReturnType<typeof runTests>) =>
+    Effect.succeed(w.verdict as { passed: boolean; failed: string[] }),
   urgent_judge: urgency.handle("jev-test"),
-  ticket_comments: (_: ReturnType<typeof readComments>) => Effect.succeed(w.comments as string[]),
-  ticket_owner: (_: ReturnType<typeof readOwner>) => Effect.succeed({ owner: "docs" }),
+  ticket_comments: (_arg: ReturnType<typeof readComments>) => Effect.succeed(w.comments as string[]),
+  ticket_owner: (_arg: ReturnType<typeof readOwner>) => Effect.succeed({ owner: "docs" }),
 });
 
 /** Jev, standing in: every question it is asked comes back "now", 0.9 sure. */
@@ -464,7 +465,6 @@ describe("tea checks a schema synchronously", () => {
   /** A string that takes a Promise to read. Both sides are strings, so it compiles. */
   const Slow = Schema.String.pipe(
     Schema.decode({
-      // oxlint-disable-next-line fabrika/no-effect-promise -- the test needs an Effect that takes a Promise to answer, and this Promise cannot reject
       decode: SchemaGetter.transformEffect((s: string) => Effect.promise(async () => s)),
       encode: SchemaGetter.passthrough(),
     }),

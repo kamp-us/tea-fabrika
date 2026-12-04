@@ -1,5 +1,116 @@
+diff --git a/dist/chunk-3EVT6XKY.js b/dist/chunk-3EVT6XKY.js
+index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..f83a3b088ec48a71ace2faf912ab06d20eece871 100644
+--- a/dist/chunk-3EVT6XKY.js
++++ b/dist/chunk-3EVT6XKY.js
+@@ -27,6 +27,8 @@ import {
+   SymbolFlags
+ } from "@typescript/native-preview/unstable/sync";
+ import * as ast_star from "@typescript/native-preview/unstable/ast";
++// Patched (tea-fabrika#2758): a request to a dead tsgo server fails as TsgoServerExited, not a raw EPIPE or EOF.
++import { TsgoServerExited, exitOf, isGone } from "./tsgo-exit.js";
+ var DEFAULT_LIB_FOR_TARGET = /^lib\.(d|es6|[a-z0-9]+\.full\.d)\.ts$/;
+ function rootLibraries(program) {
+   const named = program.getCompilerOptions().lib;
+@@ -61,30 +63,68 @@ function openTypeSession(tsConfigPath, textOverlay) {
+   });
+   let opened = 0;
+   const live = /* @__PURE__ */ new Set();
++  // Patched (tea-fabrika#2758, https://github.com/kamp-us/tea-fabrika/issues/2758): the server process, the same
++  // handle killServer reads, and the one rule for a request's error: a dead server's is TsgoServerExited.
++  const child = api.client?.channel?.child;
++  const gone = (error) => isGone(error) ? new TsgoServerExited(child, { cause: error }) : error;
++  // Patched (tea-fabrika#2780): once Node has seen the server exit, it has closed the pipe fds, and their numbers can
++  // already belong to another file. So no request is sent: the session fails before it writes.
++  const ensureAlive = () => {
++    if (exitOf(child) !== null) throw new TsgoServerExited(child);
++  };
+   return {
+     program: (input) => {
++      ensureAlive();
+       const configPath = virtualConfigPath(tsConfigPath, opened++);
+-      const { project, snapshot } = openProject(
+-        api,
+-        { tsConfigPath, ...input },
+-        configPath,
+-        virtualFiles
+-      );
++      let opening;
++      try {
++        opening = openProject(
++          api,
++          { tsConfigPath, ...input },
++          configPath,
++          virtualFiles
++        );
++      } catch (error) {
++        throw gone(error);
++      }
++      const { project, snapshot } = opening;
+       live.add(snapshot);
+       return typeProgramOf(project, () => {
+         live.delete(snapshot);
+-        snapshot.dispose();
+-        api.updateSnapshot({ closeProjects: [configPath] }).dispose();
++        ensureAlive();
++        try {
++          snapshot.dispose();
++          api.updateSnapshot({ closeProjects: [configPath] }).dispose();
++        } catch (error) {
++          throw gone(error);
++        }
+         virtualFiles.delete(configPath);
+       });
+     },
+     // Releasing a snapshot is a request to the server, so every one goes before the kill; after
+     // it `api.close` has only its own handles left to drop.
++    // Patched (tea-fabrika#2758): close fails exactly when it could not release what it holds. Nothing held: it
++    // stays quiet, dead server or not. A held snapshot and a dead server: TsgoServerExited, and no more disposes.
++    // Any other error is itself. The server is killed in every case, which a throw from a dispose skipped before.
+     close: () => {
+-      for (const snapshot of live) snapshot.dispose();
+-      live.clear();
+-      killServer(api);
+-      api.close();
++      const exited = exitOf(child) !== null;
++      let failure = null;
++      try {
++        if (live.size > 0 && exited) failure = new TsgoServerExited(child);
++        else for (const snapshot of live) snapshot.dispose();
++      } catch (error) {
++        failure = gone(error);
++      } finally {
++        live.clear();
++        killServer(api);
++        // API.close releases every snapshot it still counts as active, each a request. After a failure some are
++        // left and the server is gone, so then only the client's own handles are dropped. Patched
++        // (tea-fabrika#2780): the same after Node has seen the server exit, since a program whose own close met the
++        // dead server left its snapshot active, and its release would go to an fd number that is no longer the pipe.
++        if (failure === null && !exited) api.close();
++        else api.client.close();
++      }
++      if (failure !== null) throw failure;
+     }
+   };
+ }
+diff --git a/dist/chunk-HMGUJVD6.js b/dist/chunk-HMGUJVD6.js
+index 727df930b766f22b8d6ddc05221fc07dd7773ba3..9324dcd998d98f340b9fd2108b28fdb7108a6259 100644
+--- a/dist/chunk-HMGUJVD6.js
++++ b/dist/chunk-HMGUJVD6.js
+@@ -108,7 +108,11 @@ var LIBRARY_KEYS = {
+   libraries: z3.record(z3.string().min(1), z3.string().min(1)).default({}),
+   libraryRoots: z3.array(z3.string().min(1)).default([]),
+   worldLibraries: z3.array(z3.string().min(1)).default([]),
+-  allowImportNames: z3.record(z3.string().min(1), z3.record(z3.string().min(1), z3.array(z3.string().min(1)).min(1))).default({})
++  allowImportNames: z3.record(z3.string().min(1), z3.record(z3.string().min(1), z3.array(z3.string().min(1)).min(1))).default({}),
++  // Patched (kamp-us/demlik#1045, https://github.com/kamp-us/demlik/issues/1045): file names a library's package root
++  // may hold, and the library types such a file may import with no B12 or B19 finding.
++  configFiles: z3.array(z3.string().min(1)).default([]),
++  configImports: z3.array(z3.string().min(1)).default([])
+ };
+ function declaresLibraries(rules) {
+   return Object.keys(rules.libraryTypes).length > 0 || Object.keys(rules.libraries).length > 0 || rules.libraryRoots.length > 0 || rules.worldLibraries.length > 0 || Object.keys(rules.allowImportNames).length > 0;
 diff --git a/dist/index.js b/dist/index.js
-index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3150b9884 100755
+index b81bf353943b40291ef6810324da31fb49234092..7d78f5733aa555ceef788d9d63f27d9858a6391c 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -728,6 +728,35 @@ function inRepoFile(realRoot, resolved) {
@@ -57,7 +168,34 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    };
  }
  
-@@ -2124,7 +2163,10 @@ var LayerSchema = z9.object({
+@@ -762,7 +801,9 @@ var NO_RULES = {
+   libraries: {},
+   libraryRoots: [],
+   worldLibraries: [],
+-  allowImportNames: {}
++  allowImportNames: {},
++  configFiles: [],
++  configImports: []
+ };
+ var NO_LIBRARIES = {
+   declared: false,
+@@ -799,7 +840,14 @@ function readLibraries(rules, repoRoot, facts) {
+   const known = new Set(packageDirs);
+   const [message] = [
+     ...rules.libraryRoots.flatMap((root) => rootIssues(root, repoRoot)),
+-    ...Object.keys(rules.libraries).flatMap((dir) => libraryIssues(dir, known))
++    ...Object.keys(rules.libraries).flatMap((dir) => libraryIssues(dir, known)),
++    // Patched (kamp-us/demlik#1045): a configImports name must be a library type, and a configFiles entry a bare name.
++    ...rules.configFiles.filter((name) => name.includes("/")).map(
++      (name) => `configFiles entry "${name}" names a path: write a bare file name, matched in a library's package root.`
++    ),
++    ...rules.configImports.filter((name) => rules.libraryTypes[name] === void 0).map(
++      (name) => `configImports entry "${name}" is no library type: name one of libraryTypes.`
++    )
+   ];
+   if (message !== void 0) return { kind: "refused", message };
+   return {
+@@ -2124,7 +2172,10 @@ var LayerSchema = z9.object({
    name: z9.string().min(1),
    paths: z9.array(z9.string().min(1)).min(1),
    // Absent: anything below may be imported. Present: only these, so `[]` leaves only the layer itself.
@@ -69,7 +207,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
  }).strict();
  function importsIssue(layers) {
    const ranks = new Map(layers.map((layer, rank) => [layer.name, rank]));
-@@ -2151,7 +2193,16 @@ var LayerRulesSchema = z9.object({
+@@ -2151,7 +2202,16 @@ var LayerRulesSchema = z9.object({
    // A layer stack is repo-specific, so none ships: an absent `layers` parses to `[]`, which
    // `resolveLayerRules` refuses, while an explicit stack still needs at least two layers.
    layers: z9.array(LayerSchema).min(2).default([]),
@@ -87,7 +225,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
  }).strict();
  
  // src/schema/clusters.ts
-@@ -2808,6 +2859,12 @@ function resolveLayerRules(file, report) {
+@@ -2808,6 +2868,12 @@ function resolveLayerRules(file, report) {
      report(issue);
      return null;
    }
@@ -100,7 +238,69 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    return rules;
  }
  function resolveCommentCeilings(file, report) {
-@@ -6501,7 +6558,15 @@ function discoverInFile2(unit) {
+@@ -4380,8 +4446,25 @@ function reaches(ctx) {
+   }
+   return { found: [...byDir.values()], undeclared };
+ }
++// Patched (kamp-us/demlik#1045): a configFiles file directly in a library's package root, importing a configImports
++// library by package name. Any other file, src/ and nested ones included, is judged as before.
++function isConfigFile(rules, root, file) {
++  return root !== null && rules.configFiles.some((name) => file === `${root}/${name}`);
++}
++function isConfigImport(rules, root, file, type) {
++  return rules.configImports.includes(type) && isConfigFile(rules, root, file);
++}
++// A config file is imported by no other file of its library, so it opens no path to a configImports library.
++function configHops(ctx) {
++  if (ctx.importer === null) return [];
++  const hops = ctx.file.importEdges.filter(
++    (edge) => edge.target !== null && edge.target !== ctx.file.file && [edge.target, `${ctx.importer}/${edge.target}`].some((target) => isConfigFile(ctx.libraries.rules, ctx.importer, target))
++  );
++  return hops.map((edge) => ({ kind: "library-imports-up", from: ctx.file.file, to: ctx.importer, specifier: edge.specifier, typeOnly: edge.typeOnly }));
++}
+ function isBarred(ctx, reach) {
+   if (ctx.importer === null) return false;
++  if (isConfigImport(ctx.libraries.rules, ctx.importer, ctx.file.file, reach.type)) return false;
+   const importerType = libraryTypeOf(ctx.libraries, ctx.importer);
+   if (importerType === null || importerType.imports.includes(reach.type)) return false;
+   return !isLicensed(ctx.libraries, ctx.importer, reach.dir, reach.specifiers, ctx.file);
+@@ -4427,7 +4510,7 @@ function judgeLibraries(libraries, scope, file, zone) {
+   const { found, undeclared } = reaches(ctx);
+   const imports = found.flatMap((reach) => reachViolation(ctx, reach) ?? []);
+   return {
+-    violations: [...imports, ...impureViolations(ctx)],
++    violations: [...imports, ...configHops(ctx), ...impureViolations(ctx)],
+     unjudged: importer === null ? 0 : undeclared.size
+   };
+ }
+@@ -6061,11 +6144,26 @@ function runBoundaryGate(args) {
+ // src/cli.ts
+ import fs13 from "fs";
+ import { Command } from "commander";
++// Patched (tea-fabrika#2758): the dead-server error and its one line.
++import { TsgoServerExited, explain } from "./tsgo-exit.js";
+ function cleanExit(message) {
+   process.stderr.write(`code-graph: ${message}
+ `);
+   process.exitCode = 2;
+ }
++// Patched (tea-fabrika#2758, https://github.com/kamp-us/tea-fabrika/issues/2758): the run is synchronous, so the tsgo
++// server's exit reason exists only after one turn of the event loop. Catch the death, let the loop turn, and print one
++// line through cleanExit, which also sets exit code 2.
++function catchServerExit(action) {
++  return (...args) => {
++    try {
++      return action(...args);
++    } catch (error) {
++      if (!(error instanceof TsgoServerExited)) throw error;
++      void error.reason().then((reason) => cleanExit(explain(reason)));
++    }
++  };
++}
+ function outputTo(destination) {
+   return (payload) => {
+     if (destination !== void 0) {
+@@ -6501,7 +6599,15 @@ function discoverInFile2(unit) {
    const { syntax, file } = unit;
    const found = syntax.program.body.flatMap((statement) => declaredIn(syntax, statement));
    if (found.length === 0) return [];
@@ -117,7 +317,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    const locals = localExportNames(syntax);
    const isTest = isTestFile(file);
    return withOrdinals(file, found).map(({ found: f, id, joinKey: joinKey2 }) => ({
-@@ -8448,7 +8513,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
+@@ -8448,7 +8554,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
    return { withheld: { id, reason: "called-by-withheld" } };
  }
  function judge(fn, refs, surface, isTestLike, usesUnknownFiles) {
@@ -129,7 +329,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
      return { withheld: { id: fn.id, reason: "test-support-surface" } };
    }
    if (surface.has(fn.file)) {
-@@ -8551,7 +8619,9 @@ function usedElsewhere(symbol, evidence) {
+@@ -8551,7 +8660,9 @@ function usedElsewhere(symbol, evidence) {
    return (evidence.wholeModuleUsers.get(symbol.file)?.size ?? 0) > 0;
  }
  function isCandidate(symbol, scope) {
@@ -140,7 +340,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
  }
  function findUnusedExports(symbols, evidence, scope) {
    const out = [];
-@@ -11035,7 +11105,24 @@ function compile(layer, pattern) {
+@@ -11035,7 +11146,24 @@ function compile(layer, pattern) {
  }
  function compileMatchers(layers) {
    const matchers = [];
@@ -166,7 +366,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
      const imports = layer.imports === void 0 ? null : new Set(layer.imports);
      for (const pattern of layer.paths) {
        matchers.push(compile({ name: layer.name, rank, imports }, pattern));
-@@ -11052,7 +11139,7 @@ function layerOf(repoRelPath, matchers) {
+@@ -11052,7 +11180,7 @@ function layerOf(repoRelPath, matchers) {
    if (winner === void 0) return null;
    for (const rival of matchers.slice(at + 1)) {
      if (compareSpecificity(winner.specificity, rival.specificity) !== 0) break;
@@ -175,7 +375,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
        throw new LayerTieError(repoRelPath, [winner.pattern, rival.pattern]);
      }
    }
-@@ -11065,6 +11152,7 @@ function directionOf(from, to) {
+@@ -11065,6 +11193,7 @@ function directionOf(from, to) {
  }
  function ruleBroken(from, to) {
    if (from.rank > to.rank) return "upward";
@@ -183,7 +383,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    if (from.rank === to.rank || from.imports === null || from.imports.has(to.name)) return null;
    return "outside-imports";
  }
-@@ -11106,9 +11194,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11106,9 +11235,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
    const census = emptyCensus();
    const violations = [];
    const unresolved = [];
@@ -201,7 +401,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
      for (const spec of specifiersOf(unit)) {
        const target = resolveTarget2(from, spec.value);
        if (target.kind === "external") {
-@@ -11127,7 +11223,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11127,7 +11264,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
        census[direction]++;
        if (fromLayer === null || toLayer === null) continue;
        const rule = ruleBroken(fromLayer, toLayer);
@@ -210,7 +410,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
        violations.push({
          from,
          fromLine: spec.line,
-@@ -11143,11 +11239,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11143,11 +11280,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
    }
    return {
      layers: rules.layers.map((l) => l.name),
@@ -225,7 +425,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    };
  }
  
-@@ -11260,9 +11357,20 @@ function verdictLines(result, importsDeclared) {
+@@ -11260,9 +11398,20 @@ function verdictLines(result, importsDeclared) {
    }
    return lines;
  }
@@ -247,7 +447,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    if (json) {
      const wire = (edges) => report.importsDeclared ? edges : edges.map(({ rule: _rule, ...edge }) => edge);
      return {
-@@ -11276,7 +11384,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11276,7 +11425,8 @@ function renderLayers(report, allowed, json, pretty) {
            passed: result.passed,
            undeclared: wire(result.undeclared),
            stale: result.stale,
@@ -257,7 +457,7 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
          },
          pretty
        ),
-@@ -11286,7 +11395,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11286,7 +11436,8 @@ function renderLayers(report, allowed, json, pretty) {
    const lines = [
      ...headerLines(report),
      ...report.violations.map((edge) => edgeLine(edge, report.importsDeclared)),
@@ -267,3 +467,134 @@ index b81bf353943b40291ef6810324da31fb49234092..da2f246181efe125d7a54f43e33a4ec3
    ];
    return { stdout: lines.join("\n"), exitCode };
  }
+@@ -13220,7 +13371,8 @@ function runUnreachableGate(gate, graph, out) {
+ }
+ 
+ // src/index.ts
+-defineProgram().action((targetPath, opts, command) => {
++// Patched (tea-fabrika#2758): a dead tsgo server is one line with its signal, not a stack.
++defineProgram().action(catchServerExit((targetPath, opts, command) => {
+   const resolved = path35.resolve(targetPath);
+   let stat;
+   try {
+@@ -13526,5 +13678,5 @@ defineProgram().action((targetPath, opts, command) => {
+   }
+   emit(`${renderSummary(graph, pretty)}
+ `);
+-}).parse();
++})).parse();
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/dist/tsgo-exit.d.ts b/dist/tsgo-exit.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2dc636db83421212a3e3a5e8f5ee754772ab713d
+--- /dev/null
++++ b/dist/tsgo-exit.d.ts
+@@ -0,0 +1,36 @@
++// Patched (tea-fabrika#2758, https://github.com/kamp-us/tea-fabrika/issues/2758): the types of dist/tsgo-exit.js.
++
++/** Why the tsgo server stopped, as Node's `exit` event reports it. */
++export type ExitReason =
++  | { readonly _tag: "signal"; readonly signal: NodeJS.Signals }
++  | { readonly _tag: "code"; readonly code: number }
++  | { readonly _tag: "unknown" };
++
++/** The two fields a `ChildProcess` sets when Node has seen its exit. */
++export interface ExitFields {
++  readonly exitCode: number | null;
++  readonly signalCode: NodeJS.Signals | null;
++}
++
++/** What `TsgoServerExited` reads of the server process: its fields and its `exit` event. */
++export interface ExitSource extends ExitFields {
++  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
++  off(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
++}
++
++/** The server's exit as Node has seen it so far, or null while Node has not seen one. */
++export declare function exitOf(child: ExitFields): ExitReason | null;
++
++/** Whether an error from a request means the server is gone: `EPIPE`, or the channel's EOF error. */
++export declare function isGone(error: unknown): boolean;
++
++/** The one line the CLI prints. */
++export declare function explain(reason: ExitReason): string;
++
++/** A request found the tsgo server gone. Its reason needs one turn of the event loop. */
++export declare class TsgoServerExited extends Error {
++  readonly name: "TsgoServerExited";
++  constructor(child: ExitSource, options?: { readonly cause?: unknown });
++  /** Resolves from `exitOf` if Node has seen the exit, else from the next `exit` event, else `unknown` after 1 s. */
++  reason(): Promise<ExitReason>;
++}
+diff --git a/dist/tsgo-exit.js b/dist/tsgo-exit.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2c0c2d518c8c58ce3b0a0c0ea2121f86395e978
+--- /dev/null
++++ b/dist/tsgo-exit.js
+@@ -0,0 +1,65 @@
++// Patched (tea-fabrika#2758, https://github.com/kamp-us/tea-fabrika/issues/2758): why the tsgo server stopped.
++// The CLI is synchronous, so Node's event loop never turns while it runs, never reaps a dead server, and never sets
++// `exitCode` or `signalCode`. So a request to a dead server is known by how it fails (a write gets EPIPE, a read gets
++// the channel's EOF error), and the reason is read from Node's `exit` event after one turn of the loop.
++
++// The start of native-preview's EOF error (`eofError` in dist/api/syncChannel.js, 7.0.0-dev.20260707.2).
++var EOF_TEXT = "Unexpected EOF while reading from child process";
++
++// The longest `reason()` waits for the `exit` event. A cap, not a tuning: the server is already dead when it is asked.
++var REASON_CAP_MS = 1e3;
++
++function exitOf(child) {
++  if (child.signalCode !== null) return { _tag: "signal", signal: child.signalCode };
++  if (child.exitCode !== null) return { _tag: "code", code: child.exitCode };
++  return null;
++}
++
++function isGone(error) {
++  return error instanceof Error && (error.code === "EPIPE" || error.message.startsWith(EOF_TEXT));
++}
++
++function explain(reason) {
++  switch (reason._tag) {
++    case "signal":
++      // The OOM killer on Linux and jetsam on macOS both end their victim with SIGKILL.
++      return reason.signal === "SIGKILL" ? "tsgo server exited (signal SIGKILL, likely out of memory)" : `tsgo server exited (signal ${reason.signal})`;
++    case "code":
++      return `tsgo server exited (exit code ${reason.code})`;
++    case "unknown":
++      return "tsgo server exited (cause unknown)";
++  }
++}
++
++var TsgoServerExited = class extends Error {
++  name = "TsgoServerExited";
++  #child;
++  constructor(child, options) {
++    super("the tsgo server exited", options);
++    this.#child = child;
++  }
++  reason() {
++    const seen = exitOf(this.#child);
++    if (seen !== null) return Promise.resolve(seen);
++    return new Promise((resolve) => {
++      const child = this.#child;
++      const onExit = (exitCode, signalCode) => {
++        clearTimeout(timer);
++        resolve(exitOf({ exitCode, signalCode }) ?? { _tag: "unknown" });
++      };
++      // A ref'd timer keeps the loop alive until the event comes, since the channel unref()s the child.
++      const timer = setTimeout(() => {
++        child.off("exit", onExit);
++        resolve({ _tag: "unknown" });
++      }, REASON_CAP_MS);
++      child.once("exit", onExit);
++    });
++  }
++};
++
++export {
++  TsgoServerExited,
++  exitOf,
++  explain,
++  isGone
++};

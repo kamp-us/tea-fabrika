@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "next/ and kalfa/"
 when: "Writing an error class, a `catch:` or `mapError`, or a handler for a failure"
 ---
 
@@ -49,6 +49,7 @@ The cause is written in one of two forms, as the Effect library writes it:
 |---|---|
 | yes | `cause: Schema.Defect()` |
 | no, some call has none | `cause: Schema.optional(Schema.Defect())` |
+| in `kalfa/`, the cause may quote a value | `cause: Hidden.Cause` from `@kalfa/diagnostics/Hidden`, or `Schema.optional(Hidden.Cause)`; never `Schema.Redacted`, whose JSON form writes the value (laws H1 to H5, `kalfa/diagnostics/src/Hidden.test.ts`, hold `Hidden.Cause` itself; no check refuses `Schema.Redacted` on a cause) |
 
 Never `Schema.optionalKey` on a cause. In the installed `effect` 4.1.2, `node_modules/effect/src`
 writes the optional form 16 times (`workers/WorkerError.ts:46`, `socket/Socket.ts:451`), the
@@ -56,8 +57,7 @@ required form 12 times (`sql/SqlError.ts:21`) and `optionalKey` around a `Schema
 `Schema.optional` is `optionalKey` with `undefined` added (`node_modules/effect/src/Schema.ts:2434`).
 With `exactOptionalPropertyTypes` on (`tsconfig.base.json:8`), that is what lets
 `new X({ reason, cause })` compile when `cause` may be `undefined`. Ordinary optional fields are
-another rule: `Schema.optionalKey` stays their default
-(N8).
+another rule: `Schema.optionalKey` stays their default.
 
 Effect's own example error carries the cause (`node_modules/effect/AGENTS.md`, "Context.Service",
 and `ai-docs/src/01_effect/03_services/20_layer-unwrap.ts`,
@@ -76,6 +76,16 @@ Rules:
   away. The cause does not go in a span tag: it rides in the span's failure. A real one:
   `Effect.mapError((cause) => new TasksError({ reason: "storage", cause }))`
   (`next/packages/libfabrika/src/tasks/TasksLedger.ts:189`).
+- **A wrapper's cause is its reason.** An error that holds its inner failure in `reason` (a union of tagged errors) writes
+  `override readonly cause = this.reason` in its body. A `Schema.TaggedError` passes a field named `cause` to the JavaScript `Error`
+  constructor, and Effect's printer follows `error.cause` and nothing else (`node_modules/effect/src/internal/effect.ts:355-358`), so a
+  wrapper with no such line prints as its tag alone, and so does the exception a failed span records (`OtlpTracer` builds it with the
+  same printer). Effect's own wrappers write the line: `sql/SqlError.ts:441`, `ai/AiError.ts:1689`, `ai/McpClientError.ts:306`,
+  `graphql/GraphQLClientError.ts:476`. The owner ruled it for every kalfa `<Package>Unavailable` error on 2026-11-22 (ticket 2018, ask
+  R1b), and a wrapper of refusals does the same (`ChatRefused` in `kalfa/ledger/src/Ledger.test-support.ts`). The line is
+  typed as the reason, so `error.cause._tag` reads without a cast, and the wire is unchanged: `cause` is no schema field. One
+  exception: `GitHubError` (`kalfa/github/src/GitHub.ts`) keeps no cause, because its reason holds GitHub's text and the caller's
+  input, and its approved law C9 (`kalfa/github/src/GitHub.test.ts:970`) holds that nothing under `reason` reaches a span.
 - **Pick the cause's form from the call sites.** Read every place that makes the error. If each
   one has a cause, the field is required. If one has none, it is `Schema.optional`. Never
   `Schema.optionalKey`.
@@ -93,8 +103,7 @@ Rules:
 - **Never widen to `unknown`.** A helper takes `Effect.Effect<A, E | NotGranted>`, not
   `Effect.Effect<A, unknown>`. Once the type is `unknown`, `catchTag` cannot be written, and
   `instanceof` is all that is left.
-- **Fail by yielding.** `return yield* new X(...)`, never `throw` inside `Effect.gen`
-  (`fabrika/no-throw-in-effect-gen`). A throw stays only inside a sync SQLite transaction, where it
+- **Fail by yielding.** `return yield* new X(...)`, never `throw` inside `Effect.gen`. A throw stays only inside a sync SQLite transaction, where it
   is how the transaction rolls back, and is caught into a typed error at the Effect border.
 - **The key is `reason`** (`next/packages/libfabrika/src/ledger/Ledger.ts:32`).
 - **A family of cases** is one service error whose `reason` is a union of tagged errors, handled with
@@ -127,8 +136,8 @@ size, not a list:
 
 `mapError(() => new LedgerError({reason: "bad_row"}))` compiles, passes every law and reads clean.
 What it loses shows only when someone debugs a live failure and the span says `bad_row` and nothing
-else. `instanceof` on a Schema class is correct JavaScript too, so nothing flags it; it only stops
-working once the error type has been widened, which is why the two slips travel together. And
+else. `instanceof` on a Schema class is correct JavaScript too, so the compiler takes it; it only stops
+working once the error type has been widened, which is why the two slips travel together. Only Effect's checker flags it, and only where a package turns `instanceOfSchema` on. And
 `Schema.optionalKey` on a cause reads like the default for any optional key, which it is for other
 fields, but the library never writes it there, and it makes every call that may have no cause
 spread the field in by hand. The repo wants errors as data with their facts, and a dropped
@@ -136,24 +145,26 @@ cause is a dropped fact.
 
 ## Holds it
 
-- Lint, on: `fabrika/no-data-taggederror`, `fabrika/no-throw-in-effect-gen` and
-  `fabrika/no-cause-squash` (`.oxlintrc.json:38`, `:44`, `:667`), with oxlint's
-  `no-restricted-properties` on `Data.TaggedError` beside the first (`:56`). Ours stays because
-  only it refuses `Data.TaggedError` in a type position.
-- Effect's checker, on in `next/`: `preferSchemaTaggedError` (`tsconfig.base.json:55`) and
-  `errorPayloadShadowsName` (`tsconfig.base.json:81`). Not yet on:
-  `anyUnknownInErrorContext` and `instanceOfSchema`
-  turns every check on, one at a time.
-- No check holds the cause's form. Whether a lint rule or a checker check holds "no `optionalKey`
-  on a cause" is for the cleanup's plan.
-- A dropped cause has no built-in check. A custom oxlint rule could flag a `catch:` or `mapError`
-  callback with no parameter; not built.
+Lint is plain oxlint with its recommended rules (`package.json:14`, `.oxlintrc.json`), so no lint rule holds any
+of this. What does:
+
+- **Effect's checker,** run by `pnpm typecheck` through the patched compiler (`scripts/typecheck.ts:12`).
+  `preferSchemaTaggedError` (`tsconfig.base.json:55`) refuses `Data.TaggedError`, and `errorPayloadShadowsName`
+  (`tsconfig.base.json:81`) holds `next/` and `kalfa/`. `instanceOfSchema` refuses `instanceof` on a Schema class in
+  each package whose own `tsconfig.json` turns it on: every `kalfa/` package, `next/packages/libfabrika` and
+  `next/apps/fabrika`. `tryCatchInEffectGen` (`tsconfig.base.json:63`) refuses a `try/catch` inside `Effect.gen`.
+  `anyUnknownInErrorContext` is not on.
+- **Laws, one per wrapper.** A package that wraps a failure proves the cause line with a law that reads the span, for
+  example U1 in `kalfa/git/src/Unavailable.test.ts` and the error-cause suites in
+  `next/packages/libfabrika/src/node/ErrorCause.test.ts`. `GitHubError` is the one wrapper with no cause, and C9
+  holds that.
+- **Review,** for the rest: a dropped cause (`mapError(() =>`), `Schema.optionalKey` on a cause, a `throw` inside
+  `Effect.gen`, `Cause.squash` then `instanceof`, and a wrapper with no cause line. No tool checks these. `next/`
+  has wrappers with no cause line today: `GatewayError`, `LedgerStreamsError` and `RepositoriesError`.
 
 ## Decision
 
- for the cause's form,
- for tagged reasons, and
-Effect's own modules and shapes first.
+Effect's own modules and shapes come first.
 Credit: kamp-us/phoenix's [effect-errors.md](https://github.com/kamp-us/phoenix/blob/4802776ad4911ac025ecfbf7bc49f6c17e13e2bb/.kalfa/patterns/effect-errors.md)
 and [effect-error-operators.md](https://github.com/kamp-us/phoenix/blob/4802776ad4911ac025ecfbf7bc49f6c17e13e2bb/.kalfa/patterns/effect-error-operators.md)
 (`catchTag` over `catch`, `cause: Schema.Defect()` on infra errors, no `instanceof` chains), rethought

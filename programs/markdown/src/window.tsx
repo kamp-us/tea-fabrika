@@ -272,14 +272,7 @@ export function MarkdownWindow({ view, send }: WindowProps<typeof markdown>) {
     e.currentTarget.scrollTo(to);
   };
   return (
-    <article
-      ref={page}
-      className="markdown"
-      aria-label="markdown"
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the page takes less's keys: q, j, k, space, g.
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-    >
+    <article ref={page} className="markdown" aria-label="markdown" tabIndex={0} onKeyDown={onKeyDown}>
       <div className="markdown-body">
         <div className="markdown-page">
           {view.children.length === 0 ? (

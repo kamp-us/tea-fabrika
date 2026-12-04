@@ -372,10 +372,8 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
 
                   if (args.includes("--show-toplevel")) {
                     output = folder;
-                  } else if (args.includes("--git-common-dir")) {
-                    output = `${folder}/.git`;
-                  } else if (args.includes("--show-object-format")) {
-                    output = "sha1";
+                  } else if (args.includes("--show-object-format") && args.includes("--git-common-dir")) {
+                    output = `sha1\n${folder}/.git\n`;
                   } else if (args.includes("config") || args.includes("--get-url")) {
                     output = `${url}/${index}`;
                   } else if (args.includes("--symref")) {
@@ -388,7 +386,11 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                     output = body;
                   }
 
-                  const failed = source === 2 && args.includes(["fetch", "ls-tree", "cat-file"][c.move % 3]!);
+                  const operation = ["fetch", "ls-tree", "cat-file"][c.move % 3]!;
+
+                  // A failed fetch starts from a clone that lacks the commit, so the commit check misses first.
+                  const failed =
+                    source === 2 && (args.includes(operation) || (operation === "fetch" && args.includes("--verify")));
                   const bytes = new TextEncoder().encode(output);
                   const errors = new TextEncoder().encode(`${url} ${folder} ${secret}`);
 

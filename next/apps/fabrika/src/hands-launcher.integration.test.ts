@@ -55,9 +55,9 @@ import { ChildProcess } from "effect/process";
 import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
 
 import * as fc from "fast-check";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { keptEnv } from "./env.test-support.ts";
 import type { Project as LauncherProject } from "./hands-launcher.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { programs } from "./table.ts";
@@ -225,7 +225,7 @@ const flow = Effect.fnUntraced(
     // localInstance sets ALCHEMY_HOME; it goes back as it was when the scope closes.
     yield* keptEnv(["ALCHEMY_HOME"]);
 
-    const running = yield* localInstance(
+    const { instance: running } = yield* SuiteRoot.instance(
       built,
       yield* RecordWireTest.startupFixture({
         home,

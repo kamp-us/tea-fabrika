@@ -631,7 +631,7 @@ describe("the job table is kept", () => {
         yield* Effect.promise(() =>
           home
             .store(TABLE.machine, TABLE.key, Older)
-            .save({ jobs: KEPT.jobs.map(({ owner: _, ...older }) => older), next: KEPT.next }),
+            .save({ jobs: KEPT.jobs.map(({ owner: _owner, ...older }) => older), next: KEPT.next }),
         );
         const host = yield* openJobs(storage);
         return { kept: host.kept, table: host.table.getState() };

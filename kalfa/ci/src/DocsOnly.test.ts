@@ -7,7 +7,7 @@ import * as fc from "fast-check";
 import { TABLE } from "./DocsOnly.test-support.ts";
 import { docsOnly, kind } from "./DocsOnly.ts";
 
-const options = { seed: 119120, numRuns: runsFor({ fast: 50, full: 200 }) };
+const options = { numRuns: runsFor({ fast: 50, full: 200 }) };
 
 // Lowercase words only, so a generated name is never AGENTS.md or CLAUDE.md, which are capitalized.
 const word = fc.stringMatching(/^[a-z][a-z0-9]{0,6}$/);
@@ -18,7 +18,7 @@ const ext = fc.constantFrom("md", "ts", "sh", "py", "mjs", "json");
 
 // Markdown under a tree a program or a test reads: code.
 const readMarkdown = fc
-  .tuple(fc.constantFrom("next", "programs", "packages", "fixtures", "vendor"), folders, word)
+  .tuple(fc.constantFrom("next", "programs", "packages", "fixtures"), folders, word)
   .map(([tree, dirs, name]) => [tree, ...dirs, `${name}.md`].join("/"));
 
 // A skill's script, with any extension, Markdown included: code.
@@ -132,8 +132,7 @@ it("property: an AGENTS.md or CLAUDE.md under the root, next/, kalfa/ or docs/ i
 
 // A folder name that is no read tree and no input, fixtures or skill folder, so nothing reads what is in it.
 const unread = word.filter(
-  (dir) =>
-    !["next", "programs", "packages", "fixtures", "vendor", "brief", "briefs", "prompt", "prompts"].includes(dir),
+  (dir) => !["next", "programs", "packages", "fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir),
 );
 
 // Plant: `reads` answers true for every GLOSSARY.md again, as it did before.

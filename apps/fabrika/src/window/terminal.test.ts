@@ -194,7 +194,7 @@ const switchTo = (next: "dark" | "light") => {
   for (const { query, heard, list } of lists) {
     const event = { matches: matches(query), media: query };
 
-    for (const fn of [...(heard.get("change") ?? [])]) {
+    for (const fn of Array.from(heard.get("change") ?? [])) {
       fn(event);
     }
 

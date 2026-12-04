@@ -415,7 +415,7 @@ describe("p18, the ledger suite on Ledger.sql", () => {
       for (const stream of ["s0", "s1", "s2"]) {
         const entries = yield* readAll(stream);
         expect(Arr.map(entries, (e) => e.pos)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-        expect(Arr.map(entries, (e) => e.rev)).toEqual([...Arr.map(entries, (e) => e.rev)].sort((x, y) => x - y));
+        expect(Arr.map(entries, (e) => e.rev)).toEqual(Arr.map(entries, (e) => e.rev).sort((x, y) => x - y));
       }
     }).pipe(Effect.provide(onSql(fresh()))),
   );

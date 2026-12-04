@@ -29,11 +29,23 @@
       "pure": false
     },
     "next-app": {
-      "imports": ["next-library", "next-tuval", "next-program", "design", "next-vitest", "kalfa-config"],
+      "imports": [
+        "next-library",
+        "next-tuval",
+        "next-program",
+        "design",
+        "next-vitest",
+        "kalfa-config",
+        "kalfa-turbo-cache"
+      ],
       "pure": false
     },
     "kalfa-config": {
-      "imports": ["next-vitest"],
+      "imports": ["kalfa-diagnostics", "next-vitest"],
+      "pure": false
+    },
+    "kalfa-markdown": {
+      "imports": [],
       "pure": false
     },
     "kalfa-quality": {
@@ -45,7 +57,55 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["next-vitest"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "next-vitest"],
+      "pure": false
+    },
+    "kalfa-diagnostics": {
+      "imports": [],
+      "pure": false
+    },
+    "kalfa-cli": {
+      "imports": ["kalfa-diagnostics"],
+      "pure": false
+    },
+    "kalfa-git": {
+      "imports": [],
+      "pure": false
+    },
+    "kalfa-github": {
+      "imports": ["kalfa-config"],
+      "pure": false
+    },
+    "kalfa-secrets": {
+      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-ledger", "kalfa-permissions"],
+      "pure": false
+    },
+    "kalfa-codehost": {
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics", "kalfa-github"],
+      "pure": false
+    },
+    "kalfa-ledger": {
+      "imports": ["kalfa-diagnostics"],
+      "pure": false
+    },
+    "kalfa-permissions": {
+      "imports": ["kalfa-ledger"],
+      "pure": false
+    },
+    "kalfa-identity": {
+      "imports": ["kalfa-ledger"],
+      "pure": false
+    },
+    "kalfa-program": {
+      "imports": ["kalfa-ledger"],
+      "pure": false
+    },
+    "kalfa-transport": {
+      "imports": ["kalfa-diagnostics", "kalfa-config"],
+      "pure": false
+    },
+    "kalfa-turbo-cache": {
+      "imports": [],
       "pure": false
     }
   },
@@ -54,6 +114,7 @@
     "packages/fabrika-design": "design",
     "packages/pipeline": "app",
     "next/apps/fabrika": "next-app",
+    "next/apps/turbo-cache": "next-app",
     "next/packages/libfabrika": "next-library",
     "next/packages/tuval": "next-tuval",
     "next/packages/vitest": "next-vitest",
@@ -64,10 +125,25 @@
     "next/programs/pipeline": "next-program",
     "next/programs/tezgah": "next-program",
     "kalfa/config": "kalfa-config",
+    "kalfa/markdown": "kalfa-markdown",
     "kalfa/quality": "kalfa-quality",
     "kalfa/records": "kalfa-records",
-    "kalfa/ci": "kalfa-ci"
+    "kalfa/ci": "kalfa-ci",
+    "kalfa/diagnostics": "kalfa-diagnostics",
+    "kalfa/cli": "kalfa-cli",
+    "kalfa/git": "kalfa-git",
+    "kalfa/github": "kalfa-github",
+    "kalfa/secrets": "kalfa-secrets",
+    "kalfa/codehost": "kalfa-codehost",
+    "kalfa/ledger": "kalfa-ledger",
+    "kalfa/permissions": "kalfa-permissions",
+    "kalfa/identity": "kalfa-identity",
+    "kalfa/program": "kalfa-program",
+    "kalfa/transport": "kalfa-transport",
+    "kalfa/turbo-cache": "kalfa-turbo-cache"
   },
   "libraryRoots": ["next", "kalfa"],
-  "acrossDeployables": ["relative-import-crosses-workspace"]
+  "acrossDeployables": ["relative-import-crosses-workspace"],
+  "configFiles": ["vitest.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
+  "configImports": ["kalfa-quality"]
 }

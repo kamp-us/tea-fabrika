@@ -223,7 +223,7 @@ describe("every wrapped method is put back (L3)", () => {
     let caught: unknown = null;
 
     try {
-      counted(() => [...Array.from({ length: 100 }, (_, i) => i)].concat([0]), 10);
+      counted(() => Array.from({ length: 100 }, (_, i) => i).concat([0]), 10);
     } catch (e) {
       caught = e;
     }

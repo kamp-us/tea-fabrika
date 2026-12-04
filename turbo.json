@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "futureFlags": { "affectedUsingTaskInputs": true },
+  "globalDependencies": ["tsconfig.base.json", ".oxfmtrc.json"],
+  "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
+  "globalPassThroughEnv": ["CI", "VITEST_MAX_WORKERS", "PNPM_CONFIG_CONCURRENCY_GROUPS"],
+  "tasks": {
+    "transit": { "dependsOn": ["^transit"] },
+    "typecheck": { "dependsOn": ["transit"], "outputs": [] },
+    "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
+    "test:integration": { "dependsOn": ["transit"], "cache": false },
+    "test:visual": { "dependsOn": ["transit"], "cache": false },
+    "//#check": { "cache": false },
+    "//#lint:dead": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!**/*.png",
+        "!**/*.svg",
+        "!**/*.css",
+        "!**/*.yml",
+        "!**/*.yaml",
+        "!**/*.toml",
+        "!**/*.txt",
+        "!.claude/skills/**"
+      ],
+      "outputs": ["unreachable-ledger.json"]
+    }
+  }
+}

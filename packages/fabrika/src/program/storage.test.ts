@@ -117,7 +117,10 @@ describe.each(kinds)("storage %s", (_, place) => {
   it("a save its own schema does not take is not kept: a key the schema does not name fails it, so a schema that forgot a field fails at once", async () => {
     const run = await go(place()().open("ship:r1", null));
     await run.store("ship", "k", N).save({ n: 1 });
-    const loose: { n: number } = { n: 2, ...{ extra: true } };
+    const loose: { n: number } = {
+      n: 2,
+      extra: true,
+    };
     const saved = await run
       .store("ship", "k", N)
       .save(loose)

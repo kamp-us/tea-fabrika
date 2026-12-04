@@ -41,18 +41,8 @@ const unreachable = (cause: unknown) => new StartsError({ reason: new Unreachabl
 export const layer = (calls: Calls) =>
   Layer.succeed(Starts, {
     record: (input) =>
-      call(
-        // oxlint-disable-next-line fabrika/no-promises -- edge: trusted Project settings-start RPC enters Effect
-        Effect.tryPromise({ try: () => calls.settingsStart(input), catch: unreachable }),
-        input.start,
-        input,
-      ),
-    read: (start) =>
-      call(
-        // oxlint-disable-next-line fabrika/no-promises -- edge: trusted Project settings-read RPC enters Effect
-        Effect.tryPromise({ try: () => calls.settingsRead(start), catch: unreachable }),
-        start,
-      ),
+      call(Effect.tryPromise({ try: () => calls.settingsStart(input), catch: unreachable }), input.start, input),
+    read: (start) => call(Effect.tryPromise({ try: () => calls.settingsRead(start), catch: unreachable }), start),
   });
 
 const call = Effect.fnUntraced(function* (
