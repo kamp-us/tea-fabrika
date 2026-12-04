@@ -6,8 +6,8 @@ import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";
 import type * as State from "../State.ts";
 import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
-import { isDelivery } from "./delivery.ts";
-import { type Inbox, inboxOf } from "./inbox.ts";
+import { type Encoded, isDelivery, isEncoded } from "./delivery.ts";
+import { type Feed, feedOf } from "./feed.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import { type Answered, arrival, dropped, Fired, logged, machine } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts, partsOf } from "./parts.ts";
@@ -140,7 +140,7 @@ const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
 };
 
 /**
- * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its inbox, mints
+ * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its feed, mints
  * its one life's pid, and lives that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
@@ -152,10 +152,10 @@ export const runProcess = (
   Stream.unwrap(
     Effect.gen(function* () {
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
-      const inbox = yield* inboxOf(input);
+      const feed = yield* feedOf(input);
       const pid = yield* Effect.tap(mintPid, hooks.begin);
 
-      return runLife(parts, options, opened, inbox, {
+      return runLife(parts, options, opened, feed, {
         self: { name: hooks.name, pid },
         ready: hooks.ready(pid),
         link: hooks.link,
@@ -166,7 +166,7 @@ export const runProcess = (
 /**
  * One life of a process on a place it opened. It boots one machine on the place's log, which runs the init once, at the log's birth, when
  * the program has one; a failed init stops the start before the input is read, and stays unconfirmed, so the next life runs it again. Then
- * it takes one event at a time from its inbox: each message arrives with its delivery (`arrive`), is saved in its JSON form, then is one
+ * it takes one event at a time from its feed: each message arrives with its delivery (`arrive`), is saved in its JSON form, then is one
  * step. After boot, and after each event, every due timer is one step on its `Timeout` (`fireDue`), and the life sleeps until the earliest
  * timer left (`arm`). When the step ends well, the outputs read the new Model and emit, each with the step's delivery id; a step that fails typed is
  * reported and refused with it. A failed step folds nothing, so the next message starts from the values before it, and `classify` says
@@ -180,7 +180,7 @@ export const runLife = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   opened: Opened,
-  inbox: Inbox,
+  feed: Feed,
   lived: LifeOf,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
@@ -401,12 +401,29 @@ export const runLife = (
         }
       };
 
-      /** One message of the input, as one step, and what its end shows. */
-      const handle = (value: unknown) =>
+      /** A plain value or a delivery: its message is saved in its JSON form, and the machine checks its id and metadata. */
+      const arrivePlain = (value: unknown) =>
         Effect.gen(function* () {
           const arrived = yield* arrive(value);
           const json = yield* messages.save(arrived.message).pipe(Effect.orDie);
-          const message = yield* arrival(parts.name, json, arrived.id, arrived.metadata);
+
+          return yield* arrival(parts.name, json, arrived.id, arrived.metadata);
+        });
+
+      /**
+       * An encoded delivery, from an inbox on the Ledger: its JSON is read with the program's own inputs first, so a misfit ends the life
+       * before the journal holds it, then kept as it came.
+       */
+      const arriveEncoded = (value: Encoded) =>
+        Effect.andThen(
+          messages.read(value.json).pipe(Effect.orDie),
+          arrival(parts.name, value.json, value.id, value.metadata, value.link),
+        );
+
+      /** One message of the input, as one step, and what its end shows. */
+      const handle = (value: unknown) =>
+        Effect.gen(function* () {
+          const message = yield* isEncoded(value) ? arriveEncoded(value) : arrivePlain(value);
 
           handed.set(message.id, message.metadata);
 
@@ -469,7 +486,7 @@ export const runLife = (
 
         const wait = Math.max(0, next.value - (yield* Clock.currentTimeMillis));
 
-        yield* FiberHandle.run(sleeper, Effect.andThen(Effect.sleep(wait), inbox.wake));
+        yield* FiberHandle.run(sleeper, Effect.andThen(Effect.sleep(wait), feed.wake));
       });
 
       /** What the life shows after a step: the step's own end, then each due timer's, and it sleeps again. */
@@ -479,7 +496,7 @@ export const runLife = (
       // A step run again at boot shows its end first; then the timers that fell due while the process was down, before any new message.
       const first = Stream.fromEffect(Effect.flatMap(recovered > 0 ? settle() : Effect.succeed([]), then));
 
-      const taken = Stream.fromPull(Effect.succeed(Effect.map(inbox.take, (event) => [event] as const))).pipe(
+      const taken = Stream.fromPull(Effect.succeed(Effect.map(feed.take, (event) => [event] as const))).pipe(
         Stream.mapEffect((event) =>
           Effect.flatMap(event._tag === "message" ? handle(event.value) : Effect.succeed([]), then),
         ),

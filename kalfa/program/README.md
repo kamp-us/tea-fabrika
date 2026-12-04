@@ -249,8 +249,8 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   the same name are not made safe yet: that is takeover, a later ticket.
 - **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
   the code that opened the process; no span is ever an entry on a journal stream.
-- **The entry point has three parts.** `@kalfa/program/ledger` gives `JournalLedger`, `ProcessLedger` and `SupervisorLedger`. See
-  [Processes across places](#processes-across-places).
+- **The entry point has four parts.** `@kalfa/program/ledger` gives `InboxLedger`, `JournalLedger`, `ProcessLedger` and
+  `SupervisorLedger`. See [Processes across places](#processes-across-places) and [The inbox on the ledger](#the-inbox-on-the-ledger).
 
 ## Supervise
 
@@ -530,13 +530,14 @@ const live = yield* ProcessLedger.readRegistry; // every live process: { process
 
 - **The swap is one line.** `ProcessLedger.layer({ place })` runs the place's children exactly as `Process.layerMemory()` does. The
   place is required, so two apps never share one by default.
-- **Two facts per life.** When a life is ready, the stream `processes/<process name>` gets a `started` fact: its pid, process name,
+- **Facts per life.** When a life is ready, the stream `processes/<process name>` gets a `started` fact: its pid, process name,
   program name, parent (the process that started it, by name and pid, left out when the app did), place, and journal key. When the life
   ends, it gets an `exited` fact: its pid and its exit reason, `normal`, `shutdown`, `killed` or `defect` with its class. Time and sender
-  are never fields: the entry says them, and args stay in the journal.
+  are never fields: the entry says them, and args stay in the journal. A supervised life that dies on a defect gets `exited` with
+  `down: true`, then `owed` when its restart policy says yes, or `ended` when it says no or the name is stopped while down or owed.
 - **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
-- **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live pid, unless its
-  pid has an `exited`. `readRegistry` lists every stream under `processes/`.
+- **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live pid, unless a
+  later fact about its pid ended it. `readRegistry` lists every stream under `processes/`.
 - **The Supervisor's records go on `supervisor/<process name>`**, each under its tag, its pid and its count, as `restart:<pid>.2`.
 - **A failed Ledger is `ProgramUnavailable`,** with the Ledger's failure as its `reason`, never tried again. A `started` that fails ends
   that life, so a plain child answers `not_started` and a supervised one restarts. An `exited` or a Supervisor record that fails is
@@ -548,6 +549,53 @@ const live = yield* ProcessLedger.readRegistry; // every live process: { process
   kept, still gets its `exited`, so no place lists it. An `exited` whose `started` was never kept stands alone, and the fold ignores it.
 - **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
   places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
+
+## The inbox on the ledger
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import { LedgerMiddleware } from "@kalfa/ledger";
+import { InboxLedger, JournalLedger, ProcessLedger } from "@kalfa/program/ledger";
+
+// The Ledger runs Program's inbox admission on every append, beside the app's other admissions.
+const ledger = MemoryLedger.layer(undefined, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission));
+
+// Program's stamp fills its own slot on each entry a step writes, beside the app's other stamps.
+const stamped = LedgerMiddleware.wrap(InboxLedger.Stamp).pipe(Layer.provide(InboxLedger.stamp), Layer.provide(ledger));
+
+const place = Layer.mergeAll(
+  ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: "10 seconds", answer: "10 seconds" }),
+  JournalLedger.layer(),
+).pipe(Layer.provide(stamped));
+
+// In a step of `boss`: reads processes/tracker:1, finds it live, appends once to inbox/tracker:1.
+yield* Process.send(Process.Name.make("tracker:1"), { _tag: "ping", n: 1 });
+```
+
+- **Each process reads its inbox.** On `ProcessLedger.layer`, the input of the process under a name is the stream `inbox/<process name>`,
+  in order, with the place's own Exit and Down messages first. Each entry reaches the step through `Program.Step`: its id as the
+  delivery id, its metadata whole. A new start under a reused name reads only what was sent after its start; a restart reads on from
+  where the last life stopped.
+- **Anyone may append.** A page's press is a plain append to the inbox, under its own id, type `message`, with the message's JSON form
+  as its body. The run reads the body with the program's own inputs before its journal saves it: a body that does not fit ends that
+  life, and a supervised one reads on from the next entry.
+- **A send appends once.** `Process.send` reads the name's facts: a name with no live process and no restart owed fails `NoProcess` with
+  nothing appended, a down one waits for its policy's answer, up to `answer`, and any other gets one append. In a step, the entry id is
+  `send:<base64url of the sender's process name>:<key>`, so a step run again adds nothing; outside one it is the caller's id exactly,
+  which must be a Ledger entry id. The message must be JSON; a value with no JSON form dies at the send.
+- **The admission makes it one act.** The app lists `InboxLedger.Admission` among its Ledger's admissions. Inside each append to an
+  inbox, it folds the name's facts again and keeps the entry only while the name is live or owed a restart, so a process that ends
+  during a send keeps nothing, and a press to a dead name is refused too. An app that leaves it out gets right answers except in that
+  race, and its presses go unchecked.
+- **Program's stamp.** The app wraps its Ledger with `InboxLedger.Stamp`: each entry a step writes carries `program: { reply: { process,
+  delivery }, at }`, the reply link and the writer's clock. Entries written outside a step carry none, and nothing in Program reads it.
+- **A step links to the writer's span.** When an entry's `trace` slot holds a trace id and a span id, the step's span links to that span;
+  a missing or malformed slot is no link.
+- **A lost wake is caught.** The reader waits on the Ledger for the inbox to grow, and reads again every `recheck` anyway.
+- **A failed Ledger is `ProgramUnavailable`.** A send dies with it, so a step that sends restarts and sends again under the same id. A
+  reader's `Unreachable` or `StorageFailed` is reported to `ErrorReporter` and tried again after `recheck`; a `BadRow` ends the process.
+- **Settings** are duration text, decoded when the layer is built: `recheck`, how long the reader goes with no wake before it reads
+  again, and `answer`, how long a send to a down name waits; ten seconds each.
 
 ## Testing: `@kalfa/program/test`
 

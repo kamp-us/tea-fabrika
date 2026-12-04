@@ -4,9 +4,18 @@
  * **Details**
  *
  * Each asks only for the `RemoteLedger`, so it runs the same over a connection as in memory. `JournalLedger.layer()` gives the `Journal`,
- * `ProcessLedger.layer({ place })` gives `Process` with each life's facts on `processes/<process name>`, and `SupervisorLedger.layer` gives the
+ * `ProcessLedger.layer({ place })` gives `Process` with each life's facts on `processes/<process name>` and each process's input on
+ * `inbox/<process name>`, which `InboxLedger.Admission` guards inside the Ledger, and `SupervisorLedger.layer` gives the
  * `Supervisor` with its records on `supervisor/<process name>`. `ProcessLedger.readRegistry` lists every live process on the ledger.
  */
+/**
+ * The inbox on the Ledger: `streamOf`, Program's inbox `Admission` and its `admission` layer, and Program's `Stamp`, its `stamp` layer and its
+ * `Slot`.
+ *
+ * @category layers
+ */
+export * as InboxLedger from "./InboxLedger.ts";
+
 /**
  * The journal on the Ledger: `layer`, its `Settings` and `ProgramUnavailable`.
  *
