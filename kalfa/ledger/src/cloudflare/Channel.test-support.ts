@@ -3,12 +3,17 @@
 // object's side, the call run in a fiber of its own under the caller's span, as Alchemy's bridge runs it; a Stream answer sent through Alchemy's own
 // `toRpcStream`, and a failure through Alchemy's error envelope, as `handleRpcExit` writes them; a defect as a rejected call.
 //
-// A law can put an answer of its own in place of the object's (`answer`), make the next call reject before it reaches the object (`reject`), and count
-// the calls that reached the object and the ones still running there.
+// A law can put an answer of its own in place of the object's (`answer`), make the next call reject before it reaches the object (`reject`), hold the
+// object's answer to the next call back until it lets it go (`hold`), and count the calls that reached the object and the ones still running there.
+//
+// The wakes go the other way (ticket 2089): `readers` is the app's Waker of the stand-in, which reaches each reader that joined it by its name, its call
+// through `structuredClone`, as another object's `woken` method gets it.
 import { encodeRpcError, ErrorTag, makeRpcStub, toRpcStream } from "@alchemy.run/cloudflare";
-import { Cause, Effect, Exit, Option, Predicate, Stream } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Predicate, Schema, Stream } from "effect";
 import { Headers, HttpTraceContext } from "effect/http";
 import type { Calls } from "./LedgerObject.ts";
+import * as Reader from "./Reader.ts";
+import * as Waker from "./Waker.ts";
 
 /** The key Alchemy's stub writes the caller's `traceparent` under, as the last argument of a call. */
 const TRACEPARENT_KEY = "~alchemy/traceparent";
@@ -54,6 +59,16 @@ export interface Channel {
   readonly running: () => number;
   /** Puts `override` in place of the object's answer to the next call of `method`. */
   readonly answer: (method: Method, override: Override) => void;
+  /** Holds the object's answer to the next call of `method` back until `release`; `ready` says the object has answered it. */
+  readonly hold: (method: Method) => Held;
+  /** The readers the Ledger object's Waker reaches, for a stub's `Reader`. */
+  readonly readers: Readers;
+}
+
+/** An answer held back. */
+export interface Held {
+  readonly ready: () => boolean;
+  readonly release: () => void;
 }
 
 const encoder = new TextEncoder();
@@ -101,12 +116,13 @@ const linesBody = (override: Extract<Override, { readonly kind: "lines" }>) => {
  * A channel to the Ledger object whose calls are `calls`, run in the context this is made in (its tracer included), so the object's spans are seen by the
  * same tracer as the caller's.
  */
-export const channel = (calls: Calls): Effect.Effect<Channel> =>
+export const channel = (calls: Calls, world: Readers = readers()): Effect.Effect<Channel> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
     const reached: Record<Method, number> = { append: 0, read: 0, wait: 0, streams: 0 };
     const names: Array<string> = [];
     const overrides: Partial<Record<Method, Array<Override>>> = {};
+    const holds: Partial<Record<Method, Array<{ readonly gate: Promise<void>; readonly answered: () => void }>>> = {};
     let running = 0;
 
     /** The object's side of one call, as Alchemy's bridge answers it: a value, an error envelope, a stream envelope, or a rejection. */
@@ -127,6 +143,7 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
         return Promise.resolve({ _tag: "~alchemy/rpc/stream", encoding: "jsonl", body: linesBody(override) });
       }
 
+      const held = holds[method]?.shift();
       const { args, parent } = traceOf(structuredClone(sent));
       const [call] = args;
       const ran: Effect.Effect<unknown, unknown> = Effect.suspend(() => {
@@ -139,7 +156,7 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
       running += 1;
 
       // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the object's side of a call runs in a fiber of its own, as the platform runs it
-      return Effect.runPromiseExitWith(context)(
+      const answered = Effect.runPromiseExitWith(context)(
         (Option.isSome(parent) ? Effect.withParentSpan(ran, parent.value) : ran).pipe(
           Effect.flatMap((value) => (Stream.isStream(value) ? envelope(value) : Effect.succeed(value))),
           Effect.ensuring(
@@ -161,6 +178,14 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
 
         throw Cause.squash(exit.cause);
       });
+
+      return held === undefined
+        ? answered
+        : answered.then((value) => {
+            held.answered();
+
+            return held.gate.then(() => value);
+          });
     };
 
     const target: Record<Method, (...args: ReadonlyArray<unknown>) => Promise<unknown>> = {
@@ -184,5 +209,60 @@ export const channel = (calls: Calls): Effect.Effect<Channel> =>
       answer: (method, override) => {
         (overrides[method] ??= []).push(override);
       },
+      hold: (method) => {
+        let release = () => {};
+        let ready = false;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+
+        (holds[method] ??= []).push({
+          gate,
+          answered: () => {
+            ready = true;
+          },
+        });
+
+        return { ready: () => ready, release: () => release() };
+      },
+      readers: world,
     };
   });
+
+/** The readers of one world, and the app's Waker that reaches them. */
+export interface Readers {
+  /** The app's Waker: each wake's call, through `structuredClone`, to the reader of its name, when one joined; to nobody when `drop` was asked. */
+  readonly waker: Layer.Layer<Waker.Waker>;
+  /** The reader named `name`, joined to the Waker, as one object's `Reader.layer` with a `woken` method. */
+  readonly reader: (name: string) => Layer.Layer<Reader.Reader>;
+  /** Every wake the Waker was handed, in order. */
+  readonly handed: ReadonlyArray<Waker.Wake>;
+}
+
+const decodeWake = Schema.decodeUnknownSync(Waker.Wake);
+
+/** New readers, and their Waker. With `drop`, the Waker reaches no reader: every wake is lost on its way. */
+export const readers = (options?: { readonly drop?: boolean }): Readers => {
+  const joined = new Map<string, Reader.Reader["Service"]>();
+  const handed: Array<Waker.Wake> = [];
+
+  return {
+    waker: Waker.layer((name, call) => {
+      handed.push(decodeWake({ reader: name, stream: call.stream, revision: call.revision }));
+
+      const reader = joined.get(name);
+
+      return reader === undefined || options?.drop === true ? Effect.void : reader.woken(structuredClone(call));
+    }),
+    reader: (name) =>
+      Layer.effect(
+        Reader.Reader,
+        Effect.tap(Effect.service(Reader.Reader), (reader) =>
+          Effect.sync(() => {
+            joined.set(name, reader);
+          }),
+        ),
+      ).pipe(Layer.provide(Reader.layer(name))),
+    handed,
+  };
+};
