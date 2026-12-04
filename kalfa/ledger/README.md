@@ -5,8 +5,8 @@ answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@k
 (`@kalfa/ledger/cloudflare`) and the laws every provider passes (`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
-The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it. So are Alchemy's two
-packages, `@alchemy.run/cloudflare` and `alchemy`: only an app that imports `@kalfa/ledger/cloudflare` loads them.
+The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it.
+`@kalfa/ledger/cloudflare` reaches the platform through its own module, `cloudflare:workers`, which workerd gives, and nothing of Alchemy (decision 0110).
 
 ## The calls
 
@@ -376,23 +376,12 @@ its statements.
 ## The Ledger on Cloudflare
 
 ```ts
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import { Effect, Layer, Scope } from "effect";
+import { Effect } from "effect";
 import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
-import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
+import { LedgerObject, stub } from "@kalfa/ledger/cloudflare";
 
-// The app's class. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
-export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()("AppLedger") {}
-
-export const AppLedgerLive = AppLedger.make(
-  Effect.succeed(
-    Effect.gen(function* () {
-      const ledger = yield* Layer.buildWithScope(LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)), yield* Scope.make());
-
-      return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)); // append, read, wait, streams
-    }).pipe(Effect.orDie), // a build that fails is an object that refuses to start
-  ),
-);
+// The app's class: export it from the Worker and bind it as a SQLite Durable Object. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
+export class WorkspaceLedger extends LedgerObject(defaults, { list: [Quota], layer: quota }) {}
 
 // A program's object, elsewhere in the Worker: it reads, decides, and appends once (decision 0090).
 const takeover = Effect.gen(function* () {
@@ -400,37 +389,41 @@ const takeover = Effect.gen(function* () {
   const head = yield* ledger.wait("program/p1/journal", Revision.make(0));
 
   return yield* ledger.append("program/p1/journal", EntryId.make("takeover-7"), { type: "TookOver", body: {} }, { expectedRevision: head });
-}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app")));
+}).pipe(Effect.provide(stub(env.WORKSPACE_LEDGER, "app")));
 // Placed, or RevisionConflict decoded across the object call: never Unreachable, never BadRow
 ```
 
-The Ledger object is the Durable Object the Ledger runs in, apart from every program. The app owns its class, as Transport's gateway leaves its class to the
-app; the package gives three pieces.
+The Ledger object is the Durable Object the Ledger runs in, apart from every program. The package gives its whole class, and the stub every other object
+reaches it through. It uses the platform's own module and types only, so an app on the platform's own tools and an app on Alchemy use it the same way.
 
-- **`layer(settings?, admissions?)`** is the full Ledger on the object's own SQLite, through `/sqlite`, under both keys, with the app's admissions. The
-  settings' schema is checked first, as every provider's is; then a `limits.bytes` above `ROW_LIMIT` (2,000,000, the platform's row limit) dies when the layer
-  is built, naming the value and the row limit, so the object refuses to start and no table is made. An entry of exactly `ROW_LIMIT` counted bytes fits one
-  row. The database is the platform's `sql.exec` and its `transactionSync`, which this repository patches into Alchemy until a release has it.
-- **`serve`** gives the four `Calls` the class hands the platform: `append`, `read`, `wait` and `streams`. Each takes a plain record and answers data: an
-  `Exit` written by an Effect schema, a refusal, a failure and a defect included, so no call ever fails across the platform. A call that is not that shape dies
-  naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text leaves the object. `serve` asks for the `RemoteLedger`, so the class
-  has no `transaction` to reach: a transaction and every admission run in the object only, never from another object's code. A wait is held for at most one
-  turn of 20 seconds and answers none when the turn ends.
-- **`stub(namespace, name)`** is the `RemoteLedger` every other object gets: `namespace.getByName(name)` on each call, where `namespace` is Alchemy's
+- **`LedgerObject(settings?, admissions?)`** is the class an app extends. Its admissions are one value, a `list` and the `layer` that gives its services, so
+  the two cannot be mismatched. Each object builds the Ledger on its own storage in its constructor, for its life, and answers four prototype methods:
+  `append`, `read`, `wait` and `streams`, the platform's own calls. The class has no other public member, so no step and no `transaction` cross. Settings
+  that do not hold, a `limits.bytes` above `ROW_LIMIT` (2,000,000, the platform's row limit) included, and a list holding a tag twice throw from the
+  constructor, so the object refuses to start and no table is made. An entry of exactly `ROW_LIMIT` counted bytes fits one row.
+- **`layer(storage, settings?, admissions?)`** is the full Ledger on a Durable Object's own SQLite (`ctx.storage`), through `/sqlite`, under both keys: the
+  platform's `sql.exec` and its `transactionSync`. **`serve`** gives the four `Calls` from it. An app that writes its own class builds these two.
+- **The calls.** Each takes a plain record and answers a promise of data. An append and a wait answer an `Exit` written by an Effect schema, a refusal, a
+  failure and a defect included. A read and a list answer a byte stream of JSON lines, the last line the end when it failed. So no call ever fails across the
+  platform, except one that is not the wire's shape, which rejects naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text
+  leaves the object. A wait is held for at most one turn of 20 seconds and answers none when the turn ends.
+- **`stub(namespace, name)`** is the `RemoteLedger` every other object gets: `namespace.getByName(name)` on each call, where `namespace` is the platform's
   namespace of the app's class as it is. It checks each append by steps 1 to 7 before it sends it (so an entry the Ledger refuses never crosses, and `TooBig`
   stays the object's, since only it knows its limit) and runs the read, wait and list guards with the Ledger's own texts. It decodes each answer: one that does
-  not decode, or a line that is no JSON, fails `BadRow`; a call that never reached the object, and a read or a list that broke, fail `Unreachable`, each with
-  what went wrong as a hidden cause. A wait asks again after each empty turn.
+  not decode, a read or a list whose answer is no stream, or a line that is no JSON, fails `BadRow`; a call whose promise rejected, and a read or a list whose
+  body broke, fail `Unreachable`, each with what went wrong as a hidden cause. A body is read whatever its chunk edges. A wait asks again after each empty
+  turn.
 - **Spans.** Each stub call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `workers_rpc`, `rpc.method` `Ledger/<call>`,
   `server.address` the object's name, and `error.type` when it failed (`_OTHER` for a defect). A read's and a list's span lasts their stream, and a wait's
-  covers every turn. It holds no stream, id, type, body or metadata: the Ledger object's own spans, its children when the class is in the same Worker, hold the
-  names.
+  covers every turn. It holds no stream, id, type, body or metadata. Each call record carries the span's W3C `traceparent`, so the Ledger object's own spans,
+  which hold the names, are its children; with tracing off, a record carries none, and a `traceparent` that does not parse leaves the object's span a root.
 - **What only a real deploy shows.** Local workerd runs every object of a Worker on one thread: an append to the Ledger object waits while another object of
   the Worker spins, and answers once the spin ends (probe R4, law C7). Whether production keeps a spinning object off the Ledger's thread is not measured
   here. A wait keeps the caller's object awake for its turn, and a read takes a whole stream into the object's memory (128 MB), as above.
 
-The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`), and on real
-workerd under Alchemy's local dev (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
+The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`,
+`Class.test.ts`, with `cloudflare:workers` aliased to a stand-in in `vitest.config.ts`), and on real workerd under Alchemy's local dev, which deploys the
+test Worker only (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
 laptop.
 
 ## One append, step by step
