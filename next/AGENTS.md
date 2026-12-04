@@ -55,7 +55,8 @@ has a row (a row's `imports`, and `roots`).
 ## Words
 
 - A word means one thing. "Run" means an agent
-  run only; one start of a program is a process, and a restart is a new process, as in OTP. A place,
+  run only; one start of a program is a process, and a restart is the same process with a new pid
+  (decision 0110). Where a `next/` folder shares a kalfa context's subject, it speaks that kalfa glossary. A place,
   a path, a ref, a state, a reason or a total gets its own word (`location`, `path`, `ref`, `state`,
   `reason`, `total`). `rg` the word under `next/` before you use it.
 - An entry's two clocks are `arrivedAt`, the referee's, and `sentAt`, the writer's own. A ledger

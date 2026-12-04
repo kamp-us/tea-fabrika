@@ -28,7 +28,7 @@ message, and its starting talk is the source's talk up to there, which is not ne
 _Avoid_: branch, copy, thread, clone
 
 **Presence**:
-Who is online now. It goes away when they go.
+Transport's word: whether a member is online, away or offline. A room shows it and does not own it.
 _Avoid_: status, online state, passkey proof (Identity's)
 
 **Activity**:
