@@ -19,7 +19,7 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { type Cause, Effect, Function, Pipeable, Result, type Schedule, type Schema, Stream, type Types } from "effect";
-import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { type Args, type Parts, partsOf, register, registerSupervised } from "./internal/parts.ts";
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
@@ -44,6 +44,13 @@ declare const ClashTypeId: unique symbol;
 
 /** Marks a supervised program, with its name, so no combinator that takes a program takes it. */
 declare const SupervisedTypeId: unique symbol;
+
+/**
+ * Any program or supervised program, whatever its types: what a start takes.
+ *
+ * @category models
+ */
+export type Any = { readonly [ProgramTypeId]: unknown } | { readonly [SupervisedTypeId]: unknown };
 
 /**
  * The init slot of a program that has none.
@@ -275,7 +282,7 @@ export interface SuperviseOptions<RS> {
 }
 
 /**
- * Supervises a program with a restart policy. A process that ends on a defect starts again on its own place in the journal, once the
+ * Supervises a program with a restart policy. A process that ends on a defect starts again on its own journal, once the
  * Schedule's delay has passed, and the step that died runs again first. When the Schedule ends, the stream fails with that defect's `Cause`.
  * A typed error, the input's own failure and a stop from outside never restart anything. Each restart and each stop is a record of the
  * `Supervisor`, and each restart is a `program.restart` span. The Schedule counts again from zero once a restarted process gets past the step it
@@ -296,10 +303,14 @@ export const supervise: {
 } = Function.dual(2, (self: object, options: { readonly restart: Policy }): any => {
   const made = partsOf(self);
 
-  return Object.assign(
-    (...args: ReadonlyArray<Args>) =>
-      (input: Stream.Stream<Message, unknown, unknown>) =>
-        shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
-    Pipeable.Prototype,
+  return registerSupervised(
+    Object.assign(
+      (...args: ReadonlyArray<Args>) =>
+        (input: Stream.Stream<Message, unknown, unknown>) =>
+          shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
+      Pipeable.Prototype,
+    ),
+    made,
+    options.restart,
   );
 });

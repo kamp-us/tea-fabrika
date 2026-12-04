@@ -1,11 +1,11 @@
-// D1, D3, D4a, D9 and D10 (D9 and D10 are the plan's D2 and D5, renumbered because the core's and the hello's types tests hold the ids): the types of the gateway. The compile-time laws need tsc (the lead runs it after the build); each is written as a function
+// D1, D3, D4a, D9, D10 and D11 (D9 and D10 are the plan's D2 and D5, renumbered because the core's and the hello's types tests hold the ids): the types of the gateway. The compile-time laws need tsc (the lead runs it after the build); each is written as a function
 // the test never calls, so no value is declared and the file also runs under vitest, as `../Transport.types.test.ts` does.
 import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import type { Option, Redacted } from "effect";
-import type { Format } from "../index.ts";
-import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve } from "./index.ts";
+import type { Format, FormatError } from "../index.ts";
+import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve, Tag, Target } from "./index.ts";
 import type { Connection, HeldSocket } from "./index.ts";
 
 class Needs extends Context.Service<Needs, string>()("@kalfa/transport/cloudflare/test/Needs") {}
@@ -52,8 +52,16 @@ const mounts = (
     Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">
   >();
 
-  // The Cloudflare Layer is made from the object's own `ctx`, and `upgrade` gives the platform's own response.
+  // The Cloudflare Layer is made from the object's own `ctx`, which gives the two calls it needs, and `upgrade` gives the platform's own response.
   expectTypeOf(Hibernation.layer(state)).toEqualTypeOf<Layer.Layer<Hibernation>>();
+  // D13 (ticket 2069), with `find` (ticket 3223): the Layer asks the object for exactly the three calls it makes, and `autoRespond` sets the
+  // pair. Plant: ask for the whole `DurableObjectState` (this line red).
+  expectTypeOf(Hibernation.layer)
+    .parameter(0)
+    .toEqualTypeOf<Pick<cf.DurableObjectState, "acceptWebSocket" | "getWebSockets" | "setWebSocketAutoResponse">>();
+  expectTypeOf<Hibernation["Service"]["autoRespond"]>().toEqualTypeOf<
+    (request: string, response: string) => Effect.Effect<void>
+  >();
   expectTypeOf<ReturnType<Gateway["Service"]["upgrade"]>>().toEqualTypeOf<Effect.Effect<cf.Response>>();
 
   return [Chat, raw satisfies HeldSocket];
@@ -67,7 +75,7 @@ const standIn = (): HeldSocket => ({
   deserializeAttachment: () => null,
 });
 
-it("D4a type: a plain class extending the platform's DurableObject passes its own ws to the four slots, the platform's socket and a plain object fit a slot, Hibernation.layer takes ctx, and upgrade gives the platform's Response", () => {
+it("D4a and D13 type: a plain class extending the platform's DurableObject passes its own ws to the four slots, the platform's socket and a plain object fit a slot, Hibernation.layer takes ctx as Pick<DurableObjectState, acceptWebSocket | setWebSocketAutoResponse>, and upgrade gives the platform's Response", () => {
   expectTypeOf(mounts).toBeFunction();
   expectTypeOf(standIn).toBeFunction();
 });
@@ -263,4 +271,44 @@ const brandTypes = (text: string, n: number, connection: Connection<never>) => {
 
 it("D10 type: a plain string is no ConnectionId or CloseReason, a plain number no CloseCode, close takes none or a code, and NoteError's cause is a hidden cause", () => {
   expectTypeOf(brandTypes).toBeFunction();
+});
+
+// D11. Plant: type `push`'s value as `unknown`: the wrong-value line compiles, red; take `string` tags in `upgrade`: the `string[]` line compiles,
+// red; ask `Hibernation.layer` for the whole `DurableObjectState`: D4a's `Pick` line fails, red.
+const pushTypes = (
+  gateway: Gateway["Service"],
+  needsEncoding: Schema.Codec<string, string, never, Other>,
+  text: string,
+  texts: Array<string>,
+  tag: Tag,
+  id: ConnectionId,
+) => {
+  const Value = Schema.Struct({ n: Schema.Int });
+  const toTag = Target.cases.tag.make({ tag });
+  const toId = Target.cases.connection.make({ id });
+
+  // A push gives nothing back, fails only with a FormatError, and needs what its schema needs to encode.
+  expectTypeOf(gateway.push(toTag, Value, { n: 1 })).toEqualTypeOf<Effect.Effect<void, FormatError>>();
+  expectTypeOf(gateway.push(toId, Value, { n: 1 })).toEqualTypeOf<Effect.Effect<void, FormatError>>();
+  expectTypeOf(gateway.push(toTag, needsEncoding, "a")).toEqualTypeOf<Effect.Effect<void, FormatError, Other>>();
+  // @ts-expect-error the value is the schema's type
+  keep(gateway.push(toTag, Value, { n: "1" }));
+  // @ts-expect-error a plain string is no Target
+  keep(gateway.push(text, Value, { n: 1 }));
+  // @ts-expect-error a tag case takes a Tag, and a plain string is none
+  keep(Target.cases.tag.make({ tag: text }));
+  // @ts-expect-error a plain string is no Tag
+  const plain: Tag = text;
+
+  // `upgrade` takes tags as Tags, and a list of plain strings is none.
+  keep(gateway.upgrade({ tags: [tag] }));
+  keep(gateway.upgrade({ traceFrames: false, tags: [] }));
+  // @ts-expect-error plain strings are no tags
+  keep(gateway.upgrade({ tags: texts }));
+
+  return plain;
+};
+
+it("D11 type: push takes a Target, a schema and that schema's value and gives void, failing with FormatError and needing the schema's encoding services; a plain string is no Target and no Tag; upgrade takes tags as Tags", () => {
+  expectTypeOf(pushTypes).toBeFunction();
 });

@@ -1,6 +1,7 @@
-// The answers the stub's laws hand it across the channel (ticket 2088): (a) every answer the wire can carry, written by the wire's own schemas from drawn
-// values, and (b) answers that do not decode, each built by hand from an encoded (a) value and broken at one place past every check before it. Each law
-// applies, to each drawn value, one value made for every class, so every class is reached in every run.
+// The answers the stub's laws hand it across the channel (tickets 2088 and 3221): (a) every answer the wire can carry, written by the wire's own schemas
+// from drawn values, (b) answers that do not decode, each built by hand from an encoded (a) value and broken at one place past every check before it, and
+// (j) a body of (a)'s lines cut into chunks at every kind of edge. Each law applies, to each drawn value, one value made for every class, so every class is
+// reached in every run.
 import { Arbitrary, Array as Arr, Cause, Exit, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -213,4 +214,74 @@ export const junkLines = (texture: AnswerTexture): ReadonlyArray<Drawn<ReadonlyA
     { id: "an entry whose id is no id", value: [{ _tag: "Success", value: { ...entry, id: "" } }] },
     { id: "a line that is no Exit", value: [{ entry }] },
   ];
+};
+
+// ---- (j): chunk edges of a byte body
+
+/** Text of every UTF-8 width, 1, 2, 3 and 4 bytes, so a cut can fall inside each kind of character. */
+const WIDE = "aé€😀";
+
+/** The most entries S9 reads: a body cut at every byte is read one byte a pull. */
+const WIDE_ENTRIES = 6;
+
+/** (a)'s entries with text of every UTF-8 width in their body and metadata, at most `WIDE_ENTRIES` of them. */
+export const wideEntries = (texture: AnswerTexture): ReadonlyArray<Entry> =>
+  entriesOf({ ...texture, entries: Math.min(texture.entries, WIDE_ENTRIES) }).map((entry) => ({
+    ...entry,
+    body: { wide: `${WIDE}${texture.word}${WIDE}`, at: entry.revision },
+    metadata: { slot: `${texture.word}${WIDE}` },
+  }));
+
+/** The names a list of `wideEntries` gives: one per entry, each with text of every UTF-8 width. */
+export const wideNames = (texture: AnswerTexture): ReadonlyArray<string> =>
+  wideEntries(texture).map((entry) => `s/${WIDE}${entry.id}`);
+
+/** A read's lines of `wideEntries` and a list's of `wideNames`, as the wire writes them, each then ending with `end`. */
+export const wideLines = (texture: AnswerTexture, end: End) => {
+  const last = endOf(texture, end);
+  const ending = (encode: (exit: Exit.Exit<never, Errors.Failure>) => unknown) =>
+    last === undefined ? [] : [encode(last)];
+
+  return {
+    read: [...wideEntries(texture).map((entry) => encodeLine(Exit.succeed(entry))), ...ending(encodeLine)],
+    streams: [...wideNames(texture).map((name) => encodeName(Exit.succeed(name))), ...ending(encodeName)],
+  };
+};
+
+const encoder = new TextEncoder();
+
+/** A body of JSON lines as the object writes it: each line's JSON and a newline, as bytes. */
+export const bodyBytes = (lines: ReadonlyArray<unknown>): Uint8Array =>
+  encoder.encode(lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+
+/** The ways a body is cut into chunks: at drawn offsets, at every byte, not at all, and before each byte inside a character of 2 to 4 bytes. */
+export const CUT_WAYS = ["drawn", "every byte", "whole", "inside each wide character"] as const;
+
+/** What (j) draws: where the drawn cuts fall, each a fraction of the body's length in millionths. */
+export const cutTexture = Arbitrary.array(between(0, 999_999), { minLength: 1, maxLength: 12 });
+
+/** `bytes` cut into chunks the `way` says, in order, so that the chunks joined are `bytes` again. */
+export const chunked = (
+  bytes: Uint8Array,
+  way: (typeof CUT_WAYS)[number],
+  cuts: ReadonlyArray<number>,
+): ReadonlyArray<Uint8Array> => {
+  const offsets = (() => {
+    switch (way) {
+      case "drawn":
+        return cuts.map((cut) => Math.floor((cut / 1_000_000) * bytes.length));
+      case "every byte":
+        return Arr.range(1, bytes.length);
+      case "whole":
+        return [];
+      case "inside each wide character":
+        // A byte 0b10xxxxxx continues a character: cutting before it splits that character.
+        return Arr.range(0, bytes.length - 1).filter((at) => ((bytes[at] ?? 0) & 0b1100_0000) === 0b1000_0000);
+    }
+  })();
+  const edges = [...new Set([0, ...offsets.filter((at) => at > 0 && at < bytes.length), bytes.length])].toSorted(
+    (a, b) => a - b,
+  );
+
+  return edges.slice(1).map((end, at) => bytes.slice(edges[at], end));
 };

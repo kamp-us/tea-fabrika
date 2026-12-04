@@ -1,5 +1,6 @@
 // What every group of laws shares: the subjects a runner gives, the options, and the small helpers more than one group uses.
-import { Effect, Layer } from "effect";
+import type { Layer } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import type { Entry } from "../Entry.ts";
 import {
@@ -13,7 +14,7 @@ import {
   type Json,
   type Held,
 } from "../Ledger.test-support.ts";
-import { Ledger, RemoteLedger } from "../Ledger.ts";
+import type { Ledger, RemoteLedger } from "../Ledger.ts";
 
 /** A kind of Ledger, as the laws reach it: a provider that gives the Ledger gives the RemoteLedger too, as the same ledger. */
 export interface Subject<E> {

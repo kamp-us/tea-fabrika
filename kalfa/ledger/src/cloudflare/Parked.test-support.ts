@@ -77,7 +77,7 @@ export const objectOn = (
 > =>
   Effect.gen(function* () {
     const built = yield* Layer.build(
-      LedgerObject.layer(defaults, [Gate]).pipe(
+      LedgerObject.layer(standIn.state, defaults, [Gate]).pipe(
         Layer.provide(gateLayer),
         Layer.provide(objectServices(standIn, waker)),
       ),

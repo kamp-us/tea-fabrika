@@ -5,7 +5,8 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Program } from "./index.ts";
+import { Process, Program } from "./index.ts";
+import { tracing } from "./laws/support.ts";
 import {
   ALWAYS,
   Add,
@@ -34,7 +35,6 @@ import {
   spreadRun,
   spreads,
   supervisedRun,
-  tracing,
   watching,
   waitOf,
   type Draw,
@@ -569,4 +569,29 @@ it.effect.prop(
       }
     }).pipe(Effect.provide(layers)),
   check(200),
+);
+
+// V1. Plant: mint one pid for the process and reuse it for every life, and the distinct line is red; write another name as the process, and the
+// process line is red; write the program's name where the process name goes for a child, and R4 in Process.test.ts is red.
+it.effect.prop(
+  "V1 property: the Supervisor's records carry the process name and the pid of the life that died: for a step k that dies more often than recurs(m) allows, each of the m restarts and the stop names the process, a raw run's being its program's name, and a pid, and the m + 1 pids differ, one per life",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const run = runOf(draw, draw.where, ALWAYS);
+      const world = yield* makeWorld;
+      const seen = yield* supervisedRun(world, run, Schedule.recurs(draw.m));
+
+      expect(seen.records.length, "m restarts, then one stop").toBe(draw.m + 1);
+      expect(
+        seen.records.map((record) => record.process),
+        "a raw run's process is its program",
+      ).toEqual(seen.records.map(() => "flaky"));
+      expect(
+        seen.records.every((record) => Schema.is(Process.Pid)(record.pid)),
+        "each record holds a pid",
+      ).toBe(true);
+      expect(new Set(seen.records.map((record) => record.pid)).size, "one pid per life").toBe(draw.m + 1);
+    }).pipe(Effect.provide(layers)),
+  check(100),
 );

@@ -4,7 +4,7 @@
  * **Details**
  *
  * The core on the memory journal: an init runs once before the first message, each step reads its message's delivery id and metadata, a
- * typed error of a step keeps the process going, a defect ends it, and a process started again on its place runs again only the step that
+ * typed error of a step keeps the process going, a defect ends it, and a process started again on its journal runs again only the step that
  * did not end. A supervised program starts again after a defect, by its restart `Schedule`, and the `Supervisor` records each restart and
  * stop. A step's tools keep their answers on the journal, so a step run again gets them back. The ledger journal comes in a later ticket.
  */
@@ -37,6 +37,17 @@ export {
    */
   Journal,
 } from "./Journal.ts";
+
+export {
+  /**
+   * The process service: `startChild`, `terminateChild`, `whereis`, `monitor` and `demonitor`, as tools inside a step and as a plain service
+   * outside one, the process name, pid, place, exit reason, ref and down message schemas, and `Process.layerMemory`, every child in one place
+   * in memory.
+   *
+   * @category services
+   */
+  Process,
+} from "./Process.ts";
 
 export {
   /**
