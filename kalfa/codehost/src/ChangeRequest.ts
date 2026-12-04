@@ -11,7 +11,7 @@
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import { Equal, Schema } from "effect";
+import { Array as Arr, Equal, Order, Schema } from "effect";
 import * as Author from "./Author.ts";
 import * as Issue from "./Issue.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
@@ -148,8 +148,10 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
 }
 
 /** Issues in order: the repository path as exact text, then the number. */
-const byPathThenNumber = (a: Issue.IssueId, b: Issue.IssueId): number =>
-  a.repository === b.repository ? a.number - b.number : a.repository < b.repository ? -1 : 1;
+const byPathThenNumber: Order.Order<Issue.IssueId> = Order.combine(
+  Order.mapInput(Order.String, (issue: Issue.IssueId) => issue.repository),
+  Order.mapInput(Order.Number, (issue: Issue.IssueId) => issue.number),
+);
 
 /**
  * The issues one change request closes: the host closes them when it merges the change request. An issue may sit in another repository.
@@ -162,12 +164,7 @@ export class ClosingIssues extends Schema.Class<ClosingIssues, { readonly brand:
 )({ id: ChangeRequestId, issues: Schema.Array(Issue.IssueId) }) {
   /** Sorts the issues and drops repeats, so every host's answer reads the same whatever order it gave. */
   static of(id: ChangeRequestId, issues: ReadonlyArray<Issue.IssueId>): ClosingIssues {
-    const sorted = issues.toSorted(byPathThenNumber);
-    const once = sorted.filter((each, index) => {
-      const before = sorted[index - 1];
-
-      return before === undefined || byPathThenNumber(before, each) !== 0;
-    });
+    const once = Arr.dedupeAdjacentWith(Arr.sort(issues, byPathThenNumber), (a, b) => byPathThenNumber(a, b) === 0);
 
     return new ClosingIssues({ id, issues: once });
   }
