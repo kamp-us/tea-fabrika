@@ -67,7 +67,8 @@ it.effect.prop(
         const dieAt = at % draw.uses.length;
         const { desk, far, drawn, last } = yield* toolLives(
           yield* place,
-          { ...draw, cut: draw.uses.length, again: 0 },
+          // Not side by side: a use that dies beside another interrupts it, and an interrupted use rightly runs again.
+          { ...draw, cut: draw.uses.length, again: 0, side: false },
           { dieAt },
         );
         const key = keyAt(far, drawn.k.id, dieAt);
