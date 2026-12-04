@@ -40,7 +40,10 @@ import {
 } from "./InboxLedger.test-support.ts";
 import { Process, Program, Tool } from "./index.ts";
 import { classOf } from "./internal/schemas.ts";
+import { tracing } from "./laws/support.ts";
 import { InboxLedger, JournalLedger, ProcessLedger } from "./ledger.ts";
+import { trapper } from "./Links.test-support.ts";
+import { Watch, watcher } from "./Monitor.test-support.ts";
 import {
   between,
   calm,
@@ -56,12 +59,9 @@ import {
   until,
   untilEffect,
 } from "./Process.test-support.ts";
+import { hearing } from "./Program.test-support.ts";
 import { Relay, relaySupervised, sending } from "./Send.test-support.ts";
 import { DeliveryId } from "./Step.ts";
-import { Watch, watcher } from "./Monitor.test-support.ts";
-import { trapper } from "./Links.test-support.ts";
-import { tracing } from "./laws/support.ts";
-import { hearing } from "./Program.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -100,7 +100,12 @@ const world = (
 type World = Effect.Success<ReturnType<typeof world>>;
 
 /** Starts a hearer under `name` with `args`, supervised or not. */
-const startHearer = (w: World, name: string, args: typeof plain extends (k: string) => infer A ? A : never, supervised = false) =>
+const startHearer = (
+  w: World,
+  name: string,
+  args: typeof plain extends (k: string) => infer A ? A : never,
+  supervised = false,
+) =>
   w.run(
     w.process.startChild(
       { name: nameOf(name), program: supervised ? hearerSupervised : hearer, args },
@@ -109,8 +114,7 @@ const startHearer = (w: World, name: string, args: typeof plain extends (k: stri
   );
 
 /** The app's plain send, with a drawn id, on the world's service. */
-const appSend = (w: World, name: string, message: unknown, id: string) =>
-  w.process.send(nameOf(name), message, { id });
+const appSend = (w: World, name: string, message: unknown, id: string) => w.process.send(nameOf(name), message, { id });
 
 // ---- I1 and I2: in order, once, the metadata whole
 
@@ -190,9 +194,9 @@ it.effect.prop(
 
       for (const name of ["r:1", "r:2"]) {
         yield* w.run(
-          wrapped.startChild({ name: nameOf(name), program: relaySupervised }, { id: `start-${name}` }).pipe(
-            Effect.provideService(Process, wrapped),
-          ),
+          wrapped
+            .startChild({ name: nameOf(name), program: relaySupervised }, { id: `start-${name}` })
+            .pipe(Effect.provideService(Process, wrapped)),
         );
         yield* appSend(
           w,
@@ -299,7 +303,10 @@ it.effect.prop(
       const owedKid = Program.supervise(kid, { restart: policyOf(1, "10 minutes") });
       const answer = owed
         ? yield* w.run(
-            w.process.startChild({ name: nameOf(name), program: owedKid, args: calm("kid-t", { stepDies: 1 }) }, { id: "s" }),
+            w.process.startChild(
+              { name: nameOf(name), program: owedKid, args: calm("kid-t", { stepDies: 1 }) },
+              { id: "s" },
+            ),
           )
         : yield* w.run(w.process.startChild({ name: nameOf(name), program: kid, args: calm("kid-t") }, { id: "s" }));
       const pid = answer._tag === "started" ? answer.pid : "none";
@@ -329,7 +336,11 @@ it.effect.prop(
             case "terminate":
               return yield* w.run(w.process.terminateChild(nameOf(name), { id: "t" }));
             case "restartBetween":
-              yield* append(`exited:${pid}`, { ...exitedBody(pid, { _tag: "defect", class: "Crash" }), down: true }, "exited");
+              yield* append(
+                `exited:${pid}`,
+                { ...exitedBody(pid, { _tag: "defect", class: "Crash" }), down: true },
+                "exited",
+              );
               yield* append(`owed:${pid}`, { _tag: "owed", pid }, "owed");
 
               return yield* append(
@@ -353,7 +364,9 @@ it.effect.prop(
         return;
       }
 
-      expect(errorOf(exit), `${end}: the send fails NoProcess`).toEqual(new Process.NoProcess({ process: nameOf(name) }));
+      expect(errorOf(exit), `${end}: the send fails NoProcess`).toEqual(
+        new Process.NoProcess({ process: nameOf(name) }),
+      );
       expect(after, `${end}: nothing kept`).toBe(before);
     }).pipe(Effect.scoped),
   check(50),
@@ -397,28 +410,31 @@ it.effect.prop(
 );
 
 // I6's bound. Plant: wait on a down name with no bound, and the send never ends.
-it.effect("I6 scenario: a send to a down name whose policy never answers fails `NoProcess` once `answer` has passed, having appended nothing", () =>
-  Effect.gen(function* () {
-    // scenario: one fate, the policy held for good, under the TestClock.
-    const w = yield* world({ answer: "3 seconds", recheck: "1 second" });
+it.effect(
+  "I6 scenario: a send to a down name whose policy never answers fails `NoProcess` once `answer` has passed, having appended nothing",
+  () =>
+    Effect.gen(function* () {
+      // scenario: one fate, the policy held for good, under the TestClock.
+      const w = yield* world({ answer: "3 seconds", recheck: "1 second" });
 
+      yield* arrange("downYes", "t:0", w);
 
-    yield* arrange("downYes", "t:0", w);
+      const before = (yield* inboxOf(w.raw, "t:0")).length;
+      const sending1 = yield* Effect.forkChild(appSend(w, "t:0", Poke.make({ label: "sent" }), "sent-1"));
 
-    const before = (yield* inboxOf(w.raw, "t:0")).length;
-    const sending1 = yield* Effect.forkChild(appSend(w, "t:0", Poke.make({ label: "sent" }), "sent-1"));
-
-    yield* settle();
-    expect(sending1.pollUnsafe(), "still waiting before the bound").toBeUndefined();
-
-    for (let second = 0; second < 4; second += 1) {
-      yield* TestClock.adjust("1 second");
       yield* settle();
-    }
+      expect(sending1.pollUnsafe(), "still waiting before the bound").toBeUndefined();
 
-    expect(errorOf(yield* Fiber.await(sending1)), "NoProcess after the bound").toEqual(new Process.NoProcess({ process: nameOf("t:0") }));
-    expect((yield* inboxOf(w.raw, "t:0")).length, "nothing appended").toBe(before);
-  }).pipe(Effect.scoped),
+      for (let second = 0; second < 4; second += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* settle();
+      }
+
+      expect(errorOf(yield* Fiber.await(sending1)), "NoProcess after the bound").toEqual(
+        new Process.NoProcess({ process: nameOf("t:0") }),
+      );
+      expect((yield* inboxOf(w.raw, "t:0")).length, "nothing appended").toBe(before);
+    }).pipe(Effect.scoped),
 );
 
 const isRefused = Schema.is(AdmissionRefused);
@@ -450,7 +466,9 @@ it.effect.prop(
 
       const reason = fate === "downYes" || fate === "downNo" ? "down" : "no process";
 
-      expect(errorOf(exit), `${fate}: refused`).toEqual(new AdmissionRefused({ admission: InboxLedger.Admission.key, reason }));
+      expect(errorOf(exit), `${fate}: refused`).toEqual(
+        new AdmissionRefused({ admission: InboxLedger.Admission.key, reason }),
+      );
       expect(isRefused(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined), "as AdmissionRefused").toBe(true);
     }).pipe(Effect.scoped),
   check(60),
@@ -556,10 +574,10 @@ it.effect.prop(
       yield* open(w.lab.bench, "r/hold");
       yield* untilHeard(w.lab, "r", unread + 1);
 
-      expect(heardOf(w.lab, "r").map((one) => one.label), "the step that died, then the unread, in order").toEqual([
-        "hold",
-        ...Array.from({ length: unread }, (_, index) => `u-${index}`),
-      ]);
+      expect(
+        heardOf(w.lab, "r").map((one) => one.label),
+        "the step that died, then the unread, in order",
+      ).toEqual(["hold", ...Array.from({ length: unread }, (_, index) => `u-${index}`)]);
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -590,9 +608,10 @@ it.effect.prop(
       yield* TestClock.adjust("1 second");
       yield* settle();
 
-      expect(heardOf(w.lab, "h:0").map((one) => one.label), `${wakes._tag}: each once`).toEqual(
-        Array.from({ length: count }, (_, index) => `p-${index}`),
-      );
+      expect(
+        heardOf(w.lab, "h:0").map((one) => one.label),
+        `${wakes._tag}: each once`,
+      ).toEqual(Array.from({ length: count }, (_, index) => `p-${index}`));
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -600,27 +619,32 @@ it.effect.prop(
 // ---- I11: the settings
 
 // I11. Plant: decode the settings on first read, not at build, and the layer builds with "soon": red.
-it.effect("I11 vector: the settings are duration text decoded at build: `recheck` and `answer` take text; `\"soon\"` dies when the layer is built, naming the setting; the defaults are `\"10 seconds\"` each and decode", () =>
-  Effect.gen(function* () {
-    // vector: the plan's settings table and three fixed values.
-    expect(ProcessLedger.defaults, "the defaults").toEqual({ recheck: "10 seconds", answer: "10 seconds" });
-    expect(Exit.isSuccess(Schema.decodeUnknownExit(ProcessLedger.Settings)(ProcessLedger.defaults)), "they decode").toBe(true);
+it.effect(
+  'I11 vector: the settings are duration text decoded at build: `recheck` and `answer` take text; `"soon"` dies when the layer is built, naming the setting; the defaults are `"10 seconds"` each and decode',
+  () =>
+    Effect.gen(function* () {
+      // vector: the plan's settings table and three fixed values.
+      expect(ProcessLedger.defaults, "the defaults").toEqual({ recheck: "10 seconds", answer: "10 seconds" });
+      expect(
+        Exit.isSuccess(Schema.decodeUnknownExit(ProcessLedger.Settings)(ProcessLedger.defaults)),
+        "they decode",
+      ).toBe(true);
 
-    const raw = yield* admittingLedger;
+      const raw = yield* admittingLedger;
 
-    for (const setting of ["recheck", "answer"] as const) {
-      const built = yield* Effect.exit(
-        Layer.build(
-          ProcessLedger.layer({ place: Process.Place.make("tab-1"), [setting]: "soon" }).pipe(
-            Layer.provide(Layer.succeed(RemoteLedger, raw)),
+      for (const setting of ["recheck", "answer"] as const) {
+        const built = yield* Effect.exit(
+          Layer.build(
+            ProcessLedger.layer({ place: Process.Place.make("tab-1"), [setting]: "soon" }).pipe(
+              Layer.provide(Layer.succeed(RemoteLedger, raw)),
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(Exit.isFailure(built) && Cause.hasDies(built.cause), `${setting}: dies at build`).toBe(true);
-      expect(Exit.isFailure(built) ? String(Cause.squash(built.cause)) : "", `${setting}: named`).toContain(setting);
-    }
-  }).pipe(Effect.scoped),
+        expect(Exit.isFailure(built) && Cause.hasDies(built.cause), `${setting}: dies at build`).toBe(true);
+        expect(Exit.isFailure(built) ? String(Cause.squash(built.cause)) : "", `${setting}: named`).toContain(setting);
+      }
+    }).pipe(Effect.scoped),
 );
 
 // ---- I12: the reader pulls only when asked
@@ -648,10 +672,10 @@ it.effect.prop(
 
       yield* open(w.lab.bench, "h/hold");
       yield* untilHeard(w.lab, "h", waiting + 1);
-      expect(heardOf(w.lab, "h").map((one) => one.label), "then each, in order").toEqual([
-        "hold",
-        ...Array.from({ length: waiting }, (_, index) => `w-${index}`),
-      ]);
+      expect(
+        heardOf(w.lab, "h").map((one) => one.label),
+        "then each, in order",
+      ).toEqual(["hold", ...Array.from({ length: waiting }, (_, index) => `w-${index}`)]);
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -660,46 +684,53 @@ it.effect.prop(
 
 // I13. Plant: make the input the inbox reader alone, and the Exit and Down lines are red; end the input only when the inbox ends, and the
 // child never stops.
-it.effect("I13 scenario: Exit, Down and the gentle stop still work on the ledger: a trapping child reads an Exit message, a watcher reads a Down message, and `terminateChild` ends the input after the step in flight with inbox entries unread", () =>
-  Effect.gen(function* () {
-    // scenario: three fixed programs, one place.
-    const w = yield* world();
-    const trapped = yield* w.run(
-      w.process.startChild({ name: nameOf("trap:0"), program: trapper, args: { label: "trap" } }, { id: "trap" }),
-    );
+it.effect(
+  "I13 scenario: Exit, Down and the gentle stop still work on the ledger: a trapping child reads an Exit message, a watcher reads a Down message, and `terminateChild` ends the input after the step in flight with inbox entries unread",
+  () =>
+    Effect.gen(function* () {
+      // scenario: three fixed programs, one place.
+      const w = yield* world();
+      const trapped = yield* w.run(
+        w.process.startChild({ name: nameOf("trap:0"), program: trapper, args: { label: "trap" } }, { id: "trap" }),
+      );
 
-    if (trapped._tag === "started") {
-      yield* w.run(w.process.exit(trapped.pid, "shutdown", { id: "sig" }));
-    }
+      if (trapped._tag === "started") {
+        yield* w.run(w.process.exit(trapped.pid, "shutdown", { id: "sig" }));
+      }
 
-    yield* until(() => notesOf(w.lab.bench, "trap/exits").length === 1, "the trapper read its Exit", 5_000);
+      yield* until(() => notesOf(w.lab.bench, "trap/exits").length === 1, "the trapper read its Exit", 5_000);
 
-    yield* w.run(w.process.startChild({ name: nameOf("watch:0"), program: watcher, args: { label: "watch" } }, { id: "watch" }));
-    yield* w.run(w.process.startChild({ name: nameOf("t:0"), program: kid, args: calm("kid-t") }, { id: "t" }));
-    yield* appSend(w, "watch:0", Watch.make({ name: "t:0", cut: "none" }), "watch-1");
-    yield* until(() => notesOf(w.lab.bench, "watch/refs").length === 1, "the watcher monitors", 5_000);
-    yield* w.run(w.process.terminateChild(nameOf("t:0"), { id: "end-t" }));
-    yield* until(
-      () => notesOf(w.lab.bench, "watch/inbox").some((note) => (note as { _tag: string })._tag === "down"),
-      "the watcher read its Down",
-      5_000,
-    );
+      yield* w.run(
+        w.process.startChild({ name: nameOf("watch:0"), program: watcher, args: { label: "watch" } }, { id: "watch" }),
+      );
+      yield* w.run(w.process.startChild({ name: nameOf("t:0"), program: kid, args: calm("kid-t") }, { id: "t" }));
+      yield* appSend(w, "watch:0", Watch.make({ name: "t:0", cut: "none" }), "watch-1");
+      yield* until(() => notesOf(w.lab.bench, "watch/refs").length === 1, "the watcher monitors", 5_000);
+      yield* w.run(w.process.terminateChild(nameOf("t:0"), { id: "end-t" }));
+      yield* until(
+        () => notesOf(w.lab.bench, "watch/inbox").some((note) => (note as { _tag: string })._tag === "down"),
+        "the watcher read its Down",
+        5_000,
+      );
 
-    yield* startHearer(w, "h:0", { key: "h", dieOn: "", holdOn: "hold" });
-    yield* appSend(w, "h:0", Poke.make({ label: "hold" }), "hold");
-    yield* until(() => notesOf(w.lab.bench, "h/entered").length === 1, "the step holds", 5_000);
-    yield* appSend(w, "h:0", Poke.make({ label: "unread" }), "unread");
+      yield* startHearer(w, "h:0", { key: "h", dieOn: "", holdOn: "hold" });
+      yield* appSend(w, "h:0", Poke.make({ label: "hold" }), "hold");
+      yield* until(() => notesOf(w.lab.bench, "h/entered").length === 1, "the step holds", 5_000);
+      yield* appSend(w, "h:0", Poke.make({ label: "unread" }), "unread");
 
-    const stopping = yield* Effect.forkChild(w.run(w.process.terminateChild(nameOf("h:0"), { id: "end-h" })));
+      const stopping = yield* Effect.forkChild(w.run(w.process.terminateChild(nameOf("h:0"), { id: "end-h" })));
 
-    yield* settle();
-    yield* open(w.lab.bench, "h/hold");
-    yield* Fiber.join(stopping);
-    yield* settle();
+      yield* settle();
+      yield* open(w.lab.bench, "h/hold");
+      yield* Fiber.join(stopping);
+      yield* settle();
 
-    expect(heardOf(w.lab, "h").map((one) => one.label), "the step in flight ended, the rest stays unread").toEqual(["hold"]);
-    expect(yield* w.run(peek(nameOf("h:0"))), "the child stopped").toEqual(Option.none());
-  }).pipe(Effect.scoped),
+      expect(
+        heardOf(w.lab, "h").map((one) => one.label),
+        "the step in flight ended, the rest stays unread",
+      ).toEqual(["hold"]);
+      expect(yield* w.run(peek(nameOf("h:0"))), "the child stopped").toEqual(Option.none());
+    }).pipe(Effect.scoped),
 );
 
 // ---- I14: misfits
@@ -720,7 +751,10 @@ const NO_JSON: ReadonlyArray<() => unknown> = [
 // next life runs the misfit again until its policy runs out: red, the good entry is never read.
 it.effect.prop(
   "I14 property: misfits: a value with no JSON form dies at the send with \"a message sent on the ledger must be JSON\" and appends nothing; a JSON body the target's inputs refuse kills the life before its journal saves it, and a supervised target's next life reads the next entry",
-  { noJson: between(0, NO_JSON.length - 1), body: pick([{ _tag: "nope" }, { _tag: "poke", label: 7 }, [1, 2], "text"]) },
+  {
+    noJson: between(0, NO_JSON.length - 1),
+    body: pick([{ _tag: "nope" }, { _tag: "poke", label: 7 }, [1, 2], "text"]),
+  },
   ({ noJson, body }) =>
     Effect.gen(function* () {
       const w = yield* world();
@@ -741,7 +775,10 @@ it.effect.prop(
       yield* untilHeard(w.lab, "h", 1);
       yield* settle();
 
-      expect(heardOf(w.lab, "h").map((one) => one.label), "the next entry is read, the misfit never").toEqual(["good"]);
+      expect(
+        heardOf(w.lab, "h").map((one) => one.label),
+        "the next entry is read, the misfit never",
+      ).toEqual(["good"]);
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -784,7 +821,10 @@ it.effect.prop(
       const told = (yield* inboxOf(w.raw, "h:0")).find((entry) => entry.id.startsWith("send:"));
       const note = (yield* entriesOf(w.raw, `notes/${label}`))[0];
 
-      expect(told?.metadata["program"], "a send in a step").toEqual({ reply: { process: "teller:1", delivery: "tell-1" }, at });
+      expect(told?.metadata["program"], "a send in a step").toEqual({
+        reply: { process: "teller:1", delivery: "tell-1" },
+        at,
+      });
       expect(note?.metadata["program"], "a tool's own append").toEqual({
         reply: { process: "writer:1", delivery: "write-1" },
         at,
@@ -794,9 +834,8 @@ it.effect.prop(
         ...(yield* inboxOf(w.raw, "teller:1")),
         ...(yield* inboxOf(w.raw, "writer:1")),
         ...(yield* entriesOf(w.raw, ProcessLedger.streamOf(nameOf("h:0")))),
-        ...(yield* Effect.flatMap(
-          Stream.runCollect(w.raw.streams("journal/")).pipe(Effect.orDie),
-          (streams) => Effect.forEach(streams, (stream) => entriesOf(w.raw, stream)),
+        ...(yield* Effect.flatMap(Stream.runCollect(w.raw.streams("journal/")).pipe(Effect.orDie), (streams) =>
+          Effect.forEach(streams, (stream) => entriesOf(w.raw, stream)),
         )).flat(),
       ];
 
@@ -830,7 +869,9 @@ it.effect.prop(
 
       const steps = traced
         .spans()
-        .filter((span) => span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "press-linked");
+        .filter(
+          (span) => span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "press-linked",
+        );
 
       expect(steps.length, "the step ran, again when it died").toBe(again ? 2 : 1);
 
@@ -873,7 +914,9 @@ it.effect.prop(
       }
 
       expect(Schema.is(JournalLedger.ProgramUnavailable)(defect), "ProgramUnavailable").toBe(true);
-      expect((defect as { reason: { _tag: string } }).reason._tag, "with the failure as its reason").toBe(fault.failure);
+      expect((defect as { reason: { _tag: string } }).reason._tag, "with the failure as its reason").toBe(
+        fault.failure,
+      );
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -917,10 +960,15 @@ it.effect.prop(
 
       const unavailable = heard.heard
         .flatMap((cause) => cause.reasons)
-        .flatMap((reason) => (Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : []))
+        .flatMap((reason) =>
+          Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : [],
+        )
         .filter(Schema.is(JournalLedger.ProgramUnavailable));
 
-      expect(unavailable.map((error) => error.reason._tag), "reported as ProgramUnavailable").toEqual([failure]);
+      expect(
+        unavailable.map((error) => error.reason._tag),
+        "reported as ProgramUnavailable",
+      ).toEqual([failure]);
     }).pipe(Effect.scoped),
   check(30),
 );

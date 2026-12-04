@@ -366,8 +366,8 @@ it.effect.prop(
   check(30),
 );
 
-// T9. Plant: pump the input ahead into an unbounded queue, and the one-ahead line is red; ask the inbox again while an ask is out (delete its
-// `asked` guard), and the one-ahead line is red; make an inbox for each life, so a dead life's pull is lost, and the every-message line is red.
+// T9. Plant: pump the input ahead into an unbounded queue, and the one-ahead line is red; ask the feed again while an ask is out (delete its
+// `asked` guard), and the one-ahead line is red; make a feed for each life, so a dead life's pull is lost, and the every-message line is red.
 it.effect.prop(
   "T9 property: no message is lost to a timer: a supervised process whose timeout step dies, woken by its timer while it waited for its next message, restarts, runs that timeout again, and then runs every message sent after, each once and in order; the input is never read more than one message ahead of the steps that ended",
   { length: between(1, DAY), count: between(1, 6) },

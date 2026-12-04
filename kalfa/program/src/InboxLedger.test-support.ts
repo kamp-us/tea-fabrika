@@ -18,8 +18,8 @@ import { Arbitrary, Context, Effect, Fiber, Layer, Option, Queue, Redacted, Sche
 import { TestClock } from "effect/testing";
 import { peek } from "./Facts.test-support.ts";
 import { Journal, Process, Program, type Supervisor } from "./index.ts";
-import { InboxLedger, JournalLedger, ProcessLedger } from "./ledger.ts";
 import { registries } from "./internal/registry.ts";
+import { InboxLedger, JournalLedger, ProcessLedger } from "./ledger.ts";
 import {
   between,
   calm,
@@ -53,9 +53,7 @@ export { between, pick };
 
 /** One memory ledger with Program's inbox admission in its list, built in the law's scope. */
 export const admittingLedger = Effect.map(
-  Layer.build(
-    MemoryLedger.layer(undefined, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission)),
-  ),
+  Layer.build(MemoryLedger.layer(undefined, [InboxLedger.Admission]).pipe(Layer.provide(InboxLedger.admission))),
   (built) => Context.get(built, RemoteLedger),
 );
 
@@ -160,9 +158,7 @@ export const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {
       Effect.suspend(() => {
         const failure = faulty("append", stream);
 
-        return failure === undefined
-          ? ledger.append(stream, id, entry, appendOptions)
-          : Effect.fail(failure);
+        return failure === undefined ? ledger.append(stream, id, entry, appendOptions) : Effect.fail(failure);
       }),
     wait: (stream, after) =>
       Effect.suspend(() => {
@@ -405,7 +401,8 @@ type Place = Pick<Effect.Success<ReturnType<typeof placeOver>>, "process" | "run
 const kidOf = (name: string) => `kid-${name}`;
 
 /** The number of steps the kid under `name` ran, died or not. */
-export const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) => lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
+export const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) =>
+  lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
 
 /**
  * Puts the name `name` in the drawn fate on `place`, as a kid program: never started, its init held at a gate, live, down with its policy held
@@ -419,10 +416,9 @@ export const arrange = (fate: Fate, name: string, place: Place) =>
     const label = kidOf(name);
     const start = (program: Parameters<Process["Service"]["startChild"]>[0]["program"], over = {}) =>
       run(
-        process.startChild(
-          { name: target, program, args: calm(label, over), shutdown: "1 second" } as never,
-          { id: `start-${name}-${lab.bench.runs.size}` },
-        ),
+        process.startChild({ name: target, program, args: calm(label, over), shutdown: "1 second" } as never, {
+          id: `start-${name}-${lab.bench.runs.size}`,
+        }),
       );
     const killStep = Effect.gen(function* () {
       yield* run(send(target, Poke.make({ label: "dies" })));

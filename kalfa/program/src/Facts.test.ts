@@ -314,7 +314,10 @@ it.effect.prop(
 // ---- F15: the facts of a supervised life, and the fate a send reads
 
 /** The supervised ends and what each writes, every fact in order: `exited` with its `down` key, then the policy's answer or the end in the wait. */
-const LIVES: Record<"unsupervisedDefect" | "supervisedRestart" | "pastPolicy" | "killInWait" | "killWhileDown", ReadonlyArray<string>> = {
+const LIVES: Record<
+  "unsupervisedDefect" | "supervisedRestart" | "pastPolicy" | "killInWait" | "killWhileDown",
+  ReadonlyArray<string>
+> = {
   unsupervisedDefect: ["started", "exited defect"],
   supervisedRestart: ["started", "exited defect down", "owed", "started", "exited shutdown"],
   pastPolicy: ["started", "exited defect down", "owed", "started", "exited defect down", "ended"],
@@ -425,9 +428,10 @@ it("F1 vector, amended: `exited` gains the optional `down`, only beside a defect
   const crash = { _tag: "defect", class: "Crash" };
 
   expect(Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: crash, down: true }), "down beside a defect").toBe(true);
-  expect(Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: { _tag: "normal" }, down: true }), "down only beside a defect").toBe(
-    false,
-  );
+  expect(
+    Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: { _tag: "normal" }, down: true }),
+    "down only beside a defect",
+  ).toBe(false);
   expect(Schema.is(Fact)({ _tag: "owed", pid: "p-1" }), "owed").toBe(true);
   expect(Schema.is(Fact)({ _tag: "ended", pid: "p-1" }), "ended").toBe(true);
 });
