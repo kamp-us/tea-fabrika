@@ -42,8 +42,6 @@ import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 type Service = RemoteLedger["Service"];
 
-type Name = typeof Process.Name.Type;
-
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 214301;
 
@@ -67,7 +65,7 @@ export const inboxOf = (ledger: Service, name: string) => entriesOf(ledger, Inbo
 // ---- the stand-in
 
 /** A failure the stand-in gives. */
-export type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
+type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
 
 export const FAILURES: ReadonlyArray<FailureTag> = ["Unreachable", "StorageFailed", "BadRow"];
 
@@ -210,7 +208,7 @@ export const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {
 // ---- a place over the ledger
 
 /** The settings a law gives its place, as text. */
-export interface PlaceSettings {
+interface PlaceSettings {
   readonly recheck?: string;
   readonly answer?: string;
 }
@@ -258,10 +256,10 @@ export const stamped = (ledger: Service) =>
 // ---- the programs
 
 /** How a hearer runs: the lab key it notes under, the label whose first run dies, and the label whose step waits at the gate `<key>/hold`. */
-export const HearerArgs = Schema.Struct({ key: Schema.String, dieOn: Schema.String, holdOn: Schema.String });
+const HearerArgs = Schema.Struct({ key: Schema.String, dieOn: Schema.String, holdOn: Schema.String });
 
 /** What a hearer noted for one step: the poke's label, the step's delivery id and its metadata. */
-export interface Heard {
+interface Heard {
   readonly label: string;
   readonly id: string;
   readonly metadata: unknown;
@@ -323,14 +321,12 @@ export const teller = Program.make("teller").pipe(
 // ---- (a): inbox runs
 
 /** Who writes one entry: a teller's step, the app's plain send, or a press, a direct append. */
-export const WRITERS = ["teller:1", "teller:2", "app", "press"] as const;
-
-export type Writer = (typeof WRITERS)[number];
+const WRITERS = ["teller:1", "teller:2", "app", "press"] as const;
 
 /** The metadata a press carries: none, a sender slot, a garbage `program` slot, or a trace slot well-formed or not. */
-export const SLOTS = ["none", "sender", "program", "trace", "badTrace"] as const;
+const SLOTS = ["none", "sender", "program", "trace", "badTrace"] as const;
 
-export type Slot = (typeof SLOTS)[number];
+type Slot = (typeof SLOTS)[number];
 
 /** A well-formed trace slot: a trace id, a span id and the sampled flag. */
 export const traceSlot = (n: number) => ({
@@ -387,7 +383,7 @@ export const FATES = [
   "startedAgain",
 ] as const;
 
-export type Fate = (typeof FATES)[number];
+type Fate = (typeof FATES)[number];
 
 /** What a send to a name of each fate answers once its fate is settled: kept for live and owed, after a yes; refused for the rest. */
 export const KEPT: ReadonlySet<Fate> = new Set(["live", "downYes", "owed", "startedAgain"]);
@@ -401,8 +397,7 @@ type Place = Pick<Effect.Success<ReturnType<typeof placeOver>>, "process" | "run
 const kidOf = (name: string) => `kid-${name}`;
 
 /** The number of steps the kid under `name` ran, died or not. */
-export const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) =>
-  lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
+const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) => lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
 
 /**
  * Puts the name `name` in the drawn fate on `place`, as a kid program: never started, its init held at a gate, live, down with its policy held

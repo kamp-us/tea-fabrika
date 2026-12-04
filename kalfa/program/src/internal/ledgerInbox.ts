@@ -23,7 +23,7 @@ import { type Name, NoProcess } from "./schemas.ts";
 import { Link } from "./timers.ts";
 
 /** How long a reader goes with no wake before it reads again, and how long a send to a down name waits for its policy's answer. */
-export interface Settings {
+interface Settings {
   readonly recheck: Duration.Duration;
   readonly answer: Duration.Duration;
 }

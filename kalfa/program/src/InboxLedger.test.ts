@@ -24,7 +24,6 @@ import {
   inboxRuns,
   KEPT,
   kidHeard,
-  kidRuns,
   metadataOf,
   placeOver,
   plain,
@@ -283,8 +282,6 @@ it.effect.prop(
 // ---- I5: an end during the send keeps nothing
 
 const MID_ENDS = ["normal", "shutdown", "killed", "defect", "endedWhileOwed", "terminate", "restartBetween"] as const;
-
-type MidEnd = (typeof MID_ENDS)[number];
 
 /** The facts body of an `exited` of `pid`, as a writer other than this place would append it. */
 const exitedBody = (pid: string, reason: Schema.Json) => ({ _tag: "exited", pid, reason });

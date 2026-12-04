@@ -30,9 +30,9 @@ export const inboxOf = (name: Name): string => `${INBOX}${name}`;
 export const TYPES = ["started", "exited", "owed", "ended"] as const satisfies ReadonlyArray<facts.Fact["_tag"]>;
 
 /** A fact's entry id: its tag and its pid, so a fact sent again gets the first answer. */
-export const idOf = (fact: facts.Fact): EntryId => child(EntryName.make(fact._tag), EntryId.make(fact.pid));
+const idOf = (fact: facts.Fact): EntryId => child(EntryName.make(fact._tag), EntryId.make(fact.pid));
 
-export const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
+const encodeFact = Schema.encodeSync(Schema.toCodecJson(facts.Fact));
 
 const decodeFact = Schema.decodeUnknownOption(Schema.toCodecJson(facts.Fact));
 
