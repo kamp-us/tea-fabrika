@@ -12,6 +12,9 @@ Read on 2026-11-21. Versions in this repo's lockfile (`pnpm-lock.yaml`): `effect
 is 5.1.1. Specs were read from their `main` branch. A line marked "my reading" is mine, not a source's claim. Paths are
 repo-relative; `node_modules/.pnpm/...` paths are shortened to the package.
 
+2026-12-04: main's lockfile now has `vitest@5.1.2`, and `@kalfa/telemetry` exists at `kalfa/telemetry/` (spans kept in
+memory and on their own ledger log). This note was written before both.
+
 ## The short answer
 
 Yes for the two ends, with glue in the middle that we write. About 80% sure.
@@ -161,6 +164,8 @@ Yes for the two ends, with glue in the middle that we write. About 80% sure.
   fills a ledger line's `traceId` from the current span. No span id is kept.
 - `next/packages/libfabrika/src/ledger/internal/ledgerStore.ts` (lines 27, 73, 131): `traceId` column and schema.
 - `next/apps/fabrika/src/exam/commits.ts` (line 70): an `attested` link row, with `traceId`, for `field/runs.jsonl`.
+  2026-12-04: that file was deleted in https://github.com/kamp-us/tea-fabrika/pull/2412, when commits stopped being
+  signed.
 - `next/packages/libfabrika/src/cloudflare/runtime.ts` (lines 2041-2657) and `gateway/Gateway.ts` (line 1733):
   `Tracer.externalSpan` + `Effect.withParentSpan` and span links, for RPC hops.
 - No `TRACEPARENT` anywhere in `next/`, `.github/`, `scripts/`. No CI result record in `.github/` carries a trace id.
