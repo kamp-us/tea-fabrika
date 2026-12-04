@@ -17,7 +17,10 @@ Test files were read only to confirm a meaning.
 2026-12-04: PR 3158 has merged, so the Rooms glossary now lives at
 [`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md) and is the
 first `next/` glossary. The three glossaries named below are still missing. Rechecked on main the same day: rev and pos,
-the door and `ProcessId` still read as below.
+the door and `ProcessId` still read as below. The kalfa glossaries for program, transport, ledger, codehost, chat and
+telemetry have also changed since the read commit, so a row here may now be incomplete. One example: `K/program` now
+defines **Down message** (`_Avoid_`: Down), which the "down" row and the program runtime's "Same as kalfa" list do not
+know.
 
 **Every word below is built:** it is a name in `next/` code that runs today. The only designed words are Rooms'. No
 `next/` glossary exists yet: the map's leans `next/programs/pipeline/GLOSSARY.md`, `next/programs/inbox/GLOSSARY.md`
@@ -315,5 +318,6 @@ What each folder's caller-facing words are, in brief. "Mostly own" means few kal
   tile and letter still need a home in a `next/` glossary.
 - **It does not decide anything.** Which side moves in each clash (the code, or a kalfa glossary, as with process and
   `_tag`, where `next/AGENTS.md` already sides with the code) is for the word-list tickets on the map.
-- **It is a snapshot.** Code under `next/` moves daily, and the Rooms glossary is not merged yet.
+- **It is a snapshot.** Code under `next/` moves daily, and the Rooms glossary is not merged yet
+  (2026-12-04: it has since merged; see the dated line at the top).
 - **It skips general programming words** and anything only a test file says.
