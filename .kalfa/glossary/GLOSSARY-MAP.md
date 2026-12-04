@@ -180,7 +180,10 @@ words are ours. The client names no operation: each entry point declares the Git
   it covers.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
   gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
-  is a passkey proof, never an approval, and Identity's grant is not one either. Presence means who is online now.
+  is a passkey proof, never an approval, and Identity's grant is not one either.
+- **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is
+  online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
+  proof, never presence.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through

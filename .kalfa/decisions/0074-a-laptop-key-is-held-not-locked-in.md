@@ -18,9 +18,11 @@ How it works:
 
 ## Consequences
 
-- A program a person runs can copy the client key, not only use it. Revoking the command's key on that device (0072) is the answer, and the acts that must be a person's own are guarded by presence (0073).
+- A program a person runs can copy the client key, not only use it. Revoking the command's key on that device (0072) is the answer, and the acts that must be a person's own are guarded by a passkey proof (0073).
 - The client key's declaration accepts the place in memory on a laptop.
 - A given signing key, such as a GitHub App's key for the lead tooling, uses the same two stores. A person puts it in by hand, because kalfa never takes a value in.
 - A pick made at accept can go stale: a Linux machine that later gets a keyring stays on the file store until a person changes the route.
 - `@kalfa/secrets/keychain` brings one native dependency, `@napi-rs/keyring`, with prebuilt binaries.
 - Not tried yet: a real keychain on any of the three systems, a keychain read over SSH, and what owner-only means for a file on Windows. The first build tickets try these before anything else.
+
+The word: this decision first said "presence" for a passkey proof. Identity renamed it in https://github.com/kamp-us/tea-fabrika/pull/3156, and presence now means who is online, read at Transport's gateway (https://github.com/kamp-us/tea-fabrika/issues/3162).
