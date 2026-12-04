@@ -1,0 +1,52 @@
+# Spans
+
+Each call has one span. The attributes follow OpenTelemetry's version control names where they exist (`vcs.*`) and
+`kalfa.codehost.*` where they do not. No title, description, account name, path, message, comment text, check name,
+label, milestone title, file content or secret is ever an attribute.
+
+## `codehost.get`
+
+Every read. It always holds `kalfa.codehost.read` (the read's name) and `kalfa.codehost.repository`.
+
+| Read | Also holds |
+|---|---|
+| `changeRequest` | `vcs.change.id`; `kalfa.codehost.found`; when found, `vcs.change.state` (`wip`, `open`, `merged` or `closed`) |
+| `changeRequests` | `kalfa.codehost.count` |
+| `reviews` | `vcs.change.id`; `kalfa.codehost.count` on success |
+| `checks` | `vcs.ref.head.revision`; `kalfa.codehost.count` on success, after folding names |
+| `hostSettings` | nothing more: the span keeps no answer, error or status |
+| `issue` | `kalfa.codehost.issue.id`; `kalfa.codehost.found`; when found, `kalfa.codehost.issue.state` (`open` or `closed`) |
+| `issues` | `kalfa.codehost.count`; `kalfa.codehost.more` |
+| `closingIssues` | `kalfa.codehost.count` (change requests); `kalfa.codehost.issue.count` (issues, summed) |
+
+On GitHub, each request is a `github.call` child span holding `http.response.status_code` and `kalfa.github.operation`.
+
+## The write spans
+
+A writer makes one span `codehost.<kind>` for each write, with the write's `attributes`, and what `answered` gives only
+on success.
+
+| Span | Holds | On success |
+|---|---|---|
+| `codehost.commit` | `kalfa.codehost.repository`, `vcs.ref.head.name` (the branch), `vcs.ref.base.revision` (the parent), `kalfa.codehost.branch.new`, `kalfa.codehost.changes` (how many paths) | `vcs.ref.head.revision` (the new commit) |
+| `codehost.comment` | `kalfa.codehost.repository`, `kalfa.codehost.target` (`issue` or `change_request`), `kalfa.codehost.issue.id` or `vcs.change.id`, `kalfa.codehost.comment.length` (code points) | `kalfa.codehost.comment.id`, `kalfa.codehost.comment.link` |
+| `codehost.open` | `kalfa.codehost.repository`, `vcs.ref.head.name` (the source branch), `vcs.ref.base.name` (the target branch) | `vcs.change.id`, `vcs.change.state` (`wip` or `open`) |
+| `codehost.close` | `kalfa.codehost.repository`, `vcs.change.id` | `vcs.change.id`, `vcs.change.state` (`closed`) |
+| `codehost.postCheck` | `kalfa.codehost.repository`, `vcs.ref.head.revision` (the commit) | `kalfa.codehost.check.state` |
+| `codehost.openOrFind` | as `codehost.open` | as `codehost.open`, for the change request found or opened |
+
+## `codehost.grant`
+
+One for each grant. Once the proof passes it holds `kalfa.codehost.repository`, `kalfa.codehost.grant.asked` and
+`kalfa.codehost.grant.gives`.
+
+| Outcome | Adds |
+|---|---|
+| A grant | `kalfa.codehost.grant.opened`, `kalfa.codehost.grant.expires` (ISO text), `kalfa.codehost.grant.wider` (true when it opens an action outside what the host gives) |
+| A refusal | `kalfa.codehost.grant.refused` (the reason), `kalfa.codehost.grant.revoked` (true or false), and `kalfa.codehost.grant.revoke.error` (the error's tag) when false |
+
+No grant span holds the secret or the account.
+
+## `codehost.watch`
+
+`MemoryHost.watch`'s span. A host settings watch keeps the answer and the failure out of it.
