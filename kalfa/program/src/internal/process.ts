@@ -78,7 +78,10 @@ const runLife = (
       const extras = given(options.args, options.hasArgs);
       const messages = messagesOf(parts);
       // How the last step ended, when it did not end well: its typed error was reported, or it died with this `Cause`.
-      let failure: { readonly _tag: "reported" } | { readonly _tag: "died"; readonly cause: Cause.Cause<unknown> } | undefined;
+      let failure:
+        | { readonly _tag: "reported" }
+        | { readonly _tag: "died"; readonly cause: Cause.Cause<unknown> }
+        | undefined;
       let initFailure: Cause.Cause<unknown> | undefined;
       let booting = true;
       let recovered = 0;

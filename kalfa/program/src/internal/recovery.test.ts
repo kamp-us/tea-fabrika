@@ -137,10 +137,7 @@ it.effect.prop(
       const one = yield* cut(program, world, opened, [...first, k], undefined, stopped.released);
       const second = yield* live(program, opened, next);
 
-      expect(
-        refusals([...one.heard, ...second.heard]).includes(k.id),
-        "step k's typed error was reported",
-      ).toBe(true);
+      expect(refusals([...one.heard, ...second.heard]).includes(k.id), "step k's typed error was reported").toBe(true);
       expect(
         [...first, k].map((message) => runsOf(world, "counting", message.id)),
         "no body of the first life ran again",

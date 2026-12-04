@@ -22,7 +22,6 @@ import {
   Result,
   Schema,
   Stream,
-  Tracer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
 import { between, pick } from "./laws/support.ts";

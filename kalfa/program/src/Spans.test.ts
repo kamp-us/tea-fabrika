@@ -2,6 +2,7 @@
 // The tracer is in memory (`tracing` in the law support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate } from "effect";
+import { tracing } from "./laws/support.ts";
 import {
   beforeEnd,
   draws,
@@ -16,7 +17,6 @@ import {
   stepsProgram,
   typedSteps,
 } from "./Program.test-support.ts";
-import { tracing } from "./laws/support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 

@@ -372,7 +372,9 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               span.attributes.get("kalfa.program.recovered");
             const [run] = lifeTwo.spans().filter((span) => span.name === "program.run");
 
-            expect(runsOf(world, "counting", init.id), "the init ran once, or once more when it did not end well").toBe(runs);
+            expect(runsOf(world, "counting", init.id), "the init ran once, or once more when it did not end well").toBe(
+              runs,
+            );
             expect(
               ids(first).map((id) => runsOf(world, "counting", id)),
               "the first life's steps ran only after an init that ended well",

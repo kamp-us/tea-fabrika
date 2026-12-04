@@ -63,9 +63,10 @@ it.effect.prop(
 
       const second = yield* live(program, fromJournal(spoiling(memory, spoiled), "journal/spoiled"), next);
 
-      expect(Exit.isFailure(second.exit) && Cause.hasDies(second.exit.cause), "the second life ends with a defect").toBe(
-        true,
-      );
+      expect(
+        Exit.isFailure(second.exit) && Cause.hasDies(second.exit.cause),
+        "the second life ends with a defect",
+      ).toBe(true);
       expect(
         next.map((message) => runsOf(world, "counting", message.id)),
         "no step of the second life ran",
