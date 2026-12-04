@@ -404,7 +404,8 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
     return registry;
   });
 
-const registries = new WeakMap<object, Registry>();
+/** The registry under each `Process` service made by `Process.layerMemory`. The laws read it to reach a child's mailbox. */
+export const registries = new WeakMap<object, Registry>();
 
 /** Notes the registry under the service made over it, so the package's own writers find a child's mailbox. */
 export const remember = <S extends object>(service: S, registry: Registry): S => {
@@ -413,5 +414,3 @@ export const remember = <S extends object>(service: S, registry: Registry): S =>
   return service;
 };
 
-/** The registry under a `Process` service made by `Process.layerMemory`, or none for any other. */
-export const registryOf = (service: object): Registry | undefined => registries.get(service);
