@@ -159,8 +159,7 @@ it("property: Markdown that no reader names is docs, under kalfa/ and anywhere e
 
   const path = fc
     .tuple(top, fc.array(unread, { maxLength: 3 }), name)
-    .map(([root, dirs, file]) => [...root, ...dirs, file].join("/"))
-    .filter((named) => named !== "kalfa/config/README.md");
+    .map(([root, dirs, file]) => [...root, ...dirs, file].join("/"));
 
   fc.assert(
     fc.property(path, (named) => {
@@ -168,7 +167,4 @@ it("property: Markdown that no reader names is docs, under kalfa/ and anywhere e
     }),
     options,
   );
-
-  // The one Markdown file of kalfa/ a program reads: pnpm pack ships it in @kalfa/config's archive.
-  expect(kind("kalfa/config/README.md")).toBe("code");
 });

@@ -78,52 +78,66 @@ const FORBIDDEN = [
   [".kal", "fa/"],
 ].map((pieces) => pieces.join(""));
 
-// A file's text as D12 reads it. The manifest's `repository` is left out: it names where the source lives by design,
-// since npm's trusted publishing refuses a package whose `repository.url` is not this repo. Every other field is read.
+// A file's text as D12 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
+// publishing refuses a package whose `repository.url` is not this repo, and the
+// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
+// line too.
 const readable = (file: string, text: string): string =>
-  file === "package.json" ? JSON.stringify({ ...JSON.parse(text), repository: undefined }) : text;
+  file === "package.json"
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    : file === "LICENSE"
+      ? text
+          .split("\n")
+          .filter((line) => line !== ["Copyright (c) 2026 kamp", "-us"].join(""))
+          .join("\n")
+      : text;
 
 // D12. Plant: write the repo's own name into the README, or into a new file under src that git has not been told
 // of, and that file is named in the failure; write it into the manifest's `description`, and package.json is named
-// (so `readable` skips one field, not the whole manifest); drop `--exclude-standard`, and node_modules is in the list; run git
-// outside the checkout, and the list lacks package.json.
+// (so `readable` skips one field, not the whole manifest); write it into a line of LICENSE that is not the copyright
+// line, and LICENSE is named; delete LICENSE, and the list lacks it; drop `--exclude-standard`, and node_modules is in
+// the list; run git outside the checkout, and the list lacks package.json.
 // D12 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take D12 off pull requests.
-it.effect("D12 scenario: no file of the package names this repo, the manifest's repository aside", () =>
-  Effect.gen(function* () {
-    // scenario: the files git lists in the package's folder at head, tracked or new and never ignored; no
-    // generated input says what a file holds.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const root = yield* packageDir;
+it.effect(
+  "D12 scenario: no file of the package names this repo, the manifest's repository and the license's copyright aside",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the files git lists in the package's folder at head, tracked or new and never ignored; no
+      // generated input says what a file holds.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const root = yield* packageDir;
 
-    // `-z` keeps a name with a space or a quote whole. A git that fails lists nothing, and the checks below are red.
-    const listed = yield* spawner.string(
-      ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
-    );
-    const files = listed.split("\0").filter((file) => file !== "");
+      // `-z` keeps a name with a space or a quote whole. A git that fails lists nothing, and the checks below are red.
+      const listed = yield* spawner.string(
+        ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
+      );
+      const files = listed.split("\0").filter((file) => file !== "");
 
-    const texts = yield* Effect.forEach(
-      files,
-      (file) =>
-        fs.readFileString(path.join(root, file)).pipe(
-          Effect.map((text) => ({ file, text: readable(file, text).toLowerCase() })),
-          Effect.orElseSucceed(() => ({ file, text: "" })),
-        ),
-      { concurrency: 4 },
-    );
+      const texts = yield* Effect.forEach(
+        files,
+        (file) =>
+          fs.readFileString(path.join(root, file)).pipe(
+            Effect.map((text) => ({ file, text: readable(file, text).toLowerCase() })),
+            Effect.orElseSucceed(() => ({ file, text: "" })),
+          ),
+        { concurrency: 4 },
+      );
 
-    expect(files).toContain("package.json");
-    // git writes `/` on every system.
-    expect(files).toContain("src/Diagnostic.ts");
-    // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
-    // folder every run has, so a list that skipped git's ignores would hold it.
-    expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
-    expect(texts.filter(({ text }) => FORBIDDEN.some((word) => text.includes(word))).map(({ file }) => file)).toEqual(
-      [],
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(files).toContain("package.json");
+      // git writes `/` on every system.
+      expect(files).toContain("src/Diagnostic.ts");
+      // The license ships, so the arm of `readable` that skips its copyright line is read on every run.
+      expect(files).toContain("LICENSE");
+      // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
+      // folder every run has, so a list that skipped git's ignores would hold it.
+      expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
+      expect(texts.filter(({ text }) => FORBIDDEN.some((word) => text.includes(word))).map(({ file }) => file)).toEqual(
+        [],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // D24. Plant: delete the flag example from the Diagnostic reference page, and its tag is missing from the failure.
