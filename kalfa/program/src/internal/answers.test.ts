@@ -42,15 +42,18 @@ const Line = Schema.Struct({
   ]),
 });
 
-// U13. Plant: never drop an answer, and this is red, the earlier steps' answers stay; drop every answer at each step's answer, and U14 is red.
+// U13. Plant: never drop an answer, and this is red, the earlier steps' answers stay; drop every answer at each step's answer, and U14 is red;
+// fold a step's typed error with the Model as it was, and this is red after a step that ends with `Halted`.
 it.effect.prop(
-  "U13 property: answers are dropped once a later step answers: for every drawn run of several steps with and without tools, the Model after each step's answer holds the answers of that step only, one per use, and a step with no tools leaves none",
-  { draw: toolDraws },
-  ({ draw }) =>
+  "U13 property: answers are dropped once a later step answers: for every drawn run of several steps with and without tools, some ending with a typed error after their uses, the Model after each step's answer, a typed error among them, holds the answers of that step only, one per use, and a step with no tools leaves none",
+  { draw: toolDraws, failing: Arbitrary.array(pick([false, true]), { minLength: 8, maxLength: 8 }) },
+  ({ draw, failing }) =>
     Effect.gen(function* () {
       const desk = yield* makeDesk;
       const far = yield* makeFar;
-      const jobs = [...draw.before, draw.uses, ...draw.later].map((uses, id) => Job.make({ id, uses, side: false }));
+      const jobs = [...draw.before, draw.uses, ...draw.later].map((uses, id) =>
+        Job.make({ id, uses, side: false, fails: failing[id] === true }),
+      );
       const bodies = new Map<string, string>();
       const after: Array<readonly [string, ReadonlyArray<readonly [string, number]>]> = [];
 

@@ -4,7 +4,8 @@
 //
 // A drawn run is a list of jobs, each a list of tool uses, plus where the job the law is about is cut: after some answers in the first life
 // (t), and after some more in a second (w); its first two uses may run side by side, the second answering first (c); and some uses end with
-// `Busy`, which the body catches and goes on (u).
+// `Busy`, which the body catches and goes on (u). A job may end with a typed error after its uses (e), and one use may fail with `Busy` and an
+// interrupt on its first run (i), which keeps nothing.
 import { Arbitrary, Context, Deferred, Effect, Option, Schema, Stream } from "effect";
 import { logOf } from "../internal/journal.ts";
 import type { Opened } from "../Journal.ts";
@@ -18,6 +19,11 @@ const dateAt = (time: number): Date => new Date(time);
 /** The typed error a `Count` use ends with when its message says so, with the outside entry's number, so a use run again tells. */
 class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
   at: Schema.Finite,
+}) {}
+
+/** The typed error a job's body ends with after its uses, when the job says so (e). */
+class Halted extends Schema.TaggedError<Halted, { readonly brand: unique symbol }>()("Halted", {
+  job: Schema.Int,
 }) {}
 
 /** What one use ended with, as the laws compare it: a success's value in its JSON form, or the typed error. */
@@ -111,6 +117,8 @@ const CountParams = Schema.Struct({
   busy: Schema.Boolean,
   /** Die after the write, on the key's first run only (x). */
   dieOnce: Schema.Boolean,
+  /** Fail with `Busy` and an interrupt after the write, on the key's first run only (i). */
+  interruptOnce: Schema.Boolean,
   /** Wait for the gate before any outside work, so the use beside it answers first and a cut here leaves nothing half done (c). */
   hold: Schema.Boolean,
 });
@@ -129,6 +137,10 @@ const counted = (params: typeof CountParams.Type, key: string) =>
 
     if (params.dieOnce && runs === 1) {
       return yield* Effect.die(`defect after the write of ${key}`);
+    }
+
+    if (params.interruptOnce && runs === 1) {
+      return yield* Effect.fail(new Busy({ at })).pipe(Effect.ensuring(Effect.interrupt));
     }
 
     if (params.busy) {
@@ -181,12 +193,18 @@ const Use = Schema.Struct({
   value: Schema.Int,
   busy: Schema.Boolean,
   dieOnce: Schema.Boolean,
+  interruptOnce: Schema.optionalKey(Schema.Boolean),
 });
 
 export type Use = typeof Use.Type;
 
-/** One message of the tool laws: its uses, in order, and whether its first two run side by side (c). */
-export const Job = Schema.TaggedStruct("job", { id: Schema.Int, uses: Schema.Array(Use), side: Schema.Boolean });
+/** One message of the tool laws: its uses, in order, whether its first two run side by side (c), and whether it ends with `Halted` (e). */
+export const Job = Schema.TaggedStruct("job", {
+  id: Schema.Int,
+  uses: Schema.Array(Use),
+  side: Schema.Boolean,
+  fails: Schema.optionalKey(Schema.Boolean),
+});
 
 export type Job = typeof Job.Type;
 
@@ -226,8 +244,42 @@ const rearm = (desk: Desk) =>
 /** The base time `Stamp` adds to. */
 const BASE = 1_700_000_000_000;
 
+/** Whether a job's use waits for the gate: the first of a side-by-side pair (c). */
+const holds = (job: Job, index: number): boolean => job.side && job.uses.length >= 2 && index === 0;
+
+/** The parameters a job's use is given: `Count`'s, or `Stamp`'s. */
+const countGiven = (job: Job, index: number, use: Use): typeof CountParams.Type => ({
+  job: job.id,
+  index,
+  value: use.value,
+  busy: use.busy,
+  dieOnce: use.dieOnce,
+  interruptOnce: use.interruptOnce === true,
+  hold: holds(job, index),
+});
+
+const stampGiven = (job: Job, index: number): typeof StampParams.Type => ({
+  job: job.id,
+  index,
+  base: BASE,
+  hold: holds(job, index),
+});
+
+/** What a job's use, as the job names it, is given: its tool's name and its parameters in their JSON form. */
+export const givenAt = (job: Job, index: number): { readonly tool: string; readonly params: unknown } | undefined => {
+  const use = job.uses[index];
+
+  if (use === undefined) {
+    return undefined;
+  }
+
+  return use.tool === "stamp"
+    ? { tool: StampTool.name, params: Schema.encodeSync(Schema.toCodecJson(StampParams))(stampGiven(job, index)) }
+    : { tool: CountTool.name, params: Schema.encodeSync(Schema.toCodecJson(CountParams))(countGiven(job, index, use)) };
+};
+
 /** One use, as the body runs it: the tool the job names, or the one the second life swaps in, its outcome caught. */
-const oneUse = (desk: Desk, job: Job, index: number, hold: boolean): Effect.Effect<Outcome, never, Outside> => {
+const oneUse = (desk: Desk, job: Job, index: number): Effect.Effect<Outcome, never, Outside> => {
   const use = job.uses[index];
 
   if (use === undefined) {
@@ -236,11 +288,11 @@ const oneUse = (desk: Desk, job: Job, index: number, hold: boolean): Effect.Effe
 
   const swap = desk.swaps.get(job.id);
   const swapped = swap?.index === index ? swap.to : undefined;
-  const count = { job: job.id, index, value: use.value, busy: use.busy, dieOnce: use.dieOnce, hold };
+  const count = countGiven(job, index, use);
 
   const made: Effect.Effect<unknown, Busy, Outside> =
     swapped === "stamp" || (swapped === undefined && use.tool === "stamp")
-      ? Effect.map(StampTool({ job: job.id, index, base: BASE, hold }), (date) => date.toISOString())
+      ? Effect.map(StampTool(stampGiven(job, index)), (date) => date.toISOString())
       : swapped === "text"
         ? CountTextTool(count)
         : CountTool(count);
@@ -291,9 +343,9 @@ const work = (desk: Desk, job: Job) =>
     if (job.side && job.uses.length >= 2) {
       yield* Effect.all(
         [
-          oneUse(desk, job, 0, true).pipe(Effect.flatMap(record(0))),
+          oneUse(desk, job, 0).pipe(Effect.flatMap(record(0))),
           // The gate opens after this use's answer, unless the cut came first: then the first use has not answered.
-          oneUse(desk, job, 1, false).pipe(Effect.flatMap(record(1)), Effect.andThen(far.open)),
+          oneUse(desk, job, 1).pipe(Effect.flatMap(record(1)), Effect.andThen(far.open)),
         ],
         { concurrency: 2 },
       );
@@ -302,7 +354,7 @@ const work = (desk: Desk, job: Job) =>
     }
 
     for (let index = from; index < job.uses.length; index += 1) {
-      yield* oneUse(desk, job, index, false).pipe(Effect.flatMap(record(index)));
+      yield* oneUse(desk, job, index).pipe(Effect.flatMap(record(index)));
     }
 
     const numbers = job.uses.flatMap((use, index) => {
@@ -319,6 +371,10 @@ const work = (desk: Desk, job: Job) =>
 
     if (last !== undefined) {
       yield* When.set(dateAt(Date.parse(last)));
+    }
+
+    if (job.fails === true) {
+      return yield* new Halted({ job: job.id });
     }
   });
 
@@ -415,38 +471,59 @@ export const countAfter = (far: Far, jobs: ReadonlyArray<Job>): number =>
       0,
     );
 
-/** The part of a line of the log `answeredOn` reads: a tool use's answer, with its delivery id and use number. */
+/** The part of a line of the log `answeredLines` reads: a tool use's answer, with its delivery id, use number, tool and parameters. */
 const AnsweredLine = Schema.fromJsonString(
   Schema.Struct({
     record: Schema.Struct({
       _tag: Schema.Literal("message"),
-      msg: Schema.Struct({ _tag: Schema.Literal("answered"), id: Schema.String, use: Schema.Int }),
+      msg: Schema.Struct({
+        _tag: Schema.Literal("answered"),
+        id: Schema.String,
+        use: Schema.Int,
+        tool: Schema.String,
+        params: Schema.Unknown,
+      }),
     }),
   }),
 );
 
-/** The use numbers whose answers a place's log holds for a delivery: what a step run again on that place gets back, read from the log. */
-const answeredOn = (opened: Opened, delivery: string): Effect.Effect<ReadonlySet<number>> =>
+/** One tool answer a place's log holds, as the log wrote it. */
+interface AnsweredOnLog {
+  readonly id: string;
+  readonly use: number;
+  readonly tool: string;
+  readonly params: unknown;
+}
+
+/** Every tool answer a place's log holds, in log order, read from the log itself. */
+export const answeredLines = (opened: Opened): Effect.Effect<ReadonlyArray<AnsweredOnLog>> =>
   Effect.promise(async () => {
     const log = logOf(opened);
     const read = await log.journal.read(JSON.stringify([log.key, "log"]), 0);
     const lines = read._tag === "read" ? read.entries : [];
 
-    return new Set(
-      lines.flatMap((entry) =>
-        Option.match(Schema.decodeUnknownOption(AnsweredLine)(entry.record), {
-          onNone: () => [],
-          onSome: ({ record }) => (record.msg.id === delivery ? [record.msg.use] : []),
-        }),
-      ),
+    return lines.flatMap((entry) =>
+      Option.match(Schema.decodeUnknownOption(AnsweredLine)(entry.record), {
+        onNone: () => [],
+        onSome: ({ record }) => [record.msg],
+      }),
     );
   });
+
+/** The use numbers whose answers a place's log holds for a delivery: what a step run again on that place gets back, read from the log. */
+const answeredOn = (opened: Opened, delivery: string): Effect.Effect<ReadonlySet<number>> =>
+  Effect.map(
+    answeredLines(opened),
+    (lines) => new Set(lines.flatMap((line) => (line.id === delivery ? [line.use] : []))),
+  );
 
 /** How a drawn tool run is changed for one law: a busy first use (u), a use that dies on its first run (x), drawn delivery ids (y, z). */
 interface ToolOptions {
   readonly busyFirst?: boolean;
   /** The index in job k's uses of a `Count` use that dies after its write, on its first run only. */
   readonly dieAt?: number | undefined;
+  /** The index in job k's uses of a `Count` use that fails with `Busy` and an interrupt after its write, on its first run only (i). */
+  readonly interruptAt?: number | undefined;
   /** The delivery id each job is handed in with; `job-<id>` when left out. */
   readonly ids?: ((job: Job) => Program.DeliveryId) | undefined;
   /** One tracer per life, in order. */
@@ -464,12 +541,14 @@ export const toolLives = (opened: Opened, draw: ToolDraw, options: ToolOptions =
     const run = runOf(desk, far);
     const busy: Use = { tool: "count", value: 1, busy: true, dieOnce: false };
     const uses = options.busyFirst === true ? [busy, ...draw.uses] : draw.uses;
-    const dying =
-      options.dieAt === undefined
-        ? uses
-        : uses.map((use, index) =>
-            index === options.dieAt ? { ...use, tool: "count" as const, busy: false, dieOnce: true } : use,
-          );
+    const dying = uses.map((use, index): Use => {
+      if (index === options.dieAt) {
+        return { ...use, tool: "count", busy: false, dieOnce: true };
+      }
+
+      // Busy on every run, so a run after the first ends as the first would have without the interrupt.
+      return index === options.interruptAt ? { ...use, tool: "count", busy: true, interruptOnce: true } : use;
+    });
     // A busy first use must answer before the cut, so it does not run beside another, which a cut after one answer would leave waiting.
     const drawn = jobsOf(
       options.busyFirst === true

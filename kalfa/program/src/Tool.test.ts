@@ -1,4 +1,4 @@
-// U3 to U8 and U10 to U12: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
+// U3 to U8, U10 to U12 and U16 to U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
 // memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.ts).
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
@@ -6,7 +6,9 @@ import { Arbitrary, Cause, Context, Effect, Exit, Layer, Predicate, Schema, Stre
 import { Journal, Program, Tool } from "./index.ts";
 import { between, cut, defectOf, live, pick, SEED, tracing } from "./laws/support.ts";
 import {
+  answeredLines,
   firstOutcomes,
+  givenAt,
   gotBy,
   Job,
   jobId,
@@ -100,6 +102,126 @@ it.effect.prop(
         expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
       }),
     ),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// U18. Plant: save a typed error that came with an interrupt (drop the interrupt from the guard), and this is red, the rerun gets the saved
+// `Busy` and `execute` runs once.
+it.effect.prop(
+  "U18 property: a typed error that comes with an interrupt saves nothing: when a use's `execute` wrote outside and then failed with Busy and an interrupt on its first run, and the step was cut after its uses, the log holds no answer for that use, and the step's next run runs that `execute` again with the same key, which the outside keeps as one entry, and gets its Busy",
+  { draw: toolDraws, at: between(0, 3) },
+  ({ draw, at }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const interruptAt = at % draw.uses.length;
+        const { desk, far, drawn, last, kept } = yield* toolLives(
+          yield* place,
+          { ...draw, cut: draw.uses.length, again: 0, side: false },
+          { interruptAt },
+        );
+        const key = keyAt(far, drawn.k.id, interruptAt);
+
+        expect(key, "the use reached execute").toBeDefined();
+        expect(kept[0]?.has(interruptAt + 1), "the log kept no answer for that use").toBe(false);
+        expect(key === undefined ? undefined : far.ran.get(key), "its execute ran again").toBe(2);
+        expect(
+          [...far.ran.entries()].filter(([found, runs]) => found !== key && runs !== 1),
+          "every other execute ran once",
+        ).toEqual([]);
+        expect(far.entries.size, "one entry per use: the second run was a resend").toBe(
+          [...drawn.first, drawn.k, ...drawn.next].reduce((sum, job) => sum + job.uses.length, 0),
+        );
+        expect(far.conflicts, "with the same body").toBe(0);
+        expect(gotBy(desk, drawn.k.id).at(-1), "the step's last run got every use's answer, Busy at that use").toEqual(
+          firstOutcomes(far, drawn.k),
+        );
+        expect(firstOutcomes(far, drawn.k)[interruptAt]?._tag, "which is a typed error").toBe("busy");
+        expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
+      }),
+    ),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// U16. Plant: save `params: null`, and this is red; save another name for the tool, and this is red.
+it.effect.prop(
+  "U16 property: a saved answer names its tool and holds its parameters: for every drawn run with cuts, the log holds one answer line per use, and each names the tool its use ran and holds `Schema.toCodecJson(parameters)` of what that use was given",
+  { draw: toolDraws },
+  ({ draw }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const opened = yield* place;
+        const { drawn } = yield* toolLives(opened, draw);
+        const jobs = [...drawn.first, drawn.k, ...drawn.next];
+        const lines = yield* answeredLines(opened);
+
+        expect(
+          lines.map((line) => [line.id, line.use, line.tool, line.params]),
+          "each line names its use's tool and holds the JSON form of what it was given",
+        ).toEqual(
+          lines.map((line) => {
+            const job = jobs.find((found) => jobId(found.id) === line.id);
+            const given = job === undefined ? undefined : givenAt(job, line.use - 1);
+
+            return [line.id, line.use, given?.tool, given?.params];
+          }),
+        );
+        expect(new Set(lines.map((line) => `${line.id}/${line.use}`)).size, "one line per use").toBe(lines.length);
+        expect(lines.length, "every use answered").toBe(jobs.reduce((sum, job) => sum + job.uses.length, 0));
+      }),
+    ),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+/** A drawn value a `Strict` use is given: a whole number, or one in four a half, which its parameters cannot encode. */
+const strictValues = Arbitrary.array(
+  Arbitrary.all({ whole: between(-9, 9), half: pick([false, false, false, true]) }).pipe(
+    Arbitrary.map((drawn) => (drawn.half ? drawn.whole + 0.5 : drawn.whole)),
+  ),
+  { minLength: 1, maxLength: 5 },
+);
+
+const Values = Schema.TaggedStruct("values", { values: Schema.Array(Schema.Finite) });
+
+// U17. Plant: skip encoding the parameters before `execute`, and this is red, `execute` runs with the half.
+it.effect.prop(
+  "U17 property: parameters that cannot be encoded are a defect before any outside work: for drawn uses of a tool whose parameters take whole numbers, a step that gives one a half ends with a defect at that use, its `execute` never runs, and the uses before it ran once each; with only whole numbers the step ends well",
+  { values: strictValues },
+  ({ values }) =>
+    Effect.gen(function* () {
+      const ran: Array<number> = [];
+      const Strict = Tool.make("Strict", {
+        parameters: Schema.Struct({ value: Schema.Int }),
+        success: Schema.Int,
+        execute: ({ value }) =>
+          Effect.sync(() => {
+            ran.push(value);
+
+            return value;
+          }),
+      });
+      const strict = Program.make("strict").pipe(
+        Program.inputs(Values, function* (message) {
+          for (const value of message.values) {
+            yield* Strict({ value });
+          }
+        }),
+      );
+      const bad = values.findIndex((value) => !Number.isInteger(value));
+      const after = yield* step(strict, Values.make({ values }));
+
+      if (bad === -1) {
+        expect(Exit.isSuccess(after.exit), "only whole numbers: the step ends well").toBe(true);
+        expect(ran, "and each execute ran once").toEqual(values);
+
+        return;
+      }
+
+      expect(
+        Exit.isFailure(after.exit) && Cause.hasDies(after.exit.cause) && !Cause.hasFails(after.exit.cause),
+        "a half: the step ends with a defect",
+      ).toBe(true);
+      expect(ran, "execute never ran for it, and the uses before it ran once").toEqual(values.slice(0, bad));
+    }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
