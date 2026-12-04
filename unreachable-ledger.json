@@ -17,12 +17,6 @@
       "kind": "only-called-from-tests",
       "reason": "Right (2026-10-29): only tests call it. It is kept for them.",
       "scope": "."
-    },
-    {
-      "id": "kalfa/program/src/internal/registry.ts:registryOf",
-      "kind": "only-called-from-tests",
-      "reason": "Right (2026-12-04): the package's own way to a child's mailbox. Its first product reader is 2137's send; until then only the laws read it.",
-      "scope": "."
     }
   ]
 }

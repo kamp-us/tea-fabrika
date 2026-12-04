@@ -68,7 +68,7 @@ const Label = Schema.Struct({ label: Schema.String });
 // ---- the programs
 
 /** The stand-in guard's own error. */
-export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
 
 /** A guard that refuses every call: it pipes onto the call, so the call never runs. */
 export const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
@@ -305,7 +305,7 @@ export const dyingMonitor = (dieAfter: string | undefined) =>
 /** The targets, watchers and ids a run draws from: few, so repeats and clashes happen. */
 const TARGETS = ["n:0", "n:1", "n:2"] as const;
 
-export const WATCHERS = ["w:1", "w:2"] as const;
+const WATCHERS = ["w:1", "w:2"] as const;
 
 const IDS = ["id-0", "id-1", "id-2"] as const;
 
@@ -314,7 +314,7 @@ type Target = (typeof TARGETS)[number];
 type Watcher = (typeof WATCHERS)[number];
 
 /** One drawn call: start, end gently, kill with a step that dies, or poke a target; monitor a target; or stop a ref answered so far. */
-export type Call =
+type Call =
   | { readonly kind: "start" | "terminate" | "die" | "poke"; readonly target: Target }
   | { readonly kind: "monitor"; readonly target: Target; readonly watcher: Watcher; readonly id: (typeof IDS)[number] }
   /** `ref` picks among the refs answered so far, by index modulo their count; past them, or with none, a ref never answered. */
@@ -352,7 +352,7 @@ export const monitorRuns = Arbitrary.array(calls, { minLength: 10, maxLength: 25
 );
 
 /** What a call answered, as the law compares it with the model. */
-export type Seen =
+type Seen =
   | { readonly kind: "monitor"; readonly ref: Ref }
   | { readonly kind: "demonitor"; readonly ended: "ok" | "died" }
   | { readonly kind: "other" };
@@ -449,7 +449,7 @@ class Model {
 }
 
 /** One call of a run: what it answered and what the model says. */
-export interface Pair {
+interface Pair {
   readonly call: Call;
   readonly real: Seen;
   readonly want: Seen;
