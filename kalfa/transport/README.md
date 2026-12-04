@@ -24,7 +24,7 @@ const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ d
 ## Install
 
 Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. The root entry imports
-no Node module and no other package; only `/cloudflare` needs the one runtime dependency, `@kalfa/diagnostics`. Bring the socket Layer your platform needs, such as `@effect/platform-node`'s
+no Node module and no other package; only `/cloudflare` needs `@kalfa/diagnostics`, and only `/Settings` needs `@kalfa/config`. Bring the socket Layer your platform needs, such as `@effect/platform-node`'s
 `NodeSocket`. The `/cloudflare` half runs in a Worker: it reads the platform's types from `@cloudflare/workers-types`,
 and needs a compatibility date of 2026-04-07 or later.
 
@@ -53,6 +53,7 @@ so run your program through a tool that compiles it, such as `tsx`, or a bundler
 | `@kalfa/transport/memory`            | `pair`, two joined sockets in memory, for tests.                                                         |
 | `@kalfa/transport/cloudflare`        | `Gateway` and `serve`, which a Durable Object class mounts; `Hibernation`, the seam to the platform.     |
 | `@kalfa/transport/cloudflare/memory` | `make`, a stand-in Durable Object that holds a gateway in memory and sleeps when told, for tests.        |
+| `@kalfa/transport/Settings`          | The ping interval and the connect wait as `@kalfa/config` settings; the one entry that loads config.     |
 
 `@kalfa/transport/package.json` is exported for tools that read the manifest. `internal/` and the test files are
 private.
@@ -62,8 +63,9 @@ private.
 - [Tutorial](./docs/tutorials/index.md): send typed values across a pair of sockets in memory, then watch the far end
   refuse a value that does not fit.
 - [How-to guides](./docs/how-to/index.md): mount the gateway in your own Durable Object class, keep a note on a
-  connection, connect with a hello, stream values over a real socket, carry a trace, and test a gateway in memory.
-- [Reference](./docs/reference/index.md): every export of the four entry points, the wire format, the close codes and
+  connection, connect with a hello, stream values over a real socket, carry a trace, keep a connection alive, and test a
+  gateway in memory.
+- [Reference](./docs/reference/index.md): every export of the five entry points, the wire format, the close codes and
   the spans.
 - [Explanation](./docs/explanation/index.md): why a socket is one more stage in a stream, why the gateway keeps nothing
   in memory, and why no frame is ever shown.

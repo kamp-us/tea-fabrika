@@ -5,7 +5,7 @@ import { Context, Duration, Effect, Exit, Layer, Option, Schema, Stream } from "
 import type { Scope } from "effect";
 import { Socket } from "effect/socket";
 import { Format, Transport } from "./index.ts";
-import type { Answer, Connected, FormatError, Frame, Hello, NoSharedVersion } from "./index.ts";
+import type { Answer, Connected, FormatError, Frame, Hello, NoSharedVersion, Stalled } from "./index.ts";
 import {
   Challenge,
   challengeFrom,
@@ -37,7 +37,7 @@ class NeedsEncoding extends Context.Service<NeedsEncoding, string>()("@kalfa/tra
 
 class NeedsAnswering extends Context.Service<NeedsAnswering, string>()("@kalfa/transport/test/NeedsAnswering") {}
 
-// Plant: type `make`'s parameter as `unknown` (the `challenge.nonce` line fails); drop `Scope` from the needs; drop `E` from the errors
+// D12 (ticket 2069): connect's error gains Stalled on every line below. Plant: type `make`'s parameter as `unknown` (the `challenge.nonce` line fails); drop `Scope` from the needs; drop `E` from the errors
 // (the `SignError` line fails).
 const connectTypes = (sign: (nonce: string) => Effect.Effect<typeof Proof.Type, SignError, Signer>) => {
   const connecting = Transport.connect({
@@ -51,7 +51,7 @@ const connectTypes = (sign: (nonce: string) => Effect.Effect<typeof Proof.Type, 
   expectTypeOf(connecting).toEqualTypeOf<
     Effect.Effect<
       Connected<SignInAnswer>,
-      NoSharedVersion | Socket.SocketError | FormatError | SignError,
+      NoSharedVersion | Socket.SocketError | FormatError | Stalled | SignError,
       Socket.Socket | Format | Scope.Scope | Signer
     >
   >();
@@ -80,14 +80,14 @@ const sketch = (values: Stream.Stream<Message>, stand: Socket.Socket, versions: 
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Format.layerJsonRpc, Layer.succeed(Socket.Socket, stand))));
 
 it.effect.prop(
-  "D8 type and run: connect for the test app's schemas and a make of Effect<Proof, SignError, Signer> is Effect<Connected<SignInAnswer>, NoSharedVersion | SocketError | FormatError | SignError, Socket | Format | Scope | Signer> with make's challenge typed and no annotation, and the sketch's chain, provided the stand-in and the format, is Effect<void, ..., never> and runs",
+  "D8 type and run: connect for the test app's schemas and a make of Effect<Proof, SignError, Signer> is Effect<Connected<SignInAnswer>, NoSharedVersion | SocketError | FormatError | Stalled | SignError, Socket | Format | Scope | Signer> with make's challenge typed and no annotation, and the sketch's chain, provided the stand-in and the format, is Effect<void, ..., never> and runs",
   { draw: helloDraw },
   ({ draw }) =>
     Effect.gen(function* () {
       // These compile-time laws need tsc, which the build runs.
       expectTypeOf(connectTypes).toBeFunction();
       expectTypeOf(sketch).returns.toEqualTypeOf<
-        Effect.Effect<void, NoSharedVersion | Socket.SocketError | FormatError, never>
+        Effect.Effect<void, NoSharedVersion | Socket.SocketError | FormatError | Stalled, never>
       >();
 
       const standIn = yield* dialing;
@@ -141,7 +141,7 @@ const optionTypes = (
   expectTypeOf(plain).toEqualTypeOf<
     Effect.Effect<
       Connected<SignInAnswer>,
-      NoSharedVersion | Socket.SocketError | FormatError,
+      NoSharedVersion | Socket.SocketError | FormatError | Stalled,
       Socket.Socket | Format | Scope.Scope
     >
   >();
@@ -178,7 +178,7 @@ const optionTypes = (
   expectTypeOf(unknowns).toEqualTypeOf<
     Effect.Effect<
       Connected<unknown>,
-      NoSharedVersion | Socket.SocketError | FormatError,
+      NoSharedVersion | Socket.SocketError | FormatError | Stalled,
       Socket.Socket | Format | Scope.Scope
     >
   >();
@@ -205,7 +205,7 @@ const optionTypes = (
   expectTypeOf(needing).toEqualTypeOf<
     Effect.Effect<
       Connected<string>,
-      NoSharedVersion | Socket.SocketError | FormatError,
+      NoSharedVersion | Socket.SocketError | FormatError | Stalled,
       Socket.Socket | Format | Scope.Scope | NeedsDecoding | NeedsEncoding | NeedsAnswering
     >
   >();
