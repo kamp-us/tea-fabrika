@@ -23,6 +23,7 @@
     "@kalfa/markdown": "workspace:*",
     "@kalfa/program": "workspace:*",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/transport": "workspace:*",
     "@types/node": "catalog:",
     "fast-check": "catalog:",
     "typescript": "catalog:",

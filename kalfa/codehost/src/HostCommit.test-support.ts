@@ -1,6 +1,6 @@
 // The values and generators the host commit laws share: a scene drawn from plain text, numbers and bytes, the world of
 // commits, branches and asks it makes, the files the rule gives an edit, and a stand-in commit service that counts its asks.
-// `CodeHostTest.ts` (the `/test` entry point) and this package's own laws both read them, so a host adapter passes the
+// `CodeHostTest.test-support.ts` and this package's own laws both read them, so a host adapter passes the
 // same laws as `/memory` does.
 //
 // A generator's reach is part of its law: `reachedCommits` names the classes of the plan's Generators section, each read
@@ -85,7 +85,7 @@ const encoder = new TextEncoder();
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** The text of bytes, or none when they are not UTF-8. */
-export const textOf = (bytes: Uint8Array): string | undefined => {
+const textOf = (bytes: Uint8Array): string | undefined => {
   try {
     return utf8.decode(bytes);
   } catch {
@@ -141,7 +141,7 @@ export const commitScene: Arbitrary.Arbitrary<CommitScene> = Arbitrary.all({
 // ---------------------------------------------------------------------------------------------------------
 
 /** One ask of the world, with the class of the plan's Generators section it draws. */
-export interface Ask {
+interface Ask {
   readonly label: string;
   readonly ask: HostCommit.HostCommit;
 }

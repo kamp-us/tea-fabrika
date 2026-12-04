@@ -33,7 +33,7 @@ import {
 } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import { traced } from "../CodeHost.test-support.ts";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";

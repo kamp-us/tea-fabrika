@@ -10,7 +10,7 @@ import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Redacte
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import {
   COMMENT_REACHED,
   commentScene,

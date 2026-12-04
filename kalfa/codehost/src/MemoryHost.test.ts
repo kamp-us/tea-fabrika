@@ -9,7 +9,7 @@ import * as AccessGrant from "./AccessGrant.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import { byId, failureWord, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import * as CodeHostTest from "./CodeHostTest.ts";
+import * as CodeHostTest from "./CodeHostTest.test-support.ts";
 import {
   COMMENT_REACHED,
   type CommentSeed,
