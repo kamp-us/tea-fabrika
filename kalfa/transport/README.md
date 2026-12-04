@@ -162,7 +162,8 @@ any other Cloudflare library: `effect` is the one peer. The `/cloudflare` half n
 `@kalfa/diagnostics`, for `Hidden.Cause`, the hidden cause of a `NoteError`. Set a compatibility date of 2026-04-07 or
 later: on an older date the platform does not answer a client's close for the gateway, and the client sees 1006.
 
-A `Gateway` is four calls a plain Durable Object class makes from its own methods. The class holds one `ManagedRuntime`
+A `Gateway` is four calls a plain Durable Object class makes from its own methods, and `push`, which it calls from
+anywhere it runs. The class holds one `ManagedRuntime`
 built from the gateway's Layer, and each method passes its own arguments straight to a slot:
 
 ```ts
@@ -199,7 +200,8 @@ The runtime needs no disposing: the platform drops the whole object when it slee
 fiber and no timer.
 
 `Hibernation` is the seam to the platform. `Hibernation.layer(this.ctx)` makes a `WebSocketPair`, accepts its server end
-with `ctx.acceptWebSocket`, and gives the `101` response holding the client end. The server's end is a `HeldSocket`:
+with `ctx.acceptWebSocket` and the socket's tags, and gives the `101` response holding the client end. Its `find(tag)`
+is `ctx.getWebSockets(tag)`. The server's end is a `HeldSocket`:
 four calls of the platform's own socket (`send`, `close`, `serializeAttachment` and `deserializeAttachment`), so a
 class's own `ws` fits every slot as it is.
 
@@ -255,6 +257,48 @@ challenge, and sends `Transport.answer`. The client's `connect` gets the app's a
 connection id across the sleep. A challenge kept in a variable instead is gone after the sleep, and the proof matches
 nothing.
 
+### Pushing to open connections
+
+`push` sends one value, as one frame, to the open connections a target picks, from outside any handler: an alarm, an
+RPC method or a plain `fetch`. A connection gets its tags at `upgrade`, once; the platform cannot change them later.
+
+```ts
+import { Gateway, Tag, Target } from "@kalfa/transport/cloudflare";
+
+export class Board extends DurableObject<Env> {
+  // the runtime, `webSocketMessage`, `webSocketClose` and `webSocketError` as above
+
+  fetch(request: Request) {
+    const pane = Tag.make(`pane:${paneOf(request)}`); // the app routes and checks the request first
+    return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade({ tags: [pane] })));
+  }
+
+  // Called when a pane's output grows: no socket event is running.
+  shown(pane: string, entry: typeof Shown.Type) {
+    return this.gateway.runPromise(
+      Gateway.use((gateway) => gateway.push(Target.cases.tag.make({ tag: Tag.make(`pane:${pane}`) }), Shown, entry)),
+    );
+  }
+}
+```
+
+- A `Target` is `tag` (every open connection carrying the tag) or `connection` (the one connection with an id, such as
+  the page that pressed). `push` gives `Effect<void, FormatError>`: a value the schema refuses fails it with a
+  `FormatError` of `value`, and no frame is sent.
+- The frame is the notification `Transport.encode` writes, so a page reads it with `Transport.decode` or
+  `Transport.decodeTraced` on the stream it already has. It carries the trace of the push's own span.
+- `push` asks the platform for the sockets every time, so it finds them after a sleep. It skips a socket the gateway did
+  not accept, one whose connection is closing, and one that is not the connection an id names; it closes none of them.
+  A send that throws is dropped, and the rest still get the frame. It takes no connection's lock, so a slow `frame`
+  handler never holds it up.
+- A connection takes at most 9 distinct tags (a repeat counts once), each 1 to 254 bytes of UTF-8: `Tag` refuses the
+  rest, and `upgrade` dies on more than 9. The gateway owns the platform's tag space: it stores an app's tag as
+  `t:<tag>` and the connection's id as `c:<id>`, so an app's tag never reaches a connection by its id. A class that
+  reads `ctx.getTags(ws)` itself sees these forms.
+- Each push makes one span, `transport.push`, a child of the caller's, with `kalfa.transport.push.to` (`tag` or
+  `connection`) and the counts `found`, `sent`, `skipped` and `dropped` under the same prefix. No tag, id or value is
+  written to it, since a tag may hold a person's key.
+
 ### The stand-in
 
 ```ts
@@ -284,8 +328,14 @@ It keeps the platform's rules, and the same laws run on it and on real workerd:
   client's code and reason, and a `close()` that answers it gives no second event.
 - A null or undefined attachment reads back as `missing`, and a value read is a clone too: what the reader changes is not
   seen by the next read.
-- `stranger` is a socket accepted outside the gateway, with no attachment. `drop(socket)` is the one call only the
-  stand-in has: the platform reports the socket broken, and the object gets an error event.
+- A socket is accepted with tags as workerd takes them: at most 10 distinct, a repeat counting once, each at most 256
+  bytes of UTF-8 (workerd's message says characters, and it counts bytes). More throws, and no socket is accepted.
+  `find` lists a socket under each of its tags, in the order accepted, through every sleep, until its close or error
+  event has run, so a socket the server closed is still listed until then.
+- `stranger` is a socket accepted outside the gateway, with no attachment, and `accept(tags)` is one with raw platform
+  tags. `call(use)` runs a call of the gateway outside any socket event, as an alarm or an RPC method would.
+  `drop(socket)` is the one call only the stand-in has: the platform reports the socket broken, and the object gets an
+  error event.
 
 ## What never shows a frame
 
