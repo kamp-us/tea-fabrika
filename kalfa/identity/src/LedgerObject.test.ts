@@ -53,9 +53,9 @@ it.live.prop(
 
           // Each client tries to append, let in or not: a refused one's frames reach nothing.
           const appended = yield* Effect.exit(
-            hello.ledger
-              .append(STREAM, EntryId.make(id), { type: "T", body: {} })
-              .pipe(Effect.timeoutOption("2 seconds")),
+            Effect.flatMap(hello.open, (ledger) =>
+              ledger.append(STREAM, EntryId.make(id), { type: "T", body: {} }),
+            ).pipe(Effect.timeoutOption("2 seconds")),
           );
           const ids = (yield* Effect.orDie(Stream.runCollect(remote.read(STREAM, Revision.make(0))))).map(
             (entry) => entry.id,
@@ -70,7 +70,7 @@ it.live.prop(
           }
         }
 
-        expect(seen.has("window"), "a window key was let in").toBe(true);
+        expect(seen.has("window") && seen.has("hands"), "a window key and a hands key were both tried").toBe(true);
       }),
     ),
   { arbitrary: { runs: 15, seed: SEED }, timeout: 120_000 },

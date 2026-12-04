@@ -196,15 +196,22 @@ export const signedIn = (
   });
 
 /**
- * A client connected to `object` that signs in with `signIn`'s own schemas, its proof made from the challenge by `prove`, and the command's half on the
- * `app` log over the connection, built whatever the answer was: a refused client's calls reach nothing. For a sign-in of another package, such as
- * Identity's.
+ * A client connected to `object` that signs in with `signIn`'s own schemas, its proof made from the challenge by `prove`: the answer, and how to open the
+ * command's half on the `app` log over the connection, which fails `Unreachable` once a refused client's connection is closed. For a sign-in of another
+ * package, such as Identity's.
  */
 export const signedInWith = <C extends Plain, P extends Plain, A extends Plain>(
   object: MemoryGateway,
   signIn: SignIn<C, P, A>,
   prove: (challenge: C["Type"]) => P["Type"],
-): Effect.Effect<{ readonly answer: A["Type"]; readonly ledger: RemoteLedger["Service"] }, never, Scope.Scope> =>
+): Effect.Effect<
+  {
+    readonly answer: A["Type"];
+    readonly open: Effect.Effect<RemoteLedger["Service"], Errors.Unreachable, Scope.Scope>;
+  },
+  never,
+  Scope.Scope
+> =>
   Effect.gen(function* () {
     const socket = yield* object.connect();
     const hello = yield* Transport.connect({
@@ -214,14 +221,12 @@ export const signedInWith = <C extends Plain, P extends Plain, A extends Plain>(
       hello: { schema: signIn.proof, make: (challenge: C["Type"]) => Effect.succeed(prove(challenge)) },
       answer: signIn.answer,
     }).pipe(Effect.provideService(Socket.Socket, socket), Effect.provide(Format.layerJsonRpc), Effect.orDie);
-    const ledger = Context.get(
-      yield* Layer.build(commandLayer("app", { recheck: "1 hour" }).pipe(Layer.provide(wired(hello.socket)))).pipe(
-        Effect.orDie,
-      ),
-      RemoteLedger,
+    const open = Effect.map(
+      Layer.build(commandLayer("app", { recheck: "1 hour" }).pipe(Layer.provide(wired(hello.socket)))),
+      (built) => Context.get(built, RemoteLedger),
     );
 
-    return { answer: hello.answer, ledger };
+    return { answer: hello.answer, open };
   });
 
 // ---- a raw client end, frames by hand
