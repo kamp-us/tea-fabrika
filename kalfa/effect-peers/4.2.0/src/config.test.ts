@@ -14,13 +14,14 @@ const here = join(import.meta.dirname, "..");
 
 const runs = { numRuns: runsFor({ fast: 100, full: 1000 }) };
 
-const SIX = [
+const SEVEN = [
   "@kalfa/codehost",
   "@kalfa/config",
   "@kalfa/diagnostics",
   "@kalfa/git",
   "@kalfa/github",
   "@kalfa/markdown",
+  "@kalfa/transport",
 ];
 
 const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
@@ -52,8 +53,8 @@ const other = fc.oneof(
 );
 
 describe("LE12: the low-end run's config", () => {
-  it("LE12: lists the six publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
-    expect([...listed(manifest)].sort()).toEqual(SIX);
+  it("LE12: lists the seven publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
+    expect([...listed(manifest)].sort()).toEqual(SEVEN);
   });
 
   it("LE12: each project is rooted at its package and runs its unit tests with the version setup and the low-end resolver", () => {
