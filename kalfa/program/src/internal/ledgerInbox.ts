@@ -28,28 +28,8 @@ interface Settings {
   readonly answer: Duration.Duration;
 }
 
-/** Whether a value is JSON as it is: null, a boolean, text, a finite number, or an array or plain object of JSON. */
-const isJson = (value: unknown): value is Schema.Json => {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return true;
-  }
-
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value.every(isJson);
-  }
-
-  if (typeof value !== "object") {
-    return false;
-  }
-
-  const proto: unknown = Object.getPrototypeOf(value);
-
-  return (proto === Object.prototype || proto === null) && Object.values(value).every(isJson);
-};
+/** Whether a value is JSON as it is, by Effect's own `Schema.Json`. */
+const isJson = Schema.is(Schema.Json);
 
 const encoder = new TextEncoder();
 
