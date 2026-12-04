@@ -39,6 +39,8 @@ The package needs `effect` as a peer, 4.2 or newer. Its one runtime dependency o
 - `@kalfa/ledger/cloudflare` runs in a Worker and imports the platform's own `cloudflare:workers`. Its types read
   `@cloudflare/workers-types`, an optional peer, 5.20261027.1 or newer: install it beside the package to use this entry
   point.
+- `@kalfa/ledger/transport` needs `@kalfa/transport`, an optional peer: install it beside the package to use this entry
+  point.
 
 The archive holds the built JavaScript, its types, and the source its maps point into.
 

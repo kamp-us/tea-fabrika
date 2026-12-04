@@ -17,6 +17,7 @@ export default defineConfig({
     memory: "src/MemoryLedger.ts",
     sqlite: "src/SqliteLedger.ts",
     cloudflare: "src/cloudflare/index.ts",
+    transport: "src/transport/index.ts",
   },
   // No Node built-in is exempt, so the build fails on a `node:` import. `sqlite` too: its adapters are typed by the
   // calls they make, so it loads no driver and no Node module.

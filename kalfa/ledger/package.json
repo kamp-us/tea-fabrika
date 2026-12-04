@@ -39,6 +39,7 @@
       "./cloudflare": "./dist/cloudflare.js",
       "./memory": "./dist/memory.js",
       "./sqlite": "./dist/sqlite.js",
+      "./transport": "./dist/transport.js",
       "./package.json": "./package.json"
     }
   },
@@ -48,7 +49,7 @@
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
-    "@kalfa/transport": "workspace:*",
+    "@kalfa/transport": "workspace:^",
     "effect": "catalog:peers"
   },
   "peerDependenciesMeta": {
