@@ -3,8 +3,8 @@
 Use `GitHub.Login.Injected` when your app sends its GitHub calls through a proxy, and the proxy, not your code, adds each
 request's credential. Your code never holds a token, so no request leaves kalfa with an `Authorization` header.
 
-This page assumes `settings` are the GitHub settings your app already checked, as in the
-[README](../../README.md#call-the-real-github).
+This page assumes `settings` are the GitHub settings your app already checked, as in
+[How to build the live Layer on your app's own HTTP client](./use-your-own-http-client.md#join-githubs-settings-into-your-group).
 
 ## Calls made while a person is signed in
 
@@ -87,5 +87,5 @@ const sent = github.sent(); // [{ route: "GET /repos/{owner}/{repo}", auth: { _t
 `GitHubTest.httpClient` reads REST requests only. To see what a GraphQL request carries, use a stand-in `fetch` under
 `FetchHttpClient.layer` and read its headers.
 
-The README has the rest: [the login](../../README.md#call-the-real-github), and
-[testing a caller below the login](../../README.md#test-a-caller-below-the-login).
+For the rest, see [the `Login` reference](../reference/Login.md), [the live Layer's reference](../reference/live.md),
+and [testing a caller below the login](./test-a-caller.md#test-below-the-login).
