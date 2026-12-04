@@ -79,14 +79,19 @@ export const query = ({ states, labels, milestone }: Issue.Filter) => {
   } as const;
 };
 
-/** Whether a row is the issue asked: no pull request, the same number, and the asked repository, letter case aside. */
+/**
+ * Whether a row is the issue asked: no pull request, the same number, and the asked repository, letter case aside. The address ends in
+ * `/repos/{owner}/{repo}` under any API root: github.com's, or a GitHub Enterprise server's `/api/v3`.
+ */
 const isTheIssue = (id: Issue.IssueId, row: IssueRow): Effect.Effect<boolean, HostUnreadable> => {
   if (!URL.canParse(row.repository_url)) return Effect.fail(unreadable(row));
 
-  const path = decodeURIComponent(new URL(row.repository_url).pathname).replace(/^\/repos\//u, "");
+  const path = decodeURIComponent(new URL(row.repository_url).pathname).toLowerCase();
 
   return Effect.succeed(
-    row.pull_request === undefined && row.number === id.number && path.toLowerCase() === id.repository.toLowerCase(),
+    row.pull_request === undefined &&
+      row.number === id.number &&
+      path.endsWith(`/repos/${id.repository.toLowerCase()}`),
   );
 };
 
