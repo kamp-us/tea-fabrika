@@ -46,16 +46,17 @@ export const recording = () => {
       const memory = yield* Journal;
 
       return Journal.of({
-        open: memory.open.pipe(
-          Effect.map((opened) => {
-            const saves: Array<Saved> = [];
-            const log = logOf(opened);
+        open: (name) =>
+          memory.open(name).pipe(
+            Effect.map((opened) => {
+              const saves: Array<Saved> = [];
+              const log = logOf(opened);
 
-            places.push(saves);
+              places.push(saves);
 
-            return fromJournal(noting(log.journal, saves), log.key);
-          }),
-        ),
+              return fromJournal(noting(log.journal, saves), log.key);
+            }),
+          ),
       });
     }),
   ).pipe(Layer.provide(Journal.layerMemory));
