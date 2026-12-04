@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program, Supervisor } from "./index.ts";
+import { exitOf } from "./Links.test-support.ts";
 import {
   CUTS,
   calm,
@@ -64,6 +65,12 @@ const failure = (exit: Exit.Exit<void, typeof Process.NoProcess.Type>) =>
     : Option.none();
 
 const noProcess = (name: string) => Option.some({ _tag: "NoProcess", process: name });
+
+/** What every dying step here dies with, as an exit reason names it. */
+const CRASH = { _tag: "defect", class: "Crash" } as const;
+
+/** The pid a start answered, for a law that knows it started. */
+const pidIn = (answer: typeof Process.StartAnswer.Type) => (answer._tag === "started" ? answer.pid : undefined);
 
 /** The restart and stop records the memory Supervisor kept. */
 const records = Effect.flatMap(SupervisorMemory, (memory) => memory.records);
@@ -579,9 +586,10 @@ it.effect.prop(
 /** How a down name ends with no answer from its policy: killed by its parent, or the layer's scope closing. */
 const DOWN_ENDS = ["killed", "layerClosed"] as const;
 
-// D11. Plant: end the name in `settle` by setting its life alone, not through `move`, and both ends are red: the send never answers.
+// D11. Plant: end the name in `settle` by setting its life alone, not through `move`, and both ends are red: the send never answers; end a
+// killed down name with the kill's reason in place of its defect, and the killed case's record line is red.
 it.effect.prop(
-  "D11 property: a name that ends while down lets its waiting sends go: to a supervised target whose step died and whose policy is never answered, a send waits; when the name is killed past its shutdown time, or the layer's scope closes, the send fails `NoProcess` with the name, and nothing reads it",
+  "D11 property: a name that ends while down lets its waiting sends go: to a supervised target whose step died and whose policy is never answered, a send waits; when the name is killed past its shutdown time, or the layer's scope closes, the send fails `NoProcess` with the name, and nothing reads it; a killed name records the pid that died and its defect",
   { how: pick(DOWN_ENDS), drawn: goodNames },
   ({ how, drawn }) => {
     const lab = makeLab();
@@ -595,14 +603,14 @@ it.effect.prop(
       ) => Effect.provideContext(effect, services);
       const program = Program.supervise(kid, { restart: gatedPolicy("yes") });
 
-      yield* run(
+      const started = yield* run(
         Effect.flatMap(Process, (process) =>
-          Effect.andThen(
+          Effect.tap(
             process.startChild(
               { name, program, args: calm(drawn, { stepDies: 1 }), shutdown: "1 second" },
               { id: "s" },
             ),
-            process.send(name, Poke.make({ label: "first" }), { id: "first" }),
+            () => process.send(name, Poke.make({ label: "first" }), { id: "first" }),
           ),
         ),
       );
@@ -623,6 +631,10 @@ it.effect.prop(
         yield* settle();
         yield* TestClock.adjust("1 second");
         yield* Fiber.join(stopping);
+
+        expect(yield* run(exitOf(name)), "killed while down: the pid that died, and its defect").toEqual(
+          Option.some({ pid: pidIn(started), reason: CRASH }),
+        );
       } else {
         yield* Scope.close(scope, Exit.void);
       }
@@ -681,9 +693,10 @@ const slowStop = (stopped: Deferred.Deferred<void>) =>
     Supervisor.of({ record: (entry) => (entry._tag === "stop" ? Deferred.await(stopped) : Effect.void) }),
   );
 
-// D13. Plant: tell the hooks nothing when the policy says no, and the send line is red: the send waits for an answer that never comes.
+// D13. Plant: tell the hooks nothing when the policy says no, and the record line is red; end the name as `shutdown` when the policy says no,
+// and the record line is red too.
 it.effect.prop(
-  "D13 property: a policy's no ends the name before the Stop record: while a supervised target's Stop record is still being written after its policy ran out, a send to its name fails `NoProcess` at once, and a start of the name starts a new process",
+  "D13 property: a policy's no ends the name before the Stop record: while a supervised target's Stop record is still being written after its policy ran out, the name records the pid that died and its defect, a send to its name fails `NoProcess` at once, and a start of the name starts a new process",
   { drawn: goodNames },
   ({ drawn }) => {
     const lab = makeLab();
@@ -694,10 +707,15 @@ it.effect.prop(
       const name = nameOf(drawn);
       const program = Program.supervise(kid, { restart: policyOf(0) });
 
-      yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+      const started = yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+
       yield* process.send(name, Poke.make({ label: "dies" }), { id: "dies" });
       yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
       yield* settle();
+
+      expect(yield* exitOf(name), "the policy said no: the pid that died, and its defect").toEqual(
+        Option.some({ pid: pidIn(started), reason: CRASH }),
+      );
 
       const sending = yield* Effect.forkChild(sendExit(name, Poke.make({ label: "lost" }), "lost"));
 
