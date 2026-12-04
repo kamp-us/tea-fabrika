@@ -47,8 +47,8 @@ Reads `parent`, makes the tree with `editTree(parent, changes)`, and writes the 
 `Result<void, NotAFile | PathInTheWay>`
 
 The check `editTree` runs, for an adapter of another package that edits a tree it does not hold as git, such as a code
-host's. It fails `NotAFile` for the first changed path, by UTF-8 bytes, that holds no file or passes through a link or a
-submodule, removal included, then `PathInTheWay` for the first new file that sits below a file the edit keeps or below
+host's. It fails `NotAFile` for the first changed path, by UTF-8 bytes, that holds a folder, a link or a submodule, or passes through
+a link or a submodule, removal included, then `PathInTheWay` for the first new file that sits below a file the edit keeps or below
 another new file. A file removed and a file added below it is allowed, and `"absent"` on a path that holds nothing
 passes.
 

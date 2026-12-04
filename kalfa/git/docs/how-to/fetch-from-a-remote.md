@@ -45,7 +45,7 @@ const TokenCredentials = Layer.effect(Credentials.Credentials)(
     const token = yield* Config.Redacted("GIT_TOKEN");
     return {
       ask: (url: Remote.Url) =>
-        new URL(url).host === "git.example.test"
+        URL.canParse(url) && new URL(url).host === "git.example.test"
           ? Effect.succeed(Option.some(new Credentials.Credential({ username: "x-access-token", password: token })))
           : Effect.succeed(Option.none()),
     };

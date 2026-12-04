@@ -25,7 +25,8 @@ const changes: Repository.Edit = new Map<Tree.Path, Uint8Array | "absent">([
 ```
 
 - A replaced file keeps its mode, so an executable script stays executable. A new file is `100644`.
-- `"absent"` on a path that holds nothing is no change, so an edit can be sent twice.
+- `"absent"` on a path that holds nothing is no change, so `editTree` takes the same edit twice. Through `commitEdit`,
+  the second time fails `NoChange`.
 - A folder left with no files goes.
 - An edit cannot replace or remove a link, and cannot put a file below a file it keeps: see
   [How to handle a refused edit or ref move](handle-refusals.md).

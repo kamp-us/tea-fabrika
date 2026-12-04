@@ -1,6 +1,6 @@
 # How to test against a repository in memory
 
-`@kalfa/git/memory` answers every call as git does, from a plain value, with no git binary and no files. Use it in your
+`@kalfa/git/memory` answers the calls as git does, but for a few named cases, from a plain value, with no git binary and no files. Use it in your
 own tests: seed a store with the commits and refs the test needs, then provide its layer where your program asks for
 `Repository`.
 

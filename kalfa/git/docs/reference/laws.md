@@ -8,7 +8,7 @@ passes, for the author of a new adapter. They import this package's own test fil
 
 | Export | Is |
 |---|---|
-| `suite(name, subject, { runs, timeout })` | Runs every shared law on one `Subject`, in one `describe`. `runs` is how many drawn histories each law checks; `timeout` the most one law may take, in milliseconds. |
+| `suite(name, subject, { runs, timeout })` | Runs every shared law on one `Subject`, in one `describe`. `runs` is how many drawn textures each law checks; `timeout` the most one law may take, in milliseconds. |
 | `settings` | The settings the laws run with. |
 | `FetchTest` | The laws of `fetch`: an adapter that fetches runs `FetchTest.suite("name", subject, { runs, timeout })` beside `suite`, with a `FetchSubject` of its own. |
 | `Subject` (type) | `{ seed(history, settings) }`: seeds a drawn history into the adapter's own kind of store and answers a `Seeded`. |

@@ -83,4 +83,5 @@ line's end. A binary file counts by its blobs before and after, and a file that 
 counts once. Paths compare by their UTF-8 bytes.
 
 An id compares only with ids the same adapter gave: `/process` takes them from git's `patch-id --verbatim`, and
-`/memory` hashes the change itself, so the two never match.
+`/memory` hashes the change itself, so the two never match. `/process` feeds `patch-id` the output of
+`diff-tree -p -U0 --no-renames`.

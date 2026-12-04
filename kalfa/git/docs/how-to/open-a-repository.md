@@ -51,7 +51,7 @@ On a repository with one branch it prints:
 [
   Ref {
     name: 'refs/heads/main',
-    commit: 'fa00935183df33674d58dee3d39a73ba518aaece'
+    commit: '<the commit main points at>'
   }
 ]
 ```

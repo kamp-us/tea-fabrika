@@ -53,8 +53,8 @@ repository can still hold; the program owns its bare repository, so it decides.
 
 ## Rebase by replay
 
-On git 2.44 or newer, `rebase` and `squash` first ask `git replay --advance` to make every new commit at once, in a
-**scratch ref** of their own, `refs/kalfa/rebase/<16 hex digits>`, made at `onto` and removed before the call answers,
+On git 2.44 or newer, `rebase` first asks `git replay --advance` to make every new commit at once, in a **scratch ref**
+of its own, `refs/kalfa/rebase/<16 hex digits>`, made at `onto` and removed before the call answers,
 after a good answer, a failure and an interrupt alike. A process killed mid-call leaves its scratch ref behind, pointing
 at `onto`; nothing removes it yet.
 
@@ -71,7 +71,7 @@ different commit in a few cases, and each one falls back:
 
 Replay's own settings are pinned on its command line: git 2.53 and newer move the ref themselves unless told to print
 the move, and a repository's `i18n.*` keys change the commits it writes. The memory adapter has no git and always takes
-the merge path. The span's `kalfa.git.replayed` says which path answered.
+the merge path, and so does `squash` on every git. The span's `kalfa.git.replayed` says which path answered a rebase.
 
 ## How a fetch runs
 

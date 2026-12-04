@@ -1,8 +1,8 @@
 # About rebase and squash
 
 `rebase` and `squash` exist to land a branch: put its own commits on top of the line it joins, as new commits or as one.
-They are not `git rebase`. They are written once over three raw calls, `walk`, `mergeTrees` and `writeCommit`, so both
-adapters answer them alike, and they follow a few rules of their own.
+They are not `git rebase`. They are written once over the raw calls `walk`, `mergeTrees` and `writeCommit`, so both adapters
+answer them alike (a rebase on git 2.44 or newer may take `git replay`'s commits, only when they are the same), and they follow a few rules of their own.
 
 ## Own commits
 

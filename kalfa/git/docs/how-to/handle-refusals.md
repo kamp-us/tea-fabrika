@@ -43,7 +43,7 @@ const adopt = (main: Ref.RefName, at: CommitId) =>
   );
 ```
 
-What is left in the error channel is what no caller can fix by changing the edit: `FileTooLarge`, `NulInMessage`,
+What is left in the error channel are the limits, a bad message and git itself failing: `FileTooLarge`, `NulInMessage`,
 `TooLargeToWrite`, `NoSuchTree`, `TooLarge`, `UnreadableCommit`, `GitUnavailable` and `TimedOut`.
 
 ## On `RefMoved`, read again

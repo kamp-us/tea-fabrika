@@ -14,7 +14,7 @@ Runs the git binary on the bare repository at `path`. The program provides Effec
 
 - Building it runs `git version` and fails `GitTooOld` below 2.38, then `git rev-parse --absolute-git-dir` and fails
   `NoRepository` when `path` holds no repository. Its span is `git.open`, with `kalfa.git.version`.
-- `mergeTrees` needs git 2.40. `rebase` and `squash` ask `git replay` on git 2.44 or newer. Every other call works on
+- `mergeTrees` needs git 2.40. `rebase` asks `git replay` on git 2.44 or newer; `squash` always takes the merge path. Every other call works on
   2.38.
 - Every command runs with `--git-dir`, no replacement objects, no hooks, no config of the machine, and only `PATH` (read
   once, through `Config`) and a pinned set of variables.
@@ -55,7 +55,7 @@ copies what the store lacks from the remote's store. It has no tags and no trans
 
 ## Where the two differ
 
-The memory adapter is stricter than git, never looser. A law of yours that needs git's answer runs on `/process`.
+The memory adapter is stricter than git, never looser.
 
 **Merges.** The memory adapter merges by whole file. For each path it compares the entries (mode and blob) of the merge
 base, ours and theirs: if ours and theirs are the same, that is the answer; if theirs is the base's, ours is; if ours is

@@ -155,7 +155,7 @@ no ref on them. A squash whose files end up as `onto`'s still makes a commit, on
 Reads the remote's refs at `under` and every ref below `under/`, by the remote's name in this repository's config or by
 its URL, and answers them sorted by UTF-8 bytes. The repository then holds each answered commit and its history. No ref
 of this repository moves, and its config, refs and `shallow` file are as they were. `[]` means git proved the remote
-holds none; a call that cannot tell fails, so `[]` is never a failure.
+holds none; a call that cannot tell fails, so `[]` is never a failure, and a push that deletes a ref can trust it.
 
 It asks the `Credentials` service once, with the URL git will use: a named remote's configured URL, exactly, with no
 `insteadOf`. It fails `NoSuchRemote` for a name the config lacks, `BadRemoteUrl` for a named remote whose config holds

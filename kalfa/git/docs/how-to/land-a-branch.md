@@ -8,6 +8,8 @@ where you read it. Here `main` and `branch` are the two tips, `candidate` is the
 
 ```ts
 import * as MergeCommit from "@kalfa/git/MergeCommit";
+import * as Repository from "@kalfa/git/Repository";
+import { Effect, Option } from "effect";
 
 const byMerge = Effect.gen(function* () {
   const repo = yield* Repository.Repository;
@@ -60,8 +62,13 @@ the `Co-authored-by` lines into the message yourself.
 `rangePatchId` names a branch's own change, and `patchId` a commit's. The two match when the squash made the same edit:
 
 ```ts
-const own = yield* repo.rangePatchId({ upstream: main, commit: branch }); // Option<PatchId>
-const landedAs = yield* repo.patchId(main, squashed.value.id);
+const sameChange = (squash: CommitId) =>
+  Effect.gen(function* () {
+    const repo = yield* Repository.Repository;
+    const own = yield* repo.rangePatchId({ upstream: main, commit: branch }); // Option<PatchId>
+    const landedAs = yield* repo.patchId(main, squash);
+    return Option.isSome(own) && Option.isSome(landedAs) && own.value === landedAs.value;
+  });
 ```
 
 A branch rebased onto a newer main, or one with main merged in, gives the same id too. See

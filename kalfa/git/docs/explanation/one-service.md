@@ -54,7 +54,8 @@ bounds, and a program that runs untrusted input gets small ones, and neither inh
 
 A message, a name, an email, a path, a line or a file's content is never a span attribute: spans hold ids and counts. A
 credential never reaches a command line, the environment, a file, a span, a log or a failure. A configured remote URL,
-which may hold a password, never rides in an error. So the package's traces can be sent anywhere without review.
+which may hold a password, never rides in an error. One thing does: a failed span's exception carries the reason chain,
+and when git cannot start, that names the command it was given, the repository path included.
 
 ## Standing alone
 
