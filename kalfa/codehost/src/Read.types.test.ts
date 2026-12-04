@@ -68,3 +68,36 @@ const hostSettingsTypes = (
 it("HS7 type: host settings is a required named adapter slot with one sealed answer", () => {
   expectTypeOf(hostSettingsTypes).toBeFunction();
 });
+
+const closingTypes = (
+  repository: RepositoryPath.RepositoryPath,
+  filter: ChangeRequest.Filter,
+  host: CodeHost.CodeHost["Service"],
+  changeRequest: ChangeRequest.ChangeRequest,
+  closing: ChangeRequest.ClosingIssues,
+  reads: Read.Reads,
+) => {
+  expectTypeOf(Read.Read.closingIssues(repository, filter)).toEqualTypeOf<
+    Read.Read<ReadonlyArray<ChangeRequest.ClosingIssues>>
+  >();
+  expectTypeOf(host.get(Read.Read.closingIssues(repository, filter))).toEqualTypeOf<
+    Effect.Effect<ReadonlyArray<ChangeRequest.ClosingIssues>, Errors.ReadError>
+  >();
+  expectTypeOf(closing).not.toHaveProperty("title");
+  expectTypeOf(closing).not.toHaveProperty("source");
+  expectTypeOf(closing).not.toHaveProperty("_tag");
+  return [
+    // @ts-expect-error a change request is not what it closes
+    changeRequest satisfies ChangeRequest.ClosingIssues,
+    // @ts-expect-error the filter is required
+    Read.Read.closingIssues(repository),
+    // @ts-expect-error a closing read takes a repository, not a change id
+    Read.Read.closingIssues(closing.id, filter),
+    // @ts-expect-error the adapter answers a change request with its issues, not a bare list of issues
+    { ...reads, closingIssues: () => Effect.succeed([closing.issues]) } satisfies Read.Reads,
+  ];
+};
+
+it("CV4 type: the closing read answers ClosingIssues, which is not a change request and holds no title, source or state", () => {
+  expectTypeOf(closingTypes).toBeFunction();
+});

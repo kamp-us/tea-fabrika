@@ -98,6 +98,7 @@ export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options:
   grantSuite(name, subject, options, recordLaw(name));
 
 export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
+export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
 export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>

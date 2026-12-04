@@ -1,7 +1,20 @@
 import { expect, it } from "@effect/vitest";
-import { type Arbitrary, Effect, Redacted, Result, type Tracer } from "effect";
-import { failureWord, lying, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import { type Arbitrary, Effect, Redacted, Result, Schema, type Tracer } from "effect";
+import { ClosingIssues, Filter } from "./ChangeRequest.ts";
+import {
+  closingScene,
+  type ClosingWorld,
+  closingWorld,
+  everything,
+  expectedAnswer,
+  issueText,
+  limitScene,
+  limitWorld,
+  sameChange,
+} from "./Closing.test-support.ts";
+import { failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
 import { CodeHost, Errors, Read } from "./index.ts";
+import type { RepositoryPath } from "./RepositoryPath.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 
 const run = { arbitrary: { runs: 100, seed: SEED } };
@@ -141,6 +154,109 @@ it.effect.prop(
         expect(failureWord(Result.getOrThrow(Result.flip(overflow.answer)))).toBe("TooMany");
         assertSpan(overflow.spans, attrs, privateTexts);
       }
+    }),
+  run,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// The closing read, over a stand-in adapter
+// ---------------------------------------------------------------------------------------------------------
+
+type Answers = ReadonlyArray<Read.Closing>;
+
+const closingHost = (answers: Answers, most: number) =>
+  CodeHost.make(lying([], { closingIssues: () => Effect.succeed(answers) }), withMost(most));
+
+const closingOutcome = (answers: Answers, most: number, repository: RepositoryPath, filter: Filter) =>
+  closingHost(answers, most)
+    .get(Read.Read.closingIssues(repository, filter))
+    .pipe(
+      Effect.result,
+      Effect.map(Result.match({ onSuccess: (answer) => `${answer.length}`, onFailure: failureWord })),
+    );
+
+/** The honest answer for a world: every held change request of the repository the filter passes, with what it closes as the seed wrote it. */
+const honest = (world: ClosingWorld, filter: Filter): Answers =>
+  world.world.held
+    .filter((each) => each.id.repository === world.repository && passes(filter, each))
+    .map((changeRequest) => ({
+      changeRequest,
+      issues: world.closes.findLast(([id]) => sameChange(id, changeRequest.id))?.[1] ?? [],
+    }));
+
+// Plant: the core skips `filter.matches` (l); the core skips the repeat check (l).
+it.effect.prop(
+  "CV1 an answer of another repository, one the filter does not pass, or one number twice fails HostUnreadable",
+  { drawn: closingScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = closingWorld(drawn);
+      const live = new Filter({ states: ["Draft", "Open"] });
+      const inOther = world.world.held.find((each) => sameChange(each.id, world.roles.inOther));
+      const merged = world.world.held.find((each) => each.id.repository === world.repository && each._tag === "Merged");
+      const [first, ...rest] = honest(world, everything);
+      expect(
+        [inOther, merged, first].every((each) => each !== undefined),
+        "(a) and (l) are reached",
+      ).toBe(true);
+      if (inOther === undefined || merged === undefined || first === undefined) return;
+
+      expect(yield* closingOutcome([first, ...rest], 1000, world.repository, everything), "honest").toBe(
+        `${rest.length + 1}`,
+      );
+      for (const [label, answers, filter] of [
+        ["another repository", [...rest, { changeRequest: inOther, issues: [] }, first], everything],
+        ["one the filter does not pass", [...honest(world, live), { changeRequest: merged, issues: [] }], live],
+        ["one number twice", [first, ...rest, { changeRequest: first.changeRequest, issues: [] }], everything],
+      ] as const) {
+        expect(yield* closingOutcome(answers, 1000, world.repository, filter), label).toBe("HostUnreadable");
+      }
+    }),
+  run,
+);
+
+// Plant: the core counts only change requests (d); `>=` in place of `>` (d).
+it.effect.prop(
+  "CV2 most + 1 change requests, or one with most + 1 issues, fails TooMany before any other check, and exactly most of each answers",
+  { drawn: limitScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { world, most, changeRequests, issues } = limitWorld(drawn);
+      const answers = (count: number, closing: number) =>
+        changeRequests
+          .slice(0, count)
+          .map((changeRequest, index) => ({ changeRequest, issues: index === 0 ? issues.slice(0, closing) : [] }));
+      const outcome = (each: Answers) => closingOutcome(each, most, world.repository, everything);
+      const stranger = world.held.find((each) => each.id.repository === world.other);
+      if (stranger === undefined) return expect.unreachable("the world holds another repository's change request");
+
+      expect(yield* outcome(answers(most, most)), "exactly most of each").toBe(`${most}`);
+      expect(yield* outcome(answers(most + 1, 0)), "most + 1 change requests").toBe("TooMany");
+      expect(yield* outcome(answers(1, most + 1)), "one closing most + 1 issues").toBe("TooMany");
+      expect(
+        yield* outcome([...answers(most, 0), { changeRequest: stranger, issues: [] }]),
+        "the count comes before the repository check",
+      ).toBe("TooMany");
+    }),
+  run,
+);
+
+// Plant: `ClosingIssues.of` keeps host order (k); repeats kept (b).
+it.effect.prop(
+  "CV3 each list comes back sorted by path as exact text then number, each issue once, whatever order the adapter gave, and change requests by number",
+  { drawn: closingScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = closingWorld(drawn);
+      const given = honest(world, everything)
+        .toReversed()
+        .map((each) => ({ ...each, issues: each.issues.toReversed() }));
+      const answer = yield* closingHost(given, 1000).get(Read.Read.closingIssues(world.repository, everything));
+
+      expect(answer.map((each) => [each.id.number, each.issues.map(issueText)])).toEqual(
+        expectedAnswer(world.world.held, world.closes, world.repository, everything),
+      );
+      expect(answer.every(Schema.is(ClosingIssues)), "each a ClosingIssues").toBe(true);
     }),
   run,
 );

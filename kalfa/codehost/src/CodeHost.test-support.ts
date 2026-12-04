@@ -714,6 +714,7 @@ export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>):
   hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
+  closingIssues: () => Effect.die("closing read not set up"),
   changeRequests: (repository, filter) => Effect.succeed(modelList(held, repository, filter)),
 });
 
