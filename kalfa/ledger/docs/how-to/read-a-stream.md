@@ -63,8 +63,7 @@ read 4 b2-done Finished
 
 The revision you keep is the last entry the read gave, not the stream's head: entry 3, a `Started`, was skipped. Reading
 after 2 again reads entry 3 from storage once more and drops it: `types` filters each page after it is read, so it saves
-nothing on storage. If many entries of other types sit after the last one you keep, keep the head's revision too, from a
-read without `types`, and start there next time. To append with an expected revision, you need the head itself, so read
+nothing on storage. To append with an expected revision, you need the head itself, so read
 without `types`, as in [How to append with an expected revision](./append-with-an-expected-revision.md).
 
 ## Know what a read sees
