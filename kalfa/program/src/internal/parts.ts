@@ -7,6 +7,7 @@ export interface Parts {
   readonly hasArgs: boolean;
   /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */
   readonly input: Schema.Top | undefined;
+  readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
   readonly step: Body | undefined;
   readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
 }

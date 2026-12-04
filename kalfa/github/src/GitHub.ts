@@ -839,8 +839,8 @@ export const pages = paged as <Op extends AnyRoute>(
 ) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
- * What the live Layer logs in as: `Login.Token` holds a plain token, `Login.App` the App, and `Login.Installation` one
- * installation of it.
+ * What the live Layer logs in as: `Login.Token` holds a plain token, `Login.Injected` holds none (the app's HTTP client adds the
+ * credential), `Login.App` the App, and `Login.Installation` one installation of it.
  *
  * @category models
  */

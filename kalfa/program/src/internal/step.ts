@@ -179,9 +179,15 @@ interface StepInput {
 /** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
 export type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
 
+/** How one run of a body is told apart: its span (`program.step` or `program.init`), and whether the run started it again from its journal. */
+interface Run {
+  readonly span: "program.step" | "program.init";
+  readonly recovered: boolean;
+}
+
 /**
- * One step: decodes the message from its JSON form, runs the author's body on a buffer over the Model it starts from, in a `program.step`
- * span, which ends with the step's own exit, and gives that exit. When it ends well it answers the writes in their JSON form, all at once. A
+ * One step, or the init: decodes the message from its JSON form, runs the author's body on a buffer over the Model it starts from, in its
+ * span, which ends with the body's own exit, and gives that exit. When it ends well it answers the writes in their JSON form, all at once. A
  * message that no longer decodes is a defect of the step. A step the run started again from its journal says so on its span.
  */
 export const runStep = (
@@ -190,10 +196,10 @@ export const runStep = (
   given: object,
   input: StepInput,
   read: (message: Schema.Json) => Effect.Effect<Message, unknown, unknown>,
-  recovered: boolean,
+  run: Run,
 ): Effect.Effect<Stepped, never, unknown> => {
   const buffer = new StepBuffer(names, input.states, true);
-  const attributes = recovered
+  const attributes = run.recovered
     ? { "kalfa.program.name": names.program, "kalfa.program.recovered": true }
     : { "kalfa.program.name": names.program };
 
@@ -203,7 +209,7 @@ export const runStep = (
     Effect.provideContext(bufferContext(buffer)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
-    Effect.withSpan("program.step", { attributes }),
+    Effect.withSpan(run.span, { attributes }),
     Effect.exit,
   );
 };

@@ -52,7 +52,7 @@ export const runAlone = (
         given(options.args, parts.hasArgs),
         { message: json, states: model },
         messages.read,
-        false,
+        { span: "program.step", recovered: false },
       );
 
       writes = yield* stepped.pipe(Effect.map((ended) => ended.writes));

@@ -3,8 +3,9 @@
  *
  * **Details**
  *
- * A plain token is not checked when the Layer is built; an App or an installation login is (`GET /app`, or one token ask),
- * so the Layer fails when the login does. The token is checked when a request is sent, and a request that is turned back
+ * A plain token or an `Injected` login is not checked when the Layer is built; an App or an installation login is (`GET /app`,
+ * or one token ask), so the Layer fails when the login does. Under `Injected` a request goes with no `Authorization` header, and
+ * the app's HTTP client adds the credential. The token is checked when a request is sent, and a request that is turned back
  * (a token a header cannot carry) sends nothing. No client span is made, so no span holds a path or a query, and no trace header
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
@@ -47,8 +48,8 @@ const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * **Details**
  *
  * A request that got no answer fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP client's error,
- * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token fails
- * with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
+ * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token or of
+ * `Injected` fails with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
  * the App id is refused, and with `RateLimited` at once when GitHub says to wait: the check at build does not wait. For a
  * rate limit during a call, including an installation's token ask, the client spends the reply's `wait` or uses the
  * best-effort fallback described by {@link GitHub.RateLimited}. It resends with the login's current token if the delay
