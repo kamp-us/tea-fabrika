@@ -1,5 +1,6 @@
 /**
- * The keepalive of a connection `connect` made: a pinger that writes the ping each interval, and the pong taken out of what is read.
+ * The keepalive of a connection `connect` made: a pinger that writes the ping each interval, and the pong taken out of each batch the
+ * connection's read loop reads, as it comes.
  *
  * **Details**
  *

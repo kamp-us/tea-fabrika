@@ -3,11 +3,11 @@
  *
  * **Details**
  *
- * Effect dials every time a socket's reader is acquired, so a handshake and the stream that follows must share one acquisition. `open` acquires the reader once and reads it one frame at a time. `handOn` gives the same open connection to a chain, with the keepalive the answer named: its first frames are the ones that came in a batch with the last frame read, it pings while a chain reads it and takes each pong out, and its second acquisition fails.
+ * Effect dials every time a socket's reader is acquired, so a handshake and the stream that follows must share one acquisition. `open` acquires the reader once and reads it one frame at a time. `handOn` gives the same open connection to a chain, with the keepalive the answer named: its first frames are the ones that came in a batch with the last frame read, it pings while a chain reads it, reads the socket on a loop of its own so each pong counts when it comes, and its second acquisition fails.
  *
  * @internal
  */
-import { Array as Arr, Effect, Exit, Predicate, Scope } from "effect";
+import { Array as Arr, Effect, Exit, Predicate, Queue, Scope } from "effect";
 import { Socket } from "effect/socket";
 import type { Frame } from "../Frame.ts";
 import * as Keepalive from "./keepalive.ts";
@@ -18,6 +18,14 @@ import * as Keepalive from "./keepalive.ts";
  * @internal
  */
 export const REFUSED = 4000;
+
+/**
+ * How many batches the read loop holds for a chain that has not asked for them yet. Past it the loop waits, as a socket read on demand
+ * would, so a chain that falls this far behind holds back its pongs too and stalls.
+ *
+ * @internal
+ */
+export const AHEAD = 64;
 
 /**
  * The text of a chunk a socket gave: a frame of text as it is, and a frame of bytes as the text of its own bytes (a decoder for each frame, so half a character at the end of one is no part of the next).
@@ -101,13 +109,26 @@ export const open = Effect.fnUntraced(function* (socket: Socket.Socket) {
           // Started after the finalizer above, so it ends first, before the close is written.
           const running = yield* Keepalive.start(keepalive, writer, REFUSED);
 
-          // A batch of pongs alone is read past, so a pull keeps its promise of a frame.
-          const frames: Effect.Effect<Arr.NonEmptyReadonlyArray<Frame>, Socket.SocketError> = Effect.flatMap(
-            Effect.flatMap(batch, running.pongs),
-            (rest) => (Arr.isArrayNonEmpty(rest) ? Effect.succeed(rest) : frames),
+          // The socket is read on a loop of its own, apart from the chain's demand, as Effect RPC reads it: a pong counts when it comes,
+          // even while a stage is busy. A batch of pongs alone is passed over, so a pull keeps its promise of a frame. The loop is forked
+          // after the finalizers above, so it ends first.
+          const ahead = yield* Queue.bounded<Arr.NonEmptyReadonlyArray<Frame>, Socket.SocketError>(AHEAD);
+
+          // Effect's reader contract: closing the reader's scope fails a pull that waits. It fails as Effect's own WebSocket reader does
+          // when its scope closes, with 1006.
+          yield* Effect.addFinalizer(() =>
+            Queue.fail(ahead, new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1006 }) })),
           );
 
-          return { pull: running.read(frames), upgrade: Socket.SocketUpgradeError.unsupported };
+          yield* Effect.forkScoped(
+            Effect.flatMap(batch, running.pongs).pipe(
+              Effect.flatMap((rest) => (Arr.isArrayNonEmpty(rest) ? Queue.offer(ahead, rest) : Effect.void)),
+              Effect.forever,
+              Effect.catch((error) => Queue.fail(ahead, error)),
+            ),
+          );
+
+          return { pull: running.read(Queue.take(ahead)), upgrade: Socket.SocketUpgradeError.unsupported };
         });
       }),
       writer: Effect.succeed(writer),
