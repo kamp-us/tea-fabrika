@@ -26,3 +26,5 @@ connection is reached only from inside one of its own handlers. Ticket
   WebSocket, and keep using the one connection `connect` opened.
 - [How to carry a trace across a socket](./carry-a-trace.md): send each value with its span, and run the receiver's
   work under it.
+- [How to keep a connection alive](./keep-a-connection-alive.md): name the ping interval, read a stall, and set how long
+  `connect` waits, from code or from settings.
