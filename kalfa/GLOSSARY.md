@@ -20,3 +20,8 @@ _Avoid_: place, copy, mirror, node
 What kind of value something is: one name out of a fixed set, carried on the value itself, so a
 reader can match on it or pick values by it.
 _Avoid_: type, kind (as the field), discriminator
+
+**Published package**:
+A kalfa package without `private: true` in its manifest. The release tools find it by that alone: pkg.pr.new, the
+publish job and Changesets.
+_Avoid_: public package, released package, listed package

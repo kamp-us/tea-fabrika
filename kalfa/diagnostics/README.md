@@ -12,6 +12,17 @@ Three words to keep apart. A **declared code** (`Diagnostic.Declared`) is a code
 message, a place and a hint. A **carried diagnostic** (`Diagnostic.Carried`) is a declared code and its fields that a
 typed error holds, unchecked until it is reported.
 
+## Entry points
+
+Each module is its own entry point. Import it whole, as a namespace.
+
+| Import                               | What it holds                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `@kalfa/diagnostics/Diagnostic`      | What a diagnostic is: codes, places, a reported diagnostic and a carried one.  |
+| `@kalfa/diagnostics/Diagnostics`     | The `Diagnostics` service a package reports to, and `report`.                  |
+| `@kalfa/diagnostics/Hidden`          | `Hidden.Cause`, an error's cause that no codec writes out, and its fixed text. |
+| `@kalfa/diagnostics/TestDiagnostics` | A test layer that collects every report, and the read of what it collected.    |
+
 ## Declare a code
 
 Each package declares its codes once, with a long text in Markdown. A command can print that text on request, so a
