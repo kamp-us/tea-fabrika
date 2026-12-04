@@ -1,14 +1,15 @@
-// The recording journal the laws of `@kalfa/program` share: the memory journal, with a note of every Model the log of each opened process commits.
+// The recording journal the laws of `@kalfa/program` share: the memory journal, with a note of the states of every Model the log of each opened
+// process commits.
 import type { Journal as TextJournal } from "@demlik/tea/persistence";
 import { Effect, Layer, Option, Schema } from "effect";
 import { Journal } from "./index.ts";
 import { fromJournal, logOf, type Saved } from "./internal/journal.ts";
 
-/** The record a line of the log holds, read only as far as a Model it commits. */
+/** The record a line of the log holds, read only as far as the states of a Model it commits. */
 const Line = Schema.Struct({
   record: Schema.Struct({
     _tag: Schema.String,
-    state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    state: Schema.optionalKey(Schema.Struct({ states: Schema.Record(Schema.String, Schema.Json) })),
   }),
 });
 
@@ -19,7 +20,7 @@ const committed = (text: string): ReadonlyArray<Saved> => {
   return Option.match(line, {
     onNone: () => [],
     onSome: ({ record }) =>
-      (record._tag === "birth" || record._tag === "applied") && record.state !== undefined ? [record.state] : [],
+      (record._tag === "birth" || record._tag === "applied") && record.state !== undefined ? [record.state.states] : [],
   });
 };
 
@@ -46,16 +47,17 @@ export const recording = () => {
       const memory = yield* Journal;
 
       return Journal.of({
-        open: memory.open.pipe(
-          Effect.map((opened) => {
-            const saves: Array<Saved> = [];
-            const log = logOf(opened);
+        open: (name) =>
+          memory.open(name).pipe(
+            Effect.map((opened) => {
+              const saves: Array<Saved> = [];
+              const log = logOf(opened);
 
-            places.push(saves);
+              places.push(saves);
 
-            return fromJournal(noting(log.journal, saves), log.key);
-          }),
-        ),
+              return fromJournal(noting(log.journal, saves), log.key);
+            }),
+          ),
       });
     }),
   ).pipe(Layer.provide(Journal.layerMemory));

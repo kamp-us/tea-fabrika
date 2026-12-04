@@ -235,6 +235,7 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
             ),
             ([response, socket]) => [response, faulty(socket)] as const,
           ),
+          autoRespond: hibernation.autoRespond,
         }),
       ),
     );

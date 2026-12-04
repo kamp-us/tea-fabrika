@@ -9,8 +9,8 @@ import * as MemorySocket from "./MemorySocket.ts";
 import {
   between,
   bothWays,
+  closeFrom,
   end,
-  exitClose,
   failureFrom,
   finished,
   mailbox,
@@ -165,7 +165,11 @@ it.effect.prop(
           expect(Exit.isSuccess(exit), `${name}: a clean close, and only it, ends the stream cleanly`).toBe(
             code === 1000,
           );
-          expect(exitClose(exit), `${name}: the close the stream fails with`).toEqual(
+          // A stall is no close: only a socket `connect` gave can stall, and this pair never pings.
+          const closed = Option.flatMap(failureFrom(exit).error, (error) =>
+            Socket.isSocketError(error) ? closeFrom(error) : Option.none(),
+          );
+          expect(closed, `${name}: the close the stream fails with`).toEqual(
             code === 1000 ? Option.none() : Option.some({ code, reason: reasoned ? reason : undefined }),
           );
         }

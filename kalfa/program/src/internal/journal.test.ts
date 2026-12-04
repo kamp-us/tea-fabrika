@@ -12,7 +12,7 @@ import { fromJournal, memoryText } from "./journal.ts";
  * loses its message; the first piece of work loses its message.
  */
 const spoils = {
-  state: { from: '"state":{}', to: '"state":42' },
+  state: { from: '"state":{', to: '"state":42,"was":{' },
   message: { from: '"msg":{"_tag":"input","message":', to: '"msg":{"_tag":"input","said":' },
   command: { from: '"effect":{"message":', to: '"effect":{"said":' },
 } as const;

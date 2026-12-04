@@ -3,8 +3,9 @@
 A program is a named piece of work with named states, run as a stream of messages. This is the core: one process is one stream, on the
 memory journal. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no other package of this repository, no Node module and no telemetry. The engine under it never shows: no name of it is
-exported, and only `src/internal/` imports it.
+The core imports no other package of this repository, no Node module and no telemetry. Only the ledger entry point,
+`@kalfa/program/ledger`, imports `@kalfa/ledger`: its service, its types and its errors, never a Ledger layer. The engine under it never
+shows: no name of it is exported, and only `src/internal/` imports it.
 
 ## A program, written as a person who knows Effect writes it
 
@@ -48,8 +49,9 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
 - **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
-- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which keeps steps in memory for the app's life and is lost when the app stops.
+- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile.
+  `Journal.layerMemory` keeps steps in memory for the app's life and is lost when the app stops. `JournalLedger.layer()`, from
+  `@kalfa/program/ledger`, keeps them on the Ledger. See [The journal on the ledger](#the-journal-on-the-ledger).
 
 ## What the run needs, and what it does not
 
@@ -208,6 +210,41 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
   a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
   when the process starts.
 
+## The journal on the ledger
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import * as JournalLedger from "@kalfa/program/ledger";
+
+Stream.make(Lookup.make({ user: "octocat" })).pipe(
+  github(),
+  Stream.runDrain,
+  Effect.provide(JournalLedger.layer()), // was: Effect.provide(Journal.layerMemory)
+  Effect.provide(MemoryLedger.layer()), // any layer that gives the RemoteLedger
+);
+```
+
+- **The swap is one line.** The program does not change. The layer asks only for the `RemoteLedger`, so it runs the same over a
+  connection as in memory, and a layer that gives the full `Ledger` gives it too.
+- **One process, one stream.** The process named `github` keeps its journal on the Ledger stream `journal/github`: the kind first, then
+  the name whole, so every journal is found under `journal/`, and a name with `/` in it lands on no other process's stream. Until process
+  names come, a process's name is its program's name.
+- **Each save is one entry.** A step's message, its answer and its confirmation are each one entry, appended with the revision the
+  journal just read, so nothing before it is ever written again. An entry's id is a fixed name for its kind and the key of what it
+  saves, never the process's name, so a save sent twice is kept once, and a step that runs again appends under the same ids.
+- **A conflict is read again.** When the stream moved under a save, the journal reads it again and decides again, and the step's code
+  never sees it. `JournalLedger.layer({ conflicts })` bounds how many conflicts in a row one save takes; the default is 5. A conflict on a
+  stream with one writer is the journal's own save that landed with its answer lost, which one read settles.
+- **A failed Ledger ends the process.** When the Ledger cannot be reached, its storage fails, or it hands back a row it cannot read, or
+  a save meets the bound, the process ends with the defect `ProgramUnavailable`. Its `reason` is the Ledger's own failure
+  (`Unreachable`, `StorageFailed` or `BadRow`) or the last `RevisionConflict`. Nothing inside tries again: a supervised program restarts
+  on the defect, by its restart policy. Code that retries checks `BadRow` first and never retries it. A save the Ledger refuses, such as
+  one past its size limit, ends the process with that refusal as the defect.
+- **One name is open once.** A second open of a name still open in the same layer dies, naming the stream. Two apps on one ledger running
+  the same name are not made safe yet: that is takeover, a later ticket.
+- **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
+  the code that opened the process; no span is ever an entry on a journal stream.
+
 ## Supervise
 
 ```ts
@@ -243,13 +280,58 @@ Stream.make(1, 2, 3).pipe(
   defect's message.
 - **A supervised program is final.** It runs like its program, and no `inputs`, `init`, `outputs` or second `supervise` takes it.
 
+## Tools
+
+A tool is outside work a step does, such as posting a comment. It is declared once, with its schemas and its `execute`, and a step
+yields it like any Effect. Its answer is kept on the journal, so a step that runs again gets the answer back and the work is not done
+again.
+
+```ts
+import { Context, Effect, Schema } from "effect";
+import { Program, Tool } from "@kalfa/program";
+
+class Conversation extends Context.Service<Conversation, {
+  readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked>;
+}>()("app/Conversation") {}
+
+const PostReply = Tool.make("PostReply", {
+  parameters: Schema.Struct({ thread: Schema.String, text: Schema.String }),
+  success: Comment, // Schema.Void when left out
+  error: ThreadLocked, // Schema.Never when left out
+  execute: ({ thread, text }, key) => Effect.flatMap(Effect.service(Conversation), (c) => c.post(thread, text, key)),
+});
+// PostReply({ thread, text }): Effect.Effect<Comment, ThreadLocked, Conversation>
+
+const helper = Program.make("helper").pipe(
+  Program.inputs(Ask, function* (ask) {
+    const comment = yield* PostReply({ thread: ask.thread, text: `on it: ${ask.text}` });
+  }),
+);
+```
+
+- **Uses.** Each time a step yields a tool is one use. A step's uses are numbered from 1 in the order they start, so a step that runs
+  again numbers them the same way, two side by side included.
+- **The key.** `execute` gets the use's key: `tool-<n>:<delivery id>`, or `tool-<n>.h:` and the base64url SHA-256 of the delivery id
+  when that is longer than 255 characters. It is a Ledger entry id as it is, the same each time that use runs, and different for every
+  other use in the process. Outside work that writes under it gets a resend, not a second write. The delivery id is unique within one
+  process, not across processes, and so is the key.
+- **Answers.** The first time a use runs, its success, or a typed error the tool lists, is kept on the journal before the use ends, in
+  its JSON form with the tool's name and parameters. A step that runs again after a stop gets each kept answer back in order, and
+  `execute` does not run. A defect or an interrupt keeps nothing, so that use runs again with the same key.
+- **Changes between lives.** A step run again that uses another tool where its first run used a kept one, or whose kept answer no longer
+  fits the tool's schema, is a defect at that use.
+- **Where.** A tool works only in a step. In an init, an output or plain code it is a defect: `tool <name> was used outside a step`.
+- **Testing.** A test fakes a tool by providing the service its `execute` requires: `step(helper, ask)` with
+  `Effect.provideService(Conversation, fake)`. A tool has no layer of its own.
+
 ## Testing: `@kalfa/program/test`
 
 The test entry point imports Vitest, so only tests import it.
 
 - **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
   never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
-  a recovered step's span says so and it reads its first delivery id and metadata, and an init that did not end well runs again. A journal's own test file calls it with a function that
+  a recovered step's span says so and it reads its first delivery id and metadata, an init that did not end well runs again, and a
+  tool's kept answer, a typed error among them, names its tool and parameters and is given back and not done again. A journal's own test file calls it with a function that
   builds a fresh layer.
 - **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
   journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
@@ -273,4 +355,6 @@ run's and ends before the first step's starts. They carry `kalfa.program.name`, 
 carries `kalfa.program.delivery`, its delivery id. The span of an init or a step a process ran again when it started again also carries
 `kalfa.program.recovered: true`. Each restart of a supervised process is a `program.restart` span with `kalfa.program.restarts` and
 `kalfa.program.defect`, the defect's class, linked to the span of the last init or step of the life before; each life has its own
-`program.run`. No span holds a state value, a message or metadata.
+`program.run`. Each tool use makes a span named with the tool's name, a child of its step's, which carries `kalfa.program.name`,
+`kalfa.program.tool`, `kalfa.program.delivery` and `kalfa.program.key`; a use whose answer was given back also carries
+`kalfa.program.saved: true`. No span holds a state value, a message, metadata, a tool's parameters or its answer.

@@ -34,8 +34,20 @@ A client opening a connection to the gateway; the client always connects, and th
 _Avoid_: dial, call, knock, link
 
 **Ping**:
-The check that a connection is still alive; a connection that sends no pong back counts as dead.
+The check that a connection is still alive: the client sends it at the interval the gateway named, and a ping with no pong by the next one stalls the connection.
 _Avoid_: heartbeat, keepalive, beat
+
+**Pong**:
+The gateway's fixed answer to a ping, which the platform sends while the object sleeps; only its exact text counts, and a chain never reads it.
+_Avoid_: ack, echo, heartbeat reply
+
+**Connect wait**:
+How long `connect` waits for the gateway's challenge, and then again for its answer, before it fails as stalled: 10 seconds unless the app provides its own `ConnectWait`. Each wait starts when its read starts, so the app's own `make` never counts against it.
+_Avoid_: connect timeout, handshake timeout, deadline
+
+**Stalled**:
+A connection whose gateway stopped answering: no pong by the next ping, or no challenge or answer within the connect wait. The client closes it with the refusal close code, and never connects again by itself.
+_Avoid_: timeout, dead, hung
 
 **Relay**:
 Passing frames along for two places that cannot reach each other directly.
@@ -62,7 +74,7 @@ A whole number, 1 or more, naming one version of what the two ends speak; the ga
 _Avoid_: revision, protocol id, level
 
 **Refusal close code**:
-The close code 4000, with which `connect` closes a connection when Transport itself refuses it, a frame that does not fit or no shared version; the reason is the error's name. It sits in the range of 3000 to 4999 that a client may send, since a browser's `WebSocket.close` refuses any other code but 1000.
+The close code 4000, with which the client closes a connection when Transport itself refuses it, a frame that does not fit or no shared version, or when it stalled; the reason is the error's name. It sits in the range of 3000 to 4999 that a client may send, since a browser's `WebSocket.close` refuses any other code but 1000.
 _Avoid_: 1002, protocol error code
 
 **Close origin**:
