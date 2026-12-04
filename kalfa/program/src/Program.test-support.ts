@@ -25,30 +25,13 @@ import {
   Tracer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
+import { between, pick } from "./laws/support.ts";
 import { recording } from "./Recording.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 212601;
 
 // ---- the small tools the generators are built from
-
-/** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
-
-/** One of the choices. */
-const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
-  between(0, choices.length - 1).pipe(
-    Arbitrary.map((index) => {
-      const found = choices[index];
-
-      if (found === undefined) {
-        throw new Error("pick drew an index outside its choices");
-      }
-
-      return found;
-    }),
-  );
 
 /** A word: a lowercase letter, then up to six letters and digits. */
 export const word: Arbitrary.Arbitrary<string> = Arbitrary.all({
@@ -919,40 +902,3 @@ const twinLists = (draw: Twinning): ReadonlyArray<ReadonlyArray<Operation>> => {
 /** The steps of a run that meets a clash, then one more step that must never run. */
 export const twinSteps = (draw: Twinning): ReadonlyArray<Go> =>
   messagesFrom([...twinLists(draw), [op("plain", "set", draw.value + 1000)]]);
-
-// ---- an in-memory tracer
-
-/** A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not. */
-interface SpanRecord {
-  readonly name: string;
-  readonly spanId: string;
-  readonly parent: string | undefined;
-  readonly attributes: ReadonlyMap<string, unknown>;
-  readonly exit: Exit.Exit<unknown, unknown> | undefined;
-}
-
-/** A tracer that keeps every span it makes. */
-export const tracing = () => {
-  const made: Array<Tracer.NativeSpan> = [];
-
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-
-      made.push(span);
-
-      return span;
-    },
-  });
-
-  const spans = (): ReadonlyArray<SpanRecord> =>
-    made.map((span) => ({
-      name: span.name,
-      spanId: span.spanId,
-      parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
-      attributes: span.attributes,
-      exit: Predicate.isTagged(span.status, "Ended") ? span.status.exit : undefined,
-    }));
-
-  return { tracer, spans };
-};

@@ -15,6 +15,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Predicate,
   Schema,
   Stream,
   Tracer,
@@ -429,6 +430,15 @@ interface Life {
   readonly exit: Exit.Exit<void, unknown>;
 }
 
+/** A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not. */
+interface SpanRecord {
+  readonly name: string;
+  readonly spanId: string;
+  readonly parent: string | undefined;
+  readonly attributes: ReadonlyMap<string, unknown>;
+  readonly exit: Exit.Exit<unknown, unknown> | undefined;
+}
+
 /** A tracer that keeps every span it makes. */
 export const tracing = () => {
   const made: Array<Tracer.NativeSpan> = [];
@@ -443,12 +453,13 @@ export const tracing = () => {
     },
   });
 
-  const spans = () =>
+  const spans = (): ReadonlyArray<SpanRecord> =>
     made.map((span) => ({
       name: span.name,
       spanId: span.spanId,
       parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
       attributes: span.attributes,
+      exit: Predicate.isTagged(span.status, "Ended") ? span.status.exit : undefined,
     }));
 
   return { tracer, spans };

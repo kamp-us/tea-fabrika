@@ -16,10 +16,10 @@ import {
   okSteps,
   SEED,
   stepsProgram,
-  tracing,
   typedSteps,
   waitingStep,
 } from "./Program.test-support.ts";
+import { tracing } from "./laws/support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
