@@ -38,11 +38,10 @@ provider's storage.
 
 ## One set of laws
 
-Because the providers share a core, they also share their laws. `@kalfa/ledger/test` holds every law, and each provider
-runs the same groups against its own layer. A provider that passes them behaves as the others do.
+Because the providers share a core, they also share their laws. The laws live in the package's own tests, and each
+provider runs the same groups against its own layer. A provider that passes them behaves as the others do.
 
 ## Further reading
 
-- The laws and a provider's side: [The laws](../reference/laws.md).
 - The storage of each: [The memory ledger](../reference/memory.md), [The SQLite ledger](../reference/sqlite.md),
   [The Ledger on Cloudflare](../reference/cloudflare.md).

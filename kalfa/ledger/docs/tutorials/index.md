@@ -10,7 +10,7 @@ It skips options and the reasons behind each step: the [how-to guides](../how-to
 memory. You append an entry, send it again and get the same answer, see an append with a stale revision refused, and
 read the stream back.
 
-It takes about ten minutes, and needs Node 26 or newer and pnpm.
+It takes about ten minutes, and needs Node 26 or newer and npm.
 
 ## After the tutorial
 
