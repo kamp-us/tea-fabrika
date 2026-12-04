@@ -243,13 +243,29 @@ describe("the low end agrees with the build pin", () => {
   });
 
   it("LE5: an @effect/* sibling off the pin, in catalog or overrides, is SiblingOffPin; @effect/tsgo at any version is not", () => {
-    // (f) One sibling the workspace holds, in the map drawn, at another version. (a) already holds tsgo off the pin.
+    // (f) One sibling the workspace holds, in the map drawn, at another version: any version, another patch of the pin's own minor, or the low
+    // end when the pin is past it, the drift a patch bump that leaves a sibling behind makes. (a) already holds tsgo off the pin.
     const off = fc
-      .record({ ws: agreeing, where: fc.constantFrom("catalog", "overrides"), pick: fc.nat(), to: version })
+      .record({
+        ws: agreeing,
+        where: fc.constantFrom("catalog", "overrides"),
+        pick: fc.nat(),
+        to: fc.oneof(
+          fc.constant({ kind: "low end" as const }),
+          fc.nat({ max: 20 }).map((patch) => ({ kind: "same minor" as const, patch })),
+          version.map((any) => ({ kind: "any" as const, any })),
+        ),
+      })
       .map(({ ws, where, pick, to }) => {
         const names = Object.keys(ws.inputs[where]).filter(isSibling);
+        const version =
+          to.kind === "low end"
+            ? ws.lowEnd
+            : to.kind === "same minor"
+              ? `${ws.at.major}.${ws.at.minor}.${to.patch}`
+              : to.any;
 
-        return { ws, where, dependency: names[pick % names.length]!, to };
+        return { ws, where, dependency: names[pick % names.length]!, to: version };
       })
       .filter(({ ws, to }) => to !== ws.pin);
 
@@ -307,17 +323,22 @@ describe("the low end agrees with the build pin", () => {
   });
 
   it("LE8: a patch on an effect-family package at the low-end version is LowEndPatched; at another version it is not", () => {
-    // (i) One patch key at the low end, for a family name drawn. (a) already holds family patches at other versions.
+    // (i) One patch key at the low end, for a family name drawn, and beside it a family patch on the low end's own minor at a later patch, which
+    // stays quiet. (a) already holds family patches at other versions.
     const patched = fc.record({
       ws: agreeing,
       name: fc.constantFrom(...LOW_END_NAMES, ...SIBLINGS),
+      quiet: fc.constantFrom(...LOW_END_NAMES, ...SIBLINGS),
+      later: fc.integer({ min: 1, max: 20 }),
       at: fc.nat(),
+      quietAt: fc.nat(),
     });
 
     fc.assert(
-      fc.property(patched, ({ ws, name, at }) => {
+      fc.property(patched, ({ ws, name, quiet, later, at, quietAt }) => {
         const key = `${name}@${ws.lowEnd}`;
         const list = [...ws.inputs.patched];
+        list.splice(quietAt % (list.length + 1), 0, `${quiet}@${ws.at.major}.${ws.at.minor}.${later}`);
         list.splice(at % (list.length + 1), 0, key);
 
         expect(drifts({ ...ws.inputs, patched: list })).toEqual([{ _tag: "LowEndPatched", key }]);

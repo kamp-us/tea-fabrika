@@ -84,6 +84,64 @@ describe("LE12: the low-end run's config", () => {
     );
   });
 
+  it("LE12: the resolver hands each of the three names, with any subpath and from any importer, to Vite's resolve from this folder's package.json, skipping itself, and leaves any other name to the next resolver, asking nothing", async () => {
+    const hook = PLUGIN.resolveId;
+    const handler = Predicate.isFunction(hook) ? hook : hook?.handler;
+
+    expect(PLUGIN.enforce, "it runs before Vite's own resolver").toBe("pre");
+    expect(Predicate.isFunction(handler), "it has a resolveId").toBe(true);
+
+    /** Calls the resolver as Vite does, with a `this.resolve` that records each call and answers a marker. */
+    const call = async (source: string, importer: string | undefined, options: object) => {
+      const asked: Array<ReadonlyArray<unknown>> = [];
+      const marker = { id: `resolved:${source}` };
+      const context = {
+        resolve: (...args: ReadonlyArray<unknown>) => {
+          asked.push(args);
+
+          return Promise.resolve(marker);
+        },
+      };
+      const answer: unknown = await Reflect.apply(handler ?? (() => null), context, [source, importer, options]);
+
+      return { asked, answer, marker };
+    };
+
+    const importer = fc.option(
+      fc
+        .array(fc.stringMatching(/^[a-z0-9._-]{1,8}$/u), { minLength: 1, maxLength: 4 })
+        .map((parts) => `/${parts.join("/")}.ts`),
+      { nil: undefined },
+    );
+    const options = fc.record({ isEntry: fc.boolean(), attributes: fc.constant({}), ssr: fc.boolean() });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("effect", "@effect/vitest", "@effect/platform-node"),
+        subpath,
+        importer,
+        options,
+        async (name, rest, from, given) => {
+          const { asked, answer, marker } = await call(`${name}${rest}`, from, given);
+
+          expect(asked).toEqual([[`${name}${rest}`, join(here, "package.json"), { ...given, skipSelf: true }]]);
+          expect(answer).toBe(marker);
+        },
+      ),
+      runs,
+    );
+
+    await fc.assert(
+      fc.asyncProperty(other, subpath, importer, options, async (name, rest, from, given) => {
+        const { asked, answer } = await call(`${name}${rest}`, from, given);
+
+        expect(asked).toEqual([]);
+        expect(answer).toBeNull();
+      }),
+      runs,
+    );
+  });
+
   it("LE12: the run holds this folder's own tests and one project per listed package, and never passes with no tests", () => {
     const settings: { readonly projects: ReadonlyArray<unknown>; readonly passWithNoTests?: boolean } = run(
       listed(manifest),
