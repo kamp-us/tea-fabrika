@@ -6,8 +6,8 @@
  *
  * GitHub's issue list is sorted by update time, and an edit moves an issue to its end. Following page numbers would then shift every
  * later issue back one place, and the first of the next page would never be seen. So after each GitHub page the read asks page 1
- * again from the newest time it has seen, remembering the numbers it has of that second (`Issue.Since`). It uses a page number only
- * while one second fills a whole GitHub page. Each request goes through `GitHub.call`.
+ * again from the newest time it has seen (keyset paging); the rows of that second it gets again are kept once, by number. It uses a
+ * page number only while one second fills a whole GitHub page. Each request goes through `GitHub.call`.
  */
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Option, Redacted, Schema } from "effect";
@@ -117,33 +117,27 @@ export const one = (id: Issue.IssueId): Effect.Effect<Option.Option<Issue.Issue>
     ),
   );
 
-/** Where the next GitHub request starts: from a point (none at the very start), and the page number inside its second. */
+/** Where the next GitHub request starts: from a time (none at the very start), and the page number inside its second. */
 interface Cursor {
-  readonly since: Option.Option<Issue.Since>;
+  readonly from: Option.Option<DateTime.Utc>;
   readonly page: number;
 }
 
 /**
- * The cursor after a full GitHub page, pull requests counted: its newest time and the numbers of that second, from page 1. When the
- * time did not move, one second filled the page, so the same point and the next page number, the numbers seen joining it.
+ * The cursor after a full GitHub page, pull requests counted: its newest time, from page 1. When the time did not move, one second
+ * filled the page, so the same time and the next page number. Rows asked again from that second are kept once, by number.
  */
-const after = ({ since, page }: Cursor, rows: ReadonlyArray<IssueRow>): Cursor => {
+const after = ({ from, page }: Cursor, rows: ReadonlyArray<IssueRow>): Cursor => {
   const newest = rows.reduce(
     (at, row) => DateTime.max(at, row.updated_at),
     rows[0]?.updated_at ?? DateTime.makeUnsafe(0),
   );
-  const here = rows
-    .filter((row) => DateTime.Equivalence(row.updated_at, newest))
-    .map((row) => row.number)
-    .filter(Schema.is(Issue.IssueNumber));
-  const moved = Option.match(since, { onNone: () => true, onSome: (each) => DateTime.isGreaterThan(newest, each.at) });
-  const before = moved ? [] : Option.match(since, { onNone: () => [], onSome: (each) => each.given });
-  const given = [...new Set([...before, ...here])].toSorted((a, b) => a - b);
+  const moved = Option.match(from, { onNone: () => true, onSome: (at) => DateTime.isGreaterThan(newest, at) });
 
-  return { since: Option.some(new Issue.Since({ at: newest, given })), page: moved ? 1 : page + 1 };
+  return moved ? { from: Option.some(newest), page: 1 } : { from, page: page + 1 };
 };
 
-const ask = (repository: RepositoryPath, filter: Issue.Filter, { since, page }: Cursor) =>
+const ask = (repository: RepositoryPath, filter: Issue.Filter, { from, page }: Cursor) =>
   GitHub.call(ListIssues, {
     params: split(repository),
     query: {
@@ -153,9 +147,9 @@ const ask = (repository: RepositoryPath, filter: Issue.Filter, { since, page }: 
       per_page: PAGE,
       ...(page > 1 ? { page } : {}),
       // One second early: GitHub's description says "after", and the rest of that second is still to be read.
-      ...Option.match(since, {
+      ...Option.match(from, {
         onNone: () => ({}),
-        onSome: (each) => ({ since: DateTime.formatIso(DateTime.subtract(each.at, { seconds: 1 })) }),
+        onSome: (at) => ({ since: DateTime.formatIso(DateTime.subtract(at, { seconds: 1 })) }),
       }),
     },
   }).pipe(Effect.mapError(readError));
@@ -171,7 +165,7 @@ export const scan = (
 ): Effect.Effect<ReadonlyArray<Issue.Issue>, ReadError, GitHub.GitHub> =>
   Effect.gen(function* () {
     const kept = new Map<number, Issue.Issue>();
-    let cursor: Cursor = { since: Option.fromNullishOr(filter.updatedSince), page: 1 };
+    let cursor: Cursor = { from: Option.fromNullishOr(filter.updatedSince?.at), page: 1 };
 
     while (true) {
       const rows = yield* ask(repository, filter, cursor);
@@ -180,7 +174,7 @@ export const scan = (
         if (row.pull_request !== undefined) continue;
 
         const each = yield* issue(repository, row);
-        if (filter.matches(each) && (Option.isNone(cursor.since) || cursor.since.value.admits(each))) {
+        if (filter.matches(each)) {
           kept.delete(each.id.number);
           kept.set(each.id.number, each);
         }

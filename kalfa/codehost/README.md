@@ -600,7 +600,7 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   before where the page starts (GitHub's description says "after"; asking early is right either way), `state` from the filter's states,
   `labels` when no label name holds a comma, and `milestone` by number. Pull requests come back in the same list and are dropped here; labels
   are checked again by exact text, since GitHub's filter ignores letter case. After each GitHub page it asks page 1 again from the newest
-  time seen, remembering the numbers of that second (keyset paging), so an issue edited during the read, which moves to the end, shifts no
+  time seen (keyset paging), keeping the rows of that second it gets again once, by number, so an issue edited during the read, which moves to the end, shifts no
   other one out of sight. It follows page numbers only while one second fills a whole GitHub page; each request goes through `GitHub.call`.
   It stops at one issue past `codehost.list.most`, or at a short GitHub page.
 - **What it reads of an issue:** its number, title, state, `state_reason`, labels (text or an object's `name`), milestone, assignees and
