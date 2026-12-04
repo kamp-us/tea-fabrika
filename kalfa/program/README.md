@@ -378,7 +378,7 @@ const keeper = Program.make("keeper").pipe(
       const answer = yield* Process.link(message.name); // linked { pid } | noproc
       return;
     }
-    // message: { _tag: "EXIT", pid?, reason }: a linked pid ended, or a `shutdown` came, and keeper lives on.
+    // message: { _tag: "exit", pid?, reason }: a linked pid ended, or a `shutdown` came, and keeper lives on.
   }),
 );
 
@@ -400,8 +400,9 @@ const keeper = Program.make("keeper").pipe(
 - **`exit(pid, signal)`** sends `shutdown` or `kill`. It answers once the signal is sent, not once the process ended. A pid that is not
   live, an old pid of a restarted name among them, gets nothing. The Exit carries the sender's pid, and none when the app sent it.
 - **In a step**, `Process.link` and `Process.unlink` are plain calls on the step's own pid, run again with the step: a step run again on a
-  new pid links that pid, which is the true link. `Process.exit` is a tool, so a step run again sends nothing twice. Outside a step the
-  plain service takes the caller, a process this place runs, else the call is a defect; its `exit` takes an id, as `startChild` does.
+  new pid links that pid, which is the true link. `Process.exit` is a tool, so a step run again sends nothing twice. Outside a step,
+  the plain `link` and `unlink` take the caller, which must be a process this place runs, else the call is a defect. The plain `exit`
+  takes an id, as `startChild` does, and any caller or none: it does not check the sender's pid, which only goes on the Exit.
 - **`startChild` links nothing.** A parent that wants its child to end with it links the child right after the start, in the same step.
   An unlinked child outlives its parent, and a new parent under a reused name owns it.
 - **Nothing checks who may link or signal.** A guard pipes onto the call, as onto a start.

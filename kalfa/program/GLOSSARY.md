@@ -188,9 +188,9 @@ _Avoid_: Bind, pair
 
 **Exit message**:
 What a process that traps exits reads when a linked pid ends or a signal reaches it,
-`Process.Exit`, tagged `EXIT`, with the pid it came from and the exit reason. The pid is left out
+`Process.Exit`, tagged `exit`, with the pid it came from and the exit reason. The pid is left out
 when the app sent the signal.
-_Avoid_: EXIT tuple, exit event, death notice
+_Avoid_: EXIT, EXIT tuple, exit event, death notice
 
 **Trap exits**:
 To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
