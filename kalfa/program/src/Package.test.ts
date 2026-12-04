@@ -145,6 +145,9 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
     "layerMemory",
   );
+  expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
+    expect.arrayContaining(["Defect", "Entry", "Restart", "Stop"]),
+  );
 });
 
 // P4. Plant: export a memory journal layer from `SupervisorMemory.ts` too; export the record schemas from it.

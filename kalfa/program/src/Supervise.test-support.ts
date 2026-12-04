@@ -8,12 +8,14 @@ import {
   Cause,
   Clock,
   Deferred,
+  Duration,
   Effect,
   ErrorReporter,
   Exit,
   Fiber,
   Layer,
   Option,
+  type Pull,
   Schedule,
   Schema,
   Stream,
@@ -21,6 +23,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Program, State } from "./index.ts";
+import { type Delivery, DeliveryId, Step } from "./Step.ts";
 import type { Entry } from "./Supervisor.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
@@ -160,6 +163,8 @@ export interface World {
   readonly events: Array<Event>;
   readonly outputsDied: Map<string, number>;
   readonly lastStep: Map<string, number>;
+  /** The delivery id each run of a body read, by `<key>/step/<id>`, in order. */
+  readonly ids: Map<string, Array<string>>;
   /** Told by a waiting step on its first run, so the law knows when to stop the process. */
   readonly entered: Deferred.Deferred<void>;
 }
@@ -169,6 +174,7 @@ export const makeWorld: Effect.Effect<World> = Effect.map(Deferred.make<void>(),
   events: [],
   outputsDied: new Map(),
   lastStep: new Map(),
+  ids: new Map(),
   entered,
 }));
 
@@ -222,6 +228,10 @@ const step = (world: World, message: Add, args: Args) => {
 
   return Effect.gen(function* () {
     world.events.push({ _tag: "start", key: args.key, site, at: yield* Clock.currentTimeMillis });
+
+    const delivery = yield* Step;
+
+    world.ids.set(`${args.key}/${site}`, [...(world.ids.get(`${args.key}/${site}`) ?? []), delivery.id]);
 
     if (message.wait === true && run === 1) {
       yield* Deferred.succeed(world.entered, undefined);
@@ -453,7 +463,7 @@ const Chunking = pick(["one", "each", "drawn"] as const);
 type Chunking = typeof Chunking extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The input stream of a run, chunked as drawn. */
-export const inputOf = (messages: ReadonlyArray<Add>, chunking: Chunking, sizes: ReadonlyArray<number>) => {
+export const inputOf = <A>(messages: ReadonlyArray<A>, chunking: Chunking, sizes: ReadonlyArray<number>) => {
   if (chunking === "one") {
     return Stream.fromArray(messages);
   }
@@ -462,7 +472,7 @@ export const inputOf = (messages: ReadonlyArray<Add>, chunking: Chunking, sizes:
     return Stream.fromIterable(messages).pipe(Stream.rechunk(1));
   }
 
-  const chunks: Array<ReadonlyArray<Add>> = [];
+  const chunks: Array<ReadonlyArray<A>> = [];
   let at = 0;
 
   for (let index = 0; at < messages.length; index += 1) {
@@ -692,7 +702,7 @@ export const supervisedRun = (
   world: World,
   run: Run,
   restart: Schedule.Schedule<unknown, Cause.Cause<never>>,
-  input: Stream.Stream<Add, unknown> = Stream.fromIterable(run.messages),
+  input: Stream.Stream<Add | Delivery<Add>, unknown> = Stream.fromIterable(run.messages),
 ) =>
   Effect.gen(function* () {
     const outputs: Array<unknown> = [];
@@ -721,3 +731,27 @@ const reasonsOf = (cause: Cause.Cause<unknown>) =>
 /** The defects of a Cause, in order. */
 export const defectsOf = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> =>
   cause.reasons.flatMap((reason) => (Cause.isDieReason(reason) ? [reason.defect] : []));
+
+/** Each message handed in with `deliver`, under an id of its own: `d-<id>`. */
+export const delivered = (messages: ReadonlyArray<Add>): ReadonlyArray<Delivery<Add>> =>
+  messages.map((message) => Program.deliver(message, { id: Schema.decodeUnknownSync(DeliveryId)(`d-${message.id}`) }));
+
+/**
+ * A restart policy that keeps every input it is handed, the last one too, and allows `m` restarts in a row with no wait: so a law sees what
+ * the Schedule was handed for each life that died.
+ */
+export const watching = (m: number) => {
+  const inputs: Array<Cause.Cause<never>> = [];
+
+  const schedule = Schedule.fromStepWithMetadata(
+    Effect.succeed(
+      (meta: Schedule.InputMetadata<Cause.Cause<never>>): Pull.Pull<[number, Duration.Duration], never, number> => {
+        inputs.push(meta.input);
+
+        return meta.attempt <= m ? Effect.succeed([meta.attempt, Duration.zero]) : Cause.done(meta.attempt);
+      },
+    ),
+  );
+
+  return { schedule, inputs };
+};

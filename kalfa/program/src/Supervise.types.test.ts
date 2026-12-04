@@ -48,6 +48,10 @@ const dualTypes = () => {
   expectTypeOf<Stream.Error<typeof stream>>().toEqualTypeOf<InitRefused>();
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<Journal | Supervisor>();
 
+  const handed = Stream.make(Program.deliver(1, {}), 2).pipe(first({ start: 1 }));
+
+  expectTypeOf<Stream.Success<typeof handed>>().toEqualTypeOf<number>();
+
   const failing = Stream.make(1).pipe(Stream.concat(Stream.fail(new Oops())), last({ start: 1 }));
 
   expectTypeOf<Stream.Error<typeof failing>>().toEqualTypeOf<Oops | InitRefused>();
@@ -114,7 +118,7 @@ const scheduleTypes = () => {
   return [fits, both, stringInput, failing];
 };
 
-it("ST1 type: supervise is dual, both forms give the same type; its stream's error is the input's and the init's, and its requirements add Supervisor and the Schedule's own", () => {
+it("ST1 type: supervise is dual, both forms give the same type; it takes plain and delivered messages, as the program does; its stream's error is the input's and the init's, and its requirements add Supervisor and the Schedule's own", () => {
   expectTypeOf(dualTypes).toBeFunction();
   dualTypes();
 });

@@ -14,6 +14,7 @@ import {
   deathsOf,
   defectsOf,
   delayed,
+  delivered,
   draws,
   drive,
   flaky,
@@ -34,6 +35,7 @@ import {
   spreads,
   supervisedRun,
   tracing,
+  watching,
   waitOf,
   type Draw,
   type Run,
@@ -68,11 +70,15 @@ it.effect.prop(
       const run = runOf(draw, draw.where, times);
       const world = yield* makeWorld;
       const want = model(run, draw.m);
+      // Half the runs hand each message in with `deliver` and an id of its own; the rest get an id made when the message arrives.
+      const handed = draw.start % 2 === 0;
       const seen = yield* supervisedRun(
         world,
         run,
         Schedule.recurs(draw.m),
-        inputOf(run.messages, draw.chunking, draw.sizes),
+        handed
+          ? inputOf(delivered(run.messages), draw.chunking, draw.sizes)
+          : inputOf(run.messages, draw.chunking, draw.sizes),
       );
 
       expect(shape(seen.exit), "the stream ends well").toEqual({ _tag: "success" });
@@ -96,6 +102,19 @@ it.effect.prop(
       }
 
       expect(said(seen.records), "one restart for each defect, numbered in order").toEqual(want.records);
+
+      for (const message of run.messages) {
+        const ids = world.ids.get(`p/step/${message.id}`) ?? [];
+
+        expect(
+          new Set(ids).size,
+          `step ${message.id}: every run of it reads one delivery id, across restarts`,
+        ).toBeLessThanOrEqual(1);
+
+        if (handed && ids.length > 0) {
+          expect(ids[0], `step ${message.id}: the id it was handed in with`).toBe(`d-${message.id}`);
+        }
+      }
     }).pipe(Effect.provide(layers)),
   check(200),
 );
@@ -508,4 +527,46 @@ it.effect.prop(
       expect(runsOf(again, "p", `step/${k}`), "(d) after exactly m restarts").toBe(spread.m + 1);
     }).pipe(Effect.provide(layers)),
   check(100),
+);
+
+// S10. Plant: hand the Schedule `Cause.empty`, and the defect line is red; hand it the first life's Cause, and it is red where two lives died.
+it.effect.prop(
+  "S10 property: what the Schedule is handed: each time a life dies on a defect, the restart policy is handed that life's whole Cause, holding that life's own defect, and when it runs out the Cause it was last handed holds what the stream fails with",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const times = (draw.extra + draw.k) % (draw.m + 3);
+      const run = runOf(draw, "step", times);
+      const world = yield* makeWorld;
+      const policy = watching(draw.m);
+      const seen = yield* supervisedRun(world, run, policy.schedule);
+      const deaths = deathsOf(world, "p");
+
+      expect(policy.inputs.length, "one input for each life that died").toBe(deaths.length);
+
+      for (const [index, input] of policy.inputs.entries()) {
+        const death = deaths[index];
+
+        expect(
+          death !== undefined && Option.isSome(death.defect) && defectsOf(input)[0] === death.defect.value,
+          `life ${index + 1}: the Schedule is handed that life's own defect`,
+        ).toBe(true);
+      }
+
+      const last = policy.inputs.at(-1);
+
+      if (Exit.isFailure(seen.exit) && last !== undefined) {
+        const failed = seen.exit.cause;
+
+        expect(
+          last.reasons.map((reason) => reason._tag),
+          "the last Cause it was handed has the stream's reasons",
+        ).toEqual(failed.reasons.map((reason) => reason._tag));
+        expect(
+          defectsOf(last).every((defect, index) => defect === defectsOf(failed)[index]),
+          "and the same defects",
+        ).toBe(true);
+      }
+    }).pipe(Effect.provide(layers)),
+  check(200),
 );
