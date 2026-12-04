@@ -326,7 +326,7 @@ const streamErrorTypes = () => {
 
 // ---- T9: a journal's place cannot be made by hand
 
-type Opened = Effect.Success<Journal["Service"]["open"]>;
+type Opened = Effect.Success<ReturnType<Journal["Service"]["open"]>>;
 
 // T9. Plant: key `Opened` with a string again, and the literal line compiles.
 const openedTypes = () => {

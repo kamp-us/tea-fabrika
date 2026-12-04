@@ -1,6 +1,7 @@
 // S1 to S8, the stub's laws on the channel (ticket 2088): `stub` over `Channel.test-support.ts`, an object call as Alchemy makes one, to a Ledger object on
 // the stand-in storage, or to answers a law puts in its place. They run in Node on every pull request; the real object call runs the same stub in
-// `Laws.integration.test.ts`.
+// `Laws.integration.test.ts`. Since ticket 2089 a wait the object parks is woken through the channel's readers: S1 is K1, the wait laws with only a wake
+// to end a wait, and S8 is a parked wait's life through the stub.
 import { expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -57,7 +58,7 @@ import {
   readLines,
   waitTurns,
 } from "./Answers.test-support.ts";
-import { type Channel, channel } from "./Channel.test-support.ts";
+import { type Channel, channel, readers } from "./Channel.test-support.ts";
 import * as LedgerObject from "./LedgerObject.ts";
 import { objectServices, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
@@ -68,18 +69,32 @@ const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_0
 /** The name the stub is handed: the object's name, as `getByName` takes it. */
 const NAME = "app";
 
-/** A Ledger object on a new stand-in, with these settings, its calls with turns of `turn`, and a channel to it, for the scope. */
-const objectChannel = (settings: Settings, turn: Duration.Input = LedgerObject.TURN) =>
-  Effect.gen(function* () {
-    const standIn = yield* standInScoped();
-    const object = yield* Layer.build(LedgerObject.layer(settings).pipe(Layer.provide(objectServices(standIn))));
-    const calls = yield* LedgerObject.serveTurning(turn).pipe(Effect.provide(object));
+/** The name of the reader a stub's waits are parked for. */
+const READER = "program-1";
 
-    return yield* channel(calls);
+/** The recheck of a stub whose waits only a wake may end: a law's clock never reaches it. */
+const NO_RECHECK = "1 hour";
+
+/** A Ledger object on a new stand-in, with these settings, its Waker reaching the channel's readers, and a channel to it, for the scope. */
+const objectChannel = (settings: Settings) =>
+  Effect.gen(function* () {
+    const world = readers();
+    const standIn = yield* standInScoped();
+    const object = yield* Layer.build(
+      LedgerObject.layer(settings).pipe(Layer.provide(objectServices(standIn, world.waker))),
+    );
+    const calls = yield* LedgerObject.serve.pipe(Effect.provide(object));
+
+    return yield* channel(calls, world);
   });
 
-/** The RemoteLedger the stub gives over `wire`. */
-const remoteOver = (wire: Channel) => Effect.provide(Effect.service(RemoteLedger), stub(wire.namespace, NAME));
+/** The stub over `wire`, parking its waits as the reader `READER`, joined to the channel's readers. */
+const stubOver = (wire: Channel, recheck: Duration.Input = NO_RECHECK) =>
+  stub(wire.namespace, NAME, { recheck }).pipe(Layer.provide(wire.readers.reader(READER)));
+
+/** The RemoteLedger the stub gives over `wire`. A canned parked answer is asked again at once: no wake comes to a law's own answers. */
+const remoteOver = (wire: Channel, recheck: Duration.Input = "0 millis") =>
+  Effect.provide(Effect.service(RemoteLedger), stubOver(wire, recheck));
 
 /** Calls no law reaches: every answer a law of (a) to (c) reads is one it put in the object's place. */
 const NO_OBJECT: LedgerObject.Calls = {
@@ -89,17 +104,22 @@ const NO_OBJECT: LedgerObject.Calls = {
   streams: () => Stream.die(new Error("no object")),
 };
 
-// ---- S1: the suites through the stub
+// ---- S1 and K1: the suites through the stub
 
 // S1. Plant: send the caller's entry as it came (a body with a function rejects the clone: Unreachable, not BadEntry, in the suite's guard laws); decode a
 // line's `arrivedAt` as text.
+// K1. Plant: the stub ignores `reader.next` and waits only for its recheck (W2's waits never answer: the law's timeout fires).
 const throughStub: LedgerTest.RemoteSubject<StorageFailed> = {
-  ledger: (settings) => Layer.unwrap(Effect.map(objectChannel(settings), (wire) => stub(wire.namespace, NAME))),
+  ledger: (settings) => Layer.unwrap(Effect.map(objectChannel(settings), (wire) => stubOver(wire))),
 };
 const suiteOptions = { runs: 100, timeout: 120_000 };
 
 LedgerTest.suite("S1 the stub over an object call", throughStub, suiteOptions);
-LedgerTest.waits("S1 the stub over an object call", throughStub, suiteOptions);
+LedgerTest.waits(
+  "K1 the stub over an object call, woken through its reader, with a recheck of 1 hour",
+  throughStub,
+  suiteOptions,
+);
 LedgerTest.streams("S1 the stub over an object call", throughStub, suiteOptions);
 
 // ---- S2: every answer the wire can carry
@@ -124,9 +144,10 @@ const emptyCause = (exit: Exit.Exit<unknown, unknown>): boolean => {
   );
 };
 
-// S2. Plant: map every failure to Unreachable; read `cause` as it came (the decoded error holds the wire's text).
+// S2. Plant: map every failure to Unreachable; read `cause` as it came (the decoded error holds the wire's text); decode `Parked` as `Ready` with revision 0
+// (the wait answers 0 at its first answer).
 it.effect.prop(
-  "S2 every answer the wire carries decodes to what the Ledger object answered: the same value, the same error with its fields, the same defect message, a failure's hidden cause empty on the caller's side, a read's and a list's lines in order up to their end, and a wait's answer after its empty turns",
+  "S2 every answer the wire carries decodes to what the Ledger object answered: the same value, the same error with its fields, the same defect message, a failure's hidden cause empty on the caller's side, a read's and a list's lines in order up to their end, and a wait's answer after its parked answers",
   { texture: answerTexture },
   ({ texture }) =>
     Effect.gen(function* () {
@@ -168,7 +189,7 @@ it.effect.prop(
       const before = wire.reached.wait;
 
       expect(yield* ledger.wait("ci/requests", Revision.make(0)), "the wait's answer").toBe(texture.revision);
-      expect(wire.reached.wait - before, "one call per turn").toBe(texture.nones + 1);
+      expect(wire.reached.wait - before, "one call per parked answer, and one ready").toBe(texture.nones + 1);
     }),
   run(200),
 );
@@ -404,9 +425,9 @@ const rpcOf = (call: string) => ({
 /** What S7 draws: a word every name it sends is made of, so a span that holds a name shows it. */
 const spanTexture = { word: textBetween(NAME_CHARS, 8, 16), texture: answerTexture };
 
-// S7. Plant: put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn.
+// S7. Plant: put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait call.
 it.effect.prop(
-  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child; a read's span ends when its stream ends, a wait's covers every turn, and no stub span holds a stream, id, type, body or metadata",
+  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child; a read's span ends when its stream ends, a wait's covers every call it made, parked ones included, and no stub span holds a stream, id, type, body or metadata",
   spanTexture,
   ({ word, texture }) =>
     Effect.gen(function* () {
@@ -470,7 +491,7 @@ it.effect.prop(
           expect(clientSpans("ledger.read").length - before, "one read, one span").toBe(1);
           expectSpan("a read", "read", undefined);
 
-          // A wait over three turns: one span.
+          // A wait over three calls, two of them parked: one span.
           for (const turn of waitTurns({ ...texture, nones: 2 })) {
             wire.answer("wait", { kind: "value", value: turn });
           }
@@ -478,7 +499,7 @@ it.effect.prop(
           const waitsBefore = clientSpans("ledger.wait").length;
 
           yield* ledger.wait(stream, Revision.make(0));
-          expect(clientSpans("ledger.wait").length - waitsBefore, "a wait of three turns, one span").toBe(1);
+          expect(clientSpans("ledger.wait").length - waitsBefore, "a wait of three calls, one span").toBe(1);
           expectSpan("a wait", "wait", undefined);
 
           yield* Stream.runCollect(ledger.streams("ci/"));
@@ -496,57 +517,52 @@ it.effect.prop(
   run(50),
 );
 
-// ---- S8: waits in turns
+// ---- S8: a parked wait through the stub
 
-/** What (h) draws: after how many turns the stream grows. */
-const turnsTexture = { turns: between(0, 3), word: textBetween(NAME_CHARS, 1, 10) };
+/** What S8 draws: how many appends to another stream come before the waited one grows. */
+const parkedTexture = { others: between(0, 3), word: textBetween(NAME_CHARS, 1, 10) };
 
-/** The turn the S8 laws run with: short, so a run waits out several. */
-const SHORT_TURN = "50 millis";
-
-// S8. Plant: race nothing in serve's wait (an interrupted wait stays in the object until the stream grows); send a wait for a name no append would take.
+// S8. Plant: hold serve's wait in the object until the stream grows (an interrupted wait keeps a call running there); send a wait for a name no append
+// would take.
 it.live.prop(
-  "S8 a wait answers once the stream grows, after any number of turns; a wait its caller interrupts ends on the caller's side at once and leaves no wait in the Ledger object after one turn; a wait on a name no append would take sends no call",
-  turnsTexture,
-  ({ turns, word }) =>
+  "S8 a parked wait through the stub: it answers once its stream grows, woken through its reader with its recheck never reached, and appends to other streams never answer it; a wait its caller interrupts ends on the caller's side at once and leaves no call running in the Ledger object; a wait on a name no append would take sends no call",
+  parkedTexture,
+  ({ others, word }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const wire = yield* objectChannel(defaults, SHORT_TURN);
-        const ledger = yield* remoteOver(wire);
+        const wire = yield* objectChannel(defaults);
+        const ledger = yield* Effect.provide(Effect.service(RemoteLedger), stubOver(wire));
         const stream = `w/${word}`;
 
         yield* ledger.append(stream, EntryId.make("first"), { type: "T", body: {} });
 
-        for (const grows of Arr.dedupe([0, 1, 3, turns])) {
-          const head = (yield* takeRaw(ledger, { stream, after: 0 })).length;
-          const before = wire.reached.wait;
-          const waiting = yield* Effect.forkChild(ledger.wait(stream, Revision.make(head)));
+        const waiting = yield* Effect.forkChild(ledger.wait(stream, Revision.make(1)));
 
-          yield* Effect.sleep(`${grows * 75 + 20} millis`);
-          expect(waiting.pollUnsafe(), `after ${grows} turns: still waiting`).toBeUndefined();
-          yield* ledger.append(stream, EntryId.make(`grown-${grows}`), { type: "T", body: {} });
-
-          expect(yield* Fiber.join(waiting), `after ${grows} turns: the answer`).toBe(head + 1);
-          expect(wire.reached.wait - before, `after ${grows} turns: a call per turn`).toBeGreaterThanOrEqual(grows);
+        for (const n of Arr.range(1, others)) {
+          yield* ledger.append(`${stream}/other`, EntryId.make(`o-${n}`), { type: "T", body: {} });
         }
+
+        yield* Effect.sleep("20 millis");
+        expect(waiting.pollUnsafe(), "still waiting after the other appends").toBeUndefined();
+        expect(wire.running(), "no call is running in the object while it waits").toBe(0);
+        yield* ledger.append(stream, EntryId.make("grown"), { type: "T", body: {} });
+        expect(yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds")), "the answer, by a wake").toBe(2);
 
         const interrupted = yield* Effect.forkChild(ledger.wait(stream, Revision.make(99)));
 
         yield* Effect.sleep("20 millis");
-        expect(wire.running(), "the wait is in the object").toBe(1);
         yield* Fiber.interrupt(interrupted);
         expect(interrupted.pollUnsafe()?._tag, "it ended on the caller's side at once").toBe("Failure");
-        yield* Effect.sleep("100 millis");
-        expect(wire.running(), "after one turn, no wait is left in the object").toBe(0);
+        expect(wire.running(), "no call is left running in the object").toBe(0);
 
         const before = wire.reached.wait;
         const nowhere = yield* Effect.forkChild(ledger.wait("", Revision.make(0)));
 
-        yield* Effect.sleep("100 millis");
+        yield* Effect.sleep("50 millis");
         expect(wire.reached.wait - before, "a wait on a name no append would take sends no call").toBe(0);
         yield* Fiber.interrupt(nowhere);
       }),
     ),
-  // 25, not the plan's 100: each run waits out real 50 ms turns on the live clock, about 1 s a run.
+  // 25, not 100: each run waits on the live clock, about 0.1 s a run.
   run(25),
 );

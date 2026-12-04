@@ -97,7 +97,7 @@
       "pure": false
     },
     "kalfa-program": {
-      "imports": [],
+      "imports": ["kalfa-ledger"],
       "pure": false
     },
     "kalfa-transport": {

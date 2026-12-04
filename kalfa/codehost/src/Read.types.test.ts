@@ -4,12 +4,14 @@ import { type DateTime, Effect, type Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import type * as CodeHost from "./CodeHost.ts";
+import * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
 import * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Review from "./Review.ts";
+import * as Write from "./Write.ts";
 
 const reviewCheckTypes = (
   id: ChangeRequest.ChangeRequestId,
@@ -135,4 +137,38 @@ const issueTypes = (
 
 it("IV4 type: an issue read gives a page, never a list, and only a closed issue holds why and when it was closed", () => {
   expectTypeOf(issueTypes).toBeFunction();
+});
+
+// CV4. Plant: the comment write answers the full `Comment`; `updatedSince` made optional.
+const issueCommentTypes = (
+  repository: RepositoryPath.RepositoryPath,
+  host: CodeHost.CodeHost["Service"],
+  writer: CodeHost.CommentWriter["Service"],
+  filter: Comment.Filter,
+  on: Comment.Target,
+  text: Comment.Text,
+  issue: Issue.IssueNumber,
+  posted: Comment.Posted,
+  change: ChangeRequest.ChangeNumber,
+) => {
+  expectTypeOf(host.get(Read.Read.issueComments(repository, filter))).toEqualTypeOf<
+    Effect.Effect<Comment.Page, Errors.ReadError>
+  >();
+  expectTypeOf(Read.Read.issueComments(repository, filter)).not.toExtend<Read.Read<ReadonlyArray<Comment.Comment>>>();
+  expectTypeOf(writer.write(Write.Write.comment(on, text))).toEqualTypeOf<
+    Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>
+  >();
+  expectTypeOf<Comment.Posted>().not.toExtend<Comment.Comment>();
+  return [
+    // @ts-expect-error a posted comment is not the whole comment a read gives
+    posted satisfies Comment.Comment,
+    // @ts-expect-error a comment read starts somewhere: updatedSince is required
+    new Comment.Filter({ issue }),
+    // @ts-expect-error a comment read names an issue by number, never a change request's
+    new Comment.Filter({ issue: change, updatedSince: filter.updatedSince }),
+  ];
+};
+
+it("CV4 type: a comment read gives a page, never a list; the comment write answers Comment.Posted, which is not a Comment; a filter with no updatedSince does not compile", () => {
+  expectTypeOf(issueCommentTypes).toBeFunction();
 });
