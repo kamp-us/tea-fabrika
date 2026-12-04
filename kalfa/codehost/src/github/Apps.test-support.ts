@@ -1,5 +1,5 @@
 // The hosts of `/github` the forge laws run on, `layer` and `granted`, and what the laws build over one: the app (the host with the
-// README's recorder over its writer, over the context's GitHub for comments and over a fake Git Data API for commits), and the fresh
+// recorder of docs/how-to/record-every-write.md over its writer, over the context's GitHub for comments and over a fake Git Data API for commits), and the fresh
 // hosts a forger builds by itself, with public imports only; and `holdsLogin`, the check that each request GitHub was sent went with the
 // host's login, to a repository it opens.
 import { expect } from "@effect/vitest";
@@ -77,11 +77,11 @@ export const holdsLogin = (
     `${place}: every request GitHub was sent goes with the host's login, to a repository it opens`,
   ).toEqual(requests.map((request) => hostSends(grant, request)));
 
-/** The app over GitHub: the host over the context's GitHub, with the README's recorder over its comment writer. */
+/** The app over GitHub: the host over the context's GitHub, with the recorder of docs/how-to/record-every-write.md over its comment writer. */
 export const gitHubApp = (seen: Array<Recorded>, host: HostLayer = CodeHostGitHub.layer(withMost(1000))) =>
   Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
 
-/** The app over a fake Git Data API: the host over a fake that holds `data`, with the README's recorder over its commit writer. */
+/** The app over a fake Git Data API: the host over a fake that holds `data`, with the recorder of docs/how-to/record-every-write.md over its commit writer. */
 export const gitHubCommitApp = (data: GitData, seen: Array<Recorded>, host?: HostLayer) => {
   const app = gitDataHost(data, host);
 

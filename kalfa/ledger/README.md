@@ -377,7 +377,7 @@ its statements.
 
 ```ts
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { Effect, Layer, Scope } from "effect";
+import { Context, Effect, Layer, Scope } from "effect";
 import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
 
@@ -385,53 +385,81 @@ import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
 export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()("AppLedger") {}
 
 export const AppLedgerLive = AppLedger.make(
-  Effect.succeed(
-    Effect.gen(function* () {
-      const ledger = yield* Layer.buildWithScope(LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)), yield* Scope.make());
+  Effect.gen(function* () {
+    const programs = yield* Programs.from(Host);
+    // The app's Waker: a parked wait's wake reaches its reader's object by name. An app with several reader classes routes by the name.
+    const waker = LedgerCloudflare.Waker.layer((reader, call) => programs.getByName(reader).woken(call));
+
+    return Effect.gen(function* () {
+      const ledger = yield* Layer.buildWithScope(
+        LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota), Layer.provide(waker)),
+        yield* Scope.make(),
+      );
 
       return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)); // append, read, wait, streams
-    }).pipe(Effect.orDie), // a build that fails is an object that refuses to start
-  ),
+    }).pipe(Effect.orDie); // a build that fails is an object that refuses to start
+  }),
 );
 
-// A program's object, elsewhere in the Worker: it reads, decides, and appends once (decision 0090).
+// A program's object, elsewhere in the Worker: a reader, built once under its own name, and a `woken` method that hands each wake to it.
+const reader = yield* Layer.buildWithScope(LedgerCloudflare.Reader.layer(state.id.name), yield* Scope.make());
+const woken = (call: unknown) => Context.get(reader, LedgerCloudflare.Reader.Reader).woken(call); // the class's method
+
+// It reads, decides, and appends once (decision 0090).
 const takeover = Effect.gen(function* () {
   const ledger = yield* RemoteLedger;
-  const head = yield* ledger.wait("program/p1/journal", Revision.make(0));
+  const head = yield* ledger.wait("program/p1/journal", Revision.make(0)); // parked in the Ledger object until a wake, or the recheck
 
   return yield* ledger.append("program/p1/journal", EntryId.make("takeover-7"), { type: "TookOver", body: {} }, { expectedRevision: head });
-}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app")));
+}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app").pipe(Layer.provide(reader))));
 // Placed, or RevisionConflict decoded across the object call: never Unreachable, never BadRow
 ```
 
 The Ledger object is the Durable Object the Ledger runs in, apart from every program. The app owns its class, as Transport's gateway leaves its class to the
-app; the package gives three pieces.
+app; the package gives these pieces.
 
-- **`layer(settings?, admissions?)`** is the full Ledger on the object's own SQLite, through `/sqlite`, under both keys, with the app's admissions. The
+- **`layer(settings?, admissions?)`** is the full Ledger on the object's own SQLite, through `/sqlite`, under both keys, with the app's admissions, and its
+  `ParkedWaits`; it asks for the app's `Waker`. The
   settings' schema is checked first, as every provider's is; then a `limits.bytes` above `ROW_LIMIT` (2,000,000, the platform's row limit) dies when the layer
   is built, naming the value and the row limit, so the object refuses to start and no table is made. An entry of exactly `ROW_LIMIT` counted bytes fits one
-  row. The database is the platform's `sql.exec` and its `transactionSync`, which this repository patches into Alchemy until a release has it.
+  row. The database is the platform's `sql.exec` and its `transactionSync`, which this repository patches into Alchemy until a release has it. A parked
+  wait is one row of a second table, `ledger_parked`, one per reader and stream with the lower `after`. After an append or a transaction that succeeded, the
+  rows whose stream grew past their `after` are taken out in one transaction of their own, and each is handed to the `Waker` as one wake, through the
+  platform's `waitUntil`: the write answers without waiting on any wake. A wake that fails, dies or hangs past its timeout is dropped, and so is a take-out
+  that fails: each leaves only a `ledger.wake` span, and the reader's recheck catches the lost wake. A row that does not read back is taken out and
+  dropped on its own span (`BadRow`), and the other rows are still woken.
 - **`serve`** gives the four `Calls` the class hands the platform: `append`, `read`, `wait` and `streams`. Each takes a plain record and answers data: an
   `Exit` written by an Effect schema, a refusal, a failure and a defect included, so no call ever fails across the platform. A call that is not that shape dies
   naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text leaves the object. `serve` asks for the `RemoteLedger`, so the class
-  has no `transaction` to reach: a transaction and every admission run in the object only, never from another object's code. A wait is held for at most one
-  turn of 20 seconds and answers none when the turn ends.
-- **`stub(namespace, name)`** is the `RemoteLedger` every other object gets: `namespace.getByName(name)` on each call, where `namespace` is Alchemy's
+  has no `transaction` to reach: a transaction and every admission run in the object only, never from another object's code. A wait answers at once:
+  `Ready` with the head when the stream is past `after`, or `Parked`, keeping its reader's row. Nothing is left running in the object, so it can sleep, and
+  the row is kept across its sleep. A wait's call names its reader; one that is no name dies naming the call.
+- **`Waker.layer(send, { timeout? })`** is the usual `Waker`: `send(reader, call)` reaches the reader's object by name, bounded by `timeout` (10 seconds when
+  left out). The call is the stream and the head when the wake was taken, a hint only.
+- **`Reader.layer(name)`** is this object as a reader of the Ledger, built once per object under its own name; a name no append would take as a stream's dies
+  naming `reader`. The object's class has a `woken(call)` method that hands what crossed to the reader's `woken`, which drops a call that is no wake.
+- **`stub(namespace, name, { recheck? })`** is the `RemoteLedger` and the `ParkedWaits` every other object gets, and asks for that object's `Reader`:
+  `namespace.getByName(name)` on each call, where `namespace` is Alchemy's
   namespace of the app's class as it is. It checks each append by steps 1 to 7 before it sends it (so an entry the Ledger refuses never crosses, and `TooBig`
   stays the object's, since only it knows its limit) and runs the read, wait and list guards with the Ledger's own texts. It decodes each answer: one that does
   not decode, or a line that is no JSON, fails `BadRow`; a call that never reached the object, and a read or a list that broke, fail `Unreachable`, each with
-  what went wrong as a hidden cause. A wait asks again after each empty turn.
+  what went wrong as a hidden cause. A wait that is parked waits for a wake of its stream to its `Reader`, or for `recheck` (20 seconds when left out), and
+  then asks the Ledger object again: a wake is a hint, and the answer is always the object's own. It listens for the wake before its call goes, so a wake
+  that comes before the parked answer is not lost. Its `ParkedWaits` sends one call and answers `Ready` or `Parked`, for a reader that must not hold a fiber.
 - **Spans.** Each stub call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `workers_rpc`, `rpc.method` `Ledger/<call>`,
   `server.address` the object's name, and `error.type` when it failed (`_OTHER` for a defect). A read's and a list's span lasts their stream, and a wait's
-  covers every turn. It holds no stream, id, type, body or metadata: the Ledger object's own spans, its children when the class is in the same Worker, hold the
-  names.
+  covers every call it made. It holds no stream, id, type, body or metadata: the Ledger object's own spans, its children when the class is in the same Worker,
+  hold the names. In the Ledger object, a parked wait's `ledger.wait` span holds `kalfa.ledger.reader` and `kalfa.ledger.answer` (`ready` or `parked`), and
+  each wake is one `ledger.wake` span with the reader, the stream and the revision, in the trace of the call that wrote, with `error.type` when the wake
+  failed (`TimeoutError` for one past its timeout).
 - **What only a real deploy shows.** Local workerd runs every object of a Worker on one thread: an append to the Ledger object waits while another object of
   the Worker spins, and answers once the spin ends (probe R4, law C7). Whether production keeps a spinning object off the Ledger's thread is not measured
-  here. A wait keeps the caller's object awake for its turn, and a read takes a whole stream into the object's memory (128 MB), as above.
+  here. Whether the Ledger object really sleeps with a parked wait is not seen by any law: the local runtime does not show eviction, so the laws show the two
+  things sleep needs, no call held and nothing lost with the object's memory. A read takes a whole stream into the object's memory (128 MB), as above.
 
 The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`), and on real
 workerd under Alchemy's local dev (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
-laptop.
+laptop. The parked waits' own laws are `Parked.test.ts` and `StubWait.test.ts`.
 
 ## One append, step by step
 

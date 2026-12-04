@@ -2,7 +2,7 @@
 // grants; M2 runs the four suites of `/test` on it; M6 holds that a forged key reaches no control. They run in memory on every pull request.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Context, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -583,7 +583,7 @@ it.effect.prop(
       for (const target of world.held) {
         for (const each of world.texts) {
           const before = shownComments(now);
-          const posted = MemoryHost.comment(now, target.on, each.text);
+          const posted = MemoryHost.comment(now, target.on, each.text, DateTime.makeUnsafe(0));
 
           expect(Result.isSuccess(posted), `${target.label}, ${each.label}: posted`).toBe(true);
           expect(shownComments(now), `${target.label}: comment leaves the host it was given as it was`).toEqual(before);
@@ -608,6 +608,7 @@ it.effect.prop(
           now,
           target.on,
           world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x"),
+          DateTime.makeUnsafe(0),
         );
 
         expect(

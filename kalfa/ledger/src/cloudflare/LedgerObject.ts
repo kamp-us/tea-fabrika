@@ -2,20 +2,23 @@
  * The Ledger object: the Ledger on a Durable Object's own SQLite, and the four calls its class hands the platform. The app owns the class; it builds `layer`
  * and hands the platform what `serve` gives, and nothing of any program runs in it (decisions 0076 and 0090).
  */
-import type * as Cloudflare from "@alchemy.run/cloudflare";
-import type { RuntimeContext } from "alchemy/RuntimeContext";
-import { type Duration, Effect, Exit, Layer, Schema, Stream } from "effect";
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { RuntimeContext } from "alchemy/RuntimeContext";
+import { Context, Effect, Exit, Layer, Schema, Stream } from "effect";
 import type { Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
 import * as Provider from "../internal/provider.ts";
-import { type Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
+import { Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import * as SqliteLedger from "../SqliteLedger.ts";
+import * as Parking from "./internal/parking.ts";
 import { database } from "./internal/storage.ts";
 import { AppendCall, Appended, Line, Name, ReadCall, StreamsCall, WaitCall, Waited } from "./internal/wire.ts";
+import { ParkedWaits } from "./Parked.ts";
+import { Waker } from "./Waker.ts";
 
 /**
  * The platform's row limit: a Durable Object's SQLite keeps no string, BLOB or row above 2 MB (Cloudflare's limits page). An entry of exactly this many
@@ -26,17 +29,10 @@ import { AppendCall, Appended, Line, Name, ReadCall, StreamsCall, WaitCall, Wait
 export const ROW_LIMIT = 2_000_000;
 
 /**
- * The longest one turn of a wait is held in the Ledger object. A caller's wait asks again after a turn that ended with nothing, so a wait whose caller went
- * away leaves nothing in the object after one turn. As long polling's own bound (SQS's `WaitTimeSeconds` is at most 20 seconds).
- *
- * @category constants
- */
-export const TURN: Duration.Input = "20 seconds";
-
-/**
  * The Ledger on the object's own SQLite, under both keys, with the app's admissions in their order. The settings' schema is checked first, as every
  * provider's is; then a limit above `ROW_LIMIT` dies when the layer is built, naming `limits.bytes`, the value and the row limit, so the object refuses to
- * start and no table is made; then the table is made, as `/sqlite` makes it.
+ * start and no table is made; then the table is made, as `/sqlite` makes it, and the parked waits' table beside it. An append or a transaction that succeeded
+ * hands each parked wait it woke to the app's `Waker`, through the platform's `waitUntil`, and answers without waiting on it.
  *
  * @category layers
  */
@@ -44,9 +40,9 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
   settings: Settings = defaults,
   admissions?: Admissions,
 ): Layer.Layer<
-  Ledger | RemoteLedger,
+  Ledger | RemoteLedger | ParkedWaits,
   StorageFailed,
-  Cloudflare.DurableObjectState | RuntimeContext | Admissions[number]["Identifier"]
+  Cloudflare.DurableObjectState | RuntimeContext | Waker | Admissions[number]["Identifier"]
 > =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -60,7 +56,24 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
         );
       }
 
-      return SqliteLedger.layer(yield* database, settings, admissions);
+      const db = yield* database;
+      const state = yield* Cloudflare.DurableObjectState;
+      const runtime = yield* RuntimeContext;
+      const waker = yield* Waker;
+      const background = (work: Effect.Effect<void>) =>
+        state.waitUntil(work).pipe(Effect.provideService(RuntimeContext, runtime));
+
+      return Layer.effectContext(
+        Effect.gen(function* () {
+          const parking = yield* Parking.make(db, waker, background);
+          const ledger = parking.wrap(yield* Ledger);
+
+          return Context.make(Ledger, ledger).pipe(
+            Context.add(RemoteLedger, ledger),
+            Context.add(ParkedWaits, ParkedWaits.of({ wait: parking.wait })),
+          );
+        }),
+      ).pipe(Layer.provide(SqliteLedger.layer(db, settings, admissions)));
     }),
   );
 
@@ -119,12 +132,17 @@ const encodeLine = (exit: typeof Line.Type) => Effect.orDie(Schema.encodeEffect(
 const encodeName = (exit: typeof Name.Type) => Effect.orDie(Schema.encodeEffect(Name)(exit));
 
 /**
- * The four calls, answered from the RemoteLedger in this object, with a wait's turns of `turn`. `serve` is this with `TURN`; a law shortens the turn.
+ * The four calls a Ledger object's class hands the platform, answered from the RemoteLedger and the parked waits in this object. Each decodes its call, and a
+ * call that is not the wire's shape, a wait's reader that is no name included, dies naming the call. Every answer is data the wire writes, a refusal, a
+ * failure and a defect included, so the object's calls never fail. A wait answers at once, `Ready` or `Parked`, and holds nothing in the object.
  *
  * @category constructors
  */
-export const serveTurning = (turn: Duration.Input): Effect.Effect<Calls, never, RemoteLedger> =>
-  Effect.map(Effect.service(RemoteLedger), (ledger) => ({
+export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+  const parked = yield* ParkedWaits;
+
+  return {
     append: (call) =>
       Effect.gen(function* () {
         const read = yield* decodeAppend(call);
@@ -155,20 +173,11 @@ export const serveTurning = (turn: Duration.Input): Effect.Effect<Calls, never, 
     wait: (call) =>
       Effect.gen(function* () {
         const read = yield* decodeWait(call);
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
-        const waited = ledger.wait(read.stream, read.after as Revision).pipe(Effect.timeoutOption(turn));
 
-        return yield* encodeWaited(yield* Effect.exit(waited));
+        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
+        return yield* encodeWaited(yield* Effect.exit(parked.wait(read.reader, read.stream, read.after as Revision)));
       }),
     streams: (call) =>
       Stream.unwrap(Effect.map(decodeStreams(call), (read) => lines(ledger.streams(read.prefix), encodeName))),
-  }));
-
-/**
- * The four calls a Ledger object's class hands the platform, answered from the RemoteLedger in this object. Each decodes its call, and a call that is not the
- * wire's shape dies naming the call. Every answer is data the wire writes, a refusal, a failure and a defect included, so the object's calls never fail. A
- * wait answers within one `TURN`, with none when the turn ended first.
- *
- * @category constructors
- */
-export const serve: Effect.Effect<Calls, never, RemoteLedger> = serveTurning(TURN);
+  };
+});

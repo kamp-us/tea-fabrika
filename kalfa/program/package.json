@@ -12,10 +12,12 @@
     ".": "./src/index.ts",
     "./test": "./src/ProgramTest.ts",
     "./memory": "./src/SupervisorMemory.ts",
+    "./ledger": "./src/JournalLedger.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@demlik/tea": "catalog:"
+    "@demlik/tea": "catalog:",
+    "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",

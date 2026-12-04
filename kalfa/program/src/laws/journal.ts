@@ -1,8 +1,9 @@
-// The laws every journal passes (J1 to J6, J10, J12, U1 and U2), seen through a program: a process cut off and started again on the place it
-// opened runs again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is
-// a defect at its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; a step run
-// again reads its first delivery; and a tool's saved answer, a typed error among them, is given back to a step run again, not done again. A
-// journal's own test file calls `suite` with its layer. Each law builds the
+// The laws every journal passes (J1 to J6, J10, J12, U1, U2 and U16), seen through a program: a process cut off and started again on the place it
+// opened runs again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a
+// defect at its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; a step run again
+// reads its first delivery; and a tool's saved answer, a typed error among them, names its tool and parameters and is given back to a step
+// run again, not done again. A journal's own
+// test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
@@ -43,7 +44,18 @@ import {
   typed,
   untouched,
 } from "./support.ts";
-import { countAfter, firstOutcomes, gotBy, jobsOf, keyAt, toolDraws, toolLives } from "./tools.ts";
+import {
+  answeredLines,
+  countAfter,
+  firstOutcomes,
+  givenAt,
+  gotBy,
+  jobId,
+  jobsOf,
+  keyAt,
+  toolDraws,
+  toolLives,
+} from "./tools.ts";
 
 /** A kind of journal, as the laws reach it: a fresh, empty journal for each run of each law. */
 export interface Subject<E = never> {
@@ -55,14 +67,14 @@ export interface SuiteOptions {
   readonly runs: number;
 }
 
-/** Builds the subject's journal and opens `count` places in it, in the law's scope, each under a process name of its own. */
+/** Builds the subject's journal and opens `count` places in it, in the law's scope, under the names `place-0`, `place-1` and on. */
 const places = <E>(made: Subject<E>, count: number) =>
   Effect.gen(function* () {
     const journal = Context.get(yield* Layer.build(made.journal()), Journal);
     const opened: Array<Opened> = [];
 
     for (let index = 0; index < count; index += 1) {
-      opened.push(yield* journal.open(`place:${index}`));
+      opened.push(yield* journal.open(`place-${index}`));
     }
 
     return opened;
@@ -482,10 +494,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
 
               const runs = gotBy(desk, job.id);
 
-              expect(runs, `job ${job.id}: each run got the first answers of the uses it reached`).toEqual(
-                runs.map((got) => want.slice(0, got.length)),
+              expect(runs, `job ${job.id}: each run got the first answer of each use it reached`).toEqual(
+                runs.map((got) => got.map((outcome, index) => (outcome === undefined ? undefined : want[index]))),
               );
-              expect(runs.at(-1)?.length, `job ${job.id}: its last run reached every use`).toBe(job.uses.length);
+              expect(runs.at(-1), `job ${job.id}: its last run got every use's first answer`).toEqual(want);
             }
 
             expect(desk.runs.get(drawn.k.id), "step k's body ran once per life it reached").toBe(
@@ -494,6 +506,35 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             expect((yield* kept(opened)).count, "the place keeps the count of the first answers").toBe(
               countAfter(far, jobs),
             );
+          }),
+        ),
+      check,
+    );
+
+    // U16. Plant: save `params: null`, and this is red; save another name for the tool, and this is red.
+    it.effect.prop(
+      "U16 property: a saved answer names its tool and holds its parameters: for every drawn run with cuts, the log holds one answer line per use, and each names the tool its use ran and holds `Schema.toCodecJson(parameters)` of what that use was given",
+      { draw: toolDraws },
+      ({ draw }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { opened, drawn } = yield* toolRun(draw, { busyFirst: false });
+            const jobs = [...drawn.first, drawn.k, ...drawn.next];
+            const lines = yield* answeredLines(opened);
+
+            expect(
+              lines.map((line) => [line.id, line.use, line.tool, line.params]),
+              "each line names its use's tool and holds the JSON form of what it was given",
+            ).toEqual(
+              lines.map((line) => {
+                const job = jobs.find((found) => jobId(found.id) === line.id);
+                const given = job === undefined ? undefined : givenAt(job, line.use - 1);
+
+                return [line.id, line.use, given?.tool, given?.params];
+              }),
+            );
+            expect(new Set(lines.map((line) => `${line.id}/${line.use}`)).size, "one line per use").toBe(lines.length);
+            expect(lines.length, "every use answered").toBe(jobs.reduce((sum, job) => sum + job.uses.length, 0));
           }),
         ),
       check,

@@ -1,4 +1,5 @@
-import { answerOf, run } from "@demlik/tea/effect";
+import { StoreRefusedError } from "@demlik/tea";
+import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
 import { Cause, Effect, ErrorReporter, Exit, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
@@ -124,6 +125,16 @@ const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<
   }
 
   return Effect.die(new Error(`program ${program}: init interrupted itself`, { cause }));
+};
+
+/**
+ * What a failed store call ends the life with: what the journal threw, not the engine's wrapper around it. A load that threw is under the refusal
+ * that says the state could not be restored; a refusal with nothing under it, saved bytes the log could not read, is itself the defect.
+ */
+const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
+  const cause = failure.cause;
+
+  return Effect.die(cause instanceof StoreRefusedError && cause.cause !== undefined ? cause.cause : cause);
 };
 
 /**
@@ -326,12 +337,17 @@ export const runLife = (
         // A report is kept, never rethrown: a library must not end the host's process. The run reads it once after boot, for the init or a
         // step run again, and the loop below once after each step.
         onError: (error) => {
-          keep(Schema.is(StepFailed)(error) && Cause.isCause(error.cause) ? error.cause : Cause.die(error));
+          if (Schema.is(StepFailed)(error) && Cause.isCause(error.cause)) {
+            keep(error.cause);
+          } else {
+            // The run's own failure, a save that failed after its step ended among them: the step's end was not kept, so it ends the life.
+            ended = { _tag: "died", cause: Cause.die(error) };
+          }
         },
         interpret: { step, init },
       });
 
-      const live = yield* booted.ready.pipe(Effect.orDie);
+      const live = yield* booted.ready.pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
 
       booting = false;
 
@@ -396,7 +412,11 @@ export const runLife = (
 
             yield* live
               .dispatch(message)
-              .pipe(Effect.orDie, Effect.ensuring(Effect.sync(() => handed.delete(message.id))));
+              .pipe(
+                Effect.catchTag("StoreFailed", storeDefect),
+                Effect.orDie,
+                Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
+              );
 
             return yield* settle();
           }),

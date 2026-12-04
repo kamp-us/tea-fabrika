@@ -1,4 +1,4 @@
-// U3 to U8 and U10 to U12: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
+// U3 to U8, U10 to U12, U17 and U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
 // memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.ts).
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
@@ -20,8 +20,10 @@ import {
 } from "./laws/tools.ts";
 import { step } from "./ProgramTest.ts";
 
-/** A fresh place on the memory journal. */
-const place = Effect.flatMap(Layer.build(Journal.layerMemory), (context) => Context.get(context, Journal).open("tool"));
+/** A fresh place on a fresh memory journal; one name serves, since each journal holds one place. */
+const place = Effect.flatMap(Layer.build(Journal.layerMemory), (context) =>
+  Context.get(context, Journal).open("tools"),
+);
 
 /** The key the plan's rule gives use `n` of delivery `d`: the Ledger's child id of `tool-<n>`, hashed past 255 characters. */
 const ruled = (n: number, delivery: string): string => {
@@ -52,6 +54,17 @@ const sharedPrefix: Arbitrary.Arbitrary<readonly [string, string]> = Arbitrary.a
   prefix: letters(250, 250),
   rest: letters(0, 4),
 }).pipe(Arbitrary.map((drawn) => [`${drawn.prefix}a${drawn.rest}`, `${drawn.prefix}b${drawn.rest}`] as const));
+
+/** Whether a span was stopped from outside: it never ended, or it ended with an interrupt alone. */
+const stopped = (span: ReturnType<ReturnType<typeof tracing>["spans"]>[number]): boolean =>
+  span.exit === undefined || (Exit.isFailure(span.exit) && Cause.hasInterruptsOnly(span.exit.cause));
+
+/** A span's key, as a law reads it: `key` when it holds one, and also when it was stopped before its key was made; else what it holds. */
+const keyOrCut = (span: ReturnType<ReturnType<typeof tracing>["spans"]>[number]): unknown => {
+  const key = span.attributes.get("kalfa.program.key");
+
+  return typeof key === "string" || (key === undefined && stopped(span)) ? "key" : key;
+};
 
 /** The spans of the tools in one life's trace. */
 const toolSpans = (made: ReturnType<typeof tracing>) =>
@@ -92,6 +105,96 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
+// U18. Plant: save a typed error that came with an interrupt (drop the interrupt from the guard), and this is red, the rerun gets the saved
+// `Busy` and `execute` runs once.
+it.effect.prop(
+  "U18 property: a typed error that comes with an interrupt saves nothing: when a use's `execute` wrote outside and then failed with Busy and an interrupt on its first run, and the step was cut after its uses, the log holds no answer for that use, and the step's next run runs that `execute` again with the same key, which the outside keeps as one entry, and gets its Busy",
+  { draw: toolDraws, at: between(0, 3) },
+  ({ draw, at }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const interruptAt = at % draw.uses.length;
+        const { desk, far, drawn, last, kept } = yield* toolLives(
+          yield* place,
+          { ...draw, cut: draw.uses.length, again: 0, side: false },
+          { interruptAt },
+        );
+        const key = keyAt(far, drawn.k.id, interruptAt);
+
+        expect(key, "the use reached execute").toBeDefined();
+        expect(kept[0]?.has(interruptAt + 1), "the log kept no answer for that use").toBe(false);
+        expect(key === undefined ? undefined : far.ran.get(key), "its execute ran again").toBe(2);
+        expect(
+          [...far.ran.entries()].filter(([found, runs]) => found !== key && runs !== 1),
+          "every other execute ran once",
+        ).toEqual([]);
+        expect(far.entries.size, "one entry per use: the second run was a resend").toBe(
+          [...drawn.first, drawn.k, ...drawn.next].reduce((sum, job) => sum + job.uses.length, 0),
+        );
+        expect(far.conflicts, "with the same body").toBe(0);
+        expect(gotBy(desk, drawn.k.id).at(-1), "the step's last run got every use's answer, Busy at that use").toEqual(
+          firstOutcomes(far, drawn.k),
+        );
+        expect(firstOutcomes(far, drawn.k)[interruptAt]?._tag, "which is a typed error").toBe("busy");
+        expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
+      }),
+    ),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+/** A drawn value a `Strict` use is given: a whole number, or one in four a half, which its parameters cannot encode. */
+const strictValues = Arbitrary.array(
+  Arbitrary.all({ whole: between(-9, 9), half: pick([false, false, false, true]) }).pipe(
+    Arbitrary.map((drawn) => (drawn.half ? drawn.whole + 0.5 : drawn.whole)),
+  ),
+  { minLength: 1, maxLength: 5 },
+);
+
+const Values = Schema.TaggedStruct("values", { values: Schema.Array(Schema.Finite) });
+
+// U17. Plant: skip encoding the parameters before `execute`, and this is red, `execute` runs with the half.
+it.effect.prop(
+  "U17 property: parameters that cannot be encoded are a defect before any outside work: for drawn uses of a tool whose parameters take whole numbers, a step that gives one a half ends with a defect at that use, its `execute` never runs, and the uses before it ran once each; with only whole numbers the step ends well",
+  { values: strictValues },
+  ({ values }) =>
+    Effect.gen(function* () {
+      const ran: Array<number> = [];
+      const Strict = Tool.make("Strict", {
+        parameters: Schema.Struct({ value: Schema.Int }),
+        success: Schema.Int,
+        execute: ({ value }) =>
+          Effect.sync(() => {
+            ran.push(value);
+
+            return value;
+          }),
+      });
+      const strict = Program.make("strict").pipe(
+        Program.inputs(Values, function* (message) {
+          for (const value of message.values) {
+            yield* Strict({ value });
+          }
+        }),
+      );
+      const bad = values.findIndex((value) => !Number.isInteger(value));
+      const after = yield* step(strict, Values.make({ values }));
+
+      if (bad === -1) {
+        expect(Exit.isSuccess(after.exit), "only whole numbers: the step ends well").toBe(true);
+        expect(ran, "and each execute ran once").toEqual(values);
+
+        return;
+      }
+
+      expect(
+        Exit.isFailure(after.exit) && Cause.hasDies(after.exit.cause) && !Cause.hasFails(after.exit.cause),
+        "a half: the step ends with a defect",
+      ).toBe(true);
+      expect(ran, "execute never ran for it, and the uses before it ran once").toEqual(values.slice(0, bad));
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
 // U4. Plant: make the key from a new UUID, and (t) is red; cut a long key at 255 instead of hashing it, and (z) is red, two ids give one key;
 // make the key from tea's number for the delivery, and every run is red, it is not the delivery id.
 it.effect.prop(
@@ -124,8 +227,13 @@ it.effect.prop(
               .forEach((span, index) => {
                 const at = `${delivery}/${index + 1}`;
                 const keys = seen.get(at) ?? new Set<string>();
+                const key = span.attributes.get("kalfa.program.key");
 
-                keys.add(String(span.attributes.get("kalfa.program.key")));
+                // A use stopped before its key was made has none; every other span names its key.
+                if (key !== undefined || !stopped(span)) {
+                  keys.add(String(key));
+                }
+
                 seen.set(at, keys);
               });
           }
@@ -309,7 +417,7 @@ it.effect.prop(
     Effect.scoped(
       Effect.gen(function* () {
         const lives = [tracing(), tracing(), tracing()];
-        const { desk, far, drawn } = yield* toolLives(yield* place, draw, { traced: lives });
+        const { far, drawn, kept } = yield* toolLives(yield* place, draw, { traced: lives });
         const allowed = [
           "kalfa.program.name",
           "kalfa.program.tool",
@@ -317,7 +425,9 @@ it.effect.prop(
           "kalfa.program.key",
           "kalfa.program.saved",
         ];
-        const savedBy = (run: number) => (run === 1 ? 0 : (desk.got.get(`${drawn.k.id}/${run - 1}`) ?? []).length);
+        // The uses of step k that life L gets back: the ones the log held after life L - 1, by index.
+        const savedBy = (life: number) =>
+          new Set([...(life === 1 ? [] : (kept[life - 2] ?? []))].map((use) => use - 1));
         const runs = drawn.j2 === undefined ? 2 : 3;
 
         lives.slice(0, runs).forEach((life, lifeIndex) => {
@@ -329,19 +439,19 @@ it.effect.prop(
           for (const parent of steps.values()) {
             const delivery = String(parent.attributes.get("kalfa.program.delivery"));
             const mine = toolSpans(life).filter((span) => span.parent === parent.spanId);
-            const saved = delivery === jobId(drawn.k.id) ? savedBy(lifeIndex + 1) : 0;
+            const saved = delivery === jobId(drawn.k.id) ? savedBy(lifeIndex + 1) : new Set<number>();
 
             expect(
               mine.map((span) => [
                 span.attributes.get("kalfa.program.name"),
                 span.attributes.get("kalfa.program.tool"),
                 span.attributes.get("kalfa.program.delivery"),
-                typeof span.attributes.get("kalfa.program.key"),
+                keyOrCut(span),
                 span.attributes.get("kalfa.program.saved"),
               ]),
               `life ${lifeIndex + 1}, ${delivery}: each use's span`,
             ).toEqual(
-              mine.map((span, index) => ["using", span.name, delivery, "string", index < saved ? true : undefined]),
+              mine.map((span, index) => ["using", span.name, delivery, "key", saved.has(index) ? true : undefined]),
             );
           }
 

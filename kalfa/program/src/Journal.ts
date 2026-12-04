@@ -3,8 +3,8 @@
  *
  * **Details**
  *
- * It is a plain service with no default, so a program run without one does not compile. The app picks its backend with a layer, and this
- * slice has one, `Journal.layerMemory`, which keeps steps for the app's life and is lost when the app stops.
+ * It is a plain service with no default, so a program run without one does not compile. The app picks its backend with a layer:
+ * `Journal.layerMemory` keeps steps for the app's life and is lost when the app stops, and `@kalfa/program/ledger` keeps them on the Ledger.
  */
 import { Context, Effect, Layer, type Scope } from "effect";
 import { fromJournal, memoryText } from "./internal/journal.ts";
@@ -26,7 +26,7 @@ export interface Opened {
 }
 
 /**
- * The journal service. Every process opens its own place.
+ * The journal service. Every process opens its own place, under its name.
  *
  * @category services
  */
@@ -34,22 +34,22 @@ export class Journal extends Context.Service<
   Journal,
   {
     /**
-     * Opens the place of one process, by its process name: a raw run call opens under its program's name. A journal that keeps places past
-     * the app's life finds a name's place again by it.
+     * Opens the place of the process named `name`, for as long as the scope lasts. What one name's place holds, and whether two opens of one name
+     * share it, is the journal's to say.
      */
     readonly open: (name: string) => Effect.Effect<Opened, never, Scope.Scope>;
   }
 >()("@kalfa/program/Journal") {
   /**
-   * A journal in memory: each open is a new, empty place, whatever the name, and all of it is lost when the app stops. A process started
-   * again on a place it opened recovers from it.
+   * A journal in memory: each open is a new, empty place, whatever the name, and all of it is lost when the app stops. A process started again on
+   * a place it opened recovers from it.
    */
   static readonly layerMemory: Layer.Layer<Journal> = Layer.sync(Journal, () => {
     const text = memoryText();
     let opened = 0;
 
     return Journal.of({
-      open: () =>
+      open: (_name) =>
         Effect.sync(() => {
           opened += 1;
 

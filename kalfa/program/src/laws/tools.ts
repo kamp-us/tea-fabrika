@@ -4,8 +4,10 @@
 //
 // A drawn run is a list of jobs, each a list of tool uses, plus where the job the law is about is cut: after some answers in the first life
 // (t), and after some more in a second (w); its first two uses may run side by side, the second answering first (c); and some uses end with
-// `Busy`, which the body catches and goes on (u).
-import { Arbitrary, Context, Deferred, Effect, Schema, Stream } from "effect";
+// `Busy`, which the body catches and goes on (u). A job may end with a typed error after its uses (e), and one use may fail with `Busy` and an
+// interrupt on its first run (i), which keeps nothing.
+import { Arbitrary, Context, Deferred, Effect, Option, Schema, Stream } from "effect";
+import { logOf } from "../internal/journal.ts";
 import type { Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
 import * as Tool from "../Tool.ts";
@@ -15,8 +17,13 @@ import { between, Count, cut, live, pick, type Tracing, When } from "./support.t
 const dateAt = (time: number): Date => new Date(time);
 
 /** The typed error a `Count` use ends with when its message says so, with the outside entry's number, so a use run again tells. */
-export class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
+class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
   at: Schema.Finite,
+}) {}
+
+/** The typed error a job's body ends with after its uses, when the job says so (e). */
+class Halted extends Schema.TaggedError<Halted, { readonly brand: unique symbol }>()("Halted", {
+  job: Schema.Int,
 }) {}
 
 /** What one use ended with, as the laws compare it: a success's value in its JSON form, or the typed error. */
@@ -110,7 +117,9 @@ const CountParams = Schema.Struct({
   busy: Schema.Boolean,
   /** Die after the write, on the key's first run only (x). */
   dieOnce: Schema.Boolean,
-  /** Wait for the gate after the write, so the use beside it answers first (c). */
+  /** Fail with `Busy` and an interrupt after the write, on the key's first run only (i). */
+  interruptOnce: Schema.Boolean,
+  /** Wait for the gate before any outside work, so the use beside it answers first and a cut here leaves nothing half done (c). */
   hold: Schema.Boolean,
 });
 
@@ -118,6 +127,11 @@ const CountParams = Schema.Struct({
 const counted = (params: typeof CountParams.Type, key: string) =>
   Effect.gen(function* () {
     const outside = yield* Outside;
+
+    if (params.hold) {
+      yield* outside.held;
+    }
+
     const runs = yield* outside.ran(key, `${params.job}/${params.index}`);
     const at = yield* outside.send(key, params);
 
@@ -125,8 +139,8 @@ const counted = (params: typeof CountParams.Type, key: string) =>
       return yield* Effect.die(`defect after the write of ${key}`);
     }
 
-    if (params.hold) {
-      yield* outside.held;
+    if (params.interruptOnce && runs === 1) {
+      return yield* Effect.fail(new Busy({ at })).pipe(Effect.ensuring(Effect.interrupt));
     }
 
     if (params.busy) {
@@ -144,8 +158,8 @@ const CountTool = Tool.make("Count", {
   execute: counted,
 });
 
-/** What a `Stamp` use is told: which use it is, and a time to add to. */
-const StampParams = Schema.Struct({ job: Schema.Int, index: Schema.Int, base: Schema.Int });
+/** What a `Stamp` use is told: which use it is, a time to add to, and whether to wait for the gate first (c). */
+const StampParams = Schema.Struct({ job: Schema.Int, index: Schema.Int, base: Schema.Int, hold: Schema.Boolean });
 
 /** A tool whose success is a date: its plain encoded form is a `Date`, which is not JSON. */
 const StampTool = Tool.make("Stamp", {
@@ -154,6 +168,10 @@ const StampTool = Tool.make("Stamp", {
   execute: (params, key) =>
     Effect.gen(function* () {
       const outside = yield* Outside;
+
+      if (params.hold) {
+        yield* outside.held;
+      }
 
       yield* outside.ran(key, `${params.job}/${params.index}`);
 
@@ -175,12 +193,18 @@ const Use = Schema.Struct({
   value: Schema.Int,
   busy: Schema.Boolean,
   dieOnce: Schema.Boolean,
+  interruptOnce: Schema.optionalKey(Schema.Boolean),
 });
 
 export type Use = typeof Use.Type;
 
-/** One message of the tool laws: its uses, in order, and whether its first two run side by side (c). */
-export const Job = Schema.TaggedStruct("job", { id: Schema.Int, uses: Schema.Array(Use), side: Schema.Boolean });
+/** One message of the tool laws: its uses, in order, whether its first two run side by side (c), and whether it ends with `Halted` (e). */
+export const Job = Schema.TaggedStruct("job", {
+  id: Schema.Int,
+  uses: Schema.Array(Use),
+  side: Schema.Boolean,
+  fails: Schema.optionalKey(Schema.Boolean),
+});
 
 export type Job = typeof Job.Type;
 
@@ -210,7 +234,7 @@ export const makeDesk: Effect.Effect<Desk> = Effect.map(Deferred.make<void>(), (
 }));
 
 /** A fresh hold for the next life a law cuts. */
-export const rearm = (desk: Desk) =>
+const rearm = (desk: Desk) =>
   Effect.map(Deferred.make<void>(), (entered) => {
     desk.entered = entered;
 
@@ -220,8 +244,42 @@ export const rearm = (desk: Desk) =>
 /** The base time `Stamp` adds to. */
 const BASE = 1_700_000_000_000;
 
+/** Whether a job's use waits for the gate: the first of a side-by-side pair (c). */
+const holds = (job: Job, index: number): boolean => job.side && job.uses.length >= 2 && index === 0;
+
+/** The parameters a job's use is given: `Count`'s, or `Stamp`'s. */
+const countGiven = (job: Job, index: number, use: Use): typeof CountParams.Type => ({
+  job: job.id,
+  index,
+  value: use.value,
+  busy: use.busy,
+  dieOnce: use.dieOnce,
+  interruptOnce: use.interruptOnce === true,
+  hold: holds(job, index),
+});
+
+const stampGiven = (job: Job, index: number): typeof StampParams.Type => ({
+  job: job.id,
+  index,
+  base: BASE,
+  hold: holds(job, index),
+});
+
+/** What a job's use, as the job names it, is given: its tool's name and its parameters in their JSON form. */
+export const givenAt = (job: Job, index: number): { readonly tool: string; readonly params: unknown } | undefined => {
+  const use = job.uses[index];
+
+  if (use === undefined) {
+    return undefined;
+  }
+
+  return use.tool === "stamp"
+    ? { tool: StampTool.name, params: Schema.encodeSync(Schema.toCodecJson(StampParams))(stampGiven(job, index)) }
+    : { tool: CountTool.name, params: Schema.encodeSync(Schema.toCodecJson(CountParams))(countGiven(job, index, use)) };
+};
+
 /** One use, as the body runs it: the tool the job names, or the one the second life swaps in, its outcome caught. */
-const oneUse = (desk: Desk, job: Job, index: number, hold: boolean): Effect.Effect<Outcome, never, Outside> => {
+const oneUse = (desk: Desk, job: Job, index: number): Effect.Effect<Outcome, never, Outside> => {
   const use = job.uses[index];
 
   if (use === undefined) {
@@ -230,11 +288,11 @@ const oneUse = (desk: Desk, job: Job, index: number, hold: boolean): Effect.Effe
 
   const swap = desk.swaps.get(job.id);
   const swapped = swap?.index === index ? swap.to : undefined;
-  const count = { job: job.id, index, value: use.value, busy: use.busy, dieOnce: use.dieOnce, hold };
+  const count = countGiven(job, index, use);
 
   const made: Effect.Effect<unknown, Busy, Outside> =
     swapped === "stamp" || (swapped === undefined && use.tool === "stamp")
-      ? Effect.map(StampTool({ job: job.id, index, base: BASE }), (date) => date.toISOString())
+      ? Effect.map(StampTool(stampGiven(job, index)), (date) => date.toISOString())
       : swapped === "text"
         ? CountTextTool(count)
         : CountTool(count);
@@ -248,43 +306,55 @@ const oneUse = (desk: Desk, job: Job, index: number, hold: boolean): Effect.Effe
 /**
  * The body of a job: it counts its run, runs its uses in order (the first two side by side when `side` says, the first holding until the
  * second answered), waits for a stop once as many answers as its cut names came back, then adds every number `Count` gave to the count and
- * sets the date to the last stamp.
+ * sets the date to the last stamp. A cut after one answer of a side-by-side pair falls after the second use answered and before the first
+ * did, so the next run gives the second back and runs the first, which may now answer first (c).
  */
 const work = (desk: Desk, job: Job) =>
   Effect.gen(function* () {
     const run = (desk.runs.get(job.id) ?? 0) + 1;
+    // What each use gave, at its index, as it answered: a use that did not answer has no entry.
     const got: Array<Outcome> = [];
     const cutAt = desk.cuts.get(`${job.id}/${run}`);
     const far = yield* Outside;
+    const wait = Deferred.succeed(desk.entered, undefined).pipe(Effect.andThen(Effect.never));
+    const count = () => got.filter((outcome) => outcome !== undefined).length;
 
     desk.runs.set(job.id, run);
     desk.got.set(`${job.id}/${run}`, got);
 
-    const answered = (count: number) =>
-      cutAt !== undefined && got.length - count < cutAt && got.length >= cutAt
-        ? Deferred.succeed(desk.entered, undefined).pipe(Effect.andThen(Effect.never))
-        : Effect.void;
+    // Once as many answers as the cut names came back, wait for the stop.
+    const reached = () => (cutAt !== undefined && count() >= cutAt ? wait : Effect.void);
+    const record = (index: number) => (outcome: Outcome) =>
+      Effect.suspend(() => {
+        got[index] = outcome;
 
-    if (cutAt === 0) {
-      return yield* Deferred.succeed(desk.entered, undefined).pipe(Effect.andThen(Effect.never));
+        return reached();
+      });
+
+    yield* reached();
+
+    // A later run opens the gate at once, so a use it runs again may answer before a use it gets back (c).
+    if (run > 1) {
+      yield* far.open;
     }
 
     let from = 0;
 
     if (job.side && job.uses.length >= 2) {
-      const pair = yield* Effect.all(
-        [oneUse(desk, job, 0, true), oneUse(desk, job, 1, false).pipe(Effect.tap(() => far.open))],
+      yield* Effect.all(
+        [
+          oneUse(desk, job, 0).pipe(Effect.flatMap(record(0))),
+          // The gate opens after this use's answer, unless the cut came first: then the first use has not answered.
+          oneUse(desk, job, 1).pipe(Effect.flatMap(record(1)), Effect.andThen(far.open)),
+        ],
         { concurrency: 2 },
       );
 
-      got.push(...pair);
       from = 2;
-      yield* answered(2);
     }
 
     for (let index = from; index < job.uses.length; index += 1) {
-      got.push(yield* oneUse(desk, job, index, false));
-      yield* answered(1);
+      yield* oneUse(desk, job, index).pipe(Effect.flatMap(record(index)));
     }
 
     const numbers = job.uses.flatMap((use, index) => {
@@ -293,7 +363,7 @@ const work = (desk: Desk, job: Job) =>
       return use.tool === "count" && outcome?._tag === "ok" && typeof outcome.value === "number" ? [outcome.value] : [];
     });
     const stamps = got.flatMap((outcome) =>
-      outcome._tag === "ok" && typeof outcome.value === "string" ? [outcome.value] : [],
+      outcome !== undefined && outcome._tag === "ok" && typeof outcome.value === "string" ? [outcome.value] : [],
     );
     const last = stamps.at(-1);
 
@@ -302,11 +372,14 @@ const work = (desk: Desk, job: Job) =>
     if (last !== undefined) {
       yield* When.set(dateAt(Date.parse(last)));
     }
+
+    if (job.fails === true) {
+      return yield* new Halted({ job: job.id });
+    }
   });
 
 /** The program the tool laws run: each job's body runs its uses. It shows nothing. */
-export const using = (desk: Desk, name = "using") =>
-  Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
+const using = (desk: Desk, name = "using") => Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
 
 /** The tool program's run call over a `Far`: the outside service is provided, so only the journal is left. */
 export const runOf =
@@ -380,9 +453,11 @@ const firstOutcome = (far: Far, job: Job, index: number): Outcome | undefined =>
 export const firstOutcomes = (far: Far, job: Job): ReadonlyArray<Outcome | undefined> =>
   job.uses.map((_use, index) => firstOutcome(far, job, index));
 
-/** What each run of a job's body got, in run order. */
-export const gotBy = (desk: Desk, job: number): ReadonlyArray<ReadonlyArray<Outcome>> =>
-  Array.from({ length: desk.runs.get(job) ?? 0 }, (_run, index) => desk.got.get(`${job}/${index + 1}`) ?? []);
+/** What each run of a job's body got, in run order, each at its use's index: `undefined` for a use that did not answer in that run. */
+export const gotBy = (desk: Desk, job: number): ReadonlyArray<ReadonlyArray<Outcome | undefined>> =>
+  Array.from({ length: desk.runs.get(job) ?? 0 }, (_run, index) =>
+    Array.from(desk.got.get(`${job}/${index + 1}`) ?? []),
+  );
 
 /** The count a plain fold of the jobs gives: every number a `Count` use's first `execute` answered with a success. */
 export const countAfter = (far: Far, jobs: ReadonlyArray<Job>): number =>
@@ -396,11 +471,59 @@ export const countAfter = (far: Far, jobs: ReadonlyArray<Job>): number =>
       0,
     );
 
+/** The part of a line of the log `answeredLines` reads: a tool use's answer, with its delivery id, use number, tool and parameters. */
+const AnsweredLine = Schema.fromJsonString(
+  Schema.Struct({
+    record: Schema.Struct({
+      _tag: Schema.Literal("message"),
+      msg: Schema.Struct({
+        _tag: Schema.Literal("answered"),
+        id: Schema.String,
+        use: Schema.Int,
+        tool: Schema.String,
+        params: Schema.Unknown,
+      }),
+    }),
+  }),
+);
+
+/** One tool answer a place's log holds, as the log wrote it. */
+interface AnsweredOnLog {
+  readonly id: string;
+  readonly use: number;
+  readonly tool: string;
+  readonly params: unknown;
+}
+
+/** Every tool answer a place's log holds, in log order, read from the log itself. */
+export const answeredLines = (opened: Opened): Effect.Effect<ReadonlyArray<AnsweredOnLog>> =>
+  Effect.promise(async () => {
+    const log = logOf(opened);
+    const read = await log.journal.read(JSON.stringify([log.key, "log"]), 0);
+    const lines = read._tag === "read" ? read.entries : [];
+
+    return lines.flatMap((entry) =>
+      Option.match(Schema.decodeUnknownOption(AnsweredLine)(entry.record), {
+        onNone: () => [],
+        onSome: ({ record }) => [record.msg],
+      }),
+    );
+  });
+
+/** The use numbers whose answers a place's log holds for a delivery: what a step run again on that place gets back, read from the log. */
+const answeredOn = (opened: Opened, delivery: string): Effect.Effect<ReadonlySet<number>> =>
+  Effect.map(
+    answeredLines(opened),
+    (lines) => new Set(lines.flatMap((line) => (line.id === delivery ? [line.use] : []))),
+  );
+
 /** How a drawn tool run is changed for one law: a busy first use (u), a use that dies on its first run (x), drawn delivery ids (y, z). */
 interface ToolOptions {
   readonly busyFirst?: boolean;
   /** The index in job k's uses of a `Count` use that dies after its write, on its first run only. */
   readonly dieAt?: number | undefined;
+  /** The index in job k's uses of a `Count` use that fails with `Busy` and an interrupt after its write, on its first run only (i). */
+  readonly interruptAt?: number | undefined;
   /** The delivery id each job is handed in with; `job-<id>` when left out. */
   readonly ids?: ((job: Job) => Program.DeliveryId) | undefined;
   /** One tracer per life, in order. */
@@ -418,13 +541,20 @@ export const toolLives = (opened: Opened, draw: ToolDraw, options: ToolOptions =
     const run = runOf(desk, far);
     const busy: Use = { tool: "count", value: 1, busy: true, dieOnce: false };
     const uses = options.busyFirst === true ? [busy, ...draw.uses] : draw.uses;
-    const dying =
-      options.dieAt === undefined
-        ? uses
-        : uses.map((use, index) =>
-            index === options.dieAt ? { ...use, tool: "count" as const, busy: false, dieOnce: true } : use,
-          );
-    const drawn = jobsOf({ ...draw, uses: dying, cut: options.busyFirst === true ? Math.max(1, draw.cut) : draw.cut });
+    const dying = uses.map((use, index): Use => {
+      if (index === options.dieAt) {
+        return { ...use, tool: "count", busy: false, dieOnce: true };
+      }
+
+      // Busy on every run, so a run after the first ends as the first would have without the interrupt.
+      return index === options.interruptAt ? { ...use, tool: "count", busy: true, interruptOnce: true } : use;
+    });
+    // A busy first use must answer before the cut, so it does not run beside another, which a cut after one answer would leave waiting.
+    const drawn = jobsOf(
+      options.busyFirst === true
+        ? { ...draw, uses: dying, cut: Math.max(1, draw.cut), side: false }
+        : { ...draw, uses: dying },
+    );
     const ids = options.ids ?? ((job: Job) => jobId(job.id));
     const hand = (jobs: ReadonlyArray<Job>) => jobs.map((job) => Program.deliver(job, { id: ids(job) }));
     const traced = options.traced ?? [];
@@ -435,13 +565,18 @@ export const toolLives = (opened: Opened, draw: ToolDraw, options: ToolOptions =
       desk.cuts.set(`${drawn.k.id}/2`, drawn.j2);
     }
 
+    // The use numbers of job k whose answers the log held after each cut life: what the next run gets back.
+    const kept: Array<ReadonlySet<number>> = [];
+
     yield* cut(run, desk, opened, hand([...drawn.first, drawn.k]), traced[0]);
+    kept.push(yield* answeredOn(opened, ids(drawn.k)));
 
     if (drawn.j2 !== undefined) {
       yield* cut(run, yield* rearm(desk), opened, [], traced[1]);
+      kept.push(yield* answeredOn(opened, ids(drawn.k)));
     }
 
     const last = yield* live(run, opened, hand(drawn.next), traced[drawn.j2 === undefined ? 1 : 2]);
 
-    return { opened, desk, far, drawn, last };
+    return { opened, desk, far, drawn, last, kept };
   });
