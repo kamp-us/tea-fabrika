@@ -114,6 +114,8 @@ interface Lab {
   readonly runs: Map<string, number>;
   /** Every body run, in order, by its key. */
   readonly log: Array<string>;
+  /** Act and probe body runs that returned: the steps on a message that ended. */
+  ended: number;
   /** Every timeout step's body run. */
   readonly fired: Array<Fired>;
   /** How a timeout step's body ends: as an act's end says. */
@@ -131,6 +133,7 @@ export const makeLab: Effect.Effect<Lab> = Effect.gen(function* () {
     answers: new Map(),
     runs: new Map(),
     log: [],
+    ended: 0,
     fired: [],
     timeout: "ok",
     entered: yield* Deferred.make<void>(),
@@ -241,8 +244,10 @@ const body = (lab: Lab) => (message: typeof Inputs.Type) =>
     switch (message._tag) {
       case "probe":
         ran(lab, `probe-${message.n}`);
+        yield* Mark.set(message.n);
+        lab.ended += 1;
 
-        return yield* Mark.set(message.n);
+        return;
       case "timeout": {
         const run = ran(lab, `timeout-${message.ref}`);
         const step = yield* Program.Step;
@@ -257,7 +262,10 @@ const body = (lab: Lab) => (message: typeof Inputs.Type) =>
         yield* callAll(lab, message.calls, run === 1);
         yield* ending(lab, message.end, run);
 
-        return yield* Acted.update((acted) => [...acted, message.id]);
+        yield* Acted.update((acted) => [...acted, message.id]);
+        lab.ended += 1;
+
+        return;
       }
     }
   });
@@ -341,7 +349,8 @@ const provided = <A, E>(
 };
 
 /**
- * One life of a process on a place, forked in the law's scope, with an input the law feeds: `send` puts a message in, `probe` sends one and
+ * One life of a process on a place, forked in the law's scope, with an input the law feeds: `send` puts a message in, `sendAll` puts several
+ * in at once, before the process can take any, `probe` sends one and
  * waits for its mark to show, `end` ends the input and waits for the life, and `cut` interrupts it. `first` is in the input before the life
  * starts. A life that ends while a probe waits fails the probe, so no law hangs on a dead process.
  */
@@ -403,6 +412,7 @@ export const life = (
     return {
       fiber,
       send: (message: Sent) => Queue.offer(input, message),
+      sendAll: (messages: ReadonlyArray<Sent>) => Queue.offerAll(input, messages),
       probe: (n: number) => Effect.andThen(Queue.offer(input, Probe.make({ n })), shows(n)),
       shows,
       end: Effect.andThen(Queue.end(input), Fiber.await(fiber)),

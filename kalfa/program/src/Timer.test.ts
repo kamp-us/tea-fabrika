@@ -366,10 +366,10 @@ it.effect.prop(
   check(30),
 );
 
-// T9. Plant: pump the input ahead into an unbounded queue, and the one-ahead line is red; make an inbox for each life, so a dead life's pull is
-// lost, and the every-message line is red.
+// T9. Plant: pump the input ahead into an unbounded queue, and the one-ahead line is red; ask the inbox again while an ask is out (delete its
+// `asked` guard), and the one-ahead line is red; make an inbox for each life, so a dead life's pull is lost, and the every-message line is red.
 it.effect.prop(
-  "T9 property: no message is lost to a timer: a supervised process whose timeout step dies, woken by its timer while it waited for its next message, restarts, runs that timeout again, and then runs every message sent after, each once and in order; the input is never read more than one message ahead of the steps",
+  "T9 property: no message is lost to a timer: a supervised process whose timeout step dies, woken by its timer while it waited for its next message, restarts, runs that timeout again, and then runs every message sent after, each once and in order; the input is never read more than one message ahead of the steps that ended",
   { length: between(1, DAY), count: between(1, 6) },
   ({ length, count }) =>
     Effect.gen(function* () {
@@ -384,7 +384,7 @@ it.effect.prop(
       const one = yield* life(supervised(), opened, {
         pulled: () => {
           pulls += 1;
-          ahead.push(pulls - [...lab.runs.keys()].filter((key) => !key.startsWith("timeout-")).length);
+          ahead.push(pulls - lab.ended);
         },
       });
 
@@ -395,9 +395,19 @@ it.effect.prop(
       yield* TestClock.adjust(length);
       yield* until(() => lab.fired.length === 2, "the timeout step died and ran again");
 
-      for (let id = 1; id <= count; id += 1) {
-        yield* one.send(Act.make({ id, calls: [], end: "ok" }));
+      // All at once, so a read further ahead than one would find the next message waiting; the first pauses, so its step is still running
+      // while the law gives every other fiber its turns, and only then goes on.
+      yield* one.sendAll(
+        Array.from({ length: count }, (_, at) =>
+          Act.make({ id: at + 1, calls: at === 0 ? [{ _tag: "pause" }] : [], end: "ok" }),
+        ),
+      );
+      yield* Deferred.await(lab.paused);
+      for (let turn = 0; turn < 100; turn += 1) {
+        yield* Effect.yieldNow;
       }
+
+      yield* Deferred.succeed(lab.gate, undefined);
 
       yield* one.probe(2);
 
