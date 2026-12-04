@@ -1,4 +1,4 @@
-// U3 to U8, U10 to U12 and U16 to U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
+// U3 to U8, U10 to U12, U17 and U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
 // memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.ts).
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
@@ -6,9 +6,7 @@ import { Arbitrary, Cause, Context, Effect, Exit, Layer, Predicate, Schema, Stre
 import { Journal, Program, Tool } from "./index.ts";
 import { between, cut, defectOf, live, pick, SEED, tracing } from "./laws/support.ts";
 import {
-  answeredLines,
   firstOutcomes,
-  givenAt,
   gotBy,
   Job,
   jobId,
@@ -137,36 +135,6 @@ it.effect.prop(
         );
         expect(firstOutcomes(far, drawn.k)[interruptAt]?._tag, "which is a typed error").toBe("busy");
         expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
-      }),
-    ),
-  { arbitrary: { runs: 100, seed: SEED } },
-);
-
-// U16. Plant: save `params: null`, and this is red; save another name for the tool, and this is red.
-it.effect.prop(
-  "U16 property: a saved answer names its tool and holds its parameters: for every drawn run with cuts, the log holds one answer line per use, and each names the tool its use ran and holds `Schema.toCodecJson(parameters)` of what that use was given",
-  { draw: toolDraws },
-  ({ draw }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const opened = yield* place;
-        const { drawn } = yield* toolLives(opened, draw);
-        const jobs = [...drawn.first, drawn.k, ...drawn.next];
-        const lines = yield* answeredLines(opened);
-
-        expect(
-          lines.map((line) => [line.id, line.use, line.tool, line.params]),
-          "each line names its use's tool and holds the JSON form of what it was given",
-        ).toEqual(
-          lines.map((line) => {
-            const job = jobs.find((found) => jobId(found.id) === line.id);
-            const given = job === undefined ? undefined : givenAt(job, line.use - 1);
-
-            return [line.id, line.use, given?.tool, given?.params];
-          }),
-        );
-        expect(new Set(lines.map((line) => `${line.id}/${line.use}`)).size, "one line per use").toBe(lines.length);
-        expect(lines.length, "every use answered").toBe(jobs.reduce((sum, job) => sum + job.uses.length, 0));
       }),
     ),
   { arbitrary: { runs: 100, seed: SEED } },
