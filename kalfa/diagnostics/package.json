@@ -24,7 +24,8 @@
   },
   "files": [
     "dist",
-    "!dist/.rsbuild"
+    "!dist/.rsbuild",
+    "docs"
   ],
   "exports": {
     "./Diagnostic": "./src/Diagnostic.ts",

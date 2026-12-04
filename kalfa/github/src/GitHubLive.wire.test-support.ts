@@ -13,12 +13,13 @@ import {
   References,
   Tracer,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { liveSettings, reply, type Step } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
+import type * as Settings from "./Settings.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
 // ---- the stand-in for `fetch`
@@ -77,12 +78,16 @@ interface Run<A, E> {
 }
 
 /**
- * What a run over the live Layer takes: the login's token (or, in `as`, an App or installation login in its place), the
- * address, and how many redirects one call follows.
+ * What a run over the live Layer takes: the login's token (or, in `as`, another login in its place), the address, and how many
+ * redirects one call follows. `layer`, when given, makes the live Layer from the settings in place of the plain one, as an app
+ * writes it; the run puts `FetchHttpClient.layer` under it.
  */
 interface Options {
   readonly login: string;
-  readonly as?: GitHub.Login.App | GitHub.Login.Installation;
+  readonly as?: GitHub.Login.Login;
+  readonly layer?: (
+    settings: Settings.Values,
+  ) => Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>;
   readonly apiUrl?: string;
   /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
   readonly unchecked?: string;
@@ -123,15 +128,22 @@ const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R
         ),
   );
 
-/** The live Layer over the real `FetchHttpClient.layer`, for a login's token and the settings. */
-const liveLayer = (options: Options) =>
-  GitHubLive.layer({
-    login: options.as ?? new GitHub.Login.Token({ token: Redacted.make(options.login) }),
-    settings:
-      options.unchecked === undefined
-        ? liveSettings(options)
-        : { ...liveSettings(options), apiUrl: untyped(options.unchecked) },
-  }).pipe(Layer.provide(FetchHttpClient.layer));
+/** The live Layer over the real `FetchHttpClient.layer`, for a login's token (or `layer`'s own) and the settings. */
+const liveLayer = (options: Options) => {
+  const settings =
+    options.unchecked === undefined
+      ? liveSettings(options)
+      : { ...liveSettings(options), apiUrl: untyped(options.unchecked) };
+  const live =
+    options.layer === undefined
+      ? GitHubLive.layer({
+          login: options.as ?? new GitHub.Login.Token({ token: Redacted.make(options.login) }),
+          settings,
+        })
+      : options.layer(settings);
+
+  return live.pipe(Layer.provide(FetchHttpClient.layer));
+};
 
 /** Runs `program` over the live Layer on the stand-in `fetch`, under a recording tracer and a recording logger at every level. */
 export const through = <A, E>(

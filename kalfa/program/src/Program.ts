@@ -3,21 +3,30 @@
  *
  * **Details**
  *
- * A program is declared with `make`, then given what it reads with `inputs` and what it shows with `outputs`, each once. Calling the
- * program with its args gives a function from the input stream to the output stream. The stream needs a `Journal` and whatever the steps
- * use, and nothing per state. A step's typed error drops its writes and goes to Effect's `ErrorReporter`, and the process goes on; a
- * defect, a step that interrupts itself among them, ends the stream, and a typed error beside a defect is a defect too, as `Effect.orDie`
- * makes it: same value, same place among the step's reasons. The stream's error is the input's alone, so a `mapError` or `tapError` on
- * the stream never sees a step's error.
+ * A program is declared with `make`, then given what it reads with `inputs` and what it shows with `outputs`, each once, and at most one
+ * `init`, which runs once when a process starts, before its first message. Calling the program with its args gives a function from the
+ * input stream to the output stream. The stream needs a `Journal` and whatever the init and the steps use, and nothing per state. A step's
+ * typed error drops its writes and goes to Effect's `ErrorReporter`, with the step's `Program.Step` in the reporting fiber's context, and the
+ * process goes on; a defect, a step that interrupts itself
+ * among them, ends the stream, and a typed error beside a defect is a defect too, as `Effect.orDie` makes it: same value, same place among
+ * the step's reasons. A failed init stops the start: no step runs, its typed errors fail the stream, and anything else ends it as a
+ * defect. The stream's error is the input's and the init's, so a `mapError` or `tapError` on the stream never sees a step's error.
+ *
+ * Each message a step handles has a delivery id and metadata, which the step reads with `yield* Program.Step` and nothing else can: the run
+ * provides it, so it is in no requirement of the stream. A plain value gets a new id when it arrives; `deliver` hands one in.
  *
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
-import { Effect, Pipeable, type Schema, type Stream, type Types } from "effect";
-import { type Args, type Parts, runProcess } from "./internal/process.ts";
+import { Effect, Pipeable, Result, type Schema, Stream, type Types } from "effect";
+import { partsOf, register } from "./internal/parts.ts";
+import { type Args, type InitError, type Parts, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
+import type { Delivery, Step } from "./Step.ts";
+
+export { DeliveryId, type Delivery, deliver, Metadata, Step } from "./Step.ts";
 
 /**
  * Marks a program, with its name, args, input and output types as invariants, so a second `inputs` or `outputs` does not fit, and the
@@ -25,31 +34,56 @@ import type * as State from "./State.ts";
  */
 declare const ProgramTypeId: unique symbol;
 
+/** Marks a program that has no init. */
+declare const NoInitTypeId: unique symbol;
+
 /** Marks a clash of state names. */
 declare const ClashTypeId: unique symbol;
 
 /**
- * A program: its name, its args, the messages it reads, the outputs it shows, the errors of its steps and what they require.
+ * The init slot of a program that has none.
  *
  * @category models
  */
-export interface Program<Name extends string, Args, In, Out, E, R> extends Pipeable.Pipeable {
+export interface NoInit {
+  readonly [NoInitTypeId]: true;
+}
+
+/**
+ * The init slot of a program that has one, with the errors its init can fail with.
+ *
+ * @category models
+ */
+export interface HasInit<E> {
+  readonly error: Types.Covariant<E>;
+}
+
+/**
+ * A program: its name, its args, the messages it reads, the outputs it shows, the errors of its steps, what they require, and whether it
+ * has an init.
+ *
+ * @category models
+ */
+export interface Program<Name extends string, Args, In, Out, E, R, I = NoInit> extends Pipeable.Pipeable {
   readonly [ProgramTypeId]: {
     readonly name: Types.Invariant<Name>;
     readonly args: Types.Invariant<Args>;
     readonly in: Types.Invariant<In>;
     readonly out: Types.Invariant<Out>;
     readonly error: Types.Covariant<E>;
+    readonly init: Types.Invariant<I>;
   };
   /**
-   * Starts one process, with its args when the program declares them. The function it gives runs on an input stream, and its stream
-   * needs `Journal` and what the steps use, and no state. Its error is the input's: the steps' errors `E` are reported, not carried.
+   * Starts one process, with its args when the program declares them. The function it gives runs on an input stream of messages, each plain
+   * or handed in with `deliver`, and its stream
+   * needs `Journal` and what the init and the steps use, and no state. Its error is the input's and the init's: the steps' errors `E` are
+   * reported, not carried.
    */
   (
     ...args: [Args] extends [never] ? [] : [args: Args]
   ): <E2, R2>(
-    input: Stream.Stream<In, E2, R2>,
-  ) => Stream.Stream<Out, E2, Exclude<R, State.Any | State.Write> | R2 | Journal>;
+    input: Stream.Stream<In | Delivery<In>, E2, R2>,
+  ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal>;
 }
 
 /**
@@ -72,37 +106,28 @@ type Clashes<R> = {
 /** The program, or a `StateClash` when two of its states share a name and differ in type. */
 type ClashOr<R, P> = [Clashes<R>] extends [never] ? P : StateClash<Clashes<R>>;
 
-/** What a step and outputs are given beside the message: the args, when the program declares them. */
+/** What init, a step and outputs are given beside the message: the args, when the program declares them. */
 type Given<Args> = [Args] extends [never] ? Record<never, never> : { readonly args: Args };
 
 type ServicesIn<Eff> = Eff extends Effect.Effect<any, any, infer R> ? R : never;
 
 type ErrorsIn<Eff> = Eff extends Effect.Effect<any, infer E, any> ? E : never;
 
-const parts = new WeakMap<object, Parts>();
+/** What a step needs from the run's caller: its services but `Step`, which the run provides to each step. */
+type StepServices<R> = Exclude<R, Step>;
 
-const build = (made: Parts): any => {
-  const program = Object.assign(
-    (...args: ReadonlyArray<Args>) =>
-      (input: Stream.Stream<Message, unknown, unknown>) =>
-        runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input),
-    Pipeable.Prototype,
+const build = (made: Parts): any =>
+  register(
+    Object.assign(
+      (...args: ReadonlyArray<Args>) =>
+        (input: Stream.Stream<Message, unknown, unknown>) =>
+          runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input).pipe(
+            Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)),
+          ),
+      Pipeable.Prototype,
+    ),
+    made,
   );
-
-  parts.set(program, made);
-
-  return program;
-};
-
-const describe = (program: object): Parts => {
-  const found = parts.get(program);
-
-  if (found === undefined) {
-    throw new Error("not a program made by Program.make");
-  }
-
-  return found;
-};
 
 /**
  * Starts a program with a name, and with args when it takes them: values a process is started with, which stay fixed for its life.
@@ -116,11 +141,12 @@ export const make: {
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
 } = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({ name, hasArgs: options !== undefined, step: undefined, output: undefined });
+  build({ name, hasArgs: options !== undefined, init: undefined, step: undefined, output: undefined });
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
- * an Effect. A program has one.
+ * an Effect. A step may read its delivery with `yield* Program.Step`, which the run provides, so it leaves the step's requirements here. A
+ * program has one.
  *
  * @category combinators
  */
@@ -128,20 +154,23 @@ export const inputs: {
   <M extends Schema.Top, Args, Eff extends Effect.Effect<any, any, any>>(
     schema: M,
     step: (message: M["Type"], given: Given<Args>) => Generator<Eff, void, never>,
-  ): <Name extends string, Out, E, R>(
-    self: Program<Name, Args, never, Out, E, R>,
-  ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, M["Type"], Out, E | ErrorsIn<Eff>, R | ServicesIn<Eff>>>;
+  ): <Name extends string, Out, E, R, I>(
+    self: Program<Name, Args, never, Out, E, R, I>,
+  ) => ClashOr<
+    R | StepServices<ServicesIn<Eff>>,
+    Program<Name, Args, M["Type"], Out, E | ErrorsIn<Eff>, R | StepServices<ServicesIn<Eff>>, I>
+  >;
   <M extends Schema.Top, Args, E1, R1>(
     schema: M,
     step: (message: M["Type"], given: Given<Args>) => Effect.Effect<void, E1, R1>,
-  ): <Name extends string, Out, E, R>(
-    self: Program<Name, Args, never, Out, E, R>,
-  ) => ClashOr<R | R1, Program<Name, Args, M["Type"], Out, E | E1, R | R1>>;
+  ): <Name extends string, Out, E, R, I>(
+    self: Program<Name, Args, never, Out, E, R, I>,
+  ) => ClashOr<R | StepServices<R1>, Program<Name, Args, M["Type"], Out, E | E1, R | StepServices<R1>, I>>;
 } =
   (_schema: Schema.Top, step: (message: any, given: any) => any) =>
   (self: object): any =>
     build({
-      ...describe(self),
+      ...partsOf(self),
       step: (message, given) => {
         const made = step(message, given);
 
@@ -157,9 +186,39 @@ export const inputs: {
 export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any, never, State.Any>>(
   schema: O,
   output: (given: Given<Args>) => Generator<Eff, O["Type"], never>,
-) => <Name extends string, In, E, R>(
-  self: Program<Name, Args, In, never, E, R>,
-) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>>> =
+) => <Name extends string, In, E, R, I>(
+  self: Program<Name, Args, In, never, E, R, I>,
+) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>, I>> =
   (_schema: Schema.Top, output: (given: any) => any) =>
   (self: object): any =>
-    build({ ...describe(self), output: (given) => Effect.gen(() => output(given)) });
+    build({ ...partsOf(self), output: (given) => Effect.gen(() => output(given)) });
+
+/**
+ * Declares what runs once when a process starts, before its first message, as a generator or as a function that gives an Effect. It is
+ * handed `{ args }` when the program declares them, may set states and use services, and the first step reads what it wrote. A failure
+ * stops the start: its typed errors fail the stream, and no step runs. No output follows it. A program has at most one.
+ *
+ * @category combinators
+ */
+export const init: {
+  <Args, Eff extends Effect.Effect<any, any, any>>(
+    body: (given: Given<Args>) => Generator<Eff, void, never>,
+  ): <Name extends string, In, Out, E, R>(
+    self: Program<Name, Args, In, Out, E, R, NoInit>,
+  ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, Out, E, R | ServicesIn<Eff>, HasInit<ErrorsIn<Eff>>>>;
+  <Args, E1, R1>(
+    body: (given: Given<Args>) => Effect.Effect<void, E1, R1>,
+  ): <Name extends string, In, Out, E, R>(
+    self: Program<Name, Args, In, Out, E, R, NoInit>,
+  ) => ClashOr<R | R1, Program<Name, Args, In, Out, E, R | R1, HasInit<E1>>>;
+} =
+  (body: (given: any) => any) =>
+  (self: object): any =>
+    build({
+      ...partsOf(self),
+      init: (given) => {
+        const made = body(given);
+
+        return Effect.isEffect(made) ? made : Effect.gen(() => made);
+      },
+    });

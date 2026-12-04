@@ -1,12 +1,12 @@
 // D1, D3, D4a, D9 and D10 (D9 and D10 are the plan's D2 and D5, renumbered because the core's and the hello's types tests hold the ids): the types of the gateway. The compile-time laws need tsc (the lead runs it after the build); each is written as a function
 // the test never calls, so no value is declared and the file also runs under vitest, as `../Transport.types.test.ts` does.
-import * as Cloudflare from "@alchemy.run/cloudflare";
+import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Schema } from "effect";
-import type { Layer, Option, Redacted } from "effect";
+import { Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import type { Option, Redacted } from "effect";
 import type { Format } from "../index.ts";
-import { CloseCode, CloseReason, ConnectionId, Gateway, NoteError, serve } from "./index.ts";
-import type { Connection, HeldSocket, Hibernation } from "./index.ts";
+import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve } from "./index.ts";
+import type { Connection, HeldSocket } from "./index.ts";
 
 class Needs extends Context.Service<Needs, string>()("@kalfa/transport/cloudflare/test/Needs") {}
 
@@ -17,47 +17,57 @@ const keep = (..._effects: ReadonlyArray<unknown>): void => undefined;
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
 
-// D4a. Plant: type a slot's socket as `Cloudflare.WebSocket` in `Gateway.ts`: the stand-in's socket line fails; give `upgrade` a class
-// argument: the spread into `AppGateway` fails.
-const mounts = (handlers: Layer.Layer<Gateway>, held: Cloudflare.WebSocket) => {
-  const slots = Effect.gen(function* () {
-    const gateway = yield* Gateway;
+// D4a. Plant: type a slot's socket as `Attached`: the class's call with its own `ws` fails; give `upgrade` `HttpServerResponse`: the
+// class's `fetch` return fails; widen `HeldSocket` to the whole `cf.WebSocket`: the plain-object line fails.
+const mounts = (
+  Base: typeof cf.CloudflareWorkersModule.DurableObject,
+  handlers: Layer.Layer<Gateway, never, Hibernation>,
+  raw: cf.WebSocket,
+  state: cf.DurableObjectState,
+) => {
+  // An app's own class: it extends the platform's class, holds one runtime, and each of its four methods passes its own arguments to a slot.
+  class Chat extends Base<Record<never, never>> {
+    readonly gateway = ManagedRuntime.make(handlers.pipe(Layer.provide(Hibernation.layer(this.ctx))));
 
-    // The gateway's slots have Alchemy's own signatures, so a class's shape takes them as they are.
-    return {
-      fetch: gateway.upgrade(),
-      webSocketMessage: gateway.webSocketMessage,
-      webSocketClose: gateway.webSocketClose,
-      webSocketError: gateway.webSocketError,
-    } satisfies Cloudflare.DurableObjectShape;
-  }).pipe(Effect.provide(handlers));
+    override fetch(_request: cf.Request): Promise<cf.Response> {
+      return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade()));
+    }
 
-  // An app's gateway class, and a Ledger object that mounts the same gateway beside a call of its own: no slot names either.
-  class AppGateway extends Cloudflare.DurableObject<AppGateway>()("AppGateway", Effect.succeed(slots)) {}
+    override webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
+      return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+    }
 
-  class LedgerObject extends Cloudflare.DurableObject<LedgerObject>()(
-    "LedgerObject",
-    Effect.succeed(Effect.map(slots, (shape) => ({ ...shape, append: () => Effect.succeed(1) }))),
-  ) {}
+    override webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
+      return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    }
 
-  // An Alchemy socket fits a slot as it is, and what a Gateway needs of a socket is four of its calls.
-  expectTypeOf(held).toExtend<HeldSocket>();
+    override webSocketError(ws: cf.WebSocket, error: unknown): Promise<void> {
+      return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketError(ws, error)));
+    }
+  }
+
+  // The platform's socket fits a slot as it is, and what a Gateway needs of a socket is four of its calls.
+  expectTypeOf(raw).toExtend<HeldSocket>();
   expectTypeOf<HeldSocket>().toEqualTypeOf<
-    Pick<Cloudflare.WebSocket, "send" | "close" | "getAttachment" | "setAttachment">
+    Pick<cf.WebSocket, "send" | "close" | "serializeAttachment" | "deserializeAttachment">
   >();
 
-  return [AppGateway, LedgerObject, held satisfies HeldSocket];
+  // The Cloudflare Layer is made from the object's own `ctx`, and `upgrade` gives the platform's own response.
+  expectTypeOf(Hibernation.layer(state)).toEqualTypeOf<Layer.Layer<Hibernation>>();
+  expectTypeOf<ReturnType<Gateway["Service"]["upgrade"]>>().toEqualTypeOf<Effect.Effect<cf.Response>>();
+
+  return [Chat, raw satisfies HeldSocket];
 };
 
-/** A socket that is no Alchemy socket: a plain object with the same four calls, as the stand-in's socket is. */
+/** A socket that is not the platform's: a plain object with the same four synchronous calls, as the stand-in's socket is. */
 const standIn = (): HeldSocket => ({
-  send: () => Effect.void,
-  close: () => Effect.void,
-  getAttachment: () => Effect.die("a stand-in socket"),
-  setAttachment: () => Effect.void,
+  send: () => undefined,
+  close: () => undefined,
+  serializeAttachment: () => undefined,
+  deserializeAttachment: () => null,
 });
 
-it("D4a type: a Gateway's four slots are spread into the shapes of two classes, an Alchemy socket and the stand-in's fit a slot, and a slot names no class", () => {
+it("D4a type: a plain class extending the platform's DurableObject passes its own ws to the four slots, the platform's socket and a plain object fit a slot, Hibernation.layer takes ctx, and upgrade gives the platform's Response", () => {
   expectTypeOf(mounts).toBeFunction();
   expectTypeOf(standIn).toBeFunction();
 });

@@ -23,7 +23,8 @@
   },
   "files": [
     "dist",
-    "!dist/.rsbuild"
+    "!dist/.rsbuild",
+    "docs"
   ],
   "exports": {
     "./Frontmatter": "./src/Frontmatter.ts",

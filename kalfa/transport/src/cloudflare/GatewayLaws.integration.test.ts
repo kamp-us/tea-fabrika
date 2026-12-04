@@ -48,13 +48,12 @@ const deployed = Layer.effect(
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "g-" });
     const port = yield* freePort;
 
-    // Alchemy and the Worker's module read these three variables themselves, so this file is the one place that writes them.
+    // Alchemy reads these two variables itself, so this file is the one place that writes them.
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        const saved = [process.env.ALCHEMY_HOME, process.env.GATEWAY_PORT, process.env.DO_NOT_TRACK] as const;
+        const saved = [process.env.ALCHEMY_HOME, process.env.DO_NOT_TRACK] as const;
 
         process.env.ALCHEMY_HOME = path.join(home, "alchemy");
-        process.env.GATEWAY_PORT = String(port);
         process.env.DO_NOT_TRACK = "1";
 
         return saved;
@@ -63,8 +62,7 @@ const deployed = Layer.effect(
         Effect.sync(() => {
           for (const [key, value] of [
             ["ALCHEMY_HOME", saved[0]],
-            ["GATEWAY_PORT", saved[1]],
-            ["DO_NOT_TRACK", saved[2]],
+            ["DO_NOT_TRACK", saved[1]],
           ] as const) {
             if (value === undefined) {
               delete process.env[key];
@@ -83,12 +81,19 @@ const deployed = Layer.effect(
     const { ArtifactStore, createArtifactStore } = yield* load(() => import("alchemy/Artifacts"));
     const Interaction = yield* load(() => import("alchemy/Interaction"));
     const { AuthProvidersLive } = yield* load(() => import("alchemy/Auth/Registry"));
-    const fixture = yield* load(() => import("./gateway-worker.test-support.ts"));
 
+    // A plain async Worker: its module's default export routes, and its plain class is bound by name (ticket 3222).
     const stack = Alchemy.Stack(
       "gateway-gate",
       { providers: Cloudflare.providers(), state: Alchemy.localState() },
-      fixture.GateHost.pipe(Effect.asVoid, Effect.provide(fixture.default)),
+      Effect.asVoid(
+        Cloudflare.Worker("GatewayGateHost", {
+          main: path.join(import.meta.dirname, "gateway-worker.test-support.ts"),
+          env: { GATES: Cloudflare.DurableObject("GatewayGate") },
+          dev: { host: "127.0.0.1", port, strictPort: true },
+          compatibility: { date: "2026-10-12" },
+        }),
+      ),
     );
 
     yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
