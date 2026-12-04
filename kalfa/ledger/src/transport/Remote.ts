@@ -125,13 +125,17 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
             return;
           }
 
+          // Out of `pending` before the call hears its answer: hearing it can end the call's scope at once, and the release must then find the call
+          // answered, or it tells the app to stop a call that is already done.
+          pending.delete(answer.ref);
+
           const taken = call.deliver(answer);
 
           if (taken === "more") {
+            pending.set(answer.ref, call);
+
             return;
           }
-
-          pending.delete(answer.ref);
 
           if (taken === "misfit") {
             call.fail(badRow(answer));
