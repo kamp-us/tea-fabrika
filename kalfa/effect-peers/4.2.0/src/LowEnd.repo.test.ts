@@ -4,8 +4,8 @@ import { globSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { parse } from "yaml";
-import { listed } from "../vitest.config.ts";
 import { check, type Inputs } from "./LowEnd.ts";
+import { listed } from "./Run.ts";
 
 const repo = join(import.meta.dirname, "../../../..");
 

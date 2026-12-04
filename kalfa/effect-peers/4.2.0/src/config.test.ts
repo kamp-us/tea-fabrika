@@ -8,7 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Predicate } from "effect";
 import * as fc from "fast-check";
-import config, { LOW_END, listed, PLUGIN, project } from "../vitest.config.ts";
+import { LOW_END, listed, PLUGIN, project, run } from "./Run.ts";
 
 const here = join(import.meta.dirname, "..");
 
@@ -85,12 +85,15 @@ describe("LE12: the low-end run's config", () => {
   });
 
   it("LE12: the run holds this folder's own tests and one project per listed package, and never passes with no tests", () => {
-    const projects: ReadonlyArray<unknown> = config.test?.projects ?? [];
+    const settings: { readonly projects: ReadonlyArray<unknown>; readonly passWithNoTests?: boolean } = run(
+      listed(manifest),
+    );
+    const projects = settings.projects;
     const names = projects.map((p) =>
       Predicate.hasProperty(p, "test") && Predicate.hasProperty(p.test, "name") ? p.test.name : p,
     );
 
     expect(names).toEqual(["@kalfa/effect-peers-4.2.0", ...listed(manifest).map((name) => `${name} on effect 4.2.0`)]);
-    expect(config.test?.passWithNoTests).not.toBe(true);
+    expect(settings.passWithNoTests).not.toBe(true);
   });
 });
