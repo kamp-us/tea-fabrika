@@ -4,16 +4,17 @@
 // here is made up.
 import { Arbitrary, Cause, type Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { Process, Program, State } from "./index.ts";
-import { registryOf, remember } from "./internal/registry.ts";
+import { remember } from "./internal/registry.ts";
 import {
   between,
   Lab,
   makeLab,
   nameOf,
   notesOf,
-  Poke,
   pick,
+  Poke,
   policyOf,
+  registryOf,
   SECRET,
   send,
   servicesOf,

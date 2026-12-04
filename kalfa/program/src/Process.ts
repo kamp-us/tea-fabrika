@@ -7,9 +7,10 @@
  * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
  * `Process.startChild`, `Process.terminateChild` and `Process.whereis` are tools the core declares, so a step run again gets the answers its
  * first run got and starts nothing new. Outside a program the plain service takes an id from the caller, and a repeat with the same id gets
- * the first answer. A process watches another with `Process.monitor`: when the watched pid ends, the watcher gets one down message, a
- * `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who may start, end or watch a process: a guard
- * pipes onto the call.
+ * the first answer. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit
+ * signal; a program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the
+ * watched pid ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here
+ * checks who may start, end, link, signal or watch a process: a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
@@ -31,6 +32,12 @@ type Where = schemas.Where;
 type StartAnswer = schemas.StartAnswer;
 
 type NotChild = schemas.NotChild;
+
+type Pid = schemas.Pid;
+
+type ExitSignal = schemas.ExitSignal;
+
+type LinkAnswer = schemas.LinkAnswer;
 
 type Ref = schemas.Ref;
 
@@ -94,6 +101,12 @@ const monitorAttributes = (caller: Caller, name?: Name) => ({
   "kalfa.program.caller": caller.name,
 });
 
+/** The attributes of a call on `pid` by `caller`. */
+const pidAttributesOf = (pid: Pid, caller: Caller | undefined) => ({
+  "kalfa.program.pid": pid,
+  ...(caller === undefined ? {} : { "kalfa.program.caller": caller.name }),
+});
+
 /** Puts the answer's pid on the call's span, when it has one. */
 const annotatePid = (answer: StartAnswer) =>
   answer._tag === "started" || answer._tag === "already_started"
@@ -118,6 +131,19 @@ export class Process extends Context.Service<
     readonly terminateChild: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
     /** The live pid, place and program of a name, or none. */
     readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
+    /**
+     * Ties the caller's pid to the live pid of `name`, both ways: when either ends, the other gets its exit signal. A second link is nothing,
+     * and so is a link to oneself. Answers `noproc` at once for a name with no live process. A caller this place does not run is a defect.
+     */
+    readonly link: (name: Name, caller: Caller) => Effect.Effect<LinkAnswer>;
+    /** Unties the caller's pid and `pid`, both ways. A tie that is not there is nothing; an Exit already in a mailbox stays. */
+    readonly unlink: (pid: Pid, caller: Caller) => Effect.Effect<void>;
+    /**
+     * Sends an exit signal to `pid`: `shutdown` is read as an Exit by a process that traps exits and ends any other, `kill` ends it at once.
+     * Answers once it is sent, not once the process ended. A pid that is not live gets nothing. A repeat with the same caller and id sends
+     * nothing.
+     */
+    readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
     /**
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
@@ -146,11 +172,20 @@ export class Process extends Context.Service<
   /** The error of ending a process the caller did not start, or a name nothing runs under. */
   static readonly NotChild = schemas.NotChild;
   /**
-   * Schema for why a pid ended: `normal`, `shutdown` after a terminate asked, `killed`, `defect` named by the error's class, never its message,
-   * or `taken_over`, seen only in the Supervisor's records.
+   * Schema for why a pid ended: `normal`, `shutdown` after someone asked, `killed`, `defect` named by the error's class, never its message, or
+   * `taken_over`, seen only in the Supervisor's records.
    */
   static readonly ExitReason = schemas.ExitReason;
-  /** Schema for what a monitor answers when the name had no live process. Never an exit reason. */
+  /** Schema for what `exit` sends: `shutdown` asks, `kill` stops at once and cannot be trapped. */
+  static readonly ExitSignal = schemas.ExitSignal;
+  /**
+   * Schema for the exit message, tagged `exit`: the pid that ended or sent the signal, left out when the app sent it, and the exit reason. A
+   * program that lists it among its inputs traps exits: a linked pid's end, or a `shutdown`, is a message it reads, not its end.
+   */
+  static readonly Exit = schemas.Exit;
+  /** Schema for what a link answers: `linked` with the live pid, or `noproc`. */
+  static readonly LinkAnswer = schemas.LinkAnswer;
+  /** Schema for what a link or a monitor answers when the name had no live process. Never an exit reason. */
   static readonly NoProc = schemas.NoProc;
   /** Schema for a monitor's ref: the id it answers with, carried by its down message. */
   static readonly Ref = schemas.Ref;
@@ -174,6 +209,14 @@ export class Process extends Context.Service<
             terminateChild: (name, call) =>
               registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
             whereis: (name) => registry.whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+            link: (name, caller) =>
+              registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
+            unlink: (pid, caller) =>
+              registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
+            exit: (pid, signal, call) =>
+              registry
+                .exit(pid, signal, call)
+                .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
             monitor: (name, call) =>
               registry.monitor(name, call).pipe(
                 Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
@@ -208,6 +251,21 @@ export class Process extends Context.Service<
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
   static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> => whereisTool(name);
 
+  /**
+   * Inside a step: ties the step's own pid to the live pid of `name`. A plain call, not a tool: a link belongs to a pid, so a step run again
+   * on a new pid links that pid, and a second link is nothing.
+   */
+  static readonly link = (name: Name): Effect.Effect<LinkAnswer, never, Process> =>
+    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.link(name, caller)));
+
+  /** Inside a step: unties the step's own pid and `pid`. A plain call, as `link` is. */
+  static readonly unlink = (pid: Pid): Effect.Effect<void, never, Process> =>
+    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.unlink(pid, caller)));
+
+  /** Inside a step: sends an exit signal to `pid`, as a tool, so a step run again sends nothing twice. */
+  static readonly exit = (pid: Pid, signal: ExitSignal): Effect.Effect<void, never, Process> =>
+    exitTool({ pid, signal });
+
   /** Inside a step: watches a name's live pid, as a tool, so a step run again gets the first ref and makes no second monitor. */
   static readonly monitor = (name: Name): Effect.Effect<Ref, never, Process> => monitorTool(name);
 
@@ -239,6 +297,14 @@ const whereisTool = Tool.make("program.whereis", {
   success: Schema.Option(schemas.Where),
   execute: (name) =>
     Effect.flatMap(Process, (process) => process.whereis(name)).pipe(Effect.provideService(InTool, true)),
+});
+
+const exitTool = Tool.make("program.exit", {
+  parameters: Schema.Struct({ pid: schemas.Pid, signal: schemas.ExitSignal }),
+  execute: ({ pid, signal }, key) =>
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.exit(pid, signal, { id: key, caller })),
+    ).pipe(Effect.provideService(InTool, true)),
 });
 
 const monitorTool = Tool.make("program.monitor", {

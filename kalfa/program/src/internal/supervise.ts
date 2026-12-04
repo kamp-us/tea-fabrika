@@ -99,7 +99,7 @@ export const runSupervised = (
 
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
         Stream.unwrap(
-          Effect.map(mintPid, (pid) => {
+          Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
             watch.begin();
 
             return runLife(watch.parts, options, opened, shared.stream, {

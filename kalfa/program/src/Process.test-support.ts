@@ -4,9 +4,12 @@
 import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
 import { Journal, Process, Program, State } from "./index.ts";
 import { logOf } from "./internal/journal.ts";
-import { registryOf, remember } from "./internal/registry.ts";
+import { registries, remember } from "./internal/registry.ts";
 import { between, pick } from "./laws/support.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
+
+/** The registry under a `Process` service made by `Process.layerMemory`, or none for any other. */
+export const registryOf = (service: object) => registries.get(service);
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 213601;

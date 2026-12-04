@@ -51,18 +51,9 @@ export const StartAnswer = Schema.Union([
 
 export type StartAnswer = typeof StartAnswer.Type;
 
-/** The caller did not start the process it named, or nothing runs under that name. */
-export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: unique symbol }>()("NotChild", {
-  process: Name,
-}) {}
-
-/** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
-export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);
-
 /**
- * Why a pid ended: it ended well with nobody asking (`normal`), it ended well after a terminate asked (`shutdown`), it was interrupted, its
- * shutdown time past or its scope closed (`killed`), it died (`defect`, named by the error's class, never its message), or the same process
- * was opened again elsewhere (`taken_over`, seen only in the Supervisor's records).
+ * Why a pid ended. `normal`: the run ended well and nobody asked; `shutdown`: it ended after someone asked it to stop; `killed`: it was stopped
+ * at once; `defect`: it died, named by the error's class, never its message; `taken_over`: another place took it, which no link sees.
  */
 export const ExitReason = Schema.TaggedUnion({
   normal: {},
@@ -74,13 +65,39 @@ export const ExitReason = Schema.TaggedUnion({
 
 export type ExitReason = typeof ExitReason.Type;
 
-/** A death on a defect, named by the error's class, never its message: the Supervisor's records carry it. */
+/** The defect case of an exit reason: why a supervised life died, named by the error's class. The Supervisor's records carry it. */
 export const Defect = ExitReason.cases.defect;
 
 export type Defect = typeof Defect.Type;
 
-/** What a monitor answers when the name had no live process. Never an exit reason. */
+/** What a link or a monitor answers when the name had no live process. Never an exit reason: nothing ended. */
 export const NoProc = Schema.TaggedStruct("noproc", {});
+
+/** What `exit` sends: `shutdown` asks the process to stop, `kill` stops it at once and cannot be trapped. */
+export const ExitSignal = Schema.Literals(["shutdown", "kill"]);
+
+export type ExitSignal = typeof ExitSignal.Type;
+
+/**
+ * The exit message a process that traps exits reads: the pid that ended, or the process that sent the signal, and the reason. `pid` is left
+ * out when the app sent the signal: the app has no pid.
+ */
+export const Exit = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Pid), reason: ExitReason });
+
+export type Exit = typeof Exit.Type;
+
+/** What a link answers: the live pid it tied to, or `noproc` when the name had no live process. */
+export const LinkAnswer = Schema.Union([Schema.TaggedStruct("linked", { pid: Pid }), NoProc]);
+
+export type LinkAnswer = typeof LinkAnswer.Type;
+
+/** The caller did not start the process it named, or nothing runs under that name. */
+export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: unique symbol }>()("NotChild", {
+  process: Name,
+}) {}
+
+/** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
+export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);
 
 /** One monitor's id: a random UUID, minted per monitor, with a Ledger entry id's shape. */
 export const Ref = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(

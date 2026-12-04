@@ -28,11 +28,13 @@ export interface Hooks {
   /** The journal key: one per start of a name, kept across a supervised child's restarts, so a name started again begins with nothing. */
   readonly journal: string;
   readonly link: Tracer.AnySpan | undefined;
+  /** A life begins with this pid, before it boots: a step it runs again at boot already calls as this pid. */
+  readonly begin: (pid: Pid) => Effect.Effect<void>;
   /** A life booted, its init or its step run again included, and takes its first message next. */
   readonly ready: (pid: Pid) => Effect.Effect<void>;
   /**
-   * A supervised life died on a defect and its restart policy is asked for another: no pid is live until the next life is ready. The pid's
-   * exit reason is known here, before the policy's wait, so a kill in the wait still leaves it on record.
+   * A supervised life died on a defect, this one, and its restart policy is asked for another: the pid has ended, and no pid is live until
+   * the next life is ready. The pid's exit reason is known here, before the policy's wait, so a kill in the wait still leaves it on record.
    */
   readonly restarting: (pid: Pid, reason: Defect) => Effect.Effect<void>;
 }
@@ -42,6 +44,7 @@ export const rawHooks = (program: string): Hooks => ({
   name: program,
   journal: program,
   link: undefined,
+  begin: () => Effect.void,
   ready: () => Effect.void,
   restarting: () => Effect.void,
 });
