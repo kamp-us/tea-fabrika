@@ -26,7 +26,7 @@ export const UnknownSetting = Diagnostic.make("config/unknown-setting", {
 npm install @kalfa/diagnostics effect
 ```
 
-The package runs on Node 26 or later.
+It imports only `effect`, never a Node module, and its build checks that, so it is not tied to Node.
 
 ## Entry points
 

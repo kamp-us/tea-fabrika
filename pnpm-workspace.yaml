@@ -88,6 +88,12 @@ catalog:
   # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
   '@radix-ui/colors': 3.0.0
   '@rslib/core': 1.0.5
+  # The library build for published kalfa packages (readiness bar, line 4): tsdown, with publint and attw run on the
+  # tarball pnpm packs. Held exact: 0.x, and a minor can change what the checks pass. tsdown 0.24 drops TypeScript 7.0
+  # (its build warns now): bump typescript to 7.1 before it.
+  '@arethetypeswrong/core': 0.18.5
+  publint: 0.3.25
+  tsdown: 0.23.8
   # The mutation step (packages/pipeline/src/stages/mutation), held exact: experiment 124 ran 10.1.1.
   '@stryker-mutator/core': 10.1.1
   '@stryker-mutator/instrumenter': 10.1.1
