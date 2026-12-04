@@ -14,7 +14,7 @@
     "@kampus/fabrika-old": "workspace:*",
     "@manti-ui/react": "catalog:",
     "@pierre/highlights": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:"

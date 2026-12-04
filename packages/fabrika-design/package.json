@@ -15,7 +15,7 @@
   "devDependencies": {
     "@radix-ui/colors": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "fast-check": "catalog:",
     "postcss-value-parser": "catalog:",
     "smol-toml": "catalog:",

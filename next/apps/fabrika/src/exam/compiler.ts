@@ -1,7 +1,7 @@
 // The exam command and the build share one Compiler check in libfabrika.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { check, Row } from "@kampus/libfabrika/compiler";
-import { String as Str, pipe, Array as Arr, Console, Effect, FileSystem, Path, Schema } from "effect";
+import { String as Str, pipe, Array as Arr, Console, Effect, FileSystem, Path, PathFilter, Schema } from "effect";
 
 export { check, compile, Row, type Finding } from "@kampus/libfabrika/compiler";
 
@@ -12,6 +12,10 @@ class Unread extends Schema.TaggedError<Unread, { readonly brand: unique symbol 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   findings: Schema.Finite,
 }) {}
+
+/** The files `pnpm lint:compiler` reads, from the repo's root: every `.tsx` under `next/`, below no dot-named folder
+ *  and no `node_modules`. Its wildcards skip a name that starts with a dot, as `glob`'s did before effect 4.2. */
+export const sourceFiles = PathFilter.select(["next/**/*.tsx", "!**/node_modules/**"]);
 
 /** `pnpm lint:compiler`: every `.tsx` file in `next/`, tests left out, against the ledger. */
 const lint = Effect.gen(function* () {
@@ -27,7 +31,7 @@ const lint = Effect.gen(function* () {
   );
 
   const paths = pipe(
-    yield* fs.glob("next/**/*.tsx", { root, exclude: ["**/node_modules/**"] }),
+    yield* fs.glob(sourceFiles, { root }),
     Arr.map((p) => path.relative(root, path.join(root, p))),
     Arr.filter((p) => !pipe(p, Str.includes("node_modules")) && !pipe(p, Str.includes(".test."))),
   ).sort();

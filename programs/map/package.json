@@ -14,7 +14,7 @@
     "@kampus/pipeline": "workspace:*",
     "@tea-fabrika/tracker": "workspace:*",
     "@xyflow/react": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:old"
   },
   "peerDependencies": {
     "react": "catalog:",

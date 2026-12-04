@@ -1298,6 +1298,7 @@ export const make = Effect.fnUntraced(function* () {
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(pid++),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(done.code)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(done.code) }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,

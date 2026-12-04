@@ -267,14 +267,16 @@ it("C3 pinned: each of Signature.all has the name of the Effect value Signer.ts 
   ).toBe(false);
 });
 
-// C5. Plant: skip the zeroing of the body an Ed25519 key is written out as (the buffer WebCrypto gave keeps the key); skip the zeroing of the body of a key that is
-// only tried as another algorithm (the refused read leaves it); zero only the copy the import takes.
+// C5. Plant: skip the zeroing of the buffer the import takes for an Ed25519 key (it keeps the key); import a key only tried as another algorithm (a
+// refused read leaves a buffer of ours).
 it.effect(
-  "C5 scenario: the PKCS#8 body a read of an Ed25519 key is given by WebCrypto is all zeros once read returns, whether the key is kept or only tried as another algorithm than the one asked",
+  "C5 scenario: reading an Ed25519 key, the PKCS#8 buffer our import takes is all zeros once read returns, a key only tried as another algorithm is never imported by us, and WebCrypto writes the body out once, for Effect's own decode",
   () =>
     // scenario: the class is finite and each cell takes a real key, so every cell of (the text's algorithm and form, the algorithm asked) is run once. Only an
-    // Ed25519 key's body is ours to watch: Effect writes it out through WebCrypto and hands the very bytes to `Signer`. An RSA key's body is a copy of what
-    // Effect's own key holds, and nothing of ours reaches that one.
+    // Ed25519 key's body is ours to watch. From effect 4.2.0, Effect keeps an Ed25519 private key as its seed and `KeyFormat.encode` builds the PKCS#8 body it
+    // hands to `Signer` from that seed, with no export through WebCrypto. So the one body WebCrypto writes out is what Effect's decode keeps inside its own key,
+    // which no code of ours holds; the count is pinned, so a bump that writes the body out again turns this red and the zeroing of that buffer is watched
+    // again. What a law can see of ours is the buffer the import takes.
     Effect.gen(function* () {
       const real = yield* WebCrypto.WebCrypto;
 
@@ -313,17 +315,14 @@ it.effect(
         if (cell.algorithm === Signature.ed25519) {
           watched.push(label);
 
-          // The last body written out is the one `encode` hands to `Signer`; the one before it is what Effect's decode keeps inside its own key.
-          const given = kept.exported.at(-1);
+          // Our import is the one that cannot be exported; Effect's decode imports as one that can.
+          const ours = kept.imports.filter((each) => !each.extractable);
 
           expect(
-            given?.length ?? 0,
-            `${label}: a body was written out, so the check has one to look at`,
-          ).toBeGreaterThan(0);
-          expect(
-            given?.every((byte) => byte === 0),
-            `${label}: the PKCS#8 body WebCrypto wrote out for the read is all zeros now`,
-          ).toBe(true);
+            ours.map((each) => each.buffer.length > 0 && each.buffer.every((byte) => byte === 0)),
+            `${label}: the PKCS#8 buffer our import took is all zeros now, and a refused key is never imported by us`,
+          ).toEqual(exit._tag === "Success" ? [true] : []);
+          expect(kept.exported.length, `${label}: WebCrypto wrote the body out once, for Effect's decode`).toBe(1);
         }
       }
 

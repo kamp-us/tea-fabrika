@@ -398,6 +398,10 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                     ChildProcessSpawner.makeHandle({
                       pid: ChildProcessSpawner.ProcessId(1),
                       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(failed ? 1 : 0)),
+                      exitStatus: Effect.succeed({
+                        _tag: "Exited",
+                        code: ChildProcessSpawner.ExitCode(failed ? 1 : 0),
+                      }),
                       isRunning: Effect.succeed(false),
                       kill: () => Effect.void,
                       stdin: Sink.drain,

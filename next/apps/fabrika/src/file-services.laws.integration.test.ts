@@ -152,10 +152,10 @@ it("dev defaults to a scoped detached child and reports its nonzero exit as chil
         ChildProcessSpawner.make((command) =>
           Effect.sync(() => {
             commands.push(command);
-
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(27000),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               stdin: Sink.drain,

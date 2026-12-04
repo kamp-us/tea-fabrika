@@ -1,4 +1,5 @@
-// Shared Effect patch: today's version and next/.
+// Effect's lazy shrinks (Effect 10539), which effect 4.2.0 ships: these laws guard upstream's fix on the build pin. Today's
+// version still runs on 4.1.3 with patches/effect@4.1.3.patch, which carries the same fix.
 import { createHash } from "node:crypto";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 import fc from "fast-check";
@@ -15,19 +16,26 @@ const CodeCases = Arbitrary.all({
   suffix: Arbitrary.schema(Schema.String.check(Schema.isMinLength(0), Schema.isMaxLength(96))),
 });
 
+// Counts the characters Effect's string arbitrary makes: it generates with `String.fromCharCode` and, from 4.2, builds a
+// shrink candidate's changed character with `String.fromCodePoint`.
 const counter = Effect.acquireRelease(
   Effect.sync(() => {
-    const saved = String.fromCharCode;
+    const saved = { fromCharCode: String.fromCharCode, fromCodePoint: String.fromCodePoint };
     const count = { calls: 0, saved };
     String.fromCharCode = (...codes) => {
       count.calls++;
-      return saved(...codes);
+      return saved.fromCharCode(...codes);
+    };
+    String.fromCodePoint = (...codes) => {
+      count.calls++;
+      return saved.fromCodePoint(...codes);
     };
     return count;
   }),
   (count) =>
     Effect.sync(() => {
-      String.fromCharCode = count.saved;
+      String.fromCharCode = count.saved.fromCharCode;
+      String.fromCodePoint = count.saved.fromCodePoint;
     }),
 );
 
@@ -97,7 +105,8 @@ it("L2 shrinking reaches the failing length", () =>
   ));
 
 // Plant L3: replace the generated value with its first shrink (lead runs outside the box).
-// vector: stock and patched Effect 4.1.3 measured identically; re-pin only when dropping the patch.
+// vector: measured on stock effect 4.2.0, which dropped the patch: the generated cases match 4.1.3's, and the shrink
+// counts moved with 4.2's shrinker. Re-pin only on an effect bump that moves them.
 it("vector: L3 generated cases and shrink paths stay unchanged", () =>
   Effect.runSync(
     Effect.gen(function* () {
@@ -121,10 +130,10 @@ it("vector: L3 generated cases and shrink paths stay unchanged", () =>
       ).toBe("ed2eda1836897dbf");
 
       for (const [k, shrinks] of [
-        [1, 5],
-        [5, 8],
-        [17, 27],
-        [64, 28],
+        [1, 6],
+        [5, 9],
+        [17, 20],
+        [64, 13],
       ] as const) {
         const result = yield* Arbitrary.checkEffect(strings, (s) => s.length < k, options);
         expect(result._tag).toBe("Falsified");

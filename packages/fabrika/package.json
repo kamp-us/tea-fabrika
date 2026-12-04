@@ -116,7 +116,7 @@
     "check:browser": "node browser-check.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
+    "@effect/platform-node": "catalog:old",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -124,13 +124,13 @@
     "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@anthropic-ai/sandbox-runtime": "catalog:",
     "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:",
+    "@effect/opentelemetry": "catalog:old",
     "@modelcontextprotocol/server": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/exporter-trace-otlp-http": "catalog:",
     "@opentelemetry/resources": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "esbuild": "catalog:",
     "miniflare": "catalog:"
   },
@@ -174,8 +174,8 @@
     "@anthropic-ai/claude-agent-sdk": "catalog:",
     "@anthropic-ai/sandbox-runtime": "catalog:",
     "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:",
-    "@effect/vitest": "catalog:",
+    "@effect/opentelemetry": "catalog:old",
+    "@effect/vitest": "catalog:old",
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@opentelemetry/api": "catalog:",
@@ -184,7 +184,7 @@
     "@opentelemetry/sdk-trace-base": "catalog:",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
+    "effect": "catalog:old",
     "esbuild": "catalog:",
     "fast-check": "catalog:",
     "miniflare": "catalog:",

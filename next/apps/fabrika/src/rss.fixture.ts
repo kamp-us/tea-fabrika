@@ -36,6 +36,7 @@ export const rssStandIn = (kib: (pid: number) => number | null) =>
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(0),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,

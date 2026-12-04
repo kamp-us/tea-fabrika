@@ -251,6 +251,7 @@ const endlessSpawner = (
         ...handle,
         stdout: endless(list, pulls),
         exitCode: Effect.andThen(Ref.set(asked, true), handle.exitCode),
+        exitStatus: Effect.andThen(Ref.set(asked, true), handle.exitStatus),
       }),
     ),
   );
