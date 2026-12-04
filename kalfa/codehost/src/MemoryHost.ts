@@ -51,6 +51,9 @@ import {
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { HostSettings } from "./HostSettings.ts";
+import { type Access, give, handOut, revoke } from "./internal/memoryAccess.ts";
+import { closingOf, link } from "./internal/memoryClosing.ts";
+import { changed, filed, readIssue, readIssues } from "./internal/memoryIssues.ts";
 import { type HeldHost, readSettings, traceSettings, watchRead } from "./internal/memoryRead.ts";
 import { type Ask as WriteAsk, writerOf } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -107,35 +110,6 @@ export class Unclear extends Data.TaggedClass("Unclear")<{ readonly applies: boo
 export type Trouble = HostUnavailable | HostRefused | HostUnreadable | Unclear;
 
 /**
- * How a grant is made to fail: the host is down, it says no, or it answers what cannot be read.
- *
- * @category models
- */
-export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
-
-/**
- * How the memory host gives access grants, as plain data.
- *
- * **Details**
- *
- * `installed` holds the repositories it gives grants for, as exact text. `account` is the account every grant acts as. `opens` is the actions every
- * grant opens, or none for exactly the asked ones. `lasts` is the host's own time for a grant. `failing` is the failure every grant gives now, or none.
- * `handed` is every secret it has handed out, in order, a grant the core refused included, so a test can look for each one. `revoked` is every
- * secret it was asked to revoke, in order, a second revoke of one secret kept twice.
- *
- * @category models
- */
-export interface Access {
-  readonly installed: HashSet.HashSet<RepositoryPath>;
-  readonly account: HostAccount.HostAccount;
-  readonly opens: Option.Option<ReadonlyArray<AccessGrant.Action>>;
-  readonly lasts: Duration.Duration;
-  readonly failing: Option.Option<GrantTrouble>;
-  readonly handed: ReadonlyArray<Redacted.Redacted<string>>;
-  readonly revoked: ReadonlyArray<Redacted.Redacted<string>>;
-}
-
-/**
  * A comment the memory host holds: its id, its target and its text, byte for byte.
  *
  * @category models
@@ -147,7 +121,7 @@ export interface HeldComment {
 }
 
 /**
- * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
+ * A host as a plain value: change requests and their reviews by id, the reads made to fail, repositories and the writes made to fail, how many commits it made, the issues it holds and which ones each change request closes, its comments in the order posted, and how it gives access grants.
  *
  * @category models
  */
@@ -161,7 +135,9 @@ export interface Host {
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
-  readonly issues: HashSet.HashSet<Issue.IssueId>;
+  readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
+  /** What each change request closes, in the order set. A merge closes nothing here: the host keeps the list, not the merge. */
+  readonly closing: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>>;
   readonly comments: ReadonlyArray<HeldComment>;
 }
 
@@ -187,7 +163,8 @@ export const empty: Host = {
   repositories: HashMap.empty(),
   troubles: new Map(),
   made: 0,
-  issues: HashSet.empty(),
+  issues: HashMap.empty(),
+  closing: HashMap.empty(),
   comments: [],
 };
 
@@ -259,15 +236,25 @@ export const dismissReview = (
   return Result.succeed({ ...host, reviews: HashMap.set(host.reviews, id, reviews.toSpliced(index, 1)) });
 };
 
+/** Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both. */
+export const file = (host: Host, issue: Issue.Issue): Result.Result<Host, BadHost> =>
+  Result.fromOption(filed(host, issue), () => new BadHost({ reason: "held" }));
+
+/** Changes a held issue, as a person edits one: the one given replaces the held one of its id, its update time and all. It fails `BadHost` with `not held` when its id is not held. */
+export const changeIssue = (host: Host, issue: Issue.Issue): Result.Result<Host, BadHost> =>
+  Result.fromOption(changed(host, issue), () => new BadHost({ reason: "not held" }));
+
 /**
- * Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both.
+ * Sets what a held change request closes, replacing what it closed before. It fails `BadHost` with `not held` when the change request, or one of
+ * the issues, is not held.
  *
  * @category constructors
  */
-export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost> =>
-  HashSet.has(host.issues, id)
-    ? Result.fail(new BadHost({ reason: "held" }))
-    : Result.succeed({ ...host, issues: HashSet.add(host.issues, id) });
+export const closes = (
+  host: Host,
+  id: ChangeRequest.ChangeRequestId,
+  issues: ReadonlyArray<Issue.IssueId>,
+): Result.Result<Host, BadHost> => Result.fromOption(link(host, id, issues), () => new BadHost({ reason: "not held" }));
 
 /**
  * Makes one kind of read fail with an error from now on.
@@ -520,8 +507,9 @@ const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missin
   const same = (each: { readonly repository: string; readonly number: number }) =>
     each.repository === on.id.repository && each.number === on.id.number;
   const [held, other] = Match.valueTags(on, {
-    OnChangeRequest: ({ id }) => [HashMap.has(host.changeRequests, id), [...host.issues].some(same)] as const,
-    OnIssue: ({ id }) => [HashSet.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
+    OnChangeRequest: ({ id }) =>
+      [HashMap.has(host.changeRequests, id), [...HashMap.keys(host.issues)].some(same)] as const,
+    OnIssue: ({ id }) => [HashMap.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
   });
 
   return held ? Option.none() : Option.some(other ? "kind" : "missing");
@@ -767,6 +755,9 @@ const readsFrom = (host: Effect.Effect<Host>): Read.Reads => {
         const checks = Option.getOrUndefined(HashMap.get(store.checks, commit));
         return Option.some([...(checks?.values() ?? [])]);
       }).pipe(Effect.flatMap(requireHeld)),
+    closingIssues: (repository, filter) => answering("closingIssues", (now) => closingOf(now, repository, filter)),
+    issue: (id) => answering("issue", (now) => readIssue(now, id)),
+    issues: (repository, filter, most) => answering("issues", (now) => readIssues(now, repository, filter, most)),
   };
 };
 
@@ -863,95 +854,20 @@ export const layer = (
   );
 
 // ---------------------------------------------------------------------------------------------------------
-// Access grants
+// Access grants: the pure controls live in `internal/memoryAccess.ts`
 // ---------------------------------------------------------------------------------------------------------
 
-const withAccess = (host: Host, access: Partial<Access>): Host => ({ ...host, access: { ...host.access, ...access } });
-
-/**
- * Installs the host on a repository, so it gives access grants for it. The path is kept as exact text.
- *
- * @category constructors
- */
-export const install = (host: Host, repository: RepositoryPath): Host =>
-  withAccess(host, { installed: HashSet.add(host.access.installed, repository) });
-
-/**
- * Sets how the host gives access grants from now on: as which account, what each one opens (none for exactly what was asked), and for how long.
- *
- * @category constructors
- */
-export const grantAs = (host: Host, how: Partial<Pick<Access, "account" | "opens" | "lasts">>): Host =>
-  withAccess(host, how);
-
-/**
- * Makes every access grant fail with this trouble from now on.
- *
- * @category constructors
- */
-export const failGrants = (host: Host, trouble: GrantTrouble): Host =>
-  withAccess(host, { failing: Option.some(trouble) });
-
-/**
- * Makes access grants answer again.
- *
- * @category constructors
- */
-export const answerGrants = (host: Host): Host => withAccess(host, { failing: Option.none() });
-
-/**
- * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:
- * `letter_case` when it is installed in another letter case, as GitHub answers, and `missing` when it is not installed at all.
- * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret and the
- * revoke it is handed. No key signs anything.
- *
- * @category constructors
- */
-export const give = (
-  host: Host,
-  asked: AccessGrant.Asked,
-  at: DateTime.Utc,
-  secret: Redacted.Redacted<string>,
-  revoke: AccessGrant.Answer["revoke"],
-): Result.Result<AccessGrant.Answer, GrantTrouble> => {
-  const { access } = host;
-
-  if (Option.isSome(access.failing)) {
-    return Result.fail(access.failing.value);
-  }
-
-  if (!HashSet.has(access.installed, asked.repository)) {
-    const folded = asked.repository.toLowerCase();
-    const another = [...access.installed].some((each) => each.toLowerCase() === folded);
-
-    return Result.fail(new HostRefused({ reason: another ? "letter_case" : "missing" }));
-  }
-
-  return Result.succeed({
-    account: access.account,
-    repositories: [asked.repository],
-    actions: Option.getOrElse(access.opens, () => asked.actions),
-    expires: DateTime.addDuration(at, access.lasts),
-    secret,
-    revoke,
-  });
-};
-
-/**
- * Keeps a secret the host handed out, after the ones before it.
- *
- * @category constructors
- */
-export const handOut = (host: Host, secret: Redacted.Redacted<string>): Host =>
-  withAccess(host, { handed: [...host.access.handed, secret] });
-
-/**
- * Keeps a secret the host was asked to revoke, after the ones before it. A second revoke of one secret is kept twice, so a test sees it.
- *
- * @category constructors
- */
-export const revoke = (host: Host, secret: Redacted.Redacted<string>): Host =>
-  withAccess(host, { revoked: [...host.access.revoked, secret] });
+export {
+  type Access,
+  answerGrants,
+  failGrants,
+  give,
+  grantAs,
+  type GrantTrouble,
+  handOut,
+  install,
+  revoke,
+} from "./internal/memoryAccess.ts";
 
 // A secret no other grant has: `memory-access-grant-` and 64 random bits as hex, drawn from Effect's `Random`.
 const newSecret = Effect.map(

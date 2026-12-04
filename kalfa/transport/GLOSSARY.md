@@ -17,6 +17,10 @@ _Avoid_: pipe, port
 One client's socket, held open at the gateway. A signal names the connection it is for.
 _Avoid_: link, session, line, peer
 
+**Held socket**:
+The platform's own socket that a Durable Object accepted to sleep with; the gateway uses four of its calls (send, close, and reading and writing its attachment) and nothing else.
+_Avoid_: hibernatable socket, raw socket, server socket, WebSocket wrapper
+
 **Note**:
 The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
 _Avoid_: attachment, session, state, assigns

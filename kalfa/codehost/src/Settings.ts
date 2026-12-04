@@ -19,14 +19,14 @@ export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Sche
 export type Most = typeof Most.Type;
 
 /**
- * The most items one list read accepts. A longer list fails with `TooMany`, and is never cut.
+ * The most items one list read accepts. A longer list fails with `TooMany`, and is never cut. An issue read gives a page of at most this many instead.
  *
  * @category settings
  */
 export const listMost = Setting.make("codehost.list.most", Most).pipe(
   Setting.withDefault(Most.make(500)),
   Setting.withDescription(
-    "The most items one list read accepts, before folding repeated check names. A longer list fails with TooMany; it is never cut.",
+    "The most items one list read accepts, before folding repeated check names. A longer list fails with TooMany; it is never cut. An issue read gives a page of at most this many instead.",
   ),
 );
 

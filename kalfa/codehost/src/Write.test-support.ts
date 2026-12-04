@@ -7,6 +7,7 @@ import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { CommentSeed } from "./Comment.test-support.ts";
 import type { Seed } from "./HostCommit.test-support.ts";
+import { openIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type * as Write from "./Write.ts";
 
@@ -196,7 +197,7 @@ export const seeded = (seed: Seed): MemoryHost.Host =>
 /** A host holding a seed of change requests and issues, built through `add` and `file`. */
 export const commentHost = (seed: CommentSeed): MemoryHost.Host =>
   seed.issues.reduce(
-    (host, id) => Result.getOrThrow(MemoryHost.file(host, id)),
+    (host, id) => Result.getOrThrow(MemoryHost.file(host, openIssue(id))),
     seed.changeRequests.reduce((host, each) => Result.getOrThrow(MemoryHost.add(host, each)), MemoryHost.empty),
   );
 

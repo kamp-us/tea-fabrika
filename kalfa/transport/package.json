@@ -20,17 +20,7 @@
     "@kalfa/diagnostics": "workspace:*"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "catalog:",
-    "alchemy": "catalog:",
     "effect": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "@alchemy.run/cloudflare": {
-      "optional": true
-    },
-    "alchemy": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
