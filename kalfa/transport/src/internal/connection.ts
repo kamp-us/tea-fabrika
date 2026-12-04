@@ -20,14 +20,6 @@ import * as Keepalive from "./keepalive.ts";
 export const REFUSED = 4000;
 
 /**
- * How many batches the read loop holds for a chain that has not asked for them yet. Past it the loop waits, as a socket read on demand
- * would, so a chain that falls this far behind holds back its pongs too and stalls.
- *
- * @internal
- */
-export const AHEAD = 64;
-
-/**
  * The text of a chunk a socket gave: a frame of text as it is, and a frame of bytes as the text of its own bytes (a decoder for each frame, so half a character at the end of one is no part of the next).
  *
  * @internal
@@ -109,10 +101,11 @@ export const open = Effect.fnUntraced(function* (socket: Socket.Socket) {
           // Started after the finalizer above, so it ends first, before the close is written.
           const running = yield* Keepalive.start(keepalive, writer, REFUSED);
 
-          // The socket is read on a loop of its own, apart from the chain's demand, as Effect RPC reads it: a pong counts when it comes,
-          // even while a stage is busy. A batch of pongs alone is passed over, so a pull keeps its promise of a frame. The loop is forked
+          // The socket is read on a loop of its own, all the time, apart from the chain's demand, as Effect RPC reads it: a pong counts
+          // when it comes, even while a stage is busy. The other frames wait for the chain with no bound, since a browser's WebSocket
+          // holds no frame back either. A batch of pongs alone is passed over, so a pull keeps its promise of a frame. The loop is forked
           // after the finalizers above, so it ends first.
-          const ahead = yield* Queue.bounded<Arr.NonEmptyReadonlyArray<Frame>, Socket.SocketError>(AHEAD);
+          const ahead = yield* Queue.unbounded<Arr.NonEmptyReadonlyArray<Frame>, Socket.SocketError>();
 
           // Effect's reader contract: closing the reader's scope fails a pull that waits. It fails as Effect's own WebSocket reader does
           // when its scope closes, with 1006.
