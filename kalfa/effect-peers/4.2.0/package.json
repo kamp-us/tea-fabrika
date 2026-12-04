@@ -21,6 +21,7 @@
     "@kalfa/github": "workspace:*",
     "@kalfa/ledger": "workspace:*",
     "@kalfa/markdown": "workspace:*",
+    "@kalfa/program": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "fast-check": "catalog:",

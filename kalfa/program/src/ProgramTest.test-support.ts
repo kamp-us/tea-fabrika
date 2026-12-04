@@ -16,12 +16,8 @@ import type * as State from "./State.ts";
 
 export { type Subject, type SuiteOptions, suite } from "./laws/journal.test-support.ts";
 
-/**
- * One state's value, as a test names it: the declaration and a value of its type.
- *
- * @category models
- */
-export type Given = readonly [State.Any, unknown];
+/** One state's value, as a test names it: the declaration and a value of its type. */
+type Given = readonly [State.Any, unknown];
 
 /** One pair held to its declaration's type. */
 type Pair<P> = P extends readonly [State.State<infer N, infer A>, unknown] ? readonly [State.State<N, A>, A] : never;
