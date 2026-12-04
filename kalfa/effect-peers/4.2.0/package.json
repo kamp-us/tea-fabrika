@@ -19,6 +19,7 @@
     "@kalfa/diagnostics": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kalfa/github": "workspace:*",
+    "@kalfa/ledger": "workspace:*",
     "@kalfa/markdown": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",

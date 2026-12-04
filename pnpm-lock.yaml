@@ -179,6 +179,9 @@ catalogs:
     '@arethetypeswrong/core':
       specifier: 0.18.5
       version: 0.18.5
+    '@cloudflare/workers-types':
+      specifier: 5.20261027.1
+      version: 5.20261027.1
     '@demlik/code-graph':
       specifier: 0.15.0
       version: 0.15.0
@@ -251,6 +254,9 @@ catalogs:
     '@stryker-mutator/vitest-runner':
       specifier: 10.1.1
       version: 10.1.1
+    '@types/better-sqlite3':
+      specifier: 9.6.0
+      version: 9.6.0
     '@types/mdast':
       specifier: 4.0.4
       version: 4.0.4
@@ -272,6 +278,9 @@ catalogs:
     alchemy:
       specifier: 2.0.0-beta.85
       version: 2.0.0-beta.85
+    better-sqlite3:
+      specifier: 13.2.0
+      version: 13.2.0
     effect:
       specifier: 4.2.0
       version: 4.2.0
@@ -284,6 +293,9 @@ catalogs:
     fast-check:
       specifier: 4.10.2
       version: 4.10.2
+    fast-sha256:
+      specifier: 1.3.0
+      version: 1.3.0
     ghostty-web:
       specifier: 0.4.0
       version: 0.4.0
@@ -918,6 +930,9 @@ importers:
       '@kalfa/github':
         specifier: workspace:*
         version: link:../../github
+      '@kalfa/ledger':
+        specifier: workspace:*
+        version: link:../../ledger
       '@kalfa/markdown':
         specifier: workspace:*
         version: link:../../markdown
@@ -1053,14 +1068,17 @@ importers:
         specifier: workspace:*
         version: link:../diagnostics
       fast-sha256:
-        specifier: 1.3.0
+        specifier: 'catalog:'
         version: 1.3.0
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
         version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.22.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      '@arethetypeswrong/core':
+        specifier: 'catalog:'
+        version: 0.18.5
       '@cloudflare/workers-types':
-        specifier: 5.20261027.1
+        specifier: 'catalog:'
         version: 5.20261027.1
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1072,7 +1090,7 @@ importers:
         specifier: workspace:*
         version: link:../quality
       '@types/better-sqlite3':
-        specifier: 9.6.0
+        specifier: 'catalog:'
         version: 9.6.0
       '@types/node':
         specifier: 'catalog:'
@@ -1081,7 +1099,7 @@ importers:
         specifier: 'catalog:'
         version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.22.1)
       better-sqlite3:
-        specifier: 13.2.0
+        specifier: 'catalog:'
         version: 13.2.0
       effect:
         specifier: 'catalog:'
@@ -1089,6 +1107,12 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.90.0
+      publint:
+        specifier: 'catalog:'
+        version: 0.3.25
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.8(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
