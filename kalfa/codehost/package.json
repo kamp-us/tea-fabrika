@@ -1,18 +1,41 @@
 {
   "name": "@kalfa/codehost",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
-  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory, and the laws every host adapter passes.",
+  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, and a host over GitHub.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/codehost"
+  },
   "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./memory": "./src/MemoryHost.ts",
     "./github": "./src/github/CodeHostGitHub.ts",
+    "./memory": "./src/MemoryHost.ts",
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": "./dist/index.js",
+      "./github": "./dist/github.js",
+      "./memory": "./dist/memory.js",
+      "./package.json": "./package.json"
+    }
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
@@ -20,33 +43,25 @@
     "@kalfa/git": "workspace:*"
   },
   "peerDependencies": {
-    "@effect/vitest": "catalog:",
-    "@kalfa/github": "workspace:*",
-    "effect": "catalog:",
-    "vitest": "catalog:"
+    "@kalfa/github": "workspace:^",
+    "effect": "catalog:peers"
   },
   "peerDependenciesMeta": {
-    "@effect/vitest": {
-      "optional": true
-    },
     "@kalfa/github": {
-      "optional": true
-    },
-    "vitest": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/github": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "graphql": "16.15.0",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "engines": {
-    "node": ">=26"
   }
 }
