@@ -113,7 +113,7 @@ export const TARGETS = ["t:0", "t:1"] as const;
 const IDS = ["id-0", "id-1", "id-2", "id-3"] as const;
 
 /** One drawn send. */
-export interface Sent {
+interface Sent {
   readonly sender: (typeof SENDERS)[number];
   readonly target: (typeof TARGETS)[number];
   readonly id: (typeof IDS)[number];

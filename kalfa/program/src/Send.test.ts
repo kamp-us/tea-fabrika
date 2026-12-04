@@ -1,9 +1,9 @@
-// D1 to D10: one process sends another a message by name. Every law runs in memory on every pull request: the memory journal, the memory
+// D1 to D13: one process sends another a message by name. Every law runs in memory on every pull request: the memory journal, the memory
 // records, `Process.layerMemory`, and Effect's TestClock for a restart policy's wait. A guard and a restart policy are stand-ins.
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Option, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { Process, Program } from "./index.ts";
+import { Journal, Process, Program, Supervisor } from "./index.ts";
 import {
   CUTS,
   calm,
@@ -572,4 +572,152 @@ it.effect.prop(
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(20),
+);
+
+// ---- D11: a name that ends while down lets its waiting sends go
+
+/** How a down name ends with no answer from its policy: killed by its parent, or the layer's scope closing. */
+const DOWN_ENDS = ["killed", "layerClosed"] as const;
+
+// D11. Plant: end the name in `settle` by setting its life alone, not through `move`, and both ends are red: the send never answers.
+it.effect.prop(
+  "D11 property: a name that ends while down lets its waiting sends go: to a supervised target whose step died and whose policy is never answered, a send waits; when the name is killed past its shutdown time, or the layer's scope closes, the send fails `NoProcess` with the name, and nothing reads it",
+  { how: pick(DOWN_ENDS), drawn: goodNames },
+  ({ how, drawn }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const name = nameOf(drawn);
+      const scope = yield* Scope.make();
+      const services = yield* Layer.buildWithScope(servicesOf(lab), scope);
+      const run = <A, E, R extends Process | Journal | Lab | SupervisorMemory | Supervisor>(
+        effect: Effect.Effect<A, E, R>,
+      ) => Effect.provideContext(effect, services);
+      const program = Program.supervise(kid, { restart: gatedPolicy("yes") });
+
+      yield* run(
+        Effect.flatMap(Process, (process) =>
+          Effect.andThen(
+            process.startChild(
+              { name, program, args: calm(drawn, { stepDies: 1 }), shutdown: "1 second" },
+              { id: "s" },
+            ),
+            process.send(name, Poke.make({ label: "first" }), { id: "first" }),
+          ),
+        ),
+      );
+      yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
+      yield* settle();
+
+      const sending = yield* Effect.forkChild(run(sendExit(name, Poke.make({ label: "kept" }), "kept")));
+
+      yield* settle();
+
+      expect(sending.pollUnsafe(), "the send waits while the policy is asked").toBeUndefined();
+
+      if (how === "killed") {
+        const stopping = yield* Effect.forkChild(
+          run(Effect.flatMap(Process, (process) => process.terminateChild(name, { id: "t" }))),
+        );
+
+        yield* settle();
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(stopping);
+      } else {
+        yield* Scope.close(scope, Exit.void);
+      }
+
+      yield* until(() => sending.pollUnsafe() !== undefined, "the waiting send answered");
+
+      expect(failure(yield* Fiber.join(sending)), `${how}: NoProcess`).toEqual(noProcess(drawn));
+      expect(notesOf(lab.bench, "kept"), `${how}: nothing reads it`).toEqual([]);
+    });
+  },
+  check(30),
+);
+
+// ---- D12: a refused send's repeat keeps its first answer
+
+// D12. Plant: keep a send's answer only when it was offered, and the repeat line is red: the repeat after the start delivers.
+it.effect.prop(
+  "D12 property: a repeat of a refused send keeps its first answer: a send to a name not started yet fails `NoProcess`; after the name is started, 1 to 3 repeats with the same id each fail `NoProcess` and deliver nothing, and a send with a new id is delivered",
+  { repeats: reuses.fresh, drawn: goodNames },
+  ({ repeats, drawn }) => {
+    const lab = makeLab();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf(drawn);
+
+      expect(failure(yield* sendExit(name, Poke.make({ label: "same" }), "same")), "before the start").toEqual(
+        noProcess(drawn),
+      );
+
+      yield* process.startChild({ name, program: tracker }, { id: "later" });
+
+      for (let repeat = 1; repeat <= repeats; repeat += 1) {
+        expect(
+          failure(yield* sendExit(name, Poke.make({ label: "same" }), "same")),
+          `repeat ${repeat}: the first answer`,
+        ).toEqual(noProcess(drawn));
+      }
+
+      yield* process.send(name, Poke.make({ label: "new" }), { id: "new" });
+      yield* until(() => notesOf(lab.bench, "new").length === 1, "the new id was delivered");
+      yield* settle();
+
+      expect(notesOf(lab.bench, "same"), "no repeat delivered").toEqual([]);
+    }).pipe(Effect.provide(servicesOf(lab)));
+  },
+  check(30),
+);
+
+// ---- D13: a policy's no ends the name before the Stop record
+
+/** A Supervisor whose stop record waits until `stopped` is done, and whose restart records are kept nowhere. */
+const slowStop = (stopped: Deferred.Deferred<void>) =>
+  Layer.succeed(
+    Supervisor,
+    Supervisor.of({ record: (entry) => (entry._tag === "stop" ? Deferred.await(stopped) : Effect.void) }),
+  );
+
+// D13. Plant: tell the hooks nothing when the policy says no, and the send line is red: the send waits for an answer that never comes.
+it.effect.prop(
+  "D13 property: a policy's no ends the name before the Stop record: while a supervised target's Stop record is still being written after its policy ran out, a send to its name fails `NoProcess` at once, and a start of the name starts a new process",
+  { drawn: goodNames },
+  ({ drawn }) => {
+    const lab = makeLab();
+    const stopped = Deferred.makeUnsafe<void>();
+
+    return Effect.gen(function* () {
+      const process = yield* Process;
+      const name = nameOf(drawn);
+      const program = Program.supervise(kid, { restart: policyOf(0) });
+
+      yield* process.startChild({ name, program, args: calm(drawn, { stepDies: 1 }) }, { id: "s" });
+      yield* process.send(name, Poke.make({ label: "dies" }), { id: "dies" });
+      yield* until(() => runsOf(lab.bench, `${drawn}/step`) === 1, "the step died");
+      yield* settle();
+
+      const sending = yield* Effect.forkChild(sendExit(name, Poke.make({ label: "lost" }), "lost"));
+
+      yield* settle();
+
+      expect(sending.pollUnsafe(), "the send answers while the Stop record is written").toBeDefined();
+      expect(failure(yield* Fiber.join(sending)), "NoProcess").toEqual(noProcess(drawn));
+
+      const starting = yield* Effect.forkChild(process.startChild({ name, program: tracker }, { id: "again" }));
+
+      yield* settle();
+
+      expect(starting.pollUnsafe(), "the start answers while the Stop record is written").toBeDefined();
+      expect((yield* Fiber.join(starting))._tag, "a new process starts").toBe("started");
+
+      yield* Deferred.succeed(stopped, undefined);
+      yield* settle();
+
+      expect(notesOf(lab.bench, "lost"), "nothing reads it").toEqual([]);
+    }).pipe(Effect.provide(Layer.mergeAll(Journal.layerMemory, slowStop(stopped), lab.layer, Process.layerMemory())));
+  },
+  check(30),
 );
