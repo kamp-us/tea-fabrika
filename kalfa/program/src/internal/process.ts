@@ -320,7 +320,9 @@ const runLife = (
 
             handed.set(message.id, message.metadata);
 
-            yield* live.dispatch(message).pipe(Effect.orDie, Effect.ensuring(Effect.sync(() => handed.delete(message.id))));
+            yield* live
+              .dispatch(message)
+              .pipe(Effect.orDie, Effect.ensuring(Effect.sync(() => handed.delete(message.id))));
 
             return yield* settle();
           }),
