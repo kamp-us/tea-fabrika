@@ -219,7 +219,7 @@ again. Nothing is replayed from the start. An init that was cut off or failed is
 
 ```ts
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import * as JournalLedger from "@kalfa/program/ledger";
+import { JournalLedger } from "@kalfa/program/ledger";
 
 Stream.make(Lookup.make({ user: "octocat" })).pipe(
   github(),
@@ -249,6 +249,8 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   the same name are not made safe yet: that is takeover, a later ticket.
 - **Spans go to the app's tracer.** The Ledger's own `ledger.read` and `ledger.append` spans for the journal's calls go to the tracer of
   the code that opened the process; no span is ever an entry on a journal stream.
+- **The entry point has three parts.** `@kalfa/program/ledger` gives `JournalLedger`, `ProcessLedger` and `SupervisorLedger`. See
+  [Processes across places](#processes-across-places).
 
 ## Supervise
 
@@ -335,12 +337,14 @@ import { Effect, Layer, Schema } from "effect";
 import { Journal, Process, Program } from "@kalfa/program";
 
 const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
+const Ping = Schema.TaggedStruct("ping", { n: Schema.Int });
 
 const boss = Program.make("boss").pipe(
   Program.inputs(Spawn, function* ({ n }) {
     // In a step, each call is a tool: a step run again gets the first answer and starts nothing new.
     const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
     const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`)); // Option of { pid, place, program }
+    yield* Process.send(Process.Name.make(`tracker:${n}`), Ping.make({ n })); // fails NoProcess when nothing runs there
   }),
 );
 
@@ -355,8 +359,9 @@ Effect.flatMap(Process, (process) =>
   under two names, each with its own states: a child's journal is opened under its process name, `#` and its start. A supervised
   child keeps that one key across its restarts. A name started again gets a new key, so it begins with nothing, and its own calls get
   no answer the old process kept.
-- **Each life has a pid.** A restart under the same name is a new pid. Between lives a restart is owed: `whereis` answers none, and a
-  start answers `already_present`.
+- **Each life has a pid.** A restart under the same name is a new pid. When a supervised life dies its name is down until its restart
+  policy answers; then a restart is owed, or the name ends. While it is down or owed a restart, `whereis` answers none and a start
+  answers `already_present`. A name stays starting until its first ready life, whatever its init's deaths.
 - **`startChild`** answers once the child is ready: `started` with its pid; `already_started` with the live pid; `already_present` when
   the name is held with no live pid; or `not_started` with why, when its init failed, `error` for a typed error or `defect`, each named
   by its class, never its message. After `not_started` the name is free. The child runs with the services of the call that started it,
@@ -365,10 +370,16 @@ Effect.flatMap(Process, (process) =>
   seconds unless the child spec says, it is killed. It answers once the child has ended. A name the caller did not start fails
   `NotChild`. A parent is known by its process name, so a parent that restarted still owns its children, and a child is not ended
   when its parent ends. A kill while a restart is owed ends the name: no new life, and no restart record.
+- **`send`** hands one message to the process under a name, after every earlier message from the same sender. While a restart is owed
+  it keeps the message, and the next life reads it after the step it ran again; a name still down waits for its policy's answer. Any
+  other name fails `NoProcess { process }`: never started, still starting, ended, or out of restarts. A new process under an ended name
+  reads none of the old one's messages. A send in a step is a tool, so a step run again sends nothing twice; a send in an init dies, as
+  every tool there does. The message is not checked at the call: the target saves it with its inputs schema when it arrives, and a
+  message that does not fit is a defect there. The receiver gives each message a new delivery id, so a sender cannot pick it.
 - **`Process.layerMemory()`** runs every child in one place, in memory, named `memory` unless the app passes `{ place }`. No program
   reads its place.
-- **Nothing here checks who may start or end a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
-- Each call is one span: `program.startChild`, `program.terminateChild` or `program.whereis`, with `kalfa.program.process`, the target,
+- **Nothing here checks who may start, end or send to a process.** A guard is an Effect that pipes onto the call, and its error shows on it.
+- Each call is one span: `program.startChild`, `program.terminateChild`, `program.whereis` or `program.send`, with `kalfa.program.process`, the target,
   `kalfa.program.caller` when a process called, and `kalfa.program.pid` when a start answers one.
 
 ### Links and exit signals
@@ -393,7 +404,7 @@ const keeper = Program.make("keeper").pipe(
 ```
 
 - **A link ties two pids**, both ways, once: a second link is nothing, and so is a link to oneself. `link` answers `linked` with the
-  live pid, or `noproc` at once for a name with no live process: never started, ended, owed a restart, or still in its init. `unlink`
+  live pid, or `noproc` at once for a name with no live process: never started, ended, down, owed a restart, or still in its init. `unlink`
   unties both ways; an Exit already in a mailbox stays. A link belongs to a pid, so it is gone when either pid ends: a restarted process
   has none.
 - **When a pid ends, each linked pid gets its exit signal**, with the reason it ended: `normal`, `shutdown`, `killed`, or `defect` with
@@ -436,7 +447,7 @@ const lander = Program.make("lander").pipe(
 - **`Process.monitor(name)`** binds a monitor to the name's live pid and answers a ref. When that pid ends, the watcher gets one down
   message with the ref, the process name, the pid and its exit reason, after every message that pid put in its mailbox. A restart is a
   new pid, so a monitor fires at a supervised death; monitor again to watch the next life. A name with no live pid, never started,
-  ended, starting or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
+  ended, starting, down or owed a restart, answers a ref and puts a down message with `noproc` and no pid in the watcher's mailbox at once.
 - **A monitor belongs to the watcher's process name.** It lasts across the watcher's restarts and ends when that name ends, so a new
   process under a reused name gets no old down message. Inside a step the call is a tool: a step run again gets its first ref and makes
   no second monitor.
@@ -448,6 +459,159 @@ const lander = Program.make("lander").pipe(
   `process.demonitor(ref, { caller })`. The app has no mailbox, so it cannot monitor.
 - Each call is one span, `program.monitor` or `program.demonitor`, with `kalfa.program.caller` and `kalfa.program.ref`; a monitor's also
   has `kalfa.program.process`, the target.
+
+## Timers
+
+A process sets a timer on itself, from a step or its init, and gets one `Process.Timeout` message when the time comes.
+
+```ts
+import { Effect, Schema } from "effect";
+import { Process, Program, State } from "@kalfa/program";
+
+const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Finite });
+const Waiting = State.make("waiting", { schema: Schema.Array(Process.Ref), defaultValue: () => [] });
+
+const reminder = Program.make("reminder").pipe(
+  Program.init(() => Effect.asVoid(Process.startTimer("1 hour"))),
+  // Process.Timeout is listed among the inputs, or the program's run call does not compile.
+  Program.inputs(Schema.Union([Nudge, Process.Timeout]), (message) =>
+    Effect.gen(function* () {
+      if (message._tag === "nudge") {
+        const ref = yield* Process.startTimer(message.after); // millis, "5 minutes", a Duration, or a DateTime
+        yield* Waiting.update((refs) => [...refs, ref]);
+        return;
+      }
+      // { _tag: "timeout", ref, at }: `at` is the point the timer was set for, never the time it fired.
+      yield* Waiting.update((refs) => refs.filter((ref) => ref !== message.ref));
+    }),
+  ),
+);
+```
+
+- **Start.** `Process.startTimer(when)` takes a point, a `DateTime`, or a length from now, and answers the timer's ref, a `Process.Ref`, the same kind a monitor answers. A negative,
+  infinite or `NaN` length is a defect: `a timer's length must be finite and not negative`. A point already past fires at once.
+- **Fixed once.** In a step the start is a use the core declares, `program.startTimer`, so its ref and its point are kept on the
+  journal: a step run again gets both back, though the clock moved. In an init, which has no uses, the timer is minted at the call and
+  kept with the init's writes; an init cut before its end runs again and starts one timer, not two.
+- **Cancel.** `Process.cancelTimer(ref)` ends one of the process's own timers. A ref that already fired, was canceled or never was
+  changes nothing.
+- **Kept with the state.** A timer joins the process's state when its step ends well and is dropped with the step's writes when it fails
+  typed; a cancel is the same. A process holds many timers; a new one never replaces an old one, and none repeats.
+- **Listing the Timeout.** Both calls need `Program.Listed<Process.Timeout>`, which `Program.inputs` removes when its schema takes a
+  `Process.Timeout`, and `Program.init` too when the inputs came first. A program built past the types that does not take a `Timeout`
+  dies when its timer fires. A `Timeout` that arrives through the input stream is a plain message and touches no timer.
+- **When it fires.** Each life sleeps on the app's `Clock` until its earliest timer, and runs every due timer as one step, earliest
+  first, ties in start order, under the delivery id `timer:<ref>`. It never fires early. A timer that fell due while the process was
+  down fires late, once, as the first step of the next life, before any new message. A timeout step cut and run again handles the same
+  timeout. A supervised restart keeps the timers; a name started again under `Process.layerMemory` has a new journal key, so none.
+- **Where.** Only a step or an init sets or cancels a timer, on its own process: neither call takes a name or a pid, and anywhere else
+  it is a defect: `a timer was set outside a step or an init`.
+- **Spans.** Each start is a `program.startTimer` span and each cancel a `program.cancelTimer` span. A timeout's `program.step` span
+  links to the span of the step or the init that started its timer, by ids kept with the timer, so the link holds in a later life.
+- **Testing.** A law moves time with `TestClock.adjust`; nothing waits on real time.
+
+## Processes across places
+
+```ts
+import * as MemoryLedger from "@kalfa/ledger/memory";
+import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+
+// Each app or tab names its own place; all of them share one ledger.
+const tab1 = Layer.mergeAll(
+  ProcessLedger.layer({ place: Process.Place.make("tab-1") }),
+  SupervisorLedger.layer,
+  JournalLedger.layer(),
+);
+
+// In any place on the same ledger, even one that runs nothing of `tracker:1`:
+const where = yield* Effect.flatMap(Process, (process) => process.whereis(Process.Name.make("tracker:1")));
+const live = yield* ProcessLedger.readRegistry; // every live process: { process, pid, place, program }, sorted by name
+```
+
+- **The swap is one line.** `ProcessLedger.layer({ place })` runs the place's children exactly as `Process.layerMemory()` does. The
+  place is required, so two apps never share one by default.
+- **Two facts per life.** When a life is ready, the stream `processes/<process name>` gets a `started` fact: its pid, process name,
+  program name, parent (the process that started it, by name and pid, left out when the app did), place, and journal key. When the life
+  ends, it gets an `exited` fact: its pid and its exit reason, `normal`, `shutdown`, `killed` or `defect` with its class. Time and sender
+  are never fields: the entry says them, and args stay in the journal.
+- **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
+- **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live pid, unless its
+  pid has an `exited`. `readRegistry` lists every stream under `processes/`.
+- **The Supervisor's records go on `supervisor/<process name>`**, each under its tag, its pid and its count, as `restart:<pid>.2`.
+- **A failed Ledger is `ProgramUnavailable`,** with the Ledger's failure as its `reason`, never tried again. A `started` that fails ends
+  that life, so a plain child answers `not_started` and a supervised one restarts. An `exited` or a Supervisor record that fails is
+  reported to Effect's `ErrorReporter`, and the process ends or restarts as it would have. `readRegistry` fails with it; `whereis` dies
+  with it.
+- **A broken entry is loud.** A stream under `processes/` whose name is no process name, an entry no fact schema reads, or a `started`
+  that names another process than its stream ends `readRegistry` and `whereis` with a defect naming the stream.
+- **Every sent `started` gets its `exited`.** A life that ends while its `started` append is still out, or after one that failed but was
+  kept, still gets its `exited`, so no place lists it. An `exited` whose `started` was never kept stands alone, and the fold ignores it.
+- **Not yet:** a place that stops without ending its processes leaves them live on the ledger until the name is started again, and two
+  places that start one name both run it, the newer one answering `whereis`. Takeover is a later ticket.
+
+## Views: `@kalfa/program/view`
+
+A view is what a page draws from one process's outputs, and the inputs it may send back. It is defined once per program. The entry
+point names no drawing library and imports the Ledger only as types, so a page can import it.
+
+```ts
+import * as ProgramView from "@kalfa/program/view";
+
+export const boardView = ProgramView.define(board, {
+  keys: { refresh: ["r"] }, // `open` carries a field, so `keys: { open: ["o"] }` does not compile
+  refused: (press, error) => (error === "HostUnavailable" ? "The host did not answer." : `Refused: ${error}`),
+  render: ({ data, press, hint, waiting, refusal }) => draw(data, press, hint, waiting, refusal),
+});
+boardView.data; // the program's own outputs codec, to and from JSON: the author does not write it again
+```
+
+- **`define(program, { render, keys?, refused? })`** takes a program or a supervised one. A program that shows nothing does not compile. A
+  key bound to two inputs makes `define` die, naming the key.
+- **`press` takes only the program's own inputs.** `Process.Timeout` and `Process.Down` are left out by type: a program lists them to hear
+  its own timers and monitors, and no page sends them. An input of the program's own tagged `down` stays.
+- **`keys` names only inputs that carry no data,** a class's input with no fields among them. `hint(tag)` is the row's first key, or null.
+- **`render` gets `data`, never a missing value.** A page draws nothing until it hears its first `shown` entry, so `props` is none until
+  then.
+
+### A page's loop
+
+```ts
+const input = ProgramView.keyed(boardView, "r"); // Option: the input the key presses, decoded with the inputs codec
+const pressed = yield* ProgramView.press(boardView, refresh); // { id, input, body }: a new UUID, and the input's JSON form
+let page = ProgramView.sent(ProgramView.page(), pressed); // waiting: [pressed], refusal cleared
+// append `pressed.body` to `inbox/<process name>` under the id `pressed.id`, then for each entry heard on the output stream:
+page = ProgramView.heard(page, Result.getOrThrow(ProgramView.decodeEntry(boardView)(body)));
+const props = ProgramView.props(boardView, page, send); // Option<Props>: what `render` is handed
+```
+
+- **The page mints the id before it sends.** It is the inbox entry's id and the step's delivery id, so the page knows which entry answers
+  it, and a resend after a dropped socket is one entry. It comes from Effect's `WebCrypto` reference, so it needs nothing.
+- **The output entries.** `Shown { answers, value }`: one output, the delivery ids it answers, and the value's JSON form. `Refused {
+  answers, error }`: a step that failed with a typed error, the one id it answers and the error's tag. The Ledger `type` is the `_tag`.
+- **The fold.** A `shown` sets `data` and answers every waiting press it lists; when it answers one, the refusal clears. A `refused` that
+  names a waiting press of this page answers it and becomes the refusal; any other changes nothing. Sending again clears the refusal.
+  Hearing one entry twice gives what hearing it once gave.
+- **Only the page that sent a press shows it waiting.** A page reads no inbox, and forgets its waiting presses when it closes.
+
+### The inbox admission
+
+```ts
+const admitted = ProgramView.admissions([board]); // { list: [ProgramView.InboxAdmission], layer }
+MemoryLedger.layer(defaults, admitted.list).pipe(Layer.provide(admitted.layer)); // or the Ledger object's `admissions: admitted`
+```
+
+Every append to `inbox/<process name>` is checked inside the Ledger, as one admission over every program the app runs. Other streams pass.
+
+- **The name's program** is the newest `started` fact on `processes/<process name>`. A name with none is refused, and so is a program the
+  list does not hold. Liveness is not checked here: a name that ended keeps its newest program.
+- **The body** must decode with that program's inputs codec, the JSON form the journal saves messages in. A program with no inputs refuses
+  every body.
+- **A `timeout` body is refused:** timers fire from the process's own saved timers, never through an inbox. A `down` body passes, since
+  monitors across places will send one; nothing yet says who wrote an inbox entry.
+- **A refusal** is the Ledger's `AdmissionRefused` keyed `@kalfa/program/view/InboxAdmission`, and the inbox does not move. Its reason
+  names no body.
+- **Two different programs of one name** in the list die when the layer is built, naming the name. One program listed twice, or beside
+  its supervised self, is one.
 
 ## Testing: `@kalfa/program/test`
 

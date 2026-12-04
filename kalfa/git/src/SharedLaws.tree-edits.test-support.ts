@@ -1,5 +1,5 @@
 // The laws of editing a tree (S31 to S33).
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.tree-edits.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";

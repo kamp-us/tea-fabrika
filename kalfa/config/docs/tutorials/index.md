@@ -10,7 +10,7 @@ setting, `service.port`. You run it four times. First it prints the default. The
 prints the file's value and line. Then you set an environment variable and that wins. Last you write a wrong value and
 watch the start stop with a message that names the file, the line and the setting.
 
-It takes about ten minutes, and needs Node 26 or newer.
+It takes about ten minutes, and needs Node 22.19 or newer.
 
 ## After the tutorial
 

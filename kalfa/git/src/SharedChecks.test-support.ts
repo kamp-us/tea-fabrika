@@ -1,7 +1,7 @@
 // What two or more groups of the shared laws of Repository share: reading a history back, the failure or the answer a
 // call must give, the outcome of a diff, a read and an edit, and the `Laws` type every group has; the laws of fetch
 // take `Laws` too, as `Laws<FetchSubject>`. Each group file, SharedLaws.<group>.test-support.ts, imports what it uses
-// from here. RepositoryTest.ts is `/test`, so these are not exported from there.
+// from here. RepositoryTest.test-support.ts is the suite a runner calls, so these are not exported from there.
 import { expect } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
 import * as Commit from "./Commit.ts";
@@ -38,7 +38,7 @@ import { editFrom, encodeCommit, idAt, toSignature, treeAt, type Fields } from "
 import type { Run } from "./Rebase.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded, Subject } from "./RepositoryTest.ts";
+import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 import * as Tree from "./Tree.ts";
 
 export const nodeAt = (history: History, i: number): History["nodes"][number] => {

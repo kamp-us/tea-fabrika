@@ -1,5 +1,5 @@
 /**
- * The Cloudflare entry point of `@kalfa/transport`: the gateway a Durable Object class mounts, `serve` that builds it from three handlers, and the seam to the platform under it.
+ * The Cloudflare entry point of `@kalfa/transport`: the gateway a Durable Object class mounts and pushes through, `serve` that builds it from three handlers, and the seam to the platform under it.
  */
 /**
  * The gateway service and its builder.
@@ -46,6 +46,18 @@ export {
    * @category errors
    */
   NoteError,
+  /**
+   * A word the app gives a connection at `upgrade`, so a push can pick it: 1 to 254 bytes of UTF-8.
+   *
+   * @category models
+   */
+  Tag,
+  /**
+   * Who a push goes to: every open connection that carries a tag, or the one connection with an id.
+   *
+   * @category models
+   */
+  Target,
 } from "./Connection.ts";
 
 export type {

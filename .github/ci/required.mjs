@@ -3,7 +3,7 @@
 // own Node with no setup or install.
 //
 // The same shape as phoenix's ci-required (packages/fabrika-cli/src/ci/required.ts there): a pure judge and a thin
-// main. Since monorepo M8 check.yaml has two jobs, config and turbo, which run on every event, so no job may skip.
+// main. check.yaml's jobs (config, turbo, workflows and release) run on every event, so no job may skip.
 //
 // Edge cases, each a law in required.test.ts:
 // 1. Every job `success`: passes.

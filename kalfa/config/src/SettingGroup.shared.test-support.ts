@@ -25,7 +25,6 @@ import {
 import * as Digest from "effect/crypto/Digest";
 import { TestClock } from "effect/testing";
 import { Setting, SettingGroup } from "./index.ts";
-import { RemoveEmptyDir } from "./internal/removeEmptyDir.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { Reach } from "./SettingGroup.edit.test-support.ts";
 import { Origin } from "./Sources.ts";
@@ -1156,7 +1155,6 @@ export const onDisk = Effect.fnUntraced(function* (
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(FileSystem.FileSystem)(disk.fileSystem),
-        Layer.succeed(RemoveEmptyDir)(disk.removeEmptyDir),
         Path.layer,
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...environment() } })),
       ),

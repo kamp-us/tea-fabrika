@@ -1,4 +1,5 @@
-// What the laws of `serve` share (slice 2 of ticket 2067, laws G1 to G12): the generators, the world they run in, and the suite itself. One
+// What the laws of `serve` share (slice 2 of ticket 2067, laws G1 to G12): the generators and the suite itself; the worlds they run in are
+// `GatewayWorld.test-support.ts`. One
 // suite runs on two worlds, the stand-in (`@kalfa/transport/cloudflare/memory`) on every pull request and real workerd
 // (`GatewayLaws.integration.test.ts`) in the proof run, so the stand-in is held to what the platform does. Every generator is an Effect
 // Arbitrary, built on `../Transport.test-support.ts`, which this file imports and never edits. Each law makes, from each draw, one input
@@ -6,29 +7,13 @@
 // and the words a client and the fixture say to each other are `gateway-wire.test-support.ts`.
 import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
-import {
-  Arbitrary,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Predicate,
-  Queue,
-  References,
-  Schema,
-  Tracer,
-} from "effect";
-import type { Duration, Scope } from "effect";
-import type { Socket } from "effect/socket";
-import { Format } from "../index.ts";
+import { Arbitrary, Cause, Deferred, Effect, Exit, Option, Predicate, Queue, Schema } from "effect";
+import type { Scope } from "effect";
 import {
   between,
   brokenMetas,
   notification,
   Progress,
-  recording,
   refusedFrames,
   SEED,
   spanText,
@@ -37,15 +22,11 @@ import {
   wellFormedText,
   word,
 } from "../Transport.test-support.ts";
-import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
-import type { NoteTap } from "./gateway-fixture.test-support.ts";
+import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command, CommandText, Note, NoteJson, NoteSeen, ReportText } from "./gateway-wire.test-support.ts";
 import type { Report, Returned, Script, Called, SlotFailed } from "./gateway-wire.test-support.ts";
-import { ConnectionId, Gateway, Hibernation } from "./index.ts";
-import type { HeldSocket, NoteError } from "./index.ts";
-import { attach } from "./internal/attachment.ts";
-import * as MemoryGateway from "./MemoryGateway.ts";
-import { clientOn } from "./Platform.test-support.ts";
+import type { Session, World } from "./GatewayWorld.test-support.ts";
+import { ConnectionId, Gateway } from "./index.ts";
 import type { Client } from "./Platform.test-support.ts";
 
 /** A JSON value: what an attachment or a command holds in these laws. */
@@ -55,279 +36,8 @@ type Held = typeof Note.Type;
 
 type Seen = typeof Called.Type;
 
-// ---- a world: where the laws run
-
-/** One client of the fixture, and the reports the fixture makes: what the world gives a law to talk to. */
-export interface Session {
-  readonly client: Client;
-  readonly reports: Queue.Queue<typeof Report.Type>;
-  /** Writes one frame as bytes. */
-  readonly bytes: (data: Uint8Array) => Effect.Effect<void>;
-}
-
-/** What only the stand-in can do, and see: the platform's own rules are not ours to bend on real workerd. */
-interface StandIn {
-  /** The platform reports the socket broken (an error event). */
-  readonly drop: (session: Session) => Effect.Effect<void>;
-  /** Sets the attachment of the socket behind `session`, as another part of the class would. */
-  readonly tamper: (session: Session, attachment: Json) => Effect.Effect<void>;
-  /** Reads the attachment of the socket behind `session` as it is stored. */
-  readonly peek: (session: Session) => Effect.Effect<Json | undefined>;
-  /** One client connecting with options as a cast lets them through, which `upgrade` must refuse. */
-  readonly openUnchecked: (options: Json) => Effect.Effect<Session, never, Scope.Scope>;
-  /** What the fixture reports, for a law that has no session to read it from. */
-  readonly reports: Queue.Queue<typeof Report.Type>;
-  /** How many sockets `upgrade` has accepted. */
-  readonly accepted: Effect.Effect<number>;
-  /** Every span the gateway made, and every line it logged at any level. */
-  readonly spans: ReadonlyArray<Tracer.Span>;
-  readonly lines: ReadonlyArray<string>;
-  /** Every `NoteError` a handler of the fixture was given. */
-  readonly noteErrors: ReadonlyArray<NoteError>;
-  /** How many times the gateway called `close` on a socket it holds. */
-  readonly closeCalls: Effect.Effect<number>;
-  /**
-   * Breaks the platform's attachment for what follows, as a platform that fails would: `closing mark` makes a write of `closing: true` fail;
-   * `after the next frame call` makes every read fail once the next call of `frame` has begun; `none` mends it.
-   */
-  readonly fault: (kind: Fault) => Effect.Effect<void>;
-}
-
-/** The ways the stand-in's platform can be made to fail. */
-type Fault = "none" | "closing mark" | "after the next frame call";
-
-/** Where a suite runs: the stand-in, or real workerd. It says what the world can do, so a law asks no more than it can have. */
-export interface World {
-  readonly kind: "stand-in" | "workerd";
-  /** The most times a law may let the object sleep in one run: a real sleep waits for the platform's idle timer. */
-  readonly maxSleeps: number;
-  /** How long a law waits for a reply that must come. */
-  readonly patience: Duration.Input;
-  /** What the fixture's `open` and `closed` do in this world. */
-  readonly script: typeof Script.Type;
-  /** One client connecting, as the app's route would call `gateway.upgrade(options)`. */
-  readonly open: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<Session, never, Scope.Scope>;
-  /** A socket accepted outside the gateway, with no attachment of its own. */
-  readonly stranger: Effect.Effect<Session, never, Scope.Scope>;
-  /** The object sleeps: its memory and Layers are dropped and built again on the next event. */
-  readonly sleep: Effect.Effect<void>;
-  /** Waits long enough for an event that would come to have come, so that none having come can be told. */
-  readonly settle: Effect.Effect<void>;
-  /** Runs a law's body with this world's tracer and logger in place. */
-  readonly watch: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly standIn?: StandIn;
-}
-
-/** An attachment value with `undefined` left out: what a stand-in reads as there being none. */
-const NO_ATTACHMENT = "no attachment";
-
-/** A value of no type: what a caller who is not typed gives `upgrade`. */
-const loose = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Any));
-
-const peekMarker = "\u0000peek";
-
-const tamperMarker = "\u0000tamper ";
-
-/**
- * Lets a law of the stand-in set and read a socket's attachment as another part of the class would: a message that starts with a marker no frame of
- * a law starts with is taken here and goes no further. It is the only place a law touches a socket the gateway holds.
- */
-const tampered = (
-  peeked: Queue.Queue<Json | typeof NO_ATTACHMENT>,
-  faulty: (socket: HeldSocket) => HeldSocket,
-): Layer.Layer<Gateway, never, Gateway> =>
-  Layer.effect(
-    Gateway,
-    Effect.map(Gateway, (gateway) =>
-      Gateway.of({
-        ...gateway,
-        webSocketMessage: (socket, message) => {
-          if (Predicate.isString(message) && message.startsWith(peekMarker)) {
-            return Effect.flatMap(
-              Effect.match(attach(socket).getAttachment(Schema.Json), {
-                onSuccess: (kept): Json | typeof NO_ATTACHMENT => kept,
-                onFailure: () => NO_ATTACHMENT,
-              }),
-              (kept) => Queue.offer(peeked, kept),
-            ).pipe(Effect.asVoid);
-          }
-
-          if (Predicate.isString(message) && message.startsWith(tamperMarker)) {
-            return Effect.orDie(
-              Effect.flatMap(
-                Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(message.slice(tamperMarker.length)),
-                (value) => attach(socket).setAttachment(Schema.Json, value),
-              ),
-            );
-          }
-
-          return gateway.webSocketMessage(faulty(socket), message);
-        },
-        // A close or an error event of the platform is handled in a span of the test's own, so a law sees an event the gateway leaves there.
-        webSocketClose: Effect.fn("test.slot")(function* (socket, code, reason, wasClean) {
-          return yield* gateway.webSocketClose(faulty(socket), code, reason, wasClean);
-        }),
-        webSocketError: Effect.fn("test.slot")(function* (socket, cause) {
-          return yield* gateway.webSocketError(faulty(socket), cause);
-        }),
-      }),
-    ),
-  );
-
-/** The stand-in as a world, for a fixture that does what `script` says: a fresh one for each run, its reports kept in one queue the test reads. */
-export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const reports = yield* Queue.unbounded<typeof Report.Type>();
-    const peeked = yield* Queue.unbounded<Json | typeof NO_ATTACHMENT>();
-    const noteErrors: Array<NoteError> = [];
-    const spans: Array<Tracer.Span> = [];
-    let accepted = 0;
-    let closeCalls = 0;
-    const faults = { closingMark: false, armed: false, unreadable: false };
-
-    const delegate = yield* Tracer.Tracer;
-
-    const tracer = Tracer.make({
-      span(options) {
-        const span = delegate.span(options);
-        spans.push(span);
-
-        return span;
-      },
-    });
-
-    const logs = recording();
-
-    const tap: NoteTap = {
-      noted: (error) => {
-        noteErrors.push(error);
-      },
-    };
-
-    // Every socket the gateway holds goes through here: its `close` calls are counted, and a fault of the test makes its attachment fail.
-    const thrown = (what: string): never => {
-      throw new Error(`a fault of the test: ${what}`);
-    };
-
-    const faulty = (socket: HeldSocket): HeldSocket => ({
-      send: (data) => socket.send(data),
-      close: (code, reason) => {
-        closeCalls += 1;
-        socket.close(code, reason);
-      },
-      deserializeAttachment: (): unknown => (faults.unreadable ? thrown("unreadable") : socket.deserializeAttachment()),
-      serializeAttachment: (value: unknown) =>
-        faults.closingMark && Predicate.hasProperty(value, "closing") && value.closing === true
-          ? thrown("unwritable")
-          : socket.serializeAttachment(value),
-    });
-
-    // The Hibernation the object is given is counted: a refused upgrade accepts no socket.
-    const counting = Layer.effect(
-      Hibernation,
-      Effect.map(Hibernation, (hibernation) =>
-        Hibernation.of({
-          upgrade: Effect.map(
-            Effect.tap(hibernation.upgrade, () =>
-              Effect.sync(() => {
-                accepted += 1;
-              }),
-            ),
-            ([response, socket]) => [response, faulty(socket)] as const,
-          ),
-          autoRespond: hibernation.autoRespond,
-        }),
-      ),
-    );
-
-    const gateway = yield* MemoryGateway.make(
-      tampered(peeked, faulty).pipe(
-        Layer.provide(
-          fixtureGateway(
-            (made): Effect.Effect<void> =>
-              Effect.andThen(
-                Effect.sync(() => {
-                  // "after the next frame call": the call has begun, so what follows it cannot read the attachment.
-                  if (faults.armed && Predicate.isTagged(made, "Called") && made.event === "frame") {
-                    faults.armed = false;
-                    faults.unreadable = true;
-                  }
-                }),
-                Queue.offer(reports, made),
-              ).pipe(Effect.asVoid),
-            script,
-            tap,
-          ),
-        ),
-        Layer.provide(Format.layerJsonRpc),
-        Layer.provide(counting),
-      ),
-    );
-
-    const sockets = new WeakMap<Client, Socket.Socket>();
-    let count = 0;
-
-    const session = (socket: Socket.Socket) =>
-      Effect.gen(function* () {
-        const client = yield* Effect.orDie(clientOn(socket, `stand-in socket ${(count += 1)}`));
-        const writer = yield* socket.writer;
-
-        sockets.set(client, socket);
-
-        return {
-          client,
-          reports,
-          bytes: (data) => Effect.orDie(writer.write(data)),
-        } satisfies Session;
-      });
-
-    const through = (session: Session, text: string) => Effect.orDie(session.client.send(text));
-
-    return {
-      kind: "stand-in",
-      maxSleeps: 3,
-      patience: "2 seconds",
-      script,
-      open: (options) => Effect.flatMap(gateway.connect(options), session),
-      stranger: Effect.flatMap(gateway.stranger, session),
-      sleep: gateway.sleep,
-      // The stand-in runs its events as fibers in this process: letting them all run is enough.
-      settle: Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { concurrency: 1, discard: true }),
-      watch: (effect) =>
-        effect.pipe(
-          Effect.withTracer(tracer),
-          Effect.provide(logs.layer),
-          Effect.provideService(References.MinimumLogLevel, "All"),
-        ),
-      standIn: {
-        drop: ({ client }) => {
-          const socket = sockets.get(client);
-
-          return socket === undefined ? Effect.void : gateway.drop(socket);
-        },
-        tamper: (target, attachment) => through(target, `${tamperMarker}${JSON.stringify(attachment)}`),
-        peek: (target) =>
-          Effect.andThen(through(target, peekMarker), Queue.take(peeked)).pipe(
-            Effect.map((kept) => (kept === NO_ATTACHMENT ? undefined : kept)),
-          ),
-        openUnchecked: (options) =>
-          // A caller who is not typed: the options go through JSON, which gives back a value of no type.
-          Effect.flatMap(gateway.connect(loose(JSON.stringify(options))), session),
-        reports,
-        accepted: Effect.sync(() => accepted),
-        spans,
-        lines: logs.lines,
-        noteErrors,
-        closeCalls: Effect.sync(() => closeCalls),
-        fault: (kind) =>
-          Effect.sync(() => {
-            faults.closingMark = kind === "closing mark";
-            faults.armed = kind === "after the next frame call";
-            faults.unreadable = false;
-          }),
-      },
-    };
-  });
+/** The options `upgrade` takes, as the gateway types them. */
+type UpgradeOptions = Parameters<Gateway["Service"]["upgrade"]>[0];
 
 // ---- what a law says to a session
 
@@ -346,18 +56,18 @@ const asRecord = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Js
 const sameNote = Schema.toEquivalence(Note);
 
 /** The next frame the server sent, as text; a defect when none comes in time. */
-const nextFrame = (world: World, client: Client) =>
+export const nextFrame = (world: World, client: Client) =>
   Effect.orDie(Effect.timeout(Queue.take(client.inbox), world.patience));
 
 /** The next report the fixture made; a defect when none comes in time. */
-const nextReport = (world: World, session: Session) =>
+export const nextReport = (world: World, session: Session) =>
   Effect.orDie(Effect.timeout(Queue.take(session.reports), world.patience));
 
 /** Every report waiting now, taken; none waiting is an empty list, not a wait. */
 const drained = (session: Session) => Queue.clear(session.reports);
 
 /** Every frame waiting now, taken. */
-const inboxed = (session: Session) => Queue.clear(session.client.inbox);
+export const inboxed = (session: Session) => Queue.clear(session.client.inbox);
 
 export const send = (session: Session, text: string) => Effect.orDie(session.client.send(text));
 
@@ -372,7 +82,7 @@ const isReturned = (report: typeof Report.Type): report is typeof Returned.Type 
   Predicate.isTagged(report, "Returned");
 
 /** The next frame, read as the reply of a call of the fixture. */
-const reply = (world: World, session: Session): Effect.Effect<Seen> =>
+export const reply = (world: World, session: Session): Effect.Effect<Seen> =>
   Effect.flatMap(nextFrame(world, session.client), (text) =>
     Effect.flatMap(Effect.orDie(decodeReport(text)), (report) =>
       isCalled(report) ? Effect.succeed(report) : Effect.die(new Error("a reply was expected and a slot failure came")),
@@ -411,7 +121,7 @@ const ranInCloseEvent = (world: World, closed: Seen | undefined): boolean =>
   world.standIn?.spans.some((span) => span.name === "test.slot" && span.spanId === closed?.span?.parentId) ?? false;
 
 /** Waits until the call that a command began has begun, which its report says, and gives that report. */
-const begun = (world: World, session: Session, marker: string) =>
+export const begun = (world: World, session: Session, marker: string) =>
   Effect.gen(function* () {
     let found: Seen | undefined;
 
@@ -803,10 +513,10 @@ const untraced = Arbitrary.all({
 // ---- the suite
 
 /** The frame calls and the failures a world's reports hold after every event has come. */
-const afterwards = (world: World, session: Session) => Effect.andThen(world.settle, drained(session));
+export const afterwards = (world: World, session: Session) => Effect.andThen(world.settle, drained(session));
 
 /** A fresh connection, its `open` frames read. */
-export const connected = (world: World, given?: { readonly traceFrames?: boolean }) =>
+export const connected = (world: World, given?: UpgradeOptions) =>
   Effect.gen(function* () {
     const session = yield* world.open(given);
 

@@ -15,12 +15,14 @@ is the stand-in's. It makes one span, `transport.upgrade`, as the Cloudflare Lay
 
 ## `MemoryGateway`
 
-| Call                | Shape                                 | Does                                                                                             |
-| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `connect(options?)` | `Effect<Socket.Socket, never, Scope>` | One client connecting, as the app's route would call `upgrade(options)`. Gives the client's end. |
-| `stranger`          | `Effect<Socket.Socket, never, Scope>` | A socket accepted outside the gateway, with no attachment.                                       |
-| `sleep`             | `Effect<void>`                        | The object sleeps at once: the Layer and its memory are dropped. Sockets and attachments stay.   |
-| `drop(socket)`      | `Effect<void>`                        | The platform reports the client's socket broken: the object gets an error event.                 |
+| Call                | Shape                                 | Does                                                                                              |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `connect(options?)` | `Effect<Socket.Socket, never, Scope>` | One client connecting, as the app's route would call `upgrade(options)`. Gives the client's end.  |
+| `stranger`          | `Effect<Socket.Socket, never, Scope>` | A socket accepted outside the gateway, with no tags and no attachment.                            |
+| `accept(tags)`      | `Effect<Socket.Socket, never, Scope>` | A socket accepted outside the gateway with these raw platform tags. Tags it refuses make it die.  |
+| `call(use)`         | `Effect<A, E, R>`                     | A call of the gateway outside any socket event, as an RPC method or an alarm makes, in this wake. |
+| `sleep`             | `Effect<void>`                        | The object sleeps at once: the Layer and its memory are dropped. Sockets and attachments stay.    |
+| `drop(socket)`      | `Effect<void>`                        | The platform reports the client's socket broken: the object gets an error event.                  |
 
 The response `upgrade` gives in the stand-in is an empty `200`, since Node refuses a `101`.
 
@@ -47,3 +49,8 @@ The same laws run on the stand-in and on real workerd.
   second `close` changes nothing.
 - After a client close, one event comes, with the client's code and reason. A `close()` that answers it gives no second
   event.
+- A socket is accepted with tags as workerd takes them, read in order. A repeat counts once, but any entry that comes
+  once 10 distinct tags are held throws, a repeat too. Each tag is at most 256 bytes of UTF-8 (workerd's message says
+  characters, and it counts bytes). A list it refuses throws, and no socket is accepted.
+- `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or
+  error event has run. A socket the server closed is still listed until then.

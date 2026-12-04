@@ -29,6 +29,7 @@
     "./cloudflare": "./src/cloudflare/index.ts",
     "./memory": "./src/MemoryLedger.ts",
     "./sqlite": "./src/SqliteLedger.ts",
+    "./transport": "./src/transport/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -47,10 +48,14 @@
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
+    "@kalfa/transport": "workspace:*",
     "effect": "catalog:peers"
   },
   "peerDependenciesMeta": {
     "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "@kalfa/transport": {
       "optional": true
     }
   },
@@ -61,6 +66,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/transport": "workspace:*",
     "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "catalog:",

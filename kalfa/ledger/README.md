@@ -50,6 +50,7 @@ The archive holds the built JavaScript, its types, and the source its maps point
 | `@kalfa/ledger/memory` | `layer`: a new, empty ledger kept in the process, for tests and small tools. |
 | `@kalfa/ledger/sqlite` | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`. |
 | `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
+| `@kalfa/ledger/transport` | `layer(log)`, the Ledger for a command away from the app over its signed-in connection, and `serve`, the app's half that answers it. |
 
 `@kalfa/ledger/package.json` is exported for tools that read the manifest. `internal/` and the test files are private.
 
@@ -60,7 +61,7 @@ The archive holds the built JavaScript, its types, and the source its maps point
 - [How-to guides](./docs/how-to/index.md): append with an expected revision, read a stream, wait for it to grow, bind
   the Ledger object in a Wrangler app, handle errors, run a transaction, add an admission, stamp every entry, keep the
   ledger in SQLite, and test with the memory ledger.
-- [Reference](./docs/reference/index.md): every export of the four entry points, the order of an append's checks, and
+- [Reference](./docs/reference/index.md): every export of the five entry points, the order of an append's checks, and
   the spans.
 - [Explanation](./docs/explanation/index.md): the log and its ids, read-decide-append, parked waits, stamps against
   admissions, and the one core every provider shares.

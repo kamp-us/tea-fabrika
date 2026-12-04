@@ -19,7 +19,7 @@ import * as ProcessRepository from "./ProcessRepository.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
-import { settings } from "./RepositoryTest.ts";
+import { settings } from "./RepositoryTest.test-support.ts";
 import { standIn, type Call, type Reply } from "./StandIn.test-support.ts";
 
 export const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
