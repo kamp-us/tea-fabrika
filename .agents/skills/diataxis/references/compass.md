@@ -38,7 +38,7 @@ When in doubt about what type of documentation you're writing or should be writi
 1. **Am I describing action or cognition?** If action, you're in the practical half (tutorials/how-to). If cognition, you're in the theory half (reference/explanation).
 2. **Is this for acquisition or application?** If acquisition (study), you're writing a tutorial or explanation. If application (work), you're writing a how-to guide or reference.
 
-The questions can be applied at various scales — from individual sentences to entire documents — making this a versatile tool for documentation assessment and improvement.
+The questions can be applied at various scales (from individual sentences to entire documents), making this a versatile tool for documentation assessment and improvement.
 
 ## When to use it
 

@@ -12,7 +12,7 @@ The framework explicitly advises against pre-creating empty structural divisions
 
 ### Iterative Small Steps
 
-The methodology emphasizes working incrementally rather than attempting comprehensive overhauls. "Don't try to work on the big picture" — instead, publish improvements as you make them, even if individually modest.
+The methodology emphasizes working incrementally rather than attempting comprehensive overhauls. "Don't try to work on the big picture"; instead, publish improvements as you make them, even if individually modest.
 
 ### The Four-Step Workflow
 
@@ -27,7 +27,7 @@ Then repeating the cycle.
 
 ## Organic Growth Model
 
-Documentation should develop "like a living organism...built itself up from the inside-out, one cell at a time." The framework distinguishes between "finished" and "complete" — documentation is never truly finished but should always be functionally complete and useful at its current developmental stage.
+Documentation should develop "like a living organism...built itself up from the inside-out, one cell at a time." The framework distinguishes between "finished" and "complete": documentation is never truly finished but should always be functionally complete and useful at its current developmental stage.
 
 This approach prioritizes responsive, adaptive work over planning-intensive processes, reducing the paralysis that often accompanies documentation projects.
 

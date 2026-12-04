@@ -26,7 +26,7 @@ Guides should omit unnecessary information. "Practical usability is more helpful
 
 ### Logical Sequencing
 
-Steps should follow a natural order reflecting how users think and work. Consider both temporal requirements (step B depends on step A) and cognitive flow—how information connects meaningfully in a user's mind.
+Steps should follow a natural order reflecting how users think and work. Consider both temporal requirements (step B depends on step A) and cognitive flow: how information connects meaningfully in a user's mind.
 
 ### Clear Naming
 

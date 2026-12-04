@@ -6,7 +6,7 @@ Diátaxis presents a **two-dimensional structure** for organizing documentation 
 
 ## The Problem of Structure
 
-Documentation often fails due to architectural issues that extend beyond mere structural problems. Without a clear, generalized framework, creators typically organize content around product features — an approach that generates inconsistency across multiple documentation sets.
+Documentation often fails due to architectural issues that extend beyond mere structural problems. Without a clear, generalized framework, creators typically organize content around product features, an approach that generates inconsistency across multiple documentation sets.
 
 "Any orderly attempt to organise documentation into clear content categories will help improve it (for authors as well as users)." However, authors frequently struggle when content doesn't fit existing categories or when selecting between competing organizational schemes.
 

@@ -16,43 +16,43 @@ Diátaxis identifies exactly four types, defined by two axes:
 | **Action** (doing) | **Tutorial** | **How-to guide** |
 | **Cognition** (thinking) | **Explanation** | **Reference** |
 
-### 1. Tutorials — learning-oriented
+### 1. Tutorials: learning-oriented
 
 Write tutorials as lessons. Take the learner by the hand through a practical experience where they acquire skills by doing.
 
 - Use first-person plural ("We will...")
 - Show where they're going up front
 - Deliver visible results early and often
-- Ruthlessly minimize explanation — link to it instead
+- Ruthlessly minimize explanation; link to it instead
 - Focus on the concrete, ignore options and alternatives
 - Aspire to perfect reliability
 
 **Load `references/tutorials.md` for full guidance.**
 
-### 2. How-to guides — goal-oriented
+### 2. How-to guides: goal-oriented
 
 Write how-to guides as practical directions for an already-competent user to achieve a specific real-world goal.
 
 - Name clearly: "How to [achieve X]"
 - Use conditional imperatives ("If you want x, do y")
-- Assume competence — don't teach
+- Assume competence; don't teach
 - Omit the unnecessary; practical usability > completeness
 - Allow flexibility with alternatives
 
 **Load `references/how-to-guides.md` for full guidance.**
 
-### 3. Reference — information-oriented
+### 3. Reference: information-oriented
 
 Write reference as technical description of the machinery. Keep it austere, authoritative, consulted not read.
 
-- Describe and only describe — neutral tone
+- Describe and only describe, in a neutral tone
 - Adopt standard, consistent patterns
 - Mirror the structure of the product
 - Provide examples to illustrate, not explain
 
 **Load `references/reference.md` for full guidance.**
 
-### 4. Explanation — understanding-oriented
+### 4. Explanation: understanding-oriented
 
 Write explanation as discursive treatment that deepens understanding. Answer "Can you tell me about...?"
 
@@ -60,11 +60,11 @@ Write explanation as discursive treatment that deepens understanding. Answer "Ca
 - Provide context: why things are so
 - Talk *about* the subject (title: "About X")
 - Admit opinion and perspective
-- Keep closely bounded — don't absorb other types
+- Keep closely bounded; don't absorb other types
 
 **Load `references/explanation.md` for full guidance.**
 
-## The Compass — When In Doubt
+## The Compass: When In Doubt
 
 Ask two questions to classify content:
 
@@ -75,11 +75,11 @@ The intersection tells you which type you're writing. Load `references/compass.m
 
 ## How To Apply
 
-1. Classify the content — use the compass questions above.
-2. Check for type mixing — does this piece try to do two things at once?
-3. Separate mixed content — pull explanation out of tutorials, pull instructions out of reference.
-4. Apply the type's principles — follow the bullet points for that type above.
-5. Link between types — don't embed, cross-reference instead.
+1. Classify the content: use the compass questions above.
+2. Check for type mixing: does this piece try to do two things at once?
+3. Separate mixed content: pull explanation out of tutorials, pull instructions out of reference.
+4. Apply the type's principles: follow the bullet points for that type above.
+5. Link between types: don't embed, cross-reference instead.
 
 Do NOT create empty four-section structures and try to fill them. Let structure emerge from content.
 
@@ -88,7 +88,7 @@ Do NOT create empty four-section structures and try to fill them. Let structure 
 User asks: "Write a getting-started guide for our CLI tool."
 
 1. **Classify**: "Getting started" = the user is learning, by doing → **Tutorial**.
-2. **Check**: Not a how-to guide — the user isn't solving a specific problem, they're acquiring familiarity.
+2. **Check**: Not a how-to guide, since the user isn't solving a specific problem, they're acquiring familiarity.
 3. **Apply tutorial principles**:
    - Open with what they'll build: "In this tutorial, we will install the CLI and deploy a sample app."
    - Lead through concrete steps with visible results at each stage.
@@ -100,11 +100,11 @@ User asks: "Write a getting-started guide for our CLI tool."
 
 | Mistake | Why it fails | Fix |
 |---------|-------------|-----|
-| Tutorial that explains everything | Explanation breaks the learning flow — learner loses focus | Move explanation to a separate doc, link to it |
-| How-to guide that teaches basics | Competent users don't need onboarding — it wastes their time | Assume competence, or split into tutorial + how-to |
+| Tutorial that explains everything | Explanation breaks the learning flow; the learner loses focus | Move explanation to a separate doc, link to it |
+| How-to guide that teaches basics | Competent users don't need onboarding; it wastes their time | Assume competence, or split into tutorial + how-to |
 | Reference with opinions and advice | Users consulting reference need facts, not guidance | Move advice to explanation |
-| Explanation mixed into reference | Dilutes both — reference becomes verbose, explanation can't develop | Separate into distinct documents |
-| "Getting started" that's actually a feature tour | No learning goal, no coherent journey — user doesn't acquire skill | Pick one thing the user will accomplish, build toward it |
+| Explanation mixed into reference | Dilutes both: reference becomes verbose, explanation can't develop | Separate into distinct documents |
+| "Getting started" that's actually a feature tour | No learning goal, no coherent journey; the user doesn't acquire skill | Pick one thing the user will accomplish, build toward it |
 | Creating empty Tutorials/How-to/Reference/Explanation sections | Structure without content is useless scaffolding | Write content first, let structure emerge |
 
 ## Critical Rules

@@ -2,7 +2,7 @@
 
 > Source: https://diataxis.fr/theory/
 
-> "The Grand Unified Theory of Documentation" — David Laing
+> "The Grand Unified Theory of Documentation", David Laing
 
 ---
 

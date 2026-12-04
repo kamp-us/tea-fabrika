@@ -24,7 +24,7 @@ The guiding principle remains user experience. "As always, what matters most is 
 
 ## Two-Dimensional Problems
 
-Documentation complexity increases when Diátaxis intersects with other organizing structures — such as different user types or deployment platforms. A product used in different contexts (land, sea, air) or by different audiences (users, developers, contributors) presents organizational challenges.
+Documentation complexity increases when Diátaxis intersects with other organizing structures, such as different user types or deployment platforms. A product used in different contexts (land, sea, air) or by different audiences (users, developers, contributors) presents organizational challenges.
 
 Two potential structures emerge:
 
@@ -35,7 +35,7 @@ Both approaches involve repetition and raise questions about shared content.
 
 ### Understanding the Core Issue
 
-"Diátaxis is not a scheme into which documentation must be placed — four boxes." Rather, it identifies four documentation types around which to structure content. The framework itself doesn't prescribe exactly four hierarchical divisions.
+"Diátaxis is not a scheme into which documentation must be placed: four boxes." Rather, it identifies four documentation types around which to structure content. The framework itself doesn't prescribe exactly four hierarchical divisions.
 
 ## Diátaxis as an Approach
 
