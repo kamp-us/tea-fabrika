@@ -110,7 +110,8 @@ How it fails:
 - [`NoFrontmatter`](#nofrontmatter) when the file has none.
 - `BadFrontmatter` with the reason `read` gives when `read` would refuse the file. A file the schema refuses cannot be
   fixed with `set`: it fails with `schema`.
-- `BadFrontmatter` with reason `schema` when the schema refuses the new data.
+- `BadFrontmatter` with reason `schema` when the schema refuses the new data, and `value` when the new data does not
+  encode to JSON.
 - The edited frontmatter is read again before any text comes back. It must read clean, read as the old data with only
   the set keys changed, and pass the schema. A miss gives no text: `edit` for the first two, `schema` for the third.
   This refuses to set a value that holds an anchor another key uses as an alias, and a new key after a `...` line.

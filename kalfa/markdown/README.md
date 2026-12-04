@@ -18,7 +18,7 @@ Effect.runSync(Frontmatter.read(note, Note));
 // { data: { title: "Tea notes", tags: ["green", "black"] }, body: "Steep for three minutes.\n" }
 ```
 
-Words: [GLOSSARY.md](./GLOSSARY.md).
+The package's words are in the [reference](./docs/reference/index.md#words).
 
 ## Install
 
@@ -26,6 +26,13 @@ Words: [GLOSSARY.md](./GLOSSARY.md).
 
 ```sh
 npm install @kalfa/markdown effect
+```
+
+It is not on npm yet. Until its first release, pack it from a checkout of its source and install the archive:
+
+```sh
+pnpm --filter @kalfa/markdown pack --pack-destination ~/kalfa-packs
+npm install ~/kalfa-packs/kalfa-markdown-0.0.0.tgz effect
 ```
 
 To name the parts of a document in your own types (`Heading`, `Paragraph`), also install `@types/mdast`.

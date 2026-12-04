@@ -121,24 +121,43 @@ const codeBlocks = (page: string): ReadonlyArray<string> =>
       .trim(),
   );
 
+// The module each import line of a page names, so a typo in an import path is caught too.
+const importedModules = (text: string): ReadonlyArray<string> =>
+  [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map(([, name = ""]) => name);
+
 // P3, the docs' examples compile. They are kept word for word in docs.types.test.ts, which the package's own compiler
 // checks (`tsc`, and the root `typecheck`). This law runs in memory: it reads the README, every page under docs/ and
 // that file, and checks that every code block of each page is in the file, so an example cannot change in the docs
-// without the compiler seeing it. Plant: edit one block of the tutorial so it no longer matches the types file, and
-// that page and block are in the failure; fence a block `typescript`, and that fence is in the failure.
+// without the compiler seeing it, and that every module a page imports is imported there. Plant: edit one block of
+// the tutorial so it no longer matches the types file, and that page and block are in the failure; fence a block
+// `~~~ts` or `typescript`, or put a space after `ts`, and that fence is in the failure; import `@kalfa/markdown/Markdwn`
+// in a page, and that module is in the failure.
 it("scenario: P3 every code block of the docs is in the file the compiler checks", () => {
-  const checked = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8").replace(/\s+/g, " ");
+  const source = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8");
+  const checked = source.replace(/\s+/g, " ");
   const blocks = docs.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
+  const modules = new Set(importedModules(source));
 
-  // A block fenced any other way would escape the check, so each opening fence, backticks or tildes, indented or
-  // not, is `ts`, `sh` or `text`. Fences come in pairs: an opening one names its language and the closing one is bare.
+  // Only a fence line written exactly as the reader above expects can open a block: three backticks and `ts`, `sh` or
+  // `text`, at the start of the line, with nothing after. Every other line that looks like a fence (tildes, an indent,
+  // a space after the language, another language) is in the failure, so no block escapes the check. Fences come in
+  // pairs, and the closing one is three bare backticks.
   const fences = docs.flatMap(({ file, text }) =>
-    [...text.matchAll(/^\s*(?:```|~~~)(\S*)\s*$/gm)].map(([, language = ""], at) => ({ file, language, at })),
+    [...text.matchAll(/^[ \t]*(?:```|~~~).*$/gm)].map(([line], at) => ({ file, line, at })),
   );
 
   expect(blocks.length).toBeGreaterThan(0);
   expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
-  expect(fences.filter(({ language, at }) => at % 2 === 0 && !["ts", "sh", "text"].includes(language))).toEqual([]);
+  expect(
+    fences.filter(({ line, at }) => (at % 2 === 0 ? !["```ts", "```sh", "```text"].includes(line) : line !== "```")),
+  ).toEqual([]);
+  expect(
+    docs.flatMap(({ file, text }) =>
+      importedModules(text)
+        .filter((name) => !modules.has(name))
+        .map((name) => ({ file, name })),
+    ),
+  ).toEqual([]);
 });
 
 const KINDS = ["tutorials", "how-to", "reference", "explanation"];
