@@ -25,6 +25,7 @@ proof or an answer.
 | ------------------- | ----------------------------------------------------- |
 | `transport.upgrade` | `Hibernation.layer`'s `upgrade`, and the stand-in's   |
 | `transport.serve`   | each `open`, `frame`, `closed` and refusal of `serve` |
+| `transport.push`    | each `push`, as a child of the caller's span          |
 
 `transport.serve` attributes:
 
@@ -42,3 +43,17 @@ proof or an answer.
 - A refusal span ends with a failure and names nothing of the socket.
 - Events on a span: `transport.close.after` when the platform's close event comes after a close the gateway started,
   and `transport.send.dropped` when a `send` reached a socket that could no longer send.
+
+`transport.push` attributes:
+
+| Attribute                      | Value                                                                |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `kalfa.transport.push.to`      | who it went to: `tag` or `connection`                                |
+| `kalfa.transport.push.found`   | how many sockets the platform listed                                 |
+| `kalfa.transport.push.sent`    | how many got the frame                                               |
+| `kalfa.transport.push.skipped` | how many it skipped: not the gateway's, closing, or not the id named |
+| `kalfa.transport.push.dropped` | how many sends threw                                                 |
+
+- The pushed frame carries this span's trace.
+- No tag, id or value is written to it, since a tag may hold a person's key. A push whose value the schema refuses ends
+  with a failure, before the counts.
