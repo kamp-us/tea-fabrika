@@ -1,5 +1,6 @@
 import { Cause, Context, Effect, type Exit, Schema } from "effect";
 import type * as State from "../State.ts";
+import { Step } from "../Step.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -167,13 +168,21 @@ export const updateState = <N extends string, A>(
 export const bufferContext = (buffer: StepBuffer): Context.Context<unknown> =>
   Context.makeUnsafe<unknown>(new Map([[BufferKey.key, buffer]]));
 
+/** A step's delivery: its id and its metadata, as `Program.Step` gives them. */
+export type StepDelivery = Step["Service"];
+
+/** The context a step gets: its buffer, and its delivery under `Program.Step`. An init has no delivery, so no `Program.Step`. */
+const stepContext = (buffer: StepBuffer, delivery: StepDelivery | undefined): Context.Context<unknown> =>
+  delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
+
 /** What a program's step or outputs body is, once erased: it takes the message or nothing, and the values it is given. */
 export type Body = (input: Message, given: object) => Effect.Effect<unknown, unknown, unknown>;
 
-/** What a step starts from: the one message and the Model, both in their JSON form. */
+/** What a step starts from: the one message and the Model, both in their JSON form, and its delivery; an init has none. */
 interface StepInput {
   readonly message: Schema.Json;
   readonly states: Readonly<Record<string, Schema.Json>>;
+  readonly delivery: StepDelivery | undefined;
 }
 
 /** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
@@ -186,9 +195,10 @@ interface Run {
 }
 
 /**
- * One step, or the init: decodes the message from its JSON form, runs the author's body on a buffer over the Model it starts from, in its
- * span, which ends with the body's own exit, and gives that exit. When it ends well it answers the writes in their JSON form, all at once. A
- * message that no longer decodes is a defect of the step. A step the run started again from its journal says so on its span.
+ * One step, or the init: decodes the message from its JSON form, runs the author's body on a buffer over the Model it starts from, with its
+ * delivery as `Program.Step`, in its span, which names the delivery id and ends with the body's own exit, and gives that exit. When it ends
+ * well it answers the writes in their JSON form, all at once. A message that no longer decodes is a defect of the step. A step the run started
+ * again from its journal says so on its span.
  */
 export const runStep = (
   names: Names,
@@ -199,14 +209,16 @@ export const runStep = (
   run: Run,
 ): Effect.Effect<Stepped, never, unknown> => {
   const buffer = new StepBuffer(names, input.states, true);
-  const attributes = run.recovered
-    ? { "kalfa.program.name": names.program, "kalfa.program.recovered": true }
-    : { "kalfa.program.name": names.program };
+  const attributes = {
+    "kalfa.program.name": names.program,
+    ...(input.delivery === undefined ? {} : { "kalfa.program.delivery": input.delivery.id }),
+    ...(run.recovered ? { "kalfa.program.recovered": true } : {}),
+  };
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
   return Effect.orDie(read(input.message)).pipe(
     Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
-    Effect.provideContext(bufferContext(buffer)),
+    Effect.provideContext(stepContext(buffer, input.delivery)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
     Effect.withSpan(run.span, { attributes }),
