@@ -101,7 +101,7 @@
       "pure": false
     },
     "kalfa-transport": {
-      "imports": ["kalfa-diagnostics"],
+      "imports": ["kalfa-diagnostics", "kalfa-config"],
       "pure": false
     },
     "kalfa-turbo-cache": {

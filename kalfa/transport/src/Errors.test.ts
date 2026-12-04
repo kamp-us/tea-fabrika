@@ -48,9 +48,11 @@ it.effect.prop(
         ([, value]) => Predicate.isFunction(value) && value.prototype instanceof Error,
       );
 
+      // Ticket 2069 adds `Stalled`, which says only what it waited for.
       expect(errors.map(([name]) => name).sort(), "the error classes of the package").toEqual([
         "FormatError",
         "NoSharedVersion",
+        "Stalled",
       ]);
 
       for (const [name, value] of errors) {
