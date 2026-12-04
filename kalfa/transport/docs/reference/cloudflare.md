@@ -49,7 +49,8 @@ Sends one value, as one frame, to every open connection the `Target` picks.
 ## `serve(options)`
 
 `Layer<Gateway, never, Hibernation | Format | R>`. Builds a `Gateway` from handlers. The handlers' needs join the
-Layer's; their failures close the connection.
+Layer's; their failures close the connection. Each build sets the ping and its pong as the object's auto-response, so
+the platform answers a ping, awake or asleep, and no handler sees it.
 
 | Option   | Type                                                           | Required | Runs                                                      |
 | -------- | -------------------------------------------------------------- | -------- | --------------------------------------------------------- |
@@ -101,15 +102,17 @@ with `Schema.decodeUnknownEffect(CloseCode)`.
 
 ## `Hibernation`
 
-The service that accepts a socket the object may sleep with, and finds the sockets it holds:
-`upgrade: (tags) => Effect<readonly [Response, HeldSocket]>` and `find: (tag) => Effect<ReadonlyArray<HeldSocket>>`. Both take
-the platform's raw tags; the gateway makes and checks them.
+The service that accepts a socket the object may sleep with, finds the sockets it holds, and sets the object's
+auto-response: `upgrade: (tags) => Effect<readonly [Response, HeldSocket]>`,
+`find: (tag) => Effect<ReadonlyArray<HeldSocket>>` and `autoRespond: (request: string, response: string) => Effect<void>`.
+`upgrade` and `find` take the platform's raw tags; the gateway makes and checks them.
 
-- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx` (its `acceptWebSocket` and
-  `getWebSockets`). `upgrade` makes a `WebSocketPair`, hands its server end to `ctx.acceptWebSocket` with the tags, and
-  gives a `101` response holding the client end. `find` is `ctx.getWebSockets(tag)`.
+- `Hibernation.layer(ctx)` is its Cloudflare Layer, made from the object's own `ctx`: it uses `acceptWebSocket`,
+  `getWebSockets` and `setWebSocketAutoResponse` only. `upgrade` makes a `WebSocketPair`, hands its server end to
+  `ctx.acceptWebSocket` with the tags, and gives a `101` response holding the client end. `find` is
+  `ctx.getWebSockets(tag)`.
 - A `ctx` that refuses the socket throws, and `upgrade` dies: at the platform's limit of sockets for one object, or of
-  tags (more than 10 distinct, or one over 256 bytes of UTF-8).
+  tags (read in order: any entry once 10 distinct are held, a repeat too, or one over 256 bytes of UTF-8).
 - `find` lists a socket until its close or error event has run, so a socket it gives may be closing.
 - The platform delivers no message to the object until `fetch` returns, so what a gateway sends before that arrives
   before any frame can.

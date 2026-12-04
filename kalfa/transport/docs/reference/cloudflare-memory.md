@@ -30,8 +30,12 @@ The response `upgrade` gives in the stand-in is an empty `200`, since Node refus
 
 The same laws run on the stand-in and on real workerd.
 
-- An object with only held sockets sleeps after about 10 idle seconds (real workerd slept after 12). Its sockets stay
-  open. `sleep` does it at once.
+- The object sleeps only when told, with `sleep`, at once: the Layer and its memory are dropped, and its sockets stay
+  open. Real workerd puts an object with only held sockets to sleep by itself, after about 10 idle seconds (it slept
+  after 12 when measured).
+- The auto-response lives outside the wake, so it holds through a sleep, as the platform's does. A message that is
+  exactly the request text gets the response text at once, on every socket the object holds, a stranger's too, and
+  makes no event: no Layer is built and no handler runs. Bytes, and any other text, are messages as before.
 - A message is delivered as soon as the client writes it, even while an earlier call still runs: one call for each
   message, in the order written.
 - An attachment is stored as a `structuredClone` of its encoded value, so a change after the write is not seen. A value

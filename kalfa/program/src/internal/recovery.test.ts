@@ -2,9 +2,11 @@ import type { Journal as TextJournal } from "@demlik/tea/persistence";
 // The laws of what the engine writes around a step, each on a stand-in text journal in memory, so they run on every pull request. J7: a kept
 // answer is kept once. A step's answer and its confirmation are two writes of the engine under the run, so a life cut between them leaves an
 // answered step unconfirmed, and the next life runs its body again; the first answer stands, and the second run's writes are not folded on top
-// of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step.
+// of it. J9: a typed error is reported at least once, even when the life stops right after the engine confirmed its step. U14: a step whose
+// answer was kept and whose confirmation was lost gets its tools' saved answers when it runs again.
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Option, Schema } from "effect";
+import { Program } from "../index.ts";
 import {
   after,
   before,
@@ -22,6 +24,7 @@ import {
   shown,
   subject,
 } from "../laws/support.ts";
+import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.ts";
 import { fromJournal, memoryText } from "./journal.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */
@@ -143,6 +146,38 @@ it.effect.prop(
         "no body of the first life ran again",
       ).toEqual([...first, k].map(() => 1));
       expect(second.outputs, "the second life shows only its new steps").toEqual(shown(next, after([...first, k])));
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// U14. Plant: drop a delivery's answers when its own answer folds, and (l) is red, `execute` runs twice.
+it.effect.prop(
+  "U14 property: a step answered but not confirmed keeps its tool answers: when step k used tools, its answer was kept and its confirmation lost, a second life on the same place runs step k's body once more, every use gets its saved answer, and every `execute` ran once",
+  { draw: toolDraws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const desk = yield* makeDesk;
+      const far = yield* makeFar;
+      const first = draw.before.map((uses, id) => Job.make({ id, uses, side: false }));
+      const k = Job.make({ id: first.length, uses: draw.uses, side: false });
+      const next = draw.later.map((uses, index) => Job.make({ id: k.id + 1 + index, uses, side: false }));
+      const hand = (jobs: ReadonlyArray<Job>) => jobs.map((job) => Program.deliver(job, { id: jobId(job.id) }));
+      // Every step of the first life is confirmed once, so step k's confirmation is the one after theirs.
+      const opened = fromJournal(losing(first.length + 1), "journal/lost");
+      const run = runOf(desk, far);
+
+      yield* live(run, opened, hand([...first, k]));
+      yield* live(run, opened, hand(next));
+
+      expect(desk.runs.get(k.id), "step k's body ran once more").toBe(2);
+      expect(gotBy(desk, k.id), "both runs got the first answers").toEqual([
+        firstOutcomes(far, k),
+        firstOutcomes(far, k),
+      ]);
+      expect(
+        [...far.ran.values()].filter((runs) => runs !== 1),
+        "every execute ran once",
+      ).toEqual([]);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );

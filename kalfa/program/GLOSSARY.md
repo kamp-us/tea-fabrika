@@ -108,12 +108,33 @@ and the app always picks its backend: memory, which is lost when the app stops, 
 is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
 
+**Journal stream**:
+The Ledger stream that holds one process's journal, `journal/<process name>`. The kind comes first,
+so every process's journal is found under `journal/`, and a name with `/` in it lands on no other
+process's stream.
+_Avoid_: Log, history, event stream
+
 **Tool**:
 One named piece of outside work a step can use, such as posting a comment or starting a build,
 declared once with what it takes, what it answers and how it can fail. Its answer is saved, so a
 step that runs again gets the saved answer instead of doing the work again, and it hands the work a
-key, so the outside side can tell a repeat.
+key, so the outside side can tell a repeat. A tool used outside a step is a defect.
 _Avoid_: Activity, work, side effect, call
+
+**Tool use**:
+One time a step yields a tool. A step's uses are numbered from 1 in the order they start, and a step
+that runs again numbers them the same way.
+_Avoid_: Call, invocation, activity
+
+**Answer**:
+What one tool use ended with, its success or a typed error the tool lists, saved in the journal so a
+step that runs again gets it back. A defect is no answer.
+_Avoid_: Result, response, reply, outcome
+
+**Key** (a tool's):
+The id a tool use hands its outside work, built from the step's delivery id and the use's number, so
+it is the same each time that use runs, and a Ledger entry id as it is.
+_Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
 A tool whose answer comes later, as a message to the program, such as a build's verdict. Until the

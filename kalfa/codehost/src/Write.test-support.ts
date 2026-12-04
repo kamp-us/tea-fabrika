@@ -177,7 +177,7 @@ export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
   });
 
 // ---------------------------------------------------------------------------------------------------------
-// The app: memory hosts from a seed, and the README's recorder over a host's writers
+// The app: memory hosts from a seed, and the recorder of docs/how-to/record-every-write.md over a host's writers
 // ---------------------------------------------------------------------------------------------------------
 
 /** A host holding a seed of commits, built through `hold` and `point`. */
@@ -209,7 +209,7 @@ export interface Recorded {
   readonly answered?: Write.Attributes;
 }
 
-/** The README's recorder over the comment writer: one built over the context's, keeping each write it is handed. */
+/** The recorder of docs/how-to/record-every-write.md over the comment writer: one built over the context's, keeping each write it is handed. */
 export const recordingComments = (
   seen: Array<Recorded>,
 ): Layer.Layer<CodeHost.CommentWriter, never, CodeHost.CommentWriter> =>

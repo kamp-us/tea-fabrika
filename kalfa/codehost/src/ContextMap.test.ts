@@ -1,4 +1,4 @@
-// F8: what a write to the context's map reaches on the memory host, and what it cannot. The README's "The context is the program's own"
+// F8: what a write to the context's map reaches on the memory host, and what it cannot. docs/explanation/about-the-context.md
 // names both halves; this law pins them. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Result, SubscriptionRef } from "effect";
@@ -136,8 +136,8 @@ interface HostCase {
   ) => void;
 }
 
-// F8. Why it pins a reach as well as limits: the README ("The context is the program's own") says a program can write the context's map
-// and the lookups after it give what it wrote; a red (r) says Effect changed and the README needs a new look. The limits are this package's:
+// F8. Why it pins a reach as well as limits: docs/explanation/about-the-context.md says a program can write the context's map
+// and the lookups after it give what it wrote; a red (r) says Effect changed and docs/explanation/about-the-context.md needs a new look. The limits are this package's:
 // every service is bound to its host at build. Plant: (p1) let the commit writer step the cell it finds through `MemoryHost` at call time;
 // (p2) the same for the comment writer; (p3) let `answering` read through `get`; (p4) let `grants` yield `MemoryHost` inside `give`; (p5)
 // keep one cell per starting host across builds; (p6) let `layer` add an unlisted service; (p7) run `swap` under a `provideService` of a
@@ -327,7 +327,7 @@ it.effect.prop(
           // (r) first: the write truly lands, so what follows is not a pass for a write that reached nothing.
           expect(
             Option.getOrUndefined(seen.now[at] ?? Option.none()),
-            `${where}: the write to the context's map did not land: the README's "The context is the program's own" may be stale, read effect's Context.ts`,
+            `${where}: the write to the context's map did not land: docs/explanation/about-the-context.md may be stale, read effect's Context.ts`,
           ).toBe(seen.forged);
 
           if (swappedKey.key === MemoryHost.MemoryHost.key) {

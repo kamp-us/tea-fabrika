@@ -243,6 +243,7 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
               );
             }),
           find: (tag) => Effect.map(hibernation.find(tag), (sockets) => sockets.map(faulty)),
+          autoRespond: hibernation.autoRespond,
         }),
       ),
     );

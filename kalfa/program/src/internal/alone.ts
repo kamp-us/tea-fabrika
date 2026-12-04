@@ -3,6 +3,7 @@ import type * as State from "../State.ts";
 import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { mint } from "./process.ts";
 import { Names, runStep } from "./step.ts";
+import { Uses } from "./tool.ts";
 
 /** How one step alone ended, and each state's value after it, with the types erased. */
 interface Alone {
@@ -47,11 +48,14 @@ export const runAlone = (
         return;
       }
 
+      const id = yield* mint;
+      // No journal: a tool runs its `execute` once per use, with the key of this step's new delivery id, and nothing is kept.
+      const uses = new Uses(parts.name, id, [], () => Effect.void);
       const stepped = yield* runStep(
         names,
         parts.step,
         given(options.args, parts.hasArgs),
-        { message: json, states: model, delivery: { id: yield* mint, metadata: {} } },
+        { message: json, states: model, delivery: { id, metadata: {} }, uses },
         messages.read,
         { span: "program.step", recovered: false },
       );

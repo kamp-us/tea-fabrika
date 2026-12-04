@@ -18,6 +18,7 @@ import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import { gatewayLaws } from "./GatewayLaws.test-support.ts";
 import type { Session, World } from "./GatewayWorld.test-support.ts";
+import { pingLaws } from "./PingLaws.test-support.ts";
 import { clientOn, freePort } from "./Platform.test-support.ts";
 import { PushOutcome, TargetText } from "./push-wire.test-support.ts";
 import { pushLaws } from "./PushLaws.test-support.ts";
@@ -184,4 +185,6 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
 layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("G1 to G12 on real workerd", (it) => {
   gatewayLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
   pushLaws(it.effect, () => workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+  // G18 (ticket 2069): the platform answers the ping, awake and asleep, and no handler sees it. One run, in the same deploy.
+  pingLaws(it.effect, () => workerd, { runs: 1 });
 });

@@ -24,7 +24,7 @@ import {
 import type { Tracer } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Socket } from "effect/socket";
-import { Format } from "../index.ts";
+import { Format, Transport } from "../index.ts";
 import type { Frame, FormatError } from "../index.ts";
 import * as Message from "../internal/message.ts";
 import { CloseCode, CloseReason, ConnectionId, NoteError, Tag, Target } from "./Connection.ts";
@@ -166,7 +166,7 @@ export interface ServeOptions<S extends Schema.Top, E, R> {
  *
  * **Details**
  *
- * The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, which says its event and connection, and on `closed` the frame count, the close code and who started the end (`app`, `client`, `failure` or `error`); a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span. A push runs in one span, `transport.push`, a child of the caller's, which says who it went to (`tag` or `connection`) and how many sockets it found, sent to, skipped and dropped, and never a tag, an id or the value; the frame carries that span's trace.
+ * The Layer sets the object's auto-response to Transport's ping and pong (`Transport.pingFrames`), so the platform answers a client's ping itself, awake or asleep, and `frame` never sees one; a class that sets an auto-response of its own replaces it. The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, which says its event and connection, and on `closed` the frame count, the close code and who started the end (`app`, `client`, `failure` or `error`); a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span. A push runs in one span, `transport.push`, a child of the caller's, which says who it went to (`tag` or `connection`) and how many sockets it found, sent to, skipped and dropped, and never a tag, an id or the value; the frame carries that span's trace.
  *
  * @category layers
  */
@@ -178,6 +178,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
     Effect.gen(function* () {
       const hibernation = yield* Hibernation;
       const format = yield* Format;
+
+      // The platform answers the client's ping with the pong itself, awake or asleep, so no handler sees a ping and no ping wakes the object.
+      // Set at each build, so a new deploy sets it again before its first socket; the platform keeps it through a sleep.
+      const { ping, pong } = yield* Transport.pingFrames;
+      yield* hibernation.autoRespond(ping, pong);
 
       const context = yield* Effect.context<R | S["EncodingServices"] | S["DecodingServices"]>();
 

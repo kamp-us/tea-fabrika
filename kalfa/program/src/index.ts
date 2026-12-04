@@ -6,7 +6,7 @@
  * The core on the memory journal: an init runs once before the first message, each step reads its message's delivery id and metadata, a
  * typed error of a step keeps the process going, a defect ends it, and a process started again on its place runs again only the step that
  * did not end. A supervised program starts again after a defect, by its restart `Schedule`, and the `Supervisor` records each restart and
- * stop. Tools and the ledger journal come in later tickets.
+ * stop. A step's tools keep their answers on the journal, so a step run again gets them back. The ledger journal comes in a later ticket.
  */
 /**
  * A program: `make`, `init`, `inputs`, `outputs` and `supervise`, and a step's delivery: `Step`, `DeliveryId`, `Metadata` and `deliver`.
@@ -21,6 +21,13 @@ export * as Program from "./Program.ts";
  * @category programs
  */
 export * as State from "./State.ts";
+
+/**
+ * A tool: `make` and `Key`.
+ *
+ * @category programs
+ */
+export * as Tool from "./Tool.ts";
 
 export {
   /**

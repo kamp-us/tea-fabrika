@@ -11,6 +11,7 @@
 //
 // It is an integration test: it starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop. R2 to R4 are not plantable:
 // they measure the platform.
+import { join } from "node:path";
 import { expect, layer } from "@effect/vitest";
 import { Clock, Console, Duration, Effect, Fiber, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -58,15 +59,23 @@ const show = (value: unknown): string => JSON.stringify(value);
 
 layer(
   Layer.merge(
-    deployed("ledger-probe", async ({ Alchemy, Cloudflare }) => {
-      const fixture = await import("./probe-worker.test-support.ts");
-
-      return Alchemy.Stack(
+    deployed("ledger-probe", async ({ Alchemy, Cloudflare, port }) =>
+      Alchemy.Stack(
         "ledger-probe",
         { providers: Cloudflare.providers(), state: Alchemy.localState() },
-        fixture.Host.pipe(Effect.asVoid, Effect.provide(fixture.default)),
-      );
-    }),
+        // A plain module Worker: Alchemy bundles `main` as it is, keeping its classes, and binds each as a SQLite Durable Object (ticket 3221).
+        Cloudflare.Worker("LedgerProbeHost", {
+          main: join(import.meta.dirname, "probe-worker.test-support.ts"),
+          dev: { host: "127.0.0.1", port, strictPort: true },
+          compatibility: { date: "2026-10-12" },
+          env: {
+            LEDGERS: Cloudflare.DurableObject("ProbeLedgers"),
+            CALLERS: Cloudflare.DurableObject("ProbeCallers"),
+            SPINNERS: Cloudflare.DurableObject("ProbeSpinner"),
+          },
+        }).pipe(Effect.asVoid),
+      ),
+    ),
     FetchHttpClient.layer,
   ),
   {

@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event, which the platform does not promise (real workerd hands the same object to the events of one wake), so a gateway that keys on a socket's identity fails here. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. Its socket is a plain object with the platform's four synchronous calls, so kalfa's own wrapper runs over it as it runs over the platform's: a value kept and a value read are each a clone, and a refused write throws, as the platform's does. A socket is accepted with tags as workerd takes them, read in order: a repeat counts once, but any entry once 10 distinct tags are held throws, a repeat too, and so does a tag over 256 bytes of UTF-8; then nothing is accepted. `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or error event has run, so a socket the server closed is listed until then.
+ * It keeps the platform's rules, each one proved on real workerd by the same laws. Each socket's client end is one end of `MemorySocket.pair`. The auto-response a gateway sets is kept outside the wake, so it lives through `sleep`: a message of text exactly equal to its request is answered at once with its response, on every socket the object holds, and makes no event, so no Layer is built for it; bytes and any other text are messages as before. A message is delivered as soon as the client writes it, even while an earlier slot call still runs. An attachment is stored as a `structuredClone` of its value and refused above 16,384 bytes of its JSON text in UTF-8. Attachments live through `sleep`, and memory does not. A socket is a new object for each event, which the platform does not promise (real workerd hands the same object to the events of one wake), so a gateway that keys on a socket's identity fails here. `send` throws once the server has sent its Close frame, and the close event that comes after a server close is the one real workerd gave: it comes in an event of its own, at any point after the close, with the code of the server's own Close frame, no reason, and the attachment still readable. A second close is ignored, and a close that answers the client's own Close frame sends the Close frame and gives no second event. Its socket is a plain object with the platform's four synchronous calls, so kalfa's own wrapper runs over it as it runs over the platform's: a value kept and a value read are each a clone, and a refused write throws, as the platform's does. A socket is accepted with tags as workerd takes them, read in order: a repeat counts once, but any entry once 10 distinct tags are held throws, a repeat too, and so does a tag over 256 bytes of UTF-8; then nothing is accepted. `find(tag)` lists every socket accepted with the tag, in the order accepted, through every sleep, until its close or error event has run, so a socket the server closed is listed until then.
  */
 import type * as cf from "@cloudflare/workers-types";
 import type { Scope } from "effect";
@@ -172,6 +172,15 @@ export const make = (
         listen(accepted),
       );
 
+    // The object's auto-response, as the platform keeps it: outside the wake, so a sleep keeps it, and one pair at a time.
+    let autoResponse: Option.Option<readonly [request: string, response: string]> = Option.none();
+
+    /** The response the platform sends for a chunk: only text, compared exactly, and never bytes. */
+    const autoAnswer = (chunk: string | Uint8Array): Option.Option<string> =>
+      Option.flatMap(autoResponse, ([request, response]) =>
+        Predicate.isString(chunk) && chunk === request ? Option.some(response) : Option.none(),
+      );
+
     // The services `make` ran with: a call of the socket made outside any fiber runs its effects with them.
     const services = yield* Effect.context<never>();
 
@@ -226,6 +235,15 @@ export const make = (
           return yield* Effect.forever(
             Effect.gen(function* () {
               for (const chunk of yield* pull) {
+                const answer = autoAnswer(chunk);
+
+                // No ping is read after the server's close: the close fails both ends' reads, and a ping in the batch of the message
+                // that leads to the close is answered before that message's event runs.
+                if (Option.isSome(answer)) {
+                  yield* Effect.orDie(accepted.write(answer.value));
+                  continue;
+                }
+
                 yield* later(
                   event((gateway) =>
                     gateway.webSocketMessage(
@@ -269,6 +287,10 @@ export const make = (
             .filter((accepted) => accepted.tags.has(tag))
             .map(held),
         ),
+      autoRespond: (request, response) =>
+        Effect.sync(() => {
+          autoResponse = Option.some([request, response]);
+        }),
     });
 
     const wake = yield* LayerRef.make(Layer.provide(gateway, Layer.succeed(Hibernation, hibernation)), {

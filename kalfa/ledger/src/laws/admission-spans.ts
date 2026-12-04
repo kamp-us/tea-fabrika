@@ -16,7 +16,7 @@ import {
   RuleTwo,
   STOP_TYPE,
 } from "../Admissions.test-support.ts";
-import * as Errors from "../Errors.ts";
+import type * as Errors from "../Errors.ts";
 import {
   asId,
   attempt,
