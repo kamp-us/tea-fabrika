@@ -1,5 +1,6 @@
 // L1 to L8, the App and installation logins (ticket 2661): who each route is sent as, the token ask and its narrowing, the token
 // auth-app keeps and renews, the check at build, a key that cannot sign, what never shows, and a plain token on an App route.
+// L8 is widened in ticket 3217 to `Login.Injected`, a login that holds no token.
 // L9 and L10, auth-app's two retries (ticket 2700): a JWT GitHub refuses for its time, and a new token's first 401.
 // Each runs the real `logIn` over the fake GitHub of Login.test-support.ts, which sits on `GitHubTest.layer`, with throwaway
 // keys made when the file loads. Nothing reaches the network. The live Layer's half is H11 (GitHubLive.test.ts), and workerd's
@@ -670,10 +671,16 @@ describe("L7, no secret shows", () => {
   );
 });
 
-// L8. Plant: send the app route with the login's token (the fake sees a request, and it goes red).
-describe("L8, a plain token on an App route", () => {
+/** What an `auth: "app"` route's die says under each login that cannot sign: the plain token's text is kept word for word. */
+const saysFor = (tag: "Token" | "Injected"): ReadonlyArray<string> =>
+  tag === "Token" ? ["a plain token cannot sign as the App"] : ["Login.Injected", "cannot sign as the App"];
+
+// L8. Plant: send the app route with the login's token (the fake sees a request, and it goes red). Widened in 3217 to
+// `Login.Injected`. Plant: in `withInjected`, send the app route with `Auth.None()` (the fake sees `FindInstallation`); reuse
+// `withToken`'s "a plain token" text for `Injected` (the `Login.Injected` check goes red).
+describe("L8, a login that cannot sign on an App route", () => {
   it.effect.prop(
-    "a Token login on an auth: app route dies naming the route and never the token, and sends nothing; a per-call token cast onto an auth: app route dies the same way",
+    "a Token or an Injected login on an auth: app route dies naming the route, the login and never the token, and sends nothing; a per-call token cast onto an auth: app route dies the same way",
     { draw: drawn },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -690,10 +697,18 @@ describe("L8, a plain token on an App route", () => {
               GitHub.call(FindInstallation, { params: REPO }),
             ),
             sent: 0,
+            says: saysFor("Token"),
+          },
+          {
+            name: "an Injected login",
+            run: yield* observe(new Login.Injected(), known, GitHub.call(FindInstallation, { params: REPO })),
+            sent: 0,
+            says: saysFor("Injected"),
           },
           ...(yield* Effect.forEach(
             [
               new Login.Token({ token: Redacted.make(`${token}x`) }),
+              new Login.Injected(),
               app(draw, pair.privatePem),
               installation(draw, pair.privatePem),
             ],
@@ -707,7 +722,9 @@ describe("L8, a plain token on an App route", () => {
                 (run) => ({
                   name: `a per-call token cast past the types, ${login._tag}`,
                   run,
-                  sent: login._tag === "Token" ? 0 : 1,
+                  sent: login._tag === "Token" || login._tag === "Injected" ? 0 : 1,
+                  // `call` refuses the cast token before any login sees it, so its die names no login.
+                  says: [],
                 }),
               ),
           )),
@@ -727,6 +744,11 @@ describe("L8, a plain token on an App route", () => {
             const rendered = Cause.pretty(each.run.exit.cause);
 
             expect(rendered, `${each.name}: names the route`).toContain(FindInstallation.route);
+
+            // The die names the login that cannot sign, so the developer knows which line of theirs to read.
+            for (const words of each.says) {
+              expect(rendered, `${each.name}: says ${words}`).toContain(words);
+            }
 
             for (const form of tokenForms(token)) {
               expect(rendered, `${each.name}: shows ${form}`).not.toContain(form);
