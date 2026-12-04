@@ -108,6 +108,12 @@ and the app always picks its backend: memory, which is lost when the app stops, 
 is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
 
+**Journal stream**:
+The Ledger stream that holds one process's journal, `journal/<process name>`. The kind comes first,
+so every process's journal is found under `journal/`, and a name with `/` in it lands on no other
+process's stream.
+_Avoid_: Log, history, event stream
+
 **Tool**:
 One named piece of outside work a step can use, such as posting a comment or starting a build,
 declared once with what it takes, what it answers and how it can fail. Its answer is saved, so a

@@ -67,14 +67,14 @@ export interface SuiteOptions {
   readonly runs: number;
 }
 
-/** Builds the subject's journal and opens `count` places in it, in the law's scope. */
+/** Builds the subject's journal and opens `count` places in it, in the law's scope, under the names `place-0`, `place-1` and on. */
 const places = <E>(made: Subject<E>, count: number) =>
   Effect.gen(function* () {
     const journal = Context.get(yield* Layer.build(made.journal()), Journal);
     const opened: Array<Opened> = [];
 
     for (let index = 0; index < count; index += 1) {
-      opened.push(yield* journal.open);
+      opened.push(yield* journal.open(`place-${index}`));
     }
 
     return opened;

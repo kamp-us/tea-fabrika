@@ -90,7 +90,7 @@ export const runSupervised = (
   Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* Supervisor;
-      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open);
+      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(parts.name));
       const shared = yield* share(input);
       const watch = new Watch(parts);
       let step = yield* Schedule.toStepWithMetadata(policy);
