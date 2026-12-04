@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Layer, Redacted, Schema } from "effect";
 import { Signature as EffectSignature, WebCrypto } from "effect/crypto";
 import { Hex } from "effect/encoding";
+import { vi } from "vitest";
 import * as PublicKeys from "./PublicKeys.ts";
 import { between, marker, SEED } from "./Secrets.test-support.ts";
 import * as Signature from "./Signature.ts";
@@ -20,6 +21,26 @@ import {
   watchedCrypto,
 } from "./Signer.test-support.ts";
 import * as Signer from "./Signer.ts";
+
+/** The PKCS#8 bodies `KeyFormat.encode` has handed out, each the very array the caller got: C5 reads them. */
+const handed: Array<Uint8Array> = [];
+
+// From effect 4.2 the PKCS#8 body `encode` hands `Signer` is a fresh array no WebCrypto call sees, so the law watches `encode` itself. The
+// wrap only records what it answers, so every other law here runs on Effect's own `encode`.
+vi.mock("effect/crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("effect/crypto")>();
+  const isPkcs8 = (format: unknown) => format === real.KeyFormat.pkcs8;
+  const encode: typeof real.KeyFormat.encode = (format, key) =>
+    Effect.tap(real.KeyFormat.encode(format, key), (body) =>
+      Effect.sync(() => {
+        if (isPkcs8(format) && body instanceof Uint8Array) {
+          handed.push(body);
+        }
+      }),
+    );
+
+  return { ...real, KeyFormat: { ...real.KeyFormat, encode } };
+});
 
 /** What a subject of the signer laws gives: the `Signer` to test, and the texts a person would put in a store for each key of a pool. */
 interface Subject {
@@ -267,14 +288,14 @@ it("C3 pinned: each of Signature.all has the name of the Effect value Signer.ts 
   ).toBe(false);
 });
 
-// C5. Plant: skip the zeroing of the body an Ed25519 key is written out as (the buffer WebCrypto gave keeps the key); skip the zeroing of the body of a key that is
-// only tried as another algorithm (the refused read leaves it); zero only the copy the import takes.
+// C5. Plant: skip the zeroing of the body a kept key is written out as (`der.fill(0)` after the import); skip the zeroing of the body of a key that is
+// only tried as another algorithm (the refused read leaves it); skip the zeroing of the buffer the import takes; import the body itself and zero only
+// the copy.
 it.effect(
-  "C5 scenario: the PKCS#8 body a read of an Ed25519 key is given by WebCrypto is all zeros once read returns, whether the key is kept or only tried as another algorithm than the one asked",
+  "C5 scenario: every PKCS#8 body a read of a key text is handed, kept or only tried as another algorithm than the one asked, is all zeros once read returns, and a kept key's one import took a buffer that is all zeros too, while a refused key is imported by no code of ours",
   () =>
-    // scenario: the class is finite and each cell takes a real key, so every cell of (the text's algorithm and form, the algorithm asked) is run once. Only an
-    // Ed25519 key's body is ours to watch: Effect writes it out through WebCrypto and hands the very bytes to `Signer`. An RSA key's body is a copy of what
-    // Effect's own key holds, and nothing of ours reaches that one.
+    // scenario: the class is finite and each cell takes a real key, so every cell of (the text's algorithm and form, the algorithm asked) is run once.
+    // Each real key text reads as its own algorithm, so every cell is handed at least one body: the kept read's, or the refused read's try as the other.
     Effect.gen(function* () {
       const real = yield* WebCrypto.WebCrypto;
 
@@ -290,10 +311,10 @@ it.effect(
         (Signature.all.length + 1) * Signature.all.length,
       );
 
-      const watched: Array<string> = [];
-
       for (const cell of cells) {
         const { crypto, kept } = watchedCrypto(real);
+
+        handed.length = 0;
 
         const exit = yield* Effect.flatMap(Signer.Signer, (signer) =>
           signer.read(cell.asked, Redacted.make(cell.text)),
@@ -304,32 +325,25 @@ it.effect(
         );
 
         const label = `${cell.algorithm.name} ${cell.form} asked as ${cell.asked.name} (${exit._tag})`;
+        const keptKey = cell.algorithm === cell.asked;
 
         expect(
-          cell.algorithm === cell.asked ? exit._tag : "Failure",
+          keptKey ? exit._tag : "Failure",
           `${label}: a key is kept when it is of the algorithm asked, and refused when it is not`,
         ).toBe(exit._tag);
+        expect(handed.length, `${label}: a body was handed, so the check has one to look at`).toBeGreaterThan(0);
+        expect(
+          handed.map((body) => body.length > 0 && body.every((byte) => byte === 0)),
+          `${label}: every PKCS#8 body the read was handed is all zeros now`,
+        ).toEqual(handed.map(() => true));
 
-        if (cell.algorithm === Signature.ed25519) {
-          watched.push(label);
+        const ours = kept.imports.filter((each) => !each.extractable);
 
-          // The last body written out is the one `encode` hands to `Signer`; the one before it is what Effect's decode keeps inside its own key.
-          const given = kept.exported.at(-1);
-
-          expect(
-            given?.length ?? 0,
-            `${label}: a body was written out, so the check has one to look at`,
-          ).toBeGreaterThan(0);
-          expect(
-            given?.every((byte) => byte === 0),
-            `${label}: the PKCS#8 body WebCrypto wrote out for the read is all zeros now`,
-          ).toBe(true);
-        }
+        expect(
+          ours.map((each) => each.buffer.length > 0 && each.buffer.every((byte) => byte === 0)),
+          `${label}: a kept key's one import took a buffer that is all zeros now, and a refused key was imported by no code of ours`,
+        ).toEqual(keptKey ? [true] : []);
       }
-
-      expect(watched.length, "the cells that read an Ed25519 key are reached, kept and refused").toBe(
-        Signature.all.length,
-      );
     }),
 );
 

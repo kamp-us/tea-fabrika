@@ -19,7 +19,7 @@ import { Defect as ExitDefect, Pid } from "./internal/schemas.ts";
 export const Defect = ExitDefect;
 
 /**
- * Schema for a restart: the restart policy started the process again on its own place, after a wait.
+ * Schema for a restart: the restart policy started the process again on its own journal, after a wait.
  *
  * @category models
  */

@@ -1,4 +1,4 @@
-import { Cause, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type Tracer } from "effect";
+import { Cause, Clock, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type Tracer } from "effect";
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor } from "../Supervisor.ts";
 import { inboxOf } from "./inbox.ts";
@@ -51,14 +51,13 @@ class Watch {
 const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
- * One supervised process, as a stream: it opens one place under its process name and pumps its input into one inbox, then lives one life after another
- * on them, each with a new pid. A life that
- * ends on a defect of the process starts again on the same place, once the restart policy's delay has passed, so the step that died runs again
+ * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one inbox, then lives one life
+ * after another on them, each with a new pid. A life that ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A Cause with no defect, a typed error or a stop from outside, and anything the input
  * failed with, end the stream as they would with no supervision. The policy counts again from zero once a restarted life gets past the step it
- * ran again. A life that died with a restart still possible tells its hooks a restart is owed, with its defect, before the policy's wait, and
- * each record names the process and the pid of the life that died.
+ * ran again. A life that died tells its hooks it is down, with its defect, before the policy is asked, then what the policy answered, before
+ * the policy's wait or the stop record, and each record names the process and the pid of the life that died.
  */
 export const runSupervised = (
   parts: Parts,
@@ -73,7 +72,7 @@ export const runSupervised = (
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
       const inbox = yield* inboxOf(input);
       const watch = new Watch(parts);
-      let step = yield* Schedule.toStepWithMetadata(policy);
+      let step = yield* Schedule.toStep(policy);
       let restarts = 0;
 
       const life = (): Stream.Stream<Labelled, unknown, unknown> =>
@@ -93,7 +92,7 @@ export const runSupervised = (
 
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
 
-                return Stream.unwrap(Effect.andThen(hooks.restarting(pid, reason), restartAfter(cause, pid, reason)));
+                return Stream.unwrap(Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)));
               }),
             );
           }),
@@ -102,19 +101,20 @@ export const runSupervised = (
       const restartAfter = (cause: Cause.Cause<unknown>, pid: Pid, reason: Defect) =>
         Effect.gen(function* () {
           if (watch.started >= 2) {
-            step = yield* Schedule.toStepWithMetadata(policy);
+            step = yield* Schedule.toStep(policy);
             restarts = 0;
           }
 
           const at = yield* DateTime.now;
           const last = watch.last;
 
-          return yield* step(cause).pipe(
+          // The policy decides with no wait, so the name leaves `down` as soon as it answers; the wait is slept after.
+          return yield* step(yield* Clock.currentTimeMillis, cause).pipe(
             Pull.matchEffect({
-              onSuccess: (meta) => {
+              onSuccess: ([, wait]) => {
                 restarts += 1;
 
-                return supervisor
+                const record = supervisor
                   .record(
                     Restart.make({
                       program: parts.name,
@@ -122,7 +122,7 @@ export const runSupervised = (
                       pid,
                       restarts,
                       reason,
-                      wait: Duration.toMillis(meta.duration),
+                      wait: Duration.toMillis(wait),
                       at,
                     }),
                   )
@@ -137,12 +137,21 @@ export const runSupervised = (
                     }),
                     Effect.as(life()),
                   );
+
+                return hooks.decided(pid, true).pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(record));
               },
-              onFailure: Effect.failCause,
+              onFailure: (failed) => Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
               onDone: () =>
-                supervisor
-                  .record(Stop.make({ program: parts.name, process: hooks.name, pid, restarts, reason, at }))
-                  .pipe(Effect.as(Stream.failCause(cause))),
+                hooks
+                  .decided(pid, false)
+                  .pipe(
+                    Effect.andThen(
+                      supervisor.record(
+                        Stop.make({ program: parts.name, process: hooks.name, pid, restarts, reason, at }),
+                      ),
+                    ),
+                    Effect.as(Stream.failCause(cause)),
+                  ),
             }),
           );
         });

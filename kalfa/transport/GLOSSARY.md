@@ -21,6 +21,19 @@ _Avoid_: link, session, line, peer
 The platform's own socket that a Durable Object accepted to sleep with; the gateway uses four of its calls (send, close, and reading and writing its attachment) and nothing else.
 _Avoid_: hibernatable socket, raw socket, server socket, WebSocket wrapper
 
+**Tag**:
+A word the app gives a connection when the gateway accepts it, so a push can pick that connection later; set once,
+never changed, at most 9 for one connection.
+_Avoid_: topic, room, channel, group, label
+
+**Push**:
+The gateway sending one value, as one frame, to the open connections a tag or an id picks, from outside any handler.
+_Avoid_: broadcast, publish, notify, fan-out
+
+**Target**:
+Who one push goes to: every open connection that carries a tag, or the one connection with an id.
+_Avoid_: audience, recipients, destination, selector
+
 **Note**:
 The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
 _Avoid_: attachment, session, state, assigns

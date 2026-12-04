@@ -17,6 +17,7 @@ import {
   Formatter,
   Option,
   Path,
+  PathFilter,
   Queue,
   Schema,
   Stream,
@@ -319,7 +320,7 @@ export const spanOutputs = Effect.fnUntraced(function* (home: string) {
 
   for (const wanted of [QUEUED, DELIVERED]) {
     // Listed again for the records: a first delivery makes its record's file.
-    for (const file of yield* fs.glob("**/*.sqlite", { root: home, dot: true })) {
+    for (const file of yield* fs.glob(PathFilter.select("**/*.sqlite", { dot: true }), { root: home })) {
       yield* Effect.scoped(
         Effect.gen(function* () {
           // The real instance's persisted span output, which it owns: opened read-only, with nothing set.

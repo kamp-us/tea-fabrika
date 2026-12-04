@@ -166,15 +166,20 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
 
             return stubborn?.started ?? Effect.void;
           }).pipe(
-            Effect.map(() =>
-              ChildProcessSpawner.makeHandle({
+            Effect.map(() => {
+              const exitCode =
+                stubborn !== undefined
+                  ? Deferred.await(killed).pipe(Effect.andThen(signaled("SIGKILL")))
+                  : response.signal === undefined
+                    ? Effect.succeed(ChildProcessSpawner.ExitCode(response.code))
+                    : signaled(response.signal);
+
+              return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(81),
-                exitCode:
-                  stubborn !== undefined
-                    ? Deferred.await(killed).pipe(Effect.andThen(signaled("SIGKILL")))
-                    : response.signal === undefined
-                      ? Effect.succeed(ChildProcessSpawner.ExitCode(response.code))
-                      : signaled(response.signal),
+                exitCode,
+                // A signal fails exitStatus as it fails exitCode: BrainControlLaunchd reads only exitCode's failure
+                // (https://github.com/kamp-us/tea-fabrika/issues/3235 moves it to exitStatus's Signaled).
+                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,
@@ -184,8 +189,8 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
                 getInputFd: () => Sink.drain,
                 getOutputFd: () => Stream.empty,
                 unref: Effect.succeed(Effect.void),
-              }),
-            ),
+              });
+            }),
           ),
           () =>
             Effect.gen(function* () {

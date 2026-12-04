@@ -1,20 +1,22 @@
 /**
- * Processes: a running program under a process name, with a new pid for each life, started, ended and found through one service.
+ * Processes: a running program under a process name, with a new pid for each life, started, ended, found and sent to through one service.
  *
  * **Details**
  *
  * `Process.layerMemory` runs every child in one place, in memory: it keeps the registry of process names, each with its pid, place, program
  * and parent, runs each child with the services of the call that started it, and answers a start once the child is ready. Inside a step,
- * `Process.startChild`, `Process.terminateChild` and `Process.whereis` are tools the core declares, so a step run again gets the answers its
- * first run got and starts nothing new. Outside a program the plain service takes an id from the caller, and a repeat with the same id gets
- * the first answer. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit
- * signal; a program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the
- * watched pid ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here
- * checks who may start, end, link, signal or watch a process: a guard pipes onto the call.
+ * `Process.startChild`, `Process.terminateChild`, `Process.whereis` and `Process.send` are tools the core declares, so a step run again gets
+ * the answers its first run got and starts or sends nothing new. Outside a program the plain service takes an id from the caller, and a
+ * repeat with the same id gets the first answer. A send hands one message to the live process under a name, or keeps it while a restart is
+ * owed; any other name fails `NoProcess`. The message is not checked against the target's inputs at the call: the target saves it when it
+ * arrives. `Process.link` and `Process.unlink` tie and untie the step's own pid to another, and `Process.exit` sends an exit signal; a
+ * program traps exits by listing `Process.Exit` among its inputs. A process watches another with `Process.monitor`: when the watched pid
+ * ends, the watcher gets one down message, a `Process.Down` it lists among its inputs, with the pid's exit reason. Nothing here checks who
+ * may start, end, send to, link, signal or watch a process: a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
 import { runnableOf } from "./internal/parts.ts";
-import { type CallOptions, type MonitorOptions, makeRegistry, remember } from "./internal/registry.ts";
+import { type CallOptions, type MonitorOptions, makeRegistry, type Registry, remember } from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
 import * as timers from "./internal/timers.ts";
@@ -39,6 +41,8 @@ type Pid = schemas.Pid;
 type ExitSignal = schemas.ExitSignal;
 
 type LinkAnswer = schemas.LinkAnswer;
+
+type NoProcess = schemas.NoProcess;
 
 type Ref = schemas.Ref;
 
@@ -115,8 +119,8 @@ const annotatePid = (answer: StartAnswer) =>
     : Effect.void;
 
 /**
- * The process service: start a child, end one, find a name's live pid, watch a name's pid and stop watching. Outside a program each call that
- * changes the table takes an id, and a repeat with the same caller and id gets the first answer.
+ * The process service: start a child, end one, find a name's live pid, send a name a message, watch a name's pid and stop watching. Outside
+ * a program each call that changes the table takes an id, and a repeat with the same caller and id gets the first answer.
  *
  * @category services
  */
@@ -145,6 +149,11 @@ export class Process extends Context.Service<
      * nothing.
      */
     readonly exit: (pid: Pid, signal: ExitSignal, options: CallOptions) => Effect.Effect<void>;
+    /**
+     * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
+     * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
+     */
+    readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
     /**
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
@@ -188,6 +197,8 @@ export class Process extends Context.Service<
   static readonly LinkAnswer = schemas.LinkAnswer;
   /** Schema for what a link or a monitor answers when the name had no live process. Never an exit reason. */
   static readonly NoProc = schemas.NoProc;
+  /** The error of a send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
+  static readonly NoProcess = schemas.NoProcess;
   /** Schema for a monitor's or a timer's ref: the id a monitor or a start answers with, carried by its down or timeout message. */
   static readonly Ref = schemas.Ref;
   /**
@@ -200,37 +211,7 @@ export class Process extends Context.Service<
   static readonly layerMemory = (options?: { readonly place?: Place | undefined }): Layer.Layer<Process> =>
     Layer.effect(
       Process,
-      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) =>
-        remember(
-          Process.of({
-            startChild: (child, call) =>
-              registry
-                .start(child, call)
-                .pipe(Effect.tap(annotatePid), traced("program.startChild", attributesOf(child.name, call.caller))),
-            terminateChild: (name, call) =>
-              registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
-            whereis: (name) => registry.whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
-            link: (name, caller) =>
-              registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
-            unlink: (pid, caller) =>
-              registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
-            exit: (pid, signal, call) =>
-              registry
-                .exit(pid, signal, call)
-                .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
-            monitor: (name, call) =>
-              registry.monitor(name, call).pipe(
-                Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
-                traced("program.monitor", monitorAttributes(call.caller, name)),
-              ),
-            demonitor: (ref, call) =>
-              registry
-                .demonitor(ref, call)
-                .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
-          }),
-          registry,
-        ),
-      ),
+      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) => serviceOver(registry)),
     );
 
   /** Inside a step: starts a child, as a tool, so a step run again gets the first answer and starts nothing new. */
@@ -267,6 +248,20 @@ export class Process extends Context.Service<
   static readonly exit = (pid: Pid, signal: ExitSignal): Effect.Effect<void, never, Process> =>
     exitTool({ pid, signal });
 
+  /**
+   * Inside a step: sends a message to the process under `name`, as a tool, so a step run again sends nothing twice. The tool keeps the name,
+   * never the message, whose JSON form is the target's to make.
+   */
+  static readonly send = (name: Name, message: unknown): Effect.Effect<void, NoProcess, Process> =>
+    Tool.make("program.send", {
+      parameters: schemas.Name,
+      error: schemas.NoProcess,
+      execute: (_name, key) =>
+        Effect.flatMap(callerOf, (caller) =>
+          Effect.flatMap(Process, (process) => process.send(name, message, { id: key, caller })),
+        ).pipe(Effect.provideService(InTool, true)),
+    })(name);
+
   /** Inside a step: watches a name's live pid, as a tool, so a step run again gets the first ref and makes no second monitor. */
   static readonly monitor = (name: Name): Effect.Effect<Ref, never, Process> => monitorTool(name);
 
@@ -284,6 +279,45 @@ export class Process extends Context.Service<
   /** Inside a step or an init: ends one of its own process's timers. A ref that already fired, was canceled, or never was changes nothing. */
   static readonly cancelTimer = timers.cancelTimer;
 }
+
+/**
+ * The process service over a registry: its calls, each with its span, and `whereis` the table's, or the one handed in. Every layer of the
+ * service builds it here, so they differ only in their registry's facts and in where `whereis` reads.
+ */
+export const serviceOver = (
+  registry: Registry,
+  whereis: (name: Name) => Effect.Effect<Option.Option<Where>> = registry.whereis,
+): Process["Service"] =>
+  remember(
+    Process.of({
+      startChild: (child, call) =>
+        registry
+          .start(child, call)
+          .pipe(Effect.tap(annotatePid), traced("program.startChild", attributesOf(child.name, call.caller))),
+      terminateChild: (name, call) =>
+        registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
+      whereis: (name) => whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+      link: (name, caller) => registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
+      unlink: (pid, caller) =>
+        registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
+      exit: (pid, signal, call) =>
+        registry
+          .exit(pid, signal, call)
+          .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
+      send: (name, message, call) =>
+        registry.send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
+      monitor: (name, call) =>
+        registry.monitor(name, call).pipe(
+          Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),
+          traced("program.monitor", monitorAttributes(call.caller, name)),
+        ),
+      demonitor: (ref, call) =>
+        registry
+          .demonitor(ref, call)
+          .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
+    }),
+    registry,
+  );
 
 /** What a start keeps on the journal beside its answer: the name and the program's name, never the program or its args. */
 const StartParameters = Schema.Struct({ name: schemas.Name, program: Schema.String });
