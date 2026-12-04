@@ -3,10 +3,11 @@
  * either answers `Ready` or keeps its row (`park`). After a write that succeeded, the rows whose stream grew past their `after` are taken out in one
  * transaction of their own (`sweep`), and each is handed to the Waker as one wake, in the background: the write answers without waiting on any of them.
  */
-import { Effect, Option, Redacted, Result, Schema } from "effect";
+import { Cause, Effect, Option, Redacted, Result, Schema } from "effect";
 import { Revision } from "../../Entry.ts";
-import { BadRow, StorageFailed } from "../../Errors.ts";
+import { BadRow, type Failure, StorageFailed } from "../../Errors.ts";
 import * as Checks from "../../internal/checks.ts";
+import * as Rows from "../../internal/rows.ts";
 import * as Spans from "../../internal/spans.ts";
 import type { Ledger } from "../../Ledger.ts";
 import type { Database } from "../../SqliteLedger.ts";
@@ -28,62 +29,40 @@ const HEAD = "SELECT max(revision) AS revision FROM ledger_entries WHERE stream 
 const PARK = `INSERT INTO ledger_parked (reader, stream, after) VALUES (?, ?, ?)
   ON CONFLICT (reader, stream) DO UPDATE SET after = min(after, excluded.after)`;
 
-/** Every row whose stream's head is past its `after`, with that head. It reads `ledger_entries` by its `UNIQUE (stream, revision)` index. */
-const DUE = `SELECT p.reader AS reader, p.stream AS stream, h.revision AS revision FROM ledger_parked p
+/** Every row whose stream's head is past its `after`, with that head and its rowid. It reads `ledger_entries` by its `UNIQUE (stream, revision)` index. */
+const DUE = `SELECT p.rowid AS key, p.reader AS reader, p.stream AS stream, h.revision AS revision FROM ledger_parked p
   JOIN (SELECT stream, max(revision) AS revision FROM ledger_entries
         WHERE stream IN (SELECT stream FROM ledger_parked) GROUP BY stream) h
   ON h.stream = p.stream
   WHERE h.revision > p.after`;
 
-const TAKE = "DELETE FROM ledger_parked WHERE reader = ? AND stream = ?";
+/** Takes one row out by its rowid, so a row whose reader or stream does not read back is taken out too. */
+const TAKE = "DELETE FROM ledger_parked WHERE rowid = ?";
 
 /** What a reader's name must be: what a stream's name may be. */
 const NO_READER = "reader must be a name, as a stream's is: text with no lone surrogate, never empty";
 
 const HeadRow = Schema.Struct({ revision: Schema.NullOr(Revision) });
 
-const DueRow = Schema.Struct({ reader: Schema.NonEmptyString, stream: Schema.NonEmptyString, revision: Revision });
+/** A name, as a stream's is: what a reader of a parked row must be. */
+const Name = Schema.String.check(Schema.makeFilter((value: string) => Checks.isName(value)));
+
+const DueRow = Schema.Struct({ reader: Name, stream: Name, revision: Revision });
+
+const KeyRow = Schema.Struct({ key: Schema.Int });
 
 const readHead = Schema.decodeUnknownSync(HeadRow);
 
 const readDue = Schema.decodeUnknownSync(DueRow);
 
-/** A row that did not read back, thrown out of a transaction's body so the transaction rolls back and the caller answers `BadRow`. */
-class NotRead {
-  readonly cause: unknown;
-
-  constructor(cause: unknown) {
-    this.cause = cause;
-  }
-}
-
-/** One row read back inside a body, or a throw that rolls the body back. */
-const read = <A>(decode: (row: unknown) => A, row: unknown): A => {
-  const answer = Result.try(() => decode(row));
-
-  if (Result.isFailure(answer)) {
-    throw new NotRead(answer.failure);
-  }
-
-  return answer.success;
-};
+const readKey = Schema.decodeUnknownSync(KeyRow);
 
 /** `body` as one transaction: what the database threw is `StorageFailed`, and a row that did not read back `BadRow`, each with its hidden cause. */
-const atomically = <A>(database: Database, body: () => A): Effect.Effect<A, StorageFailed | BadRow> =>
+const atomically = <A>(database: Database, body: () => A): Effect.Effect<A, Failure> =>
   Effect.suspend(() => {
     const ran = Result.try(() => database.transaction(body));
 
-    if (Result.isSuccess(ran)) {
-      return Effect.succeed(ran.success);
-    }
-
-    const thrown = ran.failure;
-
-    return Effect.fail(
-      thrown instanceof NotRead
-        ? new BadRow({ cause: Redacted.make(thrown.cause) })
-        : new StorageFailed({ cause: Redacted.make(thrown) }),
-    );
+    return Result.isSuccess(ran) ? Effect.succeed(ran.success) : Effect.fail(Rows.failureOf(ran.failure));
   });
 
 /**
@@ -138,14 +117,14 @@ export const make = (
       yield* Effect.annotateCurrentSpan(Spans.Attribute.destination, stream);
 
       const answer = yield* atomically(database, (): Waited => {
-        const [row] = database.run(HEAD, [stream]);
-        const head = read(readHead, row ?? { revision: null }).revision ?? Revision.make(0);
+        const [row] = Rows.rowsOf(database, HEAD, [stream]);
+        const head = Rows.decoded(() => readHead(row ?? { revision: null })).revision ?? Revision.make(0);
 
         if (head > after) {
           return { _tag: "Ready", revision: head };
         }
 
-        database.run(PARK, [reader, stream, after]);
+        Rows.rowsOf(database, PARK, [reader, stream, after]);
 
         return { _tag: "Parked" };
       }).pipe(Effect.tapError((failure) => Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag)));
@@ -162,16 +141,24 @@ export const make = (
       return answer;
     });
 
-    /** Every due row, taken out in one transaction, as the wakes they are. */
-    const sweep = atomically(database, (): ReadonlyArray<Wake> => {
-      const due = database.run(DUE, []).map((row) => read(readDue, row));
+    /**
+     * Every due row, taken out in one transaction, each read as its wake on its own: a row that does not read back is taken out too, and stops no other
+     * row's wake.
+     */
+    const sweep = atomically(database, (): ReadonlyArray<Result.Result<Wake, BadRow>> =>
+      Rows.rowsOf(database, DUE, []).map((row) => {
+        Rows.rowsOf(database, TAKE, [Rows.decoded(() => readKey(row).key)]);
 
-      for (const each of due) {
-        database.run(TAKE, [each.reader, each.stream]);
-      }
+        return Result.mapError(
+          Result.try(() => readDue(row)),
+          (cause) => new BadRow({ cause: Redacted.make(cause) }),
+        );
+      }),
+    );
 
-      return due;
-    });
+    /** A row that did not read back, marked on its own `ledger.wake` span with no reader and dropped there. */
+    const notRead = (failure: BadRow): Effect.Effect<void> =>
+      Spans.markFailed(Cause.fail(failure)).pipe(Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart }));
 
     /** One wake in its own span. A failure, a defect or a timeout is marked on the span and dropped there: a wake is a hint. */
     const one = (wake: Wake): Effect.Effect<void> =>
@@ -191,16 +178,21 @@ export const make = (
     /**
      * What runs after a write succeeded: the sweep, then each wake handed to `background`, behind one turn of the scheduler, so a Waker that throws or spins
      * at once runs off the write's own stack. A sweep that fails is marked on one `ledger.wake` span with no reader and dropped: the write was kept, and a
-     * reader whose wake is lost asks again at its recheck.
+     * reader whose wake is lost asks again at its recheck. A row that did not read back is dropped on its own span, and the other rows are woken.
      */
     const woke: Effect.Effect<void> = sweep.pipe(
       Effect.matchCauseEffect({
         onFailure: (cause) =>
           Spans.markFailed(cause).pipe(Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart })),
-        onSuccess: (wakes) =>
-          Effect.forEach(wakes, (wake) => background(Effect.yieldNow.pipe(Effect.andThen(one(wake)))), {
-            discard: true,
-          }),
+        onSuccess: (taken) =>
+          Effect.forEach(
+            taken,
+            (each) =>
+              Result.isSuccess(each)
+                ? background(Effect.yieldNow.pipe(Effect.andThen(one(each.success))))
+                : notRead(each.failure),
+            { discard: true },
+          ),
       }),
     );
 
