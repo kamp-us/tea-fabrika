@@ -16,7 +16,7 @@ import { between, Count, cut, live, pick, type Tracing, When } from "./support.t
 const dateAt = (time: number): Date => new Date(time);
 
 /** The typed error a `Count` use ends with when its message says so, with the outside entry's number, so a use run again tells. */
-export class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
+class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
   at: Schema.Finite,
 }) {}
 
@@ -216,7 +216,7 @@ export const makeDesk: Effect.Effect<Desk> = Effect.map(Deferred.make<void>(), (
 }));
 
 /** A fresh hold for the next life a law cuts. */
-export const rearm = (desk: Desk) =>
+const rearm = (desk: Desk) =>
   Effect.map(Deferred.make<void>(), (entered) => {
     desk.entered = entered;
 
@@ -323,8 +323,7 @@ const work = (desk: Desk, job: Job) =>
   });
 
 /** The program the tool laws run: each job's body runs its uses. It shows nothing. */
-export const using = (desk: Desk, name = "using") =>
-  Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
+const using = (desk: Desk, name = "using") => Program.make(name).pipe(Program.inputs(Job, (job) => work(desk, job)));
 
 /** The tool program's run call over a `Far`: the outside service is provided, so only the journal is left. */
 export const runOf =
@@ -427,7 +426,7 @@ const AnsweredLine = Schema.fromJsonString(
 );
 
 /** The use numbers whose answers a place's log holds for a delivery: what a step run again on that place gets back, read from the log. */
-export const answeredOn = (opened: Opened, delivery: string): Effect.Effect<ReadonlySet<number>> =>
+const answeredOn = (opened: Opened, delivery: string): Effect.Effect<ReadonlySet<number>> =>
   Effect.promise(async () => {
     const log = logOf(opened);
     const read = await log.journal.read(JSON.stringify([log.key, "log"]), 0);
