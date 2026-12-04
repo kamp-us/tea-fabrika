@@ -49,10 +49,14 @@ interface Child {
   readonly shutdown?: Duration.Input | undefined;
 }
 
-/** The life of a name: forked and not ready yet, live with a pid, owed a restart after its last pid died, or ended. */
+/**
+ * The life of a name: forked and not ready yet, whatever dies before its first ready life; live with a pid; down, its last pid dead and its
+ * restart policy not yet answered, done once the name leaves `down`; owed a restart after its last pid died; or ended.
+ */
 type Life =
   | { readonly _tag: "starting" }
   | { readonly _tag: "live"; readonly pid: Pid }
+  | { readonly _tag: "down"; readonly last: Pid; readonly answered: Deferred.Deferred<void> }
   | { readonly _tag: "restarting"; readonly last: Pid }
   | { readonly _tag: "ended" };
 
@@ -107,6 +111,16 @@ class Answers<A> {
     this.byCaller.delete(name);
   }
 }
+
+/** Moves a name to its next life, and completes a `down` life's `answered` once the name leaves it. Called under the table's lock. */
+const move = (entry: Entry, life: Life): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const before = entry.life;
+
+    entry.life = life;
+
+    return before._tag === "down" ? Deferred.succeed(before.answered, undefined) : Effect.void;
+  }).pipe(Effect.asVoid);
 
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
 const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
@@ -172,17 +186,30 @@ export const makeRegistry = (place: Place) =>
           ready: (pid) =>
             locked(
               Effect.suspend(() => {
-                entry.life = { _tag: "live", pid };
                 ready = true;
 
-                return Deferred.succeed(answer, { _tag: "started", pid });
+                return Effect.andThen(
+                  move(entry, { _tag: "live", pid }),
+                  Deferred.succeed(answer, { _tag: "started", pid }),
+                );
               }),
             ).pipe(Effect.asVoid),
-          restarting: (pid) =>
+          // Before its first ready life a name stays `starting`, whatever its init's deaths and its policy's answers.
+          down: (pid) =>
             locked(
-              Effect.sync(() => {
-                entry.life = { _tag: "restarting", last: pid };
-              }),
+              Effect.suspend(() =>
+                ready
+                  ? Effect.flatMap(Deferred.make<void>(), (answered) =>
+                      move(entry, { _tag: "down", last: pid, answered }),
+                    )
+                  : Effect.void,
+              ),
+            ),
+          decided: (pid, owed) =>
+            locked(
+              Effect.suspend(() =>
+                ready ? move(entry, owed ? { _tag: "restarting", last: pid } : { _tag: "ended" }) : Effect.void,
+              ),
             ),
         };
 
@@ -191,9 +218,7 @@ export const makeRegistry = (place: Place) =>
           locked(
             Effect.suspend(() => {
               if (ready) {
-                entry.life = { _tag: "ended" };
-
-                return Effect.void;
+                return move(entry, { _tag: "ended" });
               }
 
               if (table.get(child.name) === entry) {
