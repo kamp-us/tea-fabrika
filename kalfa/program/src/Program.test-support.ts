@@ -118,7 +118,7 @@ export const Go = Schema.TaggedStruct("go", {
 export type Go = typeof Go.Type;
 
 /** What the outputs show: the three states a step may write. */
-const Totals = Schema.Struct({ plain: Schema.Finite, text: Schema.Finite, whole: Schema.Finite });
+export const Totals = Schema.Struct({ plain: Schema.Finite, text: Schema.Finite, whole: Schema.Finite });
 
 type Totals = typeof Totals.Type;
 
@@ -134,7 +134,7 @@ const secondFor = (id: number): number => id + 1000;
 const defectFor = (id: number): string => `defect ${id}`;
 
 /** What a step does first when its message ends with `throw`: it throws, before it gives any Effect, so nothing of the step has run. */
-const throwBefore = (message: Go): void => {
+export const throwBefore = (message: Go): void => {
   if (message.ending === "throw") {
     throw new Error(defectFor(message.id));
   }
@@ -199,7 +199,7 @@ const end = (message: Go, hold: Hold | undefined): Effect.Effect<void, Refused> 
 };
 
 /** The step: each operation in turn, with a turn given to the other processes between them, then its ending. The reads it made are kept in `reads`. */
-const operate = (message: Go, reads: Array<Array<number>>, hold?: Hold) =>
+export const operate = (message: Go, reads: Array<Array<number>>, hold?: Hold) =>
   Effect.gen(function* () {
     const mine: Array<number> = [];
 
@@ -223,7 +223,7 @@ const operate = (message: Go, reads: Array<Array<number>>, hold?: Hold) =>
   });
 
 /** What the outputs read: all three states. */
-const totals = function* () {
+export const totals = function* () {
   const plain = yield* Plain;
   const text = yield* Text;
   const whole = yield* Whole;
