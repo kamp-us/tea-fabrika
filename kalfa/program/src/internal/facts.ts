@@ -1,18 +1,8 @@
 import { Effect, Option, Schema } from "effect";
-import { ExitReason, Name, Pid, Place, type Where } from "./schemas.ts";
+import { Ended, Name, Pid, Place, type Where } from "./schemas.ts";
 
-/**
- * How a pid ended, as an `exited` fact says it. A takeover keeps the pid, so no pid ends taken over (decision 0065), and `noproc` is an answer
- * about a pid that is gone, never how one ended.
- */
-export const Ended = Schema.Union([
-  ExitReason.cases.normal,
-  ExitReason.cases.shutdown,
-  ExitReason.cases.killed,
-  ExitReason.cases.defect,
-]);
-
-export type Ended = typeof Ended.Type;
+/** How a pid ended, the down message's reason too: no pid ends taken over (decision 0065). */
+export { Ended };
 
 /** A life is ready: its pid, its process name, its program's name, its parent when a process started it, its place and its journal key. */
 export const Started = Schema.TaggedStruct("started", {

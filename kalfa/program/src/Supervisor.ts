@@ -8,14 +8,15 @@
  * go. `@kalfa/program/memory` keeps them in memory, for a test or a short-lived app.
  */
 import { Context, type Effect, Schema } from "effect";
-import { Pid } from "./internal/schemas.ts";
+import { Defect as ExitDefect, Pid } from "./internal/schemas.ts";
 
 /**
- * Schema for why a supervised process stopped: a defect, named by its class, never its message.
+ * Schema for why a supervised process stopped: a defect, named by its class, never its message. It is the `defect` case of the process's exit
+ * reason.
  *
  * @category models
  */
-export const Defect = Schema.TaggedStruct("defect", { class: Schema.String });
+export const Defect = ExitDefect;
 
 /**
  * Schema for a restart: the restart policy started the process again on its own journal, after a wait.
