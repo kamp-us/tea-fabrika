@@ -79,15 +79,16 @@ const FORBIDDEN = [
 ].map((pieces) => pieces.join(""));
 
 // A file's text as D12 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
-// publishing refuses a package whose `repository.url` is not this repo, and the license's copyright line, which names
-// the holder. Every other line of both files is read.
+// publishing refuses a package whose `repository.url` is not this repo, and the
+// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
+// line too.
 const readable = (file: string, text: string): string =>
   file === "package.json"
     ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
     : file === "LICENSE"
       ? text
           .split("\n")
-          .filter((line) => !line.startsWith("Copyright "))
+          .filter((line) => line !== ["Copyright (c) 2026 kamp", "-us"].join(""))
           .join("\n")
       : text;
 

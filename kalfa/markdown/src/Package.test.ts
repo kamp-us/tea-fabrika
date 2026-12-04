@@ -29,15 +29,16 @@ const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // A file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
-// publishing refuses a package whose `repository.url` is not this repo, and the license's copyright line, which names
-// the holder. Every other line of both files is read.
+// publishing refuses a package whose `repository.url` is not this repo, and the
+// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
+// line too.
 const readable = (path: string, text: string): string =>
   path === "package.json"
     ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
     : path === "LICENSE"
       ? text
           .split("\n")
-          .filter((line) => !line.startsWith("Copyright "))
+          .filter((line) => line !== part("Copyright (c) 2026 kamp", "-us"))
           .join("\n")
       : text;
 
