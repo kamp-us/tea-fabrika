@@ -1,6 +1,7 @@
-// The laws every journal passes (J1 to J6, and J10), seen through a program: a process cut off and started again on the place it opened runs
+// The laws every journal passes (J1 to J6, J10, U1 and U2), seen through a program: a process cut off and started again on the place it opened runs
 // again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a defect at
-// its first read; places do not mix; a recovered step's span says so; and an init that did not end well runs again, once. A journal's own test file calls `suite` with its layer. Each law builds the
+// its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; and a tool's saved answer,
+// a typed error among them, is given back to a step run again, not done again. A journal's own test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
@@ -37,6 +38,7 @@ import {
   typed,
   untouched,
 } from "./support.ts";
+import { countAfter, firstOutcomes, gotBy, jobsOf, keyAt, toolDraws, toolLives } from "./tools.ts";
 
 /** A kind of journal, as the laws reach it: a fresh, empty journal for each run of each law. */
 export interface Subject<E = never> {
@@ -396,6 +398,78 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             expect(second.outputs, "the second life shows each new step's values").toEqual(shown(next, from));
             expect(yield* kept(opened), "and keeps them").toEqual(after(next, from));
             expect(Exit.isSuccess(second.exit), "the second life ends well").toBe(true);
+          }),
+        ),
+      check,
+    );
+
+    /** A drawn tool run on a fresh place, as `toolLives` runs it. */
+    const toolRun = (draw: Parameters<typeof jobsOf>[0], options: { readonly busyFirst: boolean }) =>
+      Effect.flatMap(place(made), (opened) => toolLives(opened, draw, options));
+
+    // U1. Plant: never call `keep`, and (t) is red, `execute` runs twice; number tea's answer ids by send order, not by use, and (w) or (c) is
+    // red; take the use number when the answer comes, and (c) is red, two uses swap answers; save the plain encoded form, not the JSON one,
+    // and (t) is red on `Stamp`.
+    it.effect.prop(
+      "U1 property: a saved answer is given back, not done again: for every drawn run of tool uses, cut after some answers once or twice, side by side or not, `execute` runs exactly once per key across all lives; every run of a step's body gets, at each use it reached, the success or typed error that use's first `execute` gave; and the place keeps the count a plain fold of those first answers gives",
+      { draw: toolDraws },
+      ({ draw }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { opened, desk, far, drawn, last } = yield* toolRun(draw, { busyFirst: false });
+            const jobs = [...drawn.first, drawn.k, ...drawn.next];
+
+            expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
+            expect(
+              [...far.ran.values()].filter((runs) => runs !== 1),
+              "execute ran once per key",
+            ).toEqual([]);
+            expect(far.conflicts, "no key was sent with two bodies").toBe(0);
+            expect(
+              jobs.flatMap((job) => job.uses.map((_use, index) => keyAt(far, job.id, index) === undefined)),
+              "every use reached execute once",
+            ).toEqual(jobs.flatMap((job) => job.uses.map(() => false)));
+
+            for (const job of jobs) {
+              const want = firstOutcomes(far, job);
+
+              const runs = gotBy(desk, job.id);
+
+              expect(runs, `job ${job.id}: each run got the first answers of the uses it reached`).toEqual(
+                runs.map((got) => want.slice(0, got.length)),
+              );
+              expect(runs.at(-1)?.length, `job ${job.id}: its last run reached every use`).toBe(job.uses.length);
+            }
+
+            expect(desk.runs.get(drawn.k.id), "step k's body ran once per life it reached").toBe(
+              drawn.j2 === undefined ? 2 : 3,
+            );
+            expect((yield* kept(opened)).count, "the place keeps the count of the first answers").toBe(
+              countAfter(far, jobs),
+            );
+          }),
+        ),
+      check,
+    );
+
+    // U2. Plant: save only successes, and (u) is red, the rerun runs the busy use's `execute` again.
+    it.effect.prop(
+      "U2 property: a typed error is saved and given back: when step k's first use failed with Busy before the cut, every later run of step k's body gets the same Busy at that use, and its `execute` ran once",
+      { draw: toolDraws },
+      ({ draw }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { desk, far, drawn } = yield* toolRun(draw, { busyFirst: true });
+            const key = keyAt(far, drawn.k.id, 0);
+            const runs = gotBy(desk, drawn.k.id);
+
+            expect(runs.length, "step k's body ran again").toBeGreaterThan(1);
+            expect(
+              runs.map((got) => got[0]),
+              "every run got the same Busy",
+            ).toEqual(runs.map(() => firstOutcomes(far, drawn.k)[0]));
+            expect(firstOutcomes(far, drawn.k)[0]?._tag, "and it is a typed error").toBe("busy");
+            expect(key === undefined ? undefined : far.ran.get(key), "its execute ran once").toBe(1);
           }),
         ),
       check,
