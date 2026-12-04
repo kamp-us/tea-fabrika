@@ -354,3 +354,14 @@ None for the owner. For the lead:
 - **R0's probe still runs on Alchemy's Effect-style Durable Object** (`platform-worker.test-support.ts:9-10`). It proves
   platform facts and imports no product code, so it is left. If 0110 is read as "no Effect-style Alchemy object in
   kalfa at all", it is a small follow-up of its own.
+
+## After the plan
+
+- **M2 drops its clause "a socket's identity is new for each event".** A workerd run showed that real workerd hands the
+  class the same `ws` object for every event of one wake; only Alchemy's wrapper made a new one. The gateway keys its
+  lock on the attachment's id, never the object, and the stand-in still gives a new object per event, so G2's plant
+  stays red on every pull request.
+- **`cloudflare:workers` types come from the fallback**, `kalfa/transport/workers-module.test-support.d.ts`, the same
+  `declare module` form as 3221. The `types` entry merged the platform's `WebSocket` with Node's, and the test workers'
+  own `ws` no longer fit the slots.
+- **The test workers went straight to the async style:** an Effect-style Alchemy Worker cannot host a plain class.
