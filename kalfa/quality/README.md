@@ -162,3 +162,10 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
 | `src/vitest/Seed.ts` | the one seed both property engines draw from |
 | `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |
+
+## Boundary declarations
+
+`pnpm lint:boundaries` gives Code Graph the root rules plus declarations from the workspace packages pnpm lists. A
+package below a `libraryRoots` directory can opt in with `boundary-rules.json` at its package root: `type` is a fresh
+lowercase, hyphen-separated ID, `imports` lists permitted library type IDs, and `pure` is a boolean. No file means no
+local mapping. Code Graph still decides which imports cross a boundary.

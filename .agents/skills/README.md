@@ -21,6 +21,7 @@ both tools.
 | [domain-modeling](./domain-modeling/SKILL.md) | sharpen a context's words and write its glossary as you design |
 | [codebase-design](./codebase-design/SKILL.md) | deep modules, seams and adapters, in Effect and kalfa terms |
 | [grilling](./grilling/SKILL.md) | stress-test a design with one question at a time |
+| [diataxis](./diataxis/SKILL.md) | pick a doc's one type (tutorial, how-to, reference or explanation) and write it; copied from [joshuadavidthomas/agent-skills](https://github.com/joshuadavidthomas/agent-skills/tree/1e0a8ef0feaa3557fc76378cfe10eb03bcb14815/diataxis) |
 
 ## How a brief uses them
 

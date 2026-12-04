@@ -3,11 +3,13 @@
  *
  * **Details**
  *
- * The core on the memory journal: a typed error of a step keeps the process going, and a defect ends it. Init, recovery, tools and the
- * ledger journal come in later tickets.
+ * The core on the memory journal: an init runs once before the first message, each step reads its message's delivery id and metadata, a
+ * typed error of a step keeps the process going, a defect ends it, and a process started again on its journal runs again only the step that
+ * did not end. A supervised program starts again after a defect, by its restart `Schedule`, and the `Supervisor` records each restart and
+ * stop. A step's tools keep their answers on the journal, so a step run again gets them back. The ledger journal comes in a later ticket.
  */
 /**
- * A program: `make`, `inputs` and `outputs`.
+ * A program: `make`, `init`, `inputs`, `outputs` and `supervise`, and a step's delivery: `Step`, `DeliveryId`, `Metadata` and `deliver`.
  *
  * @category programs
  */
@@ -20,6 +22,13 @@ export * as Program from "./Program.ts";
  */
 export * as State from "./State.ts";
 
+/**
+ * A tool: `make` and `Key`.
+ *
+ * @category programs
+ */
+export * as Tool from "./Tool.ts";
+
 export {
   /**
    * The journal service, and `Journal.layerMemory`.
@@ -28,3 +37,23 @@ export {
    */
   Journal,
 } from "./Journal.ts";
+
+export {
+  /**
+   * The process service: `startChild`, `terminateChild`, `whereis`, `monitor` and `demonitor`, as tools inside a step and as a plain service
+   * outside one, the process name, pid, place, exit reason, ref and down message schemas, and `Process.layerMemory`, every child in one place
+   * in memory.
+   *
+   * @category services
+   */
+  Process,
+} from "./Process.ts";
+
+export {
+  /**
+   * The Supervisor service, which records each restart and each stop of a supervised program. `@kalfa/program/memory` keeps them in memory.
+   *
+   * @category services
+   */
+  Supervisor,
+} from "./Supervisor.ts";

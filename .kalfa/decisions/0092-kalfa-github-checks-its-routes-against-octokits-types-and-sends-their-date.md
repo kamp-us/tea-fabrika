@@ -29,4 +29,4 @@ GitHub's undated description, which equals the `2022-11-28` file once the notes 
   sent, and a pull request keeps `merge_commit_sha`. GitHub supports `2022-11-28` until 2028-03-10.
 - The types lag GitHub's description by days to months. A route added after the pinned release does not compile until
   the pin moves.
-- How a bump goes is in the "How a bump goes" section of `kalfa/github/README.md`, on main.
+- How a bump goes is in `kalfa/github/docs/how-to/bump-the-types.md`, on main.

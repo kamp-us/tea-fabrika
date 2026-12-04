@@ -42,7 +42,7 @@ for (const host of HOSTS.filter((each) => each.label === "granted")) {
         const forgedComments = {
           write: () =>
             Effect.succeed(
-              new Comment.Comment({
+              new Comment.Posted({
                 id: Schema.decodeSync(Comment.CommentId)(comments.id),
                 link: Schema.decodeSync(Comment.Link)(
                   `https://host.invalid/${commentWorlds.here}/issues/1#c-${comments.id}`,

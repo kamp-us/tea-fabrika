@@ -5,22 +5,20 @@
  *
  * The three frames are ordinary notifications of the format, with the method words `challenge`, `hello` and `answer`. Transport carries the challenge, the proof and the answer for the app and reads none of them: each is the app's own schema. `connect` is the client's side and keeps its one connection open for the stream that follows. `challenge`, `accept` and `answer` are the gateway's side, one frame at a time, and touch no socket. Each app schema's hello and answer schemas are built once, and held only while the app holds its schema.
  */
-import { Context, Effect, Function, Option, Predicate, Schema, SchemaTransformation, Tracer } from "effect";
+import { Effect, Function, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import type { Duration, Scope } from "effect";
 import { Socket } from "effect/socket";
 import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import * as Connection from "./internal/connection.ts";
-import { receive, send } from "./internal/message.ts";
+import { currentTrace, receive, send } from "./internal/message.ts";
+import { ConnectWait, pingFrames, Stalled } from "./Ping.ts";
 
-/**
- * The close code of a refusal of Transport's own. A client may close with 1000 or with a code of 3000 to 4999 only, as a browser's `WebSocket.close` refuses any other, so the refusal takes the first code of the range an app's own protocol may use.
- */
-const REFUSED = 4000;
-
-// Transport's own refusals: the two errors it makes itself. A failure of the socket and the app's own are not.
-const isRefusal = (error: unknown): error is FormatError | NoSharedVersion =>
-  Predicate.isTagged(error, "FormatError") || Predicate.isTagged(error, "NoSharedVersion");
+// Transport's own refusals: the errors it makes itself, a stall among them. A failure of the socket and the app's own are not.
+const isRefusal = (error: unknown): error is FormatError | NoSharedVersion | Stalled =>
+  Predicate.isTagged(error, "FormatError") ||
+  Predicate.isTagged(error, "NoSharedVersion") ||
+  Predicate.isTagged(error, "Stalled");
 
 /** A protocol version: a whole number of 1 or more. */
 const Version = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -115,18 +113,6 @@ const pick = (client: ReadonlyArray<number>, gateway: ReadonlyArray<number>): Op
       ),
   );
 
-// The span the current fiber runs under, as the trace a frame carries: none when tracing is off.
-const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.map(
-  Effect.option(Effect.currentSpan),
-  Option.filter((span) => !Context.get(span.annotations, Tracer.DisablePropagation)),
-).pipe(
-  Effect.map(
-    Option.map(({ traceId, spanId, sampled, annotations }) =>
-      Tracer.externalSpan({ traceId, spanId, sampled, annotations }),
-    ),
-  ),
-);
-
 const describe = (version: number, versions: ReadonlyArray<number>, features: ReadonlyArray<string>) =>
   Effect.annotateCurrentSpan({
     "kalfa.transport.version": version,
@@ -139,7 +125,7 @@ const describe = (version: number, versions: ReadonlyArray<number>, features: Re
  *
  * **Details**
  *
- * The connection is dialed once, in the caller's `Scope`, and `socket` is that open connection: a chain provided `socket` reads the frames that came in the answer's batch first and never dials again. A first frame that does not fit fails with a `FormatError`, a gateway that shares no version, or names one the client did not list, fails with `NoSharedVersion`, and the app's own failure in `make` passes through as it is. A failed `connect` closes the connection at once, with code 4000 and the error's name as the reason for Transport's own refusals, and with 1000 for the app's failure and for a socket's own. The call runs in a span `transport.connect` with a child for each step, and the hello carries the trace of its own span.
+ * The connection is dialed once, in the caller's `Scope`, and `socket` is that open connection: a chain provided `socket` reads the frames that came in the answer's batch first, pings at the interval the answer named, and never dials again. A first frame that does not fit fails with a `FormatError`, a gateway that shares no version, or names one the client did not list, fails with `NoSharedVersion`, a challenge or an answer that has not come within `ConnectWait` fails with `Stalled`, and the app's own failure in `make` passes through as it is. A failed `connect` closes the connection at once, with code 4000 and the error's name as the reason for Transport's own refusals and a stall, and with 1000 for the app's failure and for a socket's own. The call runs in a span `transport.connect` with a child for each step, and the hello carries the trace of its own span.
  *
  * @category client
  */
@@ -160,16 +146,22 @@ export const connect = Effect.fn("transport.connect")(function* <
   readonly answer: A;
 }): Effect.fn.Return<
   Connected<A["Type"]>,
-  NoSharedVersion | Socket.SocketError | FormatError | E,
+  NoSharedVersion | Socket.SocketError | FormatError | Stalled | E,
   Socket.Socket | Format | Scope.Scope | R | C["DecodingServices"] | H["EncodingServices"] | A["DecodingServices"]
 > {
   const connection = yield* Connection.open(yield* Socket.Socket);
+  const wait = yield* ConnectWait;
+
+  // The read of one of the gateway's frames, which fails with `Stalled` when the frame has not come within the wait. The wait starts with
+  // the read, so the app's `make` never counts against it.
+  const within = (waiting: "challenge" | "answer") =>
+    Effect.timeoutOrElse(connection.next, { duration: wait, orElse: () => Effect.fail(new Stalled({ waiting })) });
   // Whether the failure is the app's own, from `make`: it closes with 1000, Transport's own refusals with 4000 and the error's name as the reason.
   let theirs = false;
 
   const connected = yield* Effect.gen(function* () {
     const challenge = yield* Effect.gen(function* () {
-      return (yield* receive("challenge")(options.challenge)(yield* connection.next)).value;
+      return (yield* receive("challenge")(options.challenge)(yield* within("challenge"))).value;
     }).pipe(Effect.withSpan("transport.connect.challenge"));
 
     yield* Effect.gen(function* () {
@@ -192,7 +184,7 @@ export const connect = Effect.fn("transport.connect")(function* <
     }).pipe(Effect.withSpan("transport.connect.hello"));
 
     return yield* Effect.gen(function* () {
-      const { value } = yield* receive("answer")(AnswerValue(options.answer))(yield* connection.next);
+      const { value } = yield* receive("answer")(AnswerValue(options.answer))(yield* within("answer"));
 
       if (Schema.is(NoSharedVersion)(value)) {
         return yield* value;
@@ -202,11 +194,18 @@ export const connect = Effect.fn("transport.connect")(function* <
         return yield* new NoSharedVersion({ client: options.versions, gateway: [value.version] });
       }
 
-      return { version: value.version, ping: value.ping, answer: value.answer, socket: connection.handOn };
+      const { ping, pong } = yield* pingFrames;
+
+      return {
+        version: value.version,
+        ping: value.ping,
+        answer: value.answer,
+        socket: connection.handOn({ interval: value.ping, ping, pong }),
+      };
     }).pipe(Effect.withSpan("transport.connect.answer"));
   }).pipe(
     Effect.tapError((error) =>
-      !theirs && isRefusal(error) ? connection.close(REFUSED, error._tag) : connection.close(1000),
+      !theirs && isRefusal(error) ? connection.close(Connection.REFUSED, error._tag) : connection.close(1000),
     ),
   );
 

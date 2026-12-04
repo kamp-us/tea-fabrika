@@ -52,8 +52,9 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 Used by `/to-tickets`, for any work in this repo: it is how work is cut into pull requests. Each build ticket then goes to the plan step before it is built.
 
 - **Source**: the issue the work is cut from, often a closed wayfinder ticket. Each build ticket is its sub-issue (see **Make an issue a sub-issue of a parent**). The source is left unedited.
+- **After a map clears**: `/to-spec` gathers the map's decisions into one spec issue, and `/to-tickets` cuts that spec into build tickets. The spec is their source, not a build ticket itself, even though it carries `ready-for-agent`.
 - **Blocking**: see **Blocking** under Conventions.
 - **Label**: `ready-for-agent`, and no `wayfinder:` label. It is the only triage label this repo has.
-- **Frontier query**: open issues labelled `ready-for-agent` with no open blocker and no assignee.
+- **Frontier query**: open issues labelled `ready-for-agent` with no open blocker, no assignee and no open sub-issue (a spec with open sub-issues is a source, not a ticket to build).
 - **In the pipeline**: where a step, a brief or a script asks for a ticket, give the GitHub issue's number.
 - **Close**: the pull request that builds a ticket closes it with `Closes #<n>` in its body.

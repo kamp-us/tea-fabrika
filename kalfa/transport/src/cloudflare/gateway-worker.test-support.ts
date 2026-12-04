@@ -1,130 +1,154 @@
-// The Worker the laws of `serve` (G1 to G12, slice 2 of ticket 2067) run against on real workerd: one Durable Object class that mounts the
-// fixture app of `gateway-fixture.test-support.ts` on `serve` through the product's `Hibernation` Layer, the way any class mounts a gateway,
-// and spreads the gateway's four slots into its shape. Three sockets reach one object, told apart by the path the client connects to,
-// `/<object>/<role>`: `main` is accepted by the gateway's `upgrade` (its options ride in the query as JSON), `stranger` is accepted
-// by the class itself and so is no gateway socket, and `log` is the sink the gateway's reports are sent to, because after a sleep a slot
-// has no other way to reach the client. Bundled by Alchemy and run by workerd.
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+// The Worker the laws of `serve` (G1 to G12, slice 2 of ticket 2067) run against on real workerd: one plain Durable Object class, as an app
+// writes it, that mounts the fixture app of `gateway-fixture.test-support.ts` on `serve` through the product's `Hibernation` Layer and passes
+// its own `ws` to the gateway's slots. Three sockets reach one object, told apart by the path the client connects to, `/<object>/<role>`:
+// `main` is accepted by the gateway's `upgrade` (its options ride in the query as JSON), `stranger` is accepted by the class itself and so is
+// no gateway socket (raw platform tags may ride in the query as JSON, after its role), and `log` is the sink the gateway's reports are sent to,
+// because after a sleep a slot has no other way to reach the client. A plain request to `push` runs `gateway.push` from `fetch`, outside any
+// socket event (ticket 3223), and answers how it ended. Bundled by Alchemy as an async Worker (ticket 3222) and run by workerd.
+import type * as cf from "@cloudflare/workers-types";
+import { DurableObject } from "cloudflare:workers";
+import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { Format } from "../index.ts";
+import { Tag } from "./Connection.ts";
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import type { Report } from "./gateway-wire.test-support.ts";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
 import { route } from "./platform-wire.test-support.ts";
+import { LoosePushedText, Pushed, PushOutcome, RawTagsText, TargetText } from "./push-wire.test-support.ts";
 
-interface GateShape {
-  readonly fetch: NonNullable<Cloudflare.DurableObjectShape["fetch"]>;
-  readonly webSocketMessage: NonNullable<Cloudflare.DurableObjectShape["webSocketMessage"]>;
-  readonly webSocketClose: NonNullable<Cloudflare.DurableObjectShape["webSocketClose"]>;
-  readonly webSocketError: NonNullable<Cloudflare.DurableObjectShape["webSocketError"]>;
+// The platform globals the Worker uses, typed by the platform.
+declare const WebSocketPair: typeof cf.WebSocketPair;
+declare const Response: typeof cf.Response;
+
+interface Env {
+  readonly GATES: cf.DurableObjectNamespace;
 }
 
-class Gate extends Cloudflare.DurableObject<Gate, GateShape>()("GatewayGate") {}
-
-export class GateHost extends Cloudflare.Worker<GateHost, Record<never, never>, Gate>()("GatewayGateHost") {}
-
 /** The options a client gave `upgrade`, as the JSON in the query says; none when the query has none. */
-const OptionsText = Schema.fromJsonString(Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean) }));
+const OptionsText = Schema.fromJsonString(
+  Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean), tags: Schema.optionalKey(Schema.Array(Tag)) }),
+);
 
-const GateLive = Gate.make(
-  Effect.gen(function* () {
-    const state = yield* Cloudflare.DurableObjectState;
+const encodeReport = Schema.encodeSync(ReportText);
 
-    return Effect.gen(function* () {
-      const runtime = yield* RuntimeContext;
+const decodeOptions = Schema.decodeUnknownSync(OptionsText);
 
-      const inRuntime = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) =>
-        Effect.provideService(effect, RuntimeContext, runtime);
+const decodeTarget = Schema.decodeUnknownSync(TargetText);
 
-      // The gateway's reports go to every `log` socket the object holds, which is how a later wake reaches the client.
-      const report = (made: typeof Report.Type) =>
-        Effect.gen(function* () {
-          const text = yield* Effect.orDie(Schema.encodeEffect(ReportText)(made));
+const decodeValue = Schema.decodeUnknownSync(LoosePushedText);
 
-          for (const sink of yield* inRuntime(state.getWebSockets("log"))) {
-            yield* sink.send(text);
-          }
-        });
+const decodeTags = Schema.decodeUnknownSync(RawTagsText);
 
-      const context = yield* Layer.build(
-        fixtureGateway(report, REAL_SCRIPT).pipe(
-          Layer.provide(Format.layerJsonRpc),
-          Layer.provide(Hibernation.layer),
-          Layer.provide(
-            Layer.mergeAll(Layer.succeed(Cloudflare.DurableObjectState, state), Layer.succeed(RuntimeContext, runtime)),
-          ),
+/** A query parameter the route needs; a request without it is no law's. */
+const required = (query: URLSearchParams, name: string): string => {
+  const value = query.get(name);
+
+  if (value === null) {
+    throw new Error(`the route needs ${name}`);
+  }
+
+  return value;
+};
+
+export class GatewayGate extends DurableObject<Env> {
+  // The gateway's reports go to every `log` socket the object holds, which is how a later wake reaches the client.
+  readonly report = (made: typeof Report.Type): Effect.Effect<void> =>
+    Effect.sync(() => {
+      const text = encodeReport(made);
+
+      for (const sink of this.ctx.getWebSockets("log")) {
+        sink.send(text);
+      }
+    });
+
+  // Built on the first event of each wake; the platform drops it when the object sleeps.
+  readonly gateway = ManagedRuntime.make(
+    fixtureGateway(this.report, REAL_SCRIPT).pipe(
+      Layer.provide(Format.layerJsonRpc),
+      Layer.provide(Hibernation.layer(this.ctx)),
+    ),
+  );
+
+  isLog(ws: cf.WebSocket): boolean {
+    return this.ctx.getTags(ws).includes("log");
+  }
+
+  override async fetch(request: cf.Request): Promise<cf.Response> {
+    const found = route(request.url);
+
+    if (Option.isNone(found)) {
+      throw new Error("the Worker sends only routes the object can read");
+    }
+
+    const query = new URL(request.url, "http://probe.invalid").searchParams;
+
+    if (found.value.role === "main") {
+      const options = query.get("options");
+
+      return this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.upgrade(options === null ? undefined : decodeOptions(options))),
+      );
+    }
+
+    if (found.value.role === "push") {
+      const to = decodeTarget(required(query, "to"));
+      const value = decodeValue(required(query, "value"));
+
+      const outcome = await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.push(to, Pushed, value)).pipe(
+          Effect.match({
+            onSuccess: (): typeof PushOutcome.Type => "ok",
+            onFailure: (error) => error.reason,
+          }),
         ),
       );
 
-      const gateway = Context.get(context, Gateway);
+      return new Response(outcome);
+    }
 
-      const isLog = (socket: Cloudflare.WebSocket) =>
-        Effect.map(inRuntime(state.getTags(socket.ws)), (tags) => tags.includes("log"));
+    const tags = query.get("tags");
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [found.value.role, ...(tags === null ? [] : decodeTags(tags))]);
 
-      return {
-        fetch: Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const found = route(request.url);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
 
-          if (Option.isNone(found)) {
-            return yield* Effect.die(new Error("the Worker sends only routes the object can read"));
-          }
+  override async webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+    }
+  }
 
-          if (found.value.role === "main") {
-            const query = new URL(request.url, "http://probe.invalid").searchParams.get("options");
+  override async webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    }
+  }
 
-            const options =
-              query === null ? undefined : yield* Effect.orDie(Schema.decodeUnknownEffect(OptionsText)(query));
+  override async webSocketError(ws: cf.WebSocket, error: unknown): Promise<void> {
+    if (!this.isLog(ws)) {
+      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketError(ws, error)));
+    }
+  }
+}
 
-            return yield* gateway.upgrade(options);
-          }
+// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a Worker by its default export (0058)
+export default {
+  // `/<object>/<role>`: the first segment names the object, so each run has an object of its own.
+  async fetch(request: cf.Request, env: Env): Promise<cf.Response> {
+    const found = route(request.url);
 
-          const [response] = yield* Cloudflare.upgrade({ tags: [found.value.role] });
+    // A path that names no object and role is no gate's: say so, which is also how the readiness request is answered.
+    if (Option.isNone(found)) {
+      return new Response("no such route", { status: 404 });
+    }
 
-          return response;
-        }),
-        webSocketMessage: (socket, message) =>
-          Effect.flatMap(isLog(socket), (log) => (log ? Effect.void : gateway.webSocketMessage(socket, message))),
-        webSocketClose: (socket, code, reason, wasClean) =>
-          Effect.flatMap(isLog(socket), (log) =>
-            log ? Effect.void : gateway.webSocketClose(socket, code, reason, wasClean),
-          ),
-        webSocketError: (socket, error) =>
-          Effect.flatMap(isLog(socket), (log) => (log ? Effect.void : gateway.webSocketError(socket, error))),
-      };
-    });
-  }),
-);
-
-// oxlint-disable-next-line import/no-default-export -- edge: Alchemy runs this Worker from main: import.meta.url, and workerd loads a Worker by its default export (0058)
-export default GateHost.make(
-  {
-    main: import.meta.url,
-    dev: { host: "127.0.0.1", port: Number(process.env.GATEWAY_PORT), strictPort: true },
-    compatibility: { date: "2026-10-12" },
+    try {
+      return await env.GATES.getByName(found.value.object).fetch(request);
+    } catch (error) {
+      return new Response(Cause.pretty(Cause.die(error)), { status: 500 });
+    }
   },
-  Effect.gen(function* () {
-    const gates = yield* Gate.from(GateHost);
-
-    return {
-      // `/<object>/<role>`: the first segment names the object, so each run has an object of its own.
-      fetch: Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        const found = route(request.url);
-
-        // A path that names no object and role is no gate's: say so, which is also how the readiness request is answered.
-        if (Option.isNone(found)) {
-          return HttpServerResponse.text("no such route", { status: 404 });
-        }
-
-        return yield* gates.getByName(found.value.object).fetch(request);
-      }).pipe(
-        Effect.catchCause((cause) => Effect.succeed(HttpServerResponse.text(Cause.pretty(cause), { status: 500 }))),
-      ),
-    };
-  }).pipe(Effect.provide(Layer.mergeAll(GateLive))),
-);
+};

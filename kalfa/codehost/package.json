@@ -43,6 +43,7 @@
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "graphql": "16.15.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

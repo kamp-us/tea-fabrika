@@ -175,6 +175,9 @@ People and the lead read the body, so it also holds:
 
 - **The title** is the first line of the body file, above `## Summary`. It says what is true after the merge.
 - **`## New names`**, when the diff exports a new name: one line per name, what the industry calls it, with a link to a source that says so. The review reads it.
+- **`## Config to set`**, above `## Merge Danger` when the change needs a repository variable set by hand: show the
+  proposed JSON, the exact command that runs the same validator as CI, its expected exit status and diagnostic, and
+  any owner action that must happen before landing. Say if merging first would break CI.
 - **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge.
 - **A quest brief's `## pr` section** writes `### Summary`, `### Evidence` and `### Merge Danger`, because a one-word `## ` heading starts a new brief section and cuts the PR body short.
 - **The last line** is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

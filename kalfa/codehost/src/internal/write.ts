@@ -50,7 +50,7 @@ interface Kinds {
   };
   readonly comment: {
     readonly ask: CommentAsk;
-    readonly answer: Comment.Comment;
+    readonly answer: Comment.Posted;
     readonly failure: HostUnreadable;
   };
   readonly open: {
@@ -195,7 +195,7 @@ export class CommentWrite {
   readonly name = "comment" as const;
   readonly attributes: Attributes;
   /** What a record and the span keep of an answer: the comment's id and link. */
-  readonly answered = (comment: Comment.Comment): Attributes => ({
+  readonly answered = (comment: Comment.Posted): Attributes => ({
     "kalfa.codehost.comment.id": comment.id,
     "kalfa.codehost.comment.link": comment.link,
   });

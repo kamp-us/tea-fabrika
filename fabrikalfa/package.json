@@ -18,6 +18,7 @@
     "@kalfa/ledger": "workspace:*",
     "@kalfa/permissions": "workspace:*",
     "@kalfa/secrets": "workspace:*",
+    "@kalfa/telemetry": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },

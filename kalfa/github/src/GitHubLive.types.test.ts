@@ -11,7 +11,9 @@ import * as GitHubSettings from "./Settings.ts";
 // T19, widened in 2661 to the App and installation logins. Plant: type `apiUrl` as `string`, and the plain-text line compiles; give
 // every login's Layer `GitHubError` as its error, and the `never` line fails; give an App's Layer `never`, and its line fails; type `Token.token` as `string`, and its plain-text line compiles; leave the HTTP client out of the Layer's needs, and the
 // needs line fails; type `redirects` as `number`, and the values line fails. Widened in 1949 to `longestWait`: leave it out of `Values`,
-// and the values line fails; type it as `string`, and its plain-text line compiles.
+// and the values line fails; type it as `string`, and its plain-text line compiles. Widened in 3217 to `Login.Injected`: drop it
+// from `Failure`'s `never` branch, and its `never` line fails; give `Injected` an optional `token`, and its `@ts-expect-error` is
+// unused.
 const liveTypes = () => {
   const apiUrl = Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com");
   const pollInterval = Schema.decodeUnknownSync(GitHubSettings.PollInterval)("30 seconds");
@@ -38,6 +40,19 @@ const liveTypes = () => {
   expectTypeOf(GitHubLive.layer<GitHub.Login.Login>({ login, settings })).toEqualTypeOf<
     Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>
   >();
+
+  // A login that holds no token: the app's HTTP client adds the credential, and nothing is checked at build.
+  const injected = new GitHub.Login.Injected();
+
+  expectTypeOf(GitHubLive.layer({ login: injected, settings })).toEqualTypeOf<
+    Layer.Layer<GitHub.GitHub, never, HttpClient.HttpClient>
+  >();
+  expectTypeOf(injected).toExtend<GitHub.Login.Login>();
+
+  // @ts-expect-error Injected holds no token
+  const injectedToken = new GitHub.Login.Injected({ token: Redacted.make("t") });
+
+  expectTypeOf(injectedToken).toExtend<GitHub.Login.Login>();
 
   // @ts-expect-error a plain text is no key: the key is held as a Redacted
   const plainKey = new GitHub.Login.App({ appId: 1, key: "k" });
@@ -82,7 +97,7 @@ it("T28 type: GitHubSettings.ApiUrl's value is a text branded @kalfa/github/ApiU
   expectTypeOf(addressType).toBeFunction();
 });
 
-it("T19 type: GitHubLive.layer is a Layer of GitHub that needs an HTTP client and fails with nothing for a plain token and with GitHubError or RateLimited for an App or installation login, it takes only values the settings checked, and a login holds a Redacted token or key", () => {
+it("T19 type: GitHubLive.layer is a Layer of GitHub that needs an HTTP client and fails with nothing for a plain token or an Injected login and with GitHubError or RateLimited for an App or installation login, it takes only values the settings checked, and a login holds a Redacted token or key", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(liveTypes).toBeFunction();
 });

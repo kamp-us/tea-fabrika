@@ -1,5 +1,8 @@
-import { Context, Effect, Schema } from "effect";
+import { Cause, Context, Effect, type Exit, Schema, Tracer } from "effect";
 import type * as State from "../State.ts";
+import { Step } from "../Step.ts";
+import { InTool, type Self, SelfKey } from "./self.ts";
+import { type Uses, UsesKey, usesContext } from "./tool.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
 export type Message = unknown;
@@ -43,9 +46,12 @@ export class Names {
   }
 }
 
+/** A state's codec for the journal: its value to and from the JSON form the log keeps as text. */
+const jsonOf = <A>(schema: Schema.Codec<A, unknown, never, never>) => Schema.toCodecJson(schema);
+
 /**
- * The values one step, or one outputs run, works on. It starts from the Model's encoded values, keeps the step's own writes in a buffer so
- * a read sees them first, and encodes them when the step ends well.
+ * The values one step, or one outputs run, works on. It starts from the Model's values in their JSON form, keeps the step's own writes in a
+ * buffer so a read sees them first, and encodes them when the step ends well.
  */
 export class StepBuffer {
   readonly program: string;
@@ -62,7 +68,10 @@ export class StepBuffer {
     this.writable = writable;
   }
 
-  /** The value a state has now: this step's write, else the Model's decoded value, else the first value. */
+  /**
+   * The value a state has now: this step's write, else the Model's value decoded from its JSON form, else the first value. A saved value
+   * that no longer fits the schema is a defect here, at its first read, and not before.
+   */
   current<N extends string, A>(state: State.State<N, A>): Effect.Effect<A> {
     return this.names.claim(state).pipe(
       Effect.andThen(() => {
@@ -76,7 +85,7 @@ export class StepBuffer {
           return Effect.sync(state.defaultValue);
         }
 
-        return Schema.decodeUnknownEffect(state.schema)(this.model[state.name]).pipe(Effect.orDie);
+        return Schema.decodeUnknownEffect(jsonOf(state.schema))(this.model[state.name]).pipe(Effect.orDie);
       }),
     );
   }
@@ -96,12 +105,12 @@ export class StepBuffer {
     );
   }
 
-  /** The writes in their saved form. A value its schema cannot encode is a defect, and nothing of the step is saved. */
-  encoded(): Effect.Effect<Record<string, unknown>> {
+  /** The writes in their JSON form. A value its schema cannot encode is a defect, and nothing of the step is saved. */
+  encoded(): Effect.Effect<Record<string, Schema.Json>> {
     return Effect.forEach(
       [...this.writes.values()],
       ({ state, value }) =>
-        Schema.encodeEffect(state.schema)(value).pipe(
+        Schema.encodeEffect(jsonOf(state.schema))(value).pipe(
           Effect.orDie,
           Effect.map((encoded) => [state.name, encoded] as const),
         ),
@@ -161,34 +170,95 @@ export const updateState = <N extends string, A>(
 export const bufferContext = (buffer: StepBuffer): Context.Context<unknown> =>
   Context.makeUnsafe<unknown>(new Map([[BufferKey.key, buffer]]));
 
+/** A step's delivery: its id and its metadata, as `Program.Step` gives them. */
+export type StepDelivery = Step["Service"];
+
+/**
+ * The context a step gets: its buffer, its delivery under `Program.Step`, its tool uses and the process it belongs to. An init has no
+ * delivery, no uses and no `Self`, so neither `Program.Step`, a tool nor a process call works there.
+ */
+const stepContext = (
+  buffer: StepBuffer,
+  delivery: StepDelivery | undefined,
+  uses: Uses | undefined,
+  self: Self | undefined,
+): Context.Context<unknown> => {
+  const withDelivery =
+    delivery === undefined ? bufferContext(buffer) : Context.add(bufferContext(buffer), Step, delivery);
+  const withUses = uses === undefined ? withDelivery : Context.merge(withDelivery, usesContext(uses));
+
+  return self === undefined ? withUses : Context.add(withUses, SelfKey, self);
+};
+
+/**
+ * A caller's context without what belongs to its step or its span: what a child it starts inherits. The child's run provides its own step
+ * keys, and its run span is a root of its own. The call's public type says the caller holds what the child needs, so the run, its types
+ * erased, takes it as all it needs.
+ */
+export const withoutStep = (context: Context.Context<never>): Context.Context<unknown> =>
+  Context.merge(erased, Context.omit(BufferKey, Step, UsesKey, SelfKey, InTool, Tracer.ParentSpan)(context));
+
+/** An empty context, typed as one that holds what an erased run needs: merged onto the caller's, it says so. */
+const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
+
 /** What a program's step or outputs body is, once erased: it takes the message or nothing, and the values it is given. */
 export type Body = (input: Message, given: object) => Effect.Effect<unknown, unknown, unknown>;
 
-/** The values the step started from, the one message, and the program's args. */
+/**
+ * What a step starts from: the one message and the states, both in their JSON form, its delivery, its tool uses and its process; an init has
+ * none of the last three.
+ */
 interface StepInput {
-  readonly message: Message;
-  readonly states: Readonly<Record<string, unknown>>;
+  readonly message: Schema.Json;
+  readonly states: Readonly<Record<string, Schema.Json>>;
+  readonly delivery: StepDelivery | undefined;
+  readonly uses: Uses | undefined;
+  readonly self: Self | undefined;
+}
+
+/** What a step ended with: its writes in their JSON form, or the `Cause` it failed with, untouched. */
+type Stepped = Exit.Exit<{ readonly writes: Record<string, Schema.Json> }, unknown>;
+
+/** How one run of a body is told apart: its span (`program.step` or `program.init`), and whether the run started it again from its journal. */
+interface Run {
+  readonly span: "program.step" | "program.init";
+  readonly recovered: boolean;
 }
 
 /**
- * One step: runs the author's body on a buffer over the Model it starts from, in a `program.step` span, which ends with the step's own exit.
- * When it ends well it answers the writes in their saved form, all at once. Every failure, a typed error, a defect or an interrupt, keeps
- * nothing and dies with `StepFailed`, which holds the `Cause` whole.
+ * One step, or the init: decodes the message from its JSON form, runs the author's body on a buffer over the Model it starts from, with its
+ * delivery as `Program.Step`, in its span, which names the delivery id and ends with the body's own exit, and gives that exit. When it ends
+ * well it answers the writes in their JSON form, all at once. A message that no longer decodes is a defect of the step. A step the run started
+ * again from its journal says so on its span.
  */
 export const runStep = (
   names: Names,
   body: Body,
   given: object,
   input: StepInput,
-): Effect.Effect<{ readonly writes: Record<string, unknown> }> => {
+  read: (message: Schema.Json) => Effect.Effect<Message, unknown, unknown>,
+  run: Run,
+): Effect.Effect<Stepped, never, unknown> => {
   const buffer = new StepBuffer(names, input.states, true);
+  const attributes = {
+    "kalfa.program.name": names.program,
+    ...(input.delivery === undefined ? {} : { "kalfa.program.delivery": input.delivery.id }),
+    ...(run.recovered ? { "kalfa.program.recovered": true } : {}),
+  };
 
   // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
-  return Effect.suspend(() => body(input.message, given)).pipe(
-    Effect.provideContext(bufferContext(buffer)),
+  return Effect.orDie(read(input.message)).pipe(
+    Effect.flatMap((message) => Effect.suspend(() => body(message, given))),
+    Effect.provideContext(stepContext(buffer, input.delivery, input.uses, input.self)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
-    Effect.withSpan("program.step", { attributes: { "kalfa.program.name": names.program } }),
-    Effect.catchCause((cause) => Effect.die(new StepFailed({ cause }))),
+    Effect.withSpan(run.span, { attributes }),
+    Effect.exit,
   );
 };
+
+/**
+ * Whether a failed step's `Cause` is a typed error the process goes on from: a typed error, alone or beside an interrupt, and no defect. A
+ * defect anywhere, or a step that only interrupted itself, ends the process.
+ */
+export const isTyped = (cause: Cause.Cause<unknown>): boolean => Cause.hasFails(cause) && !Cause.hasDies(cause);

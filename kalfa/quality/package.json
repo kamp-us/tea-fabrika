@@ -15,6 +15,9 @@
     "./oxlint": "./src/oxlint/index.ts",
     "./package.json": "./package.json"
   },
+  "dependencies": {
+    "yaml": "catalog:"
+  },
   "peerDependencies": {
     "@oxlint/plugins": "catalog:",
     "effect": "catalog:",

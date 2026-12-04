@@ -491,12 +491,11 @@ const onlyRoute = () => {
 
   expectTypeOf([refused11, refused12]).toBeArray();
 
-  // The service is exactly its two members.
-  expectTypeOf<Context.Service.Shape<typeof GitHub.GitHub>>().toEqualTypeOf<{
+  // Neither existing service member changes when a new capability is added.
+  expectTypeOf<Pick<Context.Service.Shape<typeof GitHub.GitHub>, "send" | "poll">>().toEqualTypeOf<{
     readonly send: (request: GitHub.Request) => Effect.Effect<GitHub.Reply, Failures>;
     readonly poll: Duration.Duration;
   }>();
-  expectTypeOf<keyof Context.Service.Shape<typeof GitHub.GitHub>>().toEqualTypeOf<"send" | "poll">();
 };
 
 it("T5 type: the input of call is the route's parts, each present exactly when the route has it, and its payload is the decoded type", () => {

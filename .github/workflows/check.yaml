@@ -2,7 +2,7 @@ name: check
 
 # Today's CI, serving both versions: one turbo job and the one required check (monorepo M8, decision 0098). Turbo picks
 # what runs: `--affected` selects each package a change reaches, from git's diff against TURBO_SCM_BASE, and the
-# packages that depend on one. Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass but the three whole-repo ones, in the queue and on main all of them), and turbo's own
+# packages that depend on one. Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass but the three whole-repo ones, in the queue and on main all but `lint:dead`, which main's scheduled run holds), and turbo's own
 # parallelism replaces the legs, the shards and the custom selection code that came before. The frozen folders (today's
 # version) are filtered out, so CI runs none of today's version's tests.
 on:
@@ -40,10 +40,10 @@ jobs:
   # labels of the pull request its branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never
   # frozen. The token sits on that one step, so config.mjs never sees it.
   #
-  # The numbers: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out at the default
-  # config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes every resolved
-  # value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its own, and
-  # check.yaml writes no number. No install: the runner's own Node runs it, on the CI folder alone.
+  # The numbers: config.mjs reads the reviewed config.json, uses the defaults in config-value.mjs for omitted keys,
+  # refuses unknown keys or invalid settings, and writes every resolved number as a job output. A step's output
+  # cannot set its own job's timeout, so this is a job of its own, and check.yaml writes no number. No install:
+  # the runner's own Node runs it, on the CI folder alone.
   config:
     runs-on: ubuntu-latest
     # Job permissions replace the workflow's, so contents: read is listed again for the checkout.
@@ -80,10 +80,8 @@ jobs:
           sparse-checkout: .github/ci
           persist-credentials: false
       - id: resolve
-        name: resolve CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: node .github/ci/config.mjs
+        name: resolve CI config
+        run: node .github/ci/config.mjs .github/ci/config.json
 
   # Every package a change reaches: its tests and its types, at fast depth (both depth names unset), on
   # turbo's remote cache (kalfa/turbo-cache; its README is the token's runbook). TURBO_API, TURBO_TEAM and TURBO_TOKEN are
@@ -96,7 +94,7 @@ jobs:
   turbo:
     needs: [config]
     runs-on: ubuntu-latest
-    # Every number of this job is an output of the config job: a CI_CONFIG key, or its default in config.mjs. The job's
+    # Every number of this job comes from the config job: a file setting or its default in config-value.mjs. The job's
     # limit covers the affected run, the root's check task (monorepo M4, no step limit of its own) and the label's
     # whole-repo measure.
     timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
@@ -129,20 +127,16 @@ jobs:
       - name: check
         if: ${{ !cancelled() }}
         run: pnpm exec turbo run check --summarize
-      # The root's own checks (records, skills, workflows, layers, dead exports and the rest). On a pull request every pass
-      # but the three whole-repo ones (`lint:dead`, `lint:layers`, `lint:boundaries`, each reads every file's imports);
-      # the merge queue and main run them all (ticket 2467). Then the dead exports ledger, on the same events as
-      # `lint:dead`: `pnpm lint` prunes its entries whose finding is gone, and the step fails when a pruned ledger was not
-      # committed, so it only shrinks.
+      # The root's own checks (records, skills, workflows, layers and the rest). On a pull request every pass but the
+      # three whole-repo ones (`lint:dead`, `lint:layers`, `lint:boundaries`, each reads every file's imports); the merge
+      # queue and main run every pass but `lint:dead` (ticket 2467). `lint:dead` and its ledger run after merge, in
+      # scheduled.yaml's `dead-exports` job: any code change reruns it whole, so it stays off the queue's path.
       - name: lint
         if: github.event_name == 'pull_request'
         run: pnpm run lint-pr
       - name: whole-repo lint
         if: github.event_name != 'pull_request'
-        run: pnpm lint
-      - name: dead exports ledger committed
-        if: github.event_name != 'pull_request'
-        run: git diff --exit-code -- unreachable-ledger.json
+        run: pnpm run lint-queue
       # No check reads a list that lets broken code pass: a list file only shrinks until it is deleted. Each list's rows
       # at the head, against the base, keyed as its reader matches them (ratchet.ts). A first push's zeros map to no base.
       - name: lists only shrink

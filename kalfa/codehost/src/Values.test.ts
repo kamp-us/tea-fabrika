@@ -440,7 +440,7 @@ it.prop(
 
 const TextJson = Schema.fromJsonString(Comment.Text);
 const TargetJson = Schema.fromJsonString(Comment.Target);
-const CommentJson = Schema.fromJsonString(Comment.Comment);
+const PostedJson = Schema.fromJsonString(Comment.Posted);
 const IssueIdJson = Schema.fromJsonString(Issue.IssueId);
 
 /** Drawn numbers around the edge of "a whole number above 0": 0, negatives, fractions and whole numbers. */
@@ -452,7 +452,7 @@ const edgeNumbers = Arbitrary.all({
 // V8. Plant: `Text` as `Schema.NonEmptyString` ((k2), (k3) red); `Text` trims ((k4) red); `IssueNumber` with no `isGreaterThan(0)`; `Link` that takes
 // `http:`.
 it.prop(
-  "V8 a comment's values: Text refuses the blank texts and keeps every other one byte for byte through JSON, IssueNumber and CommentId take only whole numbers above 0, Link only https, Target decodes by its tag, and Comment and IssueId round trip and are equal by their fields",
+  "V8 a comment's values: Text refuses the blank texts and keeps every other one byte for byte through JSON, IssueNumber and CommentId take only whole numbers above 0, Link only https, Target decodes by its tag, and Posted and IssueId round trip and are equal by their fields",
   { drawn: commentScene, blank: blanks, number: edgeNumbers },
   ({ drawn, blank, number }) => {
     const world = commentWorld(drawn);
@@ -516,17 +516,17 @@ it.prop(
       expect(read !== undefined && Equal.equals(read, each.on), `${each.label}: and it is equal`).toBe(true);
     }
 
-    const comment = new Comment.Comment({
+    const comment = new Comment.Posted({
       id: Schema.decodeSync(Comment.CommentId)(drawn.id),
       link: Schema.decodeSync(Comment.Link)(`https://github.com/${world.here}/issues/1#issuecomment-${drawn.id}`),
     });
     const issue = issueId(world.here, drawn.base.number + 10);
 
     expect(
-      Result.map(Schema.decodeUnknownResult(CommentJson)(Schema.encodeSync(CommentJson)(comment)), (each) =>
+      Result.map(Schema.decodeUnknownResult(PostedJson)(Schema.encodeSync(PostedJson)(comment)), (each) =>
         Equal.equals(each, comment),
       ),
-      "a comment",
+      "a posted comment",
     ).toEqual(Result.succeed(true));
     expect(
       Result.map(Schema.decodeUnknownResult(IssueIdJson)(Schema.encodeSync(IssueIdJson)(issue)), (each) =>

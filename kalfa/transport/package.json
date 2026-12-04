@@ -7,6 +7,7 @@
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
+    "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
@@ -14,33 +15,28 @@
     "./memory": "./src/MemorySocket.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./cloudflare/memory": "./src/cloudflare/MemoryGateway.ts",
+    "./Settings": "./src/Settings.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "catalog:",
-    "alchemy": "catalog:",
     "effect": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "@alchemy.run/cloudflare": {
-      "optional": true
-    },
-    "alchemy": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@cloudflare/workers-types": "5.20261027.1",
+    "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "playwright": "catalog:",
+    "rolldown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

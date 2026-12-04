@@ -75,23 +75,16 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
   pull request. Write `<account-id>` and `<account-subdomain>` instead.
 
-## Enable CI_CONFIG writes
+## CI config
 
-The owner enables the App's repository Variables read and write permission and accepts the
-installation request. Before granting any asker access, verify that GitHub mints a token for exactly
-`kamp-us/tea-fabrika` with `variables: write` and `metadata: read`. Revoke the test token after that
-check. Stop rollout if the explicit permission is rejected or GitHub gives any other scope.
+CI reads `.github/ci/config.json` from the reviewed revision, not the `CI_CONFIG` repository variable.
+Validate it locally with `node .github/ci/config.mjs .github/ci/config.json`. There is no variable to set
+for deployment or cutover.
 
-The owner names one asker for rollout. Add its `variable_writer` relation on
-`repository:kamp-us/tea-fabrika` in `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. Use the same bearer setup
-as for a read grant. The signed `POST /grants` body has tag `SetRepositoryVariable`, repository
-`kamp-us/tea-fabrika`, name `CI_CONFIG`, and the replacement JSON text in `value`.
+### Recover a pending legacy variable write
 
-For the strict validator migration, start from the current value. Keep every supported key and its
-value. Remove only the stale keys, validate the replacement, and confirm the recorded hash and a
-green CI config run. Keep one writer during rollout because GitHub offers no conditional update.
-Remove the CLI's temporary allowance after the cleanup is verified.
-[Strict validator PR](https://github.com/kamp-us/tea-fabrika/pull/2797)
+The following notes apply only to separately authorized recovery of an earlier `CI_CONFIG` write,
+not to deployment or cutover.
 
 A pending or unknown result stops later writes with 409 and returns the blocking ask ID. Inspect the
 ledger and confirm the original host request has finished. Read the current GitHub value and hash its

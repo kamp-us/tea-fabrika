@@ -30,7 +30,8 @@
   },
   "files": [
     "dist",
-    "!dist/.rsbuild"
+    "!dist/.rsbuild",
+    "docs"
   ],
   "exports": {
     ".": "./src/index.ts",

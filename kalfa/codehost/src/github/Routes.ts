@@ -188,6 +188,120 @@ export const GetIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_nu
   success: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Struct({})) }),
 });
 
+/**
+ * An issue as both issue routes answer it, only the fields Code hosting reads. GitHub lists pull requests here too, marked by the
+ * `pull_request` key: the adapter drops them.
+ *
+ * **Details**
+ *
+ * `state_reason` is read as any value and closed on this side. A label is its
+ * name as text or an object whose `name` GitHub may leave out. `assignees` may be absent or `null`: then there are none.
+ *
+ * @category models
+ */
+export const IssueRow = Schema.Struct({
+  number: Schema.Int,
+  title: Schema.String,
+  state: Schema.Literals(["open", "closed"]),
+  // GitHub's description lists four words; the adapter closes them, so a word GitHub adds later is its to refuse.
+  state_reason: Schema.optionalKey(Schema.Unknown),
+  labels: Schema.Array(Schema.Union([Schema.String, Schema.Struct({ name: Schema.optionalKey(Schema.String) })])),
+  milestone: Schema.NullOr(Schema.Struct({ number: Schema.Int, title: Schema.String })),
+  assignees: Schema.optionalKey(Schema.NullOr(Schema.Array(Account))),
+  created_at: Schema.DateTimeUtcFromString,
+  updated_at: Schema.DateTimeUtcFromString,
+  closed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
+  repository_url: Schema.String,
+  pull_request: Schema.optionalKey(Schema.Struct({})),
+});
+
+export type IssueRow = typeof IssueRow.Type;
+
+/**
+ * A repository's issues and pull requests, by update time, oldest first, a page at a time. `since` gives those updated at or
+ * after a time ("after", by GitHub's description); `labels` takes every name listed, GitHub matching them without regard to case.
+ *
+ * @category routes
+ */
+export const ListIssues = GitHub.route("GET /repos/{owner}/{repo}/issues", {
+  successStatus: 200,
+  query: {
+    state: Schema.Literals(["open", "closed", "all"]),
+    sort: Schema.Literal("updated"),
+    direction: Schema.Literal("asc"),
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
+    labels: Schema.optionalKey(Schema.String),
+    milestone: Schema.optionalKey(Schema.String),
+  },
+  success: Schema.Array(IssueRow),
+});
+
+/**
+ * Reads one issue by its number, for an issue read. GitHub answers a pull request here too, follows an issue moved to another
+ * repository, and answers 404 or 410 for one it has none of. Today's `GetIssue` stays the comment check's.
+ *
+ * @category routes
+ */
+export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", { success: IssueRow });
+
+/**
+ * A comment as both comment lists answer it, only the fields Code hosting reads. GitHub lists pull request conversation comments here
+ * too: `html_url` names `/pull/{n}` for those and `/issues/{n}` for an issue's, and `issue_url` the number for both.
+ *
+ * **Details**
+ *
+ * `user` is `null` for a deleted account. `body` is left out under some media types; GitHub refuses a blank comment, so none can be.
+ *
+ * @category models
+ */
+export const CommentRow = Schema.Struct({
+  id: Schema.Int,
+  html_url: Schema.String,
+  issue_url: Schema.String,
+  body: Schema.optionalKey(Schema.String),
+  user: Schema.NullOr(Account),
+  created_at: Schema.DateTimeUtcFromString,
+  updated_at: Schema.DateTimeUtcFromString,
+});
+
+export type CommentRow = typeof CommentRow.Type;
+
+/**
+ * A repository's comments on issues and pull requests, by update time, oldest first, a page at a time. `since` gives those updated after
+ * a time, by GitHub's description.
+ *
+ * @category routes
+ */
+export const ListRepoComments = GitHub.route("GET /repos/{owner}/{repo}/issues/comments", {
+  successStatus: 200,
+  query: {
+    sort: Schema.Literal("updated"),
+    direction: Schema.Literal("asc"),
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
+  },
+  success: Schema.Array(CommentRow),
+});
+
+/**
+ * One issue's comments, or one pull request's conversation comments, in id order, a page at a time. It takes no sort. `since` gives
+ * those updated after a time. GitHub answers 404 or 410 for an issue it has none of.
+ *
+ * @category routes
+ */
+export const ListIssueComments = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+  successStatus: 200,
+  query: {
+    per_page: Schema.Int,
+    page: Schema.optionalKey(Schema.Int),
+    since: Schema.optionalKey(Schema.String),
+  },
+  success: Schema.Array(CommentRow),
+});
+
 const Comment = {
   payload: Schema.Struct({ body: Schema.String }),
   success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),

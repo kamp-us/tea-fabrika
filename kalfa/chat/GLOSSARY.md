@@ -1,8 +1,8 @@
 # Conversation
 
-Hearing and answering people in a chat app someone else runs, or in a pull request's comments. Conversation carries
-messages; what a message means, such as an ask, is the app's to decide. An app's own rooms, with members who join and
-leave, are that app's and not this context's.
+Hearing and answering people wherever they talk: a chat app someone else runs, a pull request's comments, or an app's
+own rooms, such as Fabrika's. Conversation carries messages; what a message means, such as an ask, is the app's to
+decide. Members who join, leave and fork belong to the app that has its own rooms, never to this context.
 
 ## Language
 
@@ -24,20 +24,27 @@ _Avoid_: target, destination, channel
 One thing a speaker said in a room: its body, its account, its speaker and when it was said.
 _Avoid_: comment, post, chat line, note
 
+**Relayed message**:
+A message a connector brought in from another chat app, naming the message it came from. The two are two messages,
+since a message sits in one room, and a listener that hears both treats them as one thing said.
+_Avoid_: forwarded message, bridged message, copy, origin (a fork's word)
+
 **Body**:
 What a message says: Markdown text and mentions, in order. Each provider writes a mention its own app's way.
 _Avoid_: content, text, payload, words
 
 **Account**:
-The name a chat app knows someone by. Every message has one; the provider reads it and the message never claims it.
+The name a chat app knows someone by, in that app. Every message has one; the provider reads it and the message never
+claims it. A relayed message keeps the account of the app it came from.
 _Avoid_: user, handle, login, author, a speaker
 
 **Speaker**:
-Who said a message: the human Identity knows behind an account. An agent has no account of its own in a chat app, so an agent is never a speaker.
+Who said a message: the human or agent Identity knows behind an account. A chat app someone else runs knows only
+humans, through Identity's link; in an app's own rooms the account is Identity's own name, so an agent may speak there.
 _Avoid_: sender, author, user, a bare `by` (the field is `speaker`)
 
 **Unknown speaker**:
-An account that matches no human. An unknown speaker may ask for nothing.
+An account that matches no human or agent. An unknown speaker may ask for nothing.
 _Avoid_: anonymous, guest, stranger
 
 **Reply**:
@@ -64,7 +71,8 @@ hosting's words fill it in. A plain chat thread has none.
 _Avoid_: position, location, context, target
 
 **Provider**:
-The code that connects Conversation to one chat app or host, such as a chat app or a code host's comments. It turns that
+The code that connects Conversation to one place people talk, such as a chat app, a code host's comments or an app's
+own rooms. It turns that
 app's words into these, and carries its own name.
 _Avoid_: platform, integration, backend, connector, client
 

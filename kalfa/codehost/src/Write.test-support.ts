@@ -7,6 +7,7 @@ import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { CommentSeed } from "./Comment.test-support.ts";
 import type { Seed } from "./HostCommit.test-support.ts";
+import { openIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type * as Write from "./Write.ts";
 
@@ -176,7 +177,7 @@ export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
   });
 
 // ---------------------------------------------------------------------------------------------------------
-// The app: memory hosts from a seed, and the README's recorder over a host's writers
+// The app: memory hosts from a seed, and the recorder of docs/how-to/record-every-write.md over a host's writers
 // ---------------------------------------------------------------------------------------------------------
 
 /** A host holding a seed of commits, built through `hold` and `point`. */
@@ -196,7 +197,7 @@ export const seeded = (seed: Seed): MemoryHost.Host =>
 /** A host holding a seed of change requests and issues, built through `add` and `file`. */
 export const commentHost = (seed: CommentSeed): MemoryHost.Host =>
   seed.issues.reduce(
-    (host, id) => Result.getOrThrow(MemoryHost.file(host, id)),
+    (host, id) => Result.getOrThrow(MemoryHost.file(host, openIssue(id))),
     seed.changeRequests.reduce((host, each) => Result.getOrThrow(MemoryHost.add(host, each)), MemoryHost.empty),
   );
 
@@ -208,7 +209,7 @@ export interface Recorded {
   readonly answered?: Write.Attributes;
 }
 
-/** The README's recorder over the comment writer: one built over the context's, keeping each write it is handed. */
+/** The recorder of docs/how-to/record-every-write.md over the comment writer: one built over the context's, keeping each write it is handed. */
 export const recordingComments = (
   seen: Array<Recorded>,
 ): Layer.Layer<CodeHost.CommentWriter, never, CodeHost.CommentWriter> =>

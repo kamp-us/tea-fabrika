@@ -127,12 +127,12 @@
     // next/, kalfa/ and CI tooling: split when next touched (0098).
     { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
+    { "files": ["kalfa/config/src/Cli.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
     { "files": ["kalfa/config/src/SettingGroup.edit.test-support.ts"], "rules": { "max-lines": ["error", 1475] } },
-    { "files": ["kalfa/config/src/SettingGroup.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
-    { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1970] } },
+    { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1834] } },
     { "files": ["kalfa/config/src/SettingGroup.record.test-support.ts"], "rules": { "max-lines": ["error", 1417] } },
     { "files": ["kalfa/config/src/SettingGroup.record.test.ts"], "rules": { "max-lines": ["error", 1368] } },
     { "files": ["kalfa/config/src/SettingGroup.shared.test-support.ts"], "rules": { "max-lines": ["error", 1169] } },
@@ -152,7 +152,7 @@
     { "files": ["kalfa/transport/src/Transport.test-support.ts"], "rules": { "max-lines": ["error", 2247] } },
     {
       "files": ["kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts"],
-      "rules": { "max-lines": ["error", 2306] }
+      "rules": { "max-lines": ["error", 2015] }
     },
     { "files": ["next/apps/fabrika/src/door.integration.test.ts"], "rules": { "max-lines": ["error", 6365] } },
     {

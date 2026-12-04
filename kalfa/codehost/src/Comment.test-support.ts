@@ -373,7 +373,7 @@ export interface CommentCalls {
 /** An adapter's comment function that answers `answer` every time, and keeps each target and text it was handed. */
 export const countingComments =
   (
-    answer: Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>,
+    answer: Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>,
     calls: CommentCalls,
   ): Adapter<"comment"> =>
   ({ on, text }) =>

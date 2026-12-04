@@ -1,5 +1,5 @@
-// D10 to D12 and D24: what the package exports, what its manifest says, that none of its files names this repo, and
-// that its README shows each kind of place and its examples compile. They read the package's own module and files,
+// D10 to D12, D24 and D25: what the package exports, what its manifest says, that none of its files names this repo,
+// that its docs show each kind of place and their examples compile, and that the docs hold the four kinds and ship. They read the package's own module and files,
 // so they run on every pull request; D12 also asks git which files are the package's. The words D12 looks for are
 // spelled in pieces below, so this file is not itself a hit.
 import { NodeServices } from "@effect/platform-node";
@@ -17,6 +17,7 @@ const devOnly = (deps: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
 
 const Manifest = Schema.Struct({
+  files: Schema.Array(Schema.String),
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -44,6 +45,24 @@ const manifest = Effect.gen(function* () {
 
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(text);
 });
+
+// The package's docs: the README, the home page, and every Markdown page under docs/, read in a fixed order.
+const docs = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* packageDir;
+
+  const pages = (yield* fs.readDirectory(path.join(root, "docs"), { recursive: true }))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => path.join("docs", file))
+    .toSorted();
+
+  return yield* Effect.forEach(["README.md", ...pages], (file) =>
+    Effect.map(fs.readFileString(path.join(root, file)), (text) => ({ file, text })),
+  );
+});
+
+const docsText = Effect.map(docs, (pages) => pages.map(({ text }) => text).join("\n"));
 
 const MODULES = ["Diagnostic", "Diagnostics", "Hidden", "TestDiagnostics"];
 
@@ -155,14 +174,11 @@ it.effect("D12 scenario: no file of the package names this repo", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-// D24. Plant: delete the flag example from the README, and its tag is missing from the failure.
-it.effect("D24 scenario: the README shows each kind of place with its text form", () =>
+// D24. Plant: delete the flag example from the Diagnostic reference page, and its tag is missing from the failure.
+it.effect("D24 scenario: the docs show each kind of place with its text form", () =>
   Effect.gen(function* () {
-    // scenario: the package's own README at head; no generated input says what a README shows.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-
-    const readme = yield* fs.readFileString(path.join(yield* packageDir, "README.md"));
+    // scenario: the package's own README and docs at head; no generated input says what the docs show.
+    const readme = yield* docsText;
 
     const tags = ["repo", "home", "environment", "flag"].filter((tag) => !readme.includes(`_tag: "${tag}"`));
 
@@ -177,10 +193,10 @@ it.effect("D24 scenario: the README shows each kind of place with its text form"
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-// The README's code blocks, as written, without their import lines (the types file holds each import once, at its
+// The docs' code blocks, as written, without their import lines (the types file holds each import once, at its
 // top), and with runs of whitespace made one space, so a formatter's line breaks do not matter.
-const readmeBlocks = (readme: string): ReadonlyArray<string> =>
-  [...readme.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) =>
+const codeBlocks = (page: string): ReadonlyArray<string> =>
+  [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) =>
     code
       .split("\n")
       .filter((line) => !line.startsWith("import "))
@@ -189,31 +205,38 @@ const readmeBlocks = (readme: string): ReadonlyArray<string> =>
       .trim(),
   );
 
-// D24, the README's examples compile. They are kept word for word in README.types.test.ts, which the package's own
+// D24, the docs' examples compile. They are kept word for word in docs.types.test.ts, which the package's own
 // compiler checks (`tsc`, and the root `typecheck`), as it checks the other type laws. This law runs in memory: it
-// reads both files and checks that every code block of the README is in that file, so an example cannot change in the
-// README without the compiler seeing it, and a block cannot leave the file.
-// Plant: edit one README block so it no longer matches the types file, and that block is in the failure. And in the
-// types file: drop `: Diagnostic.Place` from one example, and `tsc` refuses `formatPlace` on it.
-it.effect("D24 scenario: every code block of the README is in the file the compiler checks, each place typed", () =>
+// reads the README, every page under docs/ and that file, and checks that every code block of each page is in the
+// file, so an example cannot change in the docs without the compiler seeing it, and a block cannot leave the file.
+// Plant: edit one block of the tutorial so it no longer matches the types file, and that page and block are in the
+// failure; fence a block `typescript`, and that fence is in the failure. And in the types file: drop `: Diagnostic.Place` from one example, and `tsc` refuses `formatPlace` on it.
+it.effect("D24 scenario: every code block of the docs is in the file the compiler checks, each place typed", () =>
   Effect.gen(function* () {
-    // scenario: the package's own README and types file at head; no generated input says what a README example holds.
+    // scenario: the package's own docs and types file at head; no generated input says what a docs example holds.
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* packageDir;
 
-    const readme = yield* fs.readFileString(path.join(root, "README.md"));
-    const checked = (yield* fs.readFileString(path.join(root, "src", "README.types.test.ts"))).replace(/\s+/g, " ");
-    const blocks = readmeBlocks(readme);
+    const pages = yield* docs;
+    const checked = (yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts"))).replace(/\s+/g, " ");
+    const blocks = pages.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
+
+    // A code block fenced any other way would escape the check above, so each fence, backticks or tildes, indented or not, is `ts`, `sh` or `text`.
+    const fences = pages.flatMap(({ file, text }) =>
+      [...text.matchAll(/^\s*(?:```|~~~)(\S*)\s*$/gm)].map(([, language = ""], at) => ({ file, language, at })),
+    );
 
     expect(blocks.length).toBeGreaterThan(0);
-    expect(blocks.filter((block) => !checked.includes(block))).toEqual([]);
+    expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
+    // Fences come in pairs: an opening one names its language and the closing one is bare.
+    expect(fences.filter(({ language, at }) => at % 2 === 0 && !["ts", "sh", "text"].includes(language))).toEqual([]);
     // A place written as a bare object is not typed, so the compiler would see only a string for its tag.
     expect(checked).not.toMatch(/(?:const|let) \w+ = \{ _tag:/);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-// What the README shows of a carried diagnostic: the getter on an error, the maker, the reader, the one way in, the
+// What the docs show of a carried diagnostic: the getter on an error, the maker, the reader, the one way in, the
 // maker of a place for a package whose lint refuses a `_tag` written by hand, and that lint's name.
 const CARRIED_SHAPE = [
   "get diagnostic(): Diagnostic.Carried",
@@ -224,16 +247,36 @@ const CARRIED_SHAPE = [
   "no-manual-tagged-construction",
 ];
 
-// D24, widened. Plant: delete the README line that names the makers, and `no-manual-tagged-construction` and
-// `Diagnostic.Place.cases.<kind>.make` are in the failure. And edit the carry example in the README only, and that block is in the failure above.
-it.effect("D24 scenario: the README shows the carried shape and the maker of a place", () =>
+// D24, widened. Plant: delete the how-to line that names the makers, and `no-manual-tagged-construction` and
+// `Diagnostic.Place.cases.<kind>.make` are in the failure. And edit the carry example in the how-to only, and that block is in the failure above.
+it.effect("D24 scenario: the docs show the carried shape and the maker of a place", () =>
   Effect.gen(function* () {
-    // scenario: the package's own README at head; no generated input says what a README shows.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-
-    const readme = yield* fs.readFileString(path.join(yield* packageDir, "README.md"));
+    // scenario: the package's own README and docs at head; no generated input says what the docs show.
+    const readme = yield* docsText;
 
     expect(CARRIED_SHAPE.filter((shown) => !readme.includes(shown))).toEqual([]);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const KINDS = ["tutorials", "how-to", "reference", "explanation"];
+
+// D25. Plant: delete docs/explanation/index.md, and its path is in the failure; drop "docs" from the manifest's
+// `files`, and the tarball check fails; delete the README's link to the reference, and that link is in the failure.
+it.effect(
+  "D25 scenario: docs/ holds the four kinds, each with an index the README links, and ships in the tarball",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own manifest, README and docs at head; no generated input says what a package ships.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* packageDir;
+
+      const indexes = KINDS.map((kind) => `docs/${kind}/index.md`);
+      const present = yield* Effect.forEach(indexes, (index) => fs.exists(path.join(root, index)));
+      const readme = yield* fs.readFileString(path.join(root, "README.md"));
+
+      expect(indexes.filter((_, at) => present[at] !== true)).toEqual([]);
+      expect(indexes.filter((index) => !readme.includes(`(./${index})`))).toEqual([]);
+      expect((yield* manifest).files).toContain("docs");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
