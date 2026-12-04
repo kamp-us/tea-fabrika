@@ -7,7 +7,7 @@
  * attribute is set only once the check for its value has passed, so a refused stream name or id never reaches a span, and a body, metadata or slot never does.
  * Every provider names its spans with these.
  */
-import { Effect } from "effect";
+import { Cause, Effect, Option, Predicate } from "effect";
 import type { Seen } from "./checks.ts";
 
 /** The attribute names, and the values the messaging ones have. */
@@ -32,6 +32,7 @@ export const Attribute = {
   types: "kalfa.ledger.types",
   prefix: "kalfa.ledger.prefix",
   streamCount: "kalfa.ledger.stream_count",
+  reader: "kalfa.ledger.reader",
 } as const;
 
 /** What an append's span holds from its first moment. */
@@ -69,8 +70,37 @@ export const streamsStart = {
   [Attribute.operationName]: "streams",
 } as const;
 
+/**
+ * What a wake's span holds from its first moment: the Ledger object handing a reader the hint that its stream grew. No operation type: a wake carries no
+ * message of the log.
+ */
+export const wakeStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "wake",
+} as const;
+
 /** The `error.type` of a call that died, since a defect has no `_tag` of its own: OpenTelemetry's value for an error with no name. */
 export const otherError = "_OTHER";
+
+/** What a failed call's span says: the error's tag, or `_OTHER` for a defect or an error with no tag. An interrupt alone says nothing. */
+export const errorTypeOf = (cause: Cause.Cause<unknown>): Option.Option<string> => {
+  if (Cause.hasInterruptsOnly(cause)) {
+    return Option.none();
+  }
+
+  const error = Cause.findErrorOption(cause);
+
+  return Option.isSome(error) && Predicate.hasProperty(error.value, "_tag")
+    ? Option.some(String(error.value._tag))
+    : Option.some(otherError);
+};
+
+/** Marks the current span with what `cause` says, when it says something. */
+export const markFailed = <E>(cause: Cause.Cause<E>): Effect.Effect<void> =>
+  Option.match(errorTypeOf(cause), {
+    onNone: () => Effect.void,
+    onSome: (type) => Effect.annotateCurrentSpan(Attribute.errorType, type),
+  });
 
 /**
  * Sets the attributes of the parts a check read and found right: the stream, the id, the type and the expected revision, each only when it is there. It

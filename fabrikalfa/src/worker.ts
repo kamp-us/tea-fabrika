@@ -13,7 +13,7 @@
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the Worker itself, which is handed its env and gives it to the request's layers (X1)
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { type Calls, layer as ledgerLayer, serve as ledgerCalls, stub } from "@kalfa/ledger/cloudflare";
+import { type Calls, layer as ledgerLayer, serve as ledgerCalls, Reader, stub, Waker } from "@kalfa/ledger/cloudflare";
 // oxlint-disable-next-line no-restricted-imports -- edge: the Worker gives the store its env and version, once per request (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
@@ -45,6 +45,12 @@ export class Fabrikalfa extends Cloudflare.Worker<Fabrikalfa, Record<never, neve
 /** The name of the app's one Ledger object. */
 const LEDGER = "fabrikalfa";
 
+/** The name the Worker reads the Ledger as. The Worker never waits, so no wait of it is parked and no wake goes to it. */
+const READER = "fabrikalfa-worker";
+
+/** The Ledger object's Waker: fabrikalfa has no reader object, as its Worker never waits, so no wake goes out and this one reaches nobody. */
+const nobody = Waker.layer(() => Effect.void);
+
 /**
  * The Ledger object: the full Ledger on its own SQLite, built once for its life, and the calls it hands the platform.
  *
@@ -53,7 +59,9 @@ const LEDGER = "fabrikalfa";
 export const RecordsLive = Records.make(
   Effect.succeed(
     Effect.gen(function* () {
-      const built = yield* Layer.buildWithScope(ledgerLayer(), yield* Scope.make()).pipe(Effect.orDie);
+      const built = yield* Layer.buildWithScope(ledgerLayer().pipe(Layer.provide(nobody)), yield* Scope.make()).pipe(
+        Effect.orDie,
+      );
 
       return yield* ledgerCalls.pipe(Effect.provide(built));
     }),
@@ -69,7 +77,7 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
   Effect.gen(function* () {
     const { commit, wrap } = yield* LedgerWriter.start(packageJson);
     const snapshot = yield* Config.String("FABRIKALFA_SETTINGS");
-    const ledger = wrap(stub(yield* Records.from(Fabrikalfa), LEDGER));
+    const ledger = wrap(stub(yield* Records.from(Fabrikalfa), LEDGER).pipe(Layer.provide(Reader.layer(READER))));
     const version = yield* Cloudflare.Workers.VersionMetadata();
 
     // Built once, when the Worker starts: the settings, the store of their relationships, the ledger and the platform's services.

@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./test": "./src/ProgramTest.ts",
+    "./memory": "./src/SupervisorMemory.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
