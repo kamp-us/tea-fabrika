@@ -10,7 +10,8 @@ yield* connection.close(CloseCode.make(4001), CloseReason.make("signed out"));
 
 - The code is 1000, or 3000 to 4999. `CloseCode.make` refuses any other. With no code, `close` uses 1000.
 - The reason is at most 123 bytes of UTF-8. `CloseReason.make` refuses a longer one.
-- The client's stream ends with that code and reason. Your `closed` handler runs once, in the same call.
+- The client sees that code and reason. A client's `Transport.socket` stream ends cleanly on 1000, and fails with a
+  `SocketError` holding any other code. Your `closed` handler runs once, in the same call.
 - A `send` after the close does nothing and fails nothing.
 
 To read text that came from outside, decode it rather than calling `make`, so a bad value is an error and not a defect:

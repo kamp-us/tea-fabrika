@@ -5,7 +5,7 @@ types (`@cloudflare/workers-types`) and nothing of any other Cloudflare library.
 2026-04-07 or later.
 
 ```ts
-import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, serve } from "@kalfa/transport/cloudflare";
+import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve } from "@kalfa/transport/cloudflare";
 import type { Connection, HeldSocket } from "@kalfa/transport/cloudflare";
 ```
 
@@ -25,7 +25,8 @@ The service a Durable Object class mounts: one slot for each thing the platform 
   before any socket is accepted.
 - Each slot takes the platform's own socket as a `HeldSocket`. The socket may be the same object for each event of one
   wake, or a new one, so the gateway never keys on a socket's identity.
-- Every slot succeeds: the platform never sees a failure from the gateway.
+- No slot fails: a handler's failure closes its connection, and the platform never sees it. `upgrade` dies, and so does
+  not return, on an option that is not there or when the platform refuses the socket (see `Hibernation`).
 
 ## `serve(options)`
 
@@ -43,7 +44,8 @@ Layer's; their failures close the connection.
 - A handler that fails or dies closes the connection with 1011 and no reason, and `closed` runs once with that close.
 - A frame whose count cannot be written, as when the note fills the attachment while the count gains a digit, is not
   handled: the connection closes with 1011 and a refusal span records it.
-- `closed` runs once, even when the mark that says it ran cannot be written. After a close the gateway started, the
+- `closed` runs once. When the mark that says it ran cannot be written, the gateway remembers it in memory instead,
+  which holds for the rest of that wake only. After a close the gateway started, the
   platform's close event leaves a `transport.close.after` event on its span and runs nothing.
 - A message to a socket `serve` did not accept closes it with 1011 and runs no handler.
 - `serve` keeps nothing of a connection in memory but a lock. The id, the note and the frame count live in the socket's
@@ -69,9 +71,11 @@ A connection can be reached only from inside its own handlers.
 | -------------- | -------------------------------------------------------------- | ------------------ |
 | `CloseCode`    | A code a socket may be closed with: 1000, or 3000 to 4999      | Every other number |
 | `CloseReason`  | The reason of a close: at most 123 bytes of UTF-8              | A longer string    |
-| `ConnectionId` | The id of one connection, a branded string made by the gateway | —                  |
+| `ConnectionId` | The id of one connection, a branded string made by the gateway | Any non-string     |
 
-Each is a schema and a type of the same name. `CloseCode.make(4001)` throws on a code it refuses; decode outside text
+`NoteError` is on [errors](./errors.md#noteerror).
+
+Each is a schema and a type of the same name. `CloseCode.make(1002)` throws on a code it refuses; decode outside text
 with `Schema.decodeUnknownEffect(CloseCode)`.
 
 ## `Hibernation`

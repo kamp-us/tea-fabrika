@@ -23,8 +23,8 @@ const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ d
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. It has one
-runtime dependency, `@kalfa/diagnostics`. Bring the socket Layer your platform needs, such as `@effect/platform-node`'s
+Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. The root entry imports
+no Node module and no other package; only `/cloudflare` needs the one runtime dependency, `@kalfa/diagnostics`. Bring the socket Layer your platform needs, such as `@effect/platform-node`'s
 `NodeSocket`. The `/cloudflare` half runs in a Worker: it reads the platform's types from `@cloudflare/workers-types`,
 and needs a compatibility date of 2026-04-07 or later.
 

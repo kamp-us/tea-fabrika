@@ -1,8 +1,8 @@
 # How to keep a note on a connection
 
 A note is the small value your app keeps with one connection: who signed in, what they last saw. It lives in the
-socket's attachment, so it lives through the object sleeping, and it ends with the connection. Memory does not: a
-variable you set in a handler is gone after the next sleep.
+socket's attachment, so it lives through the object sleeping, and it ends with the connection. The object's memory does not: a
+field of your class, or a value your gateway's Layer built, is gone once the object sleeps.
 
 ## Give the note a schema
 

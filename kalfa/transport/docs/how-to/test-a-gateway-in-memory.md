@@ -36,7 +36,8 @@ const program = Effect.gen(function* () {
 });
 ```
 
-The note counted across both sleeps. A handler that kept the count in a variable would print `seen 1` twice.
+The note counted across both sleeps. `sleep` drops the gateway's Layer and everything it built, as the platform drops
+the object; a count kept there would start again after each sleep.
 
 ## Use the stand-in's other calls
 
@@ -53,5 +54,5 @@ gateway would break there without warning.
 ## Test a client without a gateway
 
 For code that only needs a far end, `@kalfa/transport/memory`'s `pair` gives two joined sockets. The first end is the
-client's, the second stands in for the server. See the [tutorial](../tutorials/first-values.md) for a full program, and
+client's, the second stands in for the gateway's. See the [tutorial](../tutorials/first-values.md) for a full program, and
 [the memory pair](../reference/memory.md) for its rules.

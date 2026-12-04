@@ -21,9 +21,9 @@ functions run in a Node process, a browser tab and a Durable Object that forgets
 
 ## The socket is Effect's
 
-The package writes no socket code. `socket` asks for Effect's own `Socket.Socket` service, so any Layer that gives one
+The root entry writes no socket code. `socket` asks for Effect's own `Socket.Socket` service, so any Layer that gives one
 works: Node's WebSocket, the browser's, a test's memory pair. Swapping a real socket for a fake one is swapping a
-Layer, and the chain does not change. The only socket code in the package is the memory pair, which exists because a
+Layer, and the chain does not change. The only socket code beside it is the memory pair, which exists because a
 test needs a far end that keeps a browser's rules about close codes.
 
 ## The format is a service

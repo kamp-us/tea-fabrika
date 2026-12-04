@@ -1,7 +1,8 @@
 # Errors and close codes
 
-The package has three errors of its own. Each holds its reason and nothing else: no frame, no value, and no cause it
-shows, since a frame can hold a person's secret.
+The package has three errors of its own. None holds a frame or a value, and none shows a cause, since a frame can hold
+a person's secret. `FormatError` holds its reason, `NoSharedVersion` its two lists, and `NoteError` its reason and a
+hidden cause.
 
 ## `FormatError`
 
