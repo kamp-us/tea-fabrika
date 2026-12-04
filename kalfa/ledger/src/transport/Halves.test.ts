@@ -214,7 +214,7 @@ it.live.prop(
         }),
       );
     }),
-  run(30),
+  run(100),
 );
 
 // ---- F8: direct writes from two commands

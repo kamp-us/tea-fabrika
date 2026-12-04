@@ -189,12 +189,12 @@ export const counting = (inner: RemoteLedger["Service"]) => {
   return { ledger, running: () => running };
 };
 
-/** Waits until `running` is 0, up to 2 seconds: what it is then. */
-export const settles = (running: () => number) =>
+/** Waits until `running` is `count`, up to 2 seconds, on the live clock: what it is then. A busy machine is slow, never wrong. */
+export const reaches = (running: () => number, count: number) =>
   Effect.gen(function* () {
     for (const _ of upTo(200)) {
-      if (running() === 0) {
-        return 0;
+      if (running() === count) {
+        return count;
       }
 
       yield* Effect.sleep("10 millis");
@@ -202,6 +202,9 @@ export const settles = (running: () => number) =>
 
     return running();
   });
+
+/** Waits until `running` is 0, up to 2 seconds: what it is then. */
+export const settles = (running: () => number) => reaches(running, 0);
 
 // ---- (a) every answer a call can get
 

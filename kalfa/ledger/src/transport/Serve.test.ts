@@ -8,7 +8,7 @@ import { defectText, NAME_CHARS, SEED, take, textBetween } from "../Ledger.test-
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { Answer, type Sent } from "./internal/wire.ts";
-import { asSent, counting, rawEnd, type RawEnd, sentValue, servedOn, settles } from "./Wire.test-support.ts";
+import { asSent, counting, rawEnd, type RawEnd, reaches, sentValue, servedOn, settles } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
 const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
@@ -155,8 +155,7 @@ it.live.prop(
 
           // Two calls with one ref: the first, a wait that never answers, is stopped; the second answers.
           yield* client.send(sentValue({ _tag: "Wait", ref: ref + 5, stream: `never/${texture.word}`, after: 0 }));
-          yield* Effect.sleep("20 millis");
-          expect(running(), "the wait runs").toBe(1);
+          expect(yield* reaches(running, 1), "the wait runs").toBe(1);
           yield* stillAnswers(client, ref + 5, "same-ref");
           expect(yield* settles(running), "the first call under the ref is stopped").toBe(0);
           expect(client.ended(), "the connection still serves").toBe(false);

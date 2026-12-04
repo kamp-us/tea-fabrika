@@ -22,6 +22,7 @@ import {
   rawEnd,
   servedOn,
   counting,
+  reaches,
   settles,
 } from "./Wire.test-support.ts";
 
@@ -177,8 +178,7 @@ it.live.prop(
           const { ledger } = yield* halves(logs);
           const waiting = yield* Effect.forkChild(ledger.wait(stream, Revision.make(texture.entries)));
 
-          yield* Effect.sleep("20 millis");
-          expect(watched.running(), "the wait runs in the app").toBe(1);
+          expect(yield* reaches(watched.running, 1), "the wait runs in the app").toBe(1);
           yield* Fiber.interrupt(waiting);
           expect(yield* settles(watched.running), "an interrupted wait is stopped in the app").toBe(0);
 
@@ -202,8 +202,7 @@ it.live.prop(
 
             yield* Effect.forkChild(ledger.wait(stream, Revision.make(texture.entries)));
             yield* Effect.forkChild(Stream.runDrain(ledger.read(stream, Revision.make(0))));
-            yield* Effect.sleep("20 millis");
-            expect(watched.running(), `${close}: a wait and a read run in the app`).toBe(2);
+            expect(yield* reaches(watched.running, 2), `${close}: a wait and a read run in the app`).toBe(2);
 
             if (close === "the command's scope") {
               yield* Scope.close(inner, Exit.void);
