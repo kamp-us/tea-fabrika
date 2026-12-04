@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^(@alchemy\\.run/|alchemy(/|$))",
+            "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 0110). Only a test or test support file may deploy through Alchemy."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.*", "**/*.test-support.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    }
+  ]
+}
