@@ -1,6 +1,7 @@
 /**
  * The package's own test support: the laws every journal passes, and one step of a program run alone. It ships in no entry
- * point (the readiness bar keeps law suites out of `exports`); a caller outside fakes with the `./memory` layers.
+ * point (the readiness bar keeps law suites out of `exports`); a caller outside fakes with the memory
+ * layers: the root's `Journal.layerMemory` and `Process.layerMemory()`, and `SupervisorMemory.layer` from `./memory`.
  *
  * **Details**
  *

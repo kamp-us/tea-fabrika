@@ -354,7 +354,7 @@ const helper = Program.make("helper").pipe(
 - **Changes between lives.** A step run again that uses another tool where its first run used a kept one, or whose kept answer no longer
   fits the tool's schema, is a defect at that use.
 - **Where.** A tool works only in a step. In an init, an output or plain code it is a defect: `tool <name> was used outside a step`.
-- **Testing.** A test fakes a tool by providing the service its `execute` requires: `step(helper, ask)` with
+- **Testing.** A test fakes a tool by providing the service its `execute` requires around the run, as
   `Effect.provideService(Conversation, fake)`. A tool has no layer of its own.
 ## Processes
 
