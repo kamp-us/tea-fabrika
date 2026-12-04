@@ -12,7 +12,7 @@ const name = fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/);
 
 it("adds only the declared rows and keeps every root value", () => {
   const rules = JSON.parse(root.text);
-  expect(Object.keys(rules.libraries)).toHaveLength(31);
+  expect(Object.keys(rules.libraries)).toHaveLength(32);
   expect(assemble(root, [])).toEqual(rules);
   fc.assert(
     fc.property(name, name, (a, b) => {

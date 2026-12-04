@@ -10,7 +10,7 @@
   "dependencies": {
     "@kampus/fabrika-old": "workspace:*",
     "@kampus/pipeline": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:old"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -210,7 +210,7 @@ it.effect(
         path.join(consumer, "empty.npmrc"),
         archive,
         hidden,
-        "effect@4.1.3",
+        "effect@4.2.0",
         "typescript@7.0.2",
         "@types/node@26.6.6",
       ]);

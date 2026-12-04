@@ -1,35 +1,16 @@
-// D10 to D12, D24 and D25: what the package exports, what its manifest says, that none of its files names this repo,
-// that its docs show each kind of place and their examples compile, and that the docs hold the four kinds and ship. They read the package's own module and files,
-// so they run on every pull request; D12 also asks git which files are the package's. The words D12 looks for are
-// spelled in pieces below, so this file is not itself a hit.
+// D10, D12, D24 and D25: what the package exports, that none of its files names this repo, that its docs show each
+// kind of place and their examples compile, and that the docs hold the four kinds and ship. They read the package's
+// own module and files, so they run on every pull request; D12 also asks git which files are the package's. The
+// words D12 looks for are spelled in pieces below, so this file is not itself a hit. What the package publishes is
+// held by its build (tsdown.config.ts), not here.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestDiagnostics from "./TestDiagnostics.ts";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
-const Manifest = Schema.Struct({
-  files: Schema.Array(Schema.String),
-  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  devDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.String),
-  publishConfig: Schema.Struct({
-    exports: Schema.Record(
-      Schema.String,
-      Schema.Union([Schema.String, Schema.Struct({ types: Schema.String, default: Schema.String })]),
-    ),
-  }),
-});
+// The one field of the manifest a law reads: D25 checks that `docs` ships.
+const Manifest = Schema.Struct({ files: Schema.Array(Schema.String) });
 
 const packageDir = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -64,8 +45,6 @@ const docs = Effect.gen(function* () {
 
 const docsText = Effect.map(docs, (pages) => pages.map(({ text }) => text).join("\n"));
 
-const MODULES = ["Diagnostic", "Diagnostics", "Hidden", "TestDiagnostics"];
-
 // D10. Plant: export an `expectMessage` helper from TestDiagnostics.ts, and its exports are four.
 it("D10 scenario: TestDiagnostics exports the service, its Layer and the read, and no wording helper", () => {
   // scenario: the module's own exports at head; no generated input says what a module exports.
@@ -90,39 +69,6 @@ it.effect("D10 scenario: Hidden exports the cause schema and the placeholder tex
   }),
 );
 
-// D11. Plant: add a repo package to the dev dependencies, and the check on package names fails; drop `./Hidden` from the exports, and it is missing from the failure.
-it.effect(
-  "D11 scenario: the manifest names no repo package, has no dependencies, one peer, and the exports listed",
-  () =>
-    Effect.gen(function* () {
-      // scenario: the package's own manifest at head; no generated input says what a manifest holds.
-      const found = yield* manifest;
-
-      const named = [
-        ...Object.keys(found.dependencies ?? {}),
-        ...Object.keys(devOnly(found.devDependencies ?? {})),
-        ...Object.keys(found.peerDependencies ?? {}),
-        ...Object.keys(found.optionalDependencies ?? {}),
-      ];
-
-      const repoScopes = [["@kal", "fa/"].join(""), ["@kam", "pus/"].join("")];
-
-      expect(named.filter((name) => repoScopes.some((scope) => name.startsWith(scope)))).toEqual([]);
-      expect(found.dependencies).toBeUndefined();
-      expect(Object.keys(found.peerDependencies ?? {})).toEqual(["effect"]);
-      expect(Object.keys(found.exports).toSorted()).toEqual(
-        [...MODULES.map((name) => `./${name}`), "./package.json"].toSorted(),
-      );
-
-      for (const name of MODULES) {
-        expect(found.publishConfig.exports[`./${name}`]).toEqual({
-          types: `./dist/${name}.d.ts`,
-          default: `./dist/${name}.js`,
-        });
-      }
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
 // What the package must not name: it holds nothing specific to the repo it sits in. In pieces, so this file
 // does not hold them whole.
 const FORBIDDEN = [
@@ -132,12 +78,18 @@ const FORBIDDEN = [
   [".kal", "fa/"],
 ].map((pieces) => pieces.join(""));
 
+// A file's text as D12 reads it. The manifest's `repository` is left out: it names where the source lives by design,
+// since npm's trusted publishing refuses a package whose `repository.url` is not this repo. Every other field is read.
+const readable = (file: string, text: string): string =>
+  file === "package.json" ? JSON.stringify({ ...JSON.parse(text), repository: undefined }) : text;
+
 // D12. Plant: write the repo's own name into the README, or into a new file under src that git has not been told
-// of, and that file is named in the failure; drop `--exclude-standard`, and node_modules is in the list; run git
+// of, and that file is named in the failure; write it into the manifest's `description`, and package.json is named
+// (so `readable` skips one field, not the whole manifest); drop `--exclude-standard`, and node_modules is in the list; run git
 // outside the checkout, and the list lacks package.json.
 // D12 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take D12 off pull requests.
-it.effect("D12 scenario: no file of the package names this repo", () =>
+it.effect("D12 scenario: no file of the package names this repo, the manifest's repository aside", () =>
   Effect.gen(function* () {
     // scenario: the files git lists in the package's folder at head, tracked or new and never ignored; no
     // generated input says what a file holds.
@@ -156,7 +108,7 @@ it.effect("D12 scenario: no file of the package names this repo", () =>
       files,
       (file) =>
         fs.readFileString(path.join(root, file)).pipe(
-          Effect.map((text) => ({ file, text: text.toLowerCase() })),
+          Effect.map((text) => ({ file, text: readable(file, text).toLowerCase() })),
           Effect.orElseSucceed(() => ({ file, text: "" })),
         ),
       { concurrency: 4 },

@@ -276,6 +276,7 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
     adjust: (duration) => clock.adjust(duration),
     setTime: (timestamp) => clock.setTime(timestamp),
     withLive: (effect) => clock.withLive(effect),
+    stateUnsafe: () => clock.stateUnsafe(),
   };
 
   // Hold each pending-file rename, and acknowledge the write once its folder sync has closed: the
