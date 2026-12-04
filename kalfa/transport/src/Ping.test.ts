@@ -68,12 +68,20 @@ it.effect.prop(
       reaches(PONG_SHAPES, PONG_SHAPES, "N1");
 
       for (const shape of PONG_SHAPES) {
-        // A pong counts when it comes, not when the chain next asks for a frame: a slow stage never stalls a healthy socket.
+        // A pong counts when it comes, not when the chain next asks for a frame: a slow stage never stalls a healthy socket. The far end
+        // sends values with the first k pongs only, so the frames a slow stage has not read stay within what the read loop holds.
         yield* Effect.scoped(
           Effect.gen(function* () {
             const name = `${shape}, a stage of ${lag} intervals`;
             const { client, seen } = yield* line(
-              ponging({ ping: draw.ping, nonce: draw.nonce, shape, answers: Infinity, text: draw.text }),
+              ponging({
+                ping: draw.ping,
+                nonce: draw.nonce,
+                shape,
+                answers: Infinity,
+                text: draw.text,
+                values: draw.runs,
+              }),
             );
             const connected = yield* connectOn(client);
             const from = yield* Clock.currentTimeMillis;

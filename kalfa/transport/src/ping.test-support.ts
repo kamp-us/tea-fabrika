@@ -198,6 +198,8 @@ export const ponging =
     readonly shape: PongShape;
     readonly answers: number;
     readonly text: string;
+    /** How many of the answers carry value frames; the rest are the pong alone. All of them when left out. */
+    readonly values?: number;
   }): FarProgram =>
   (far) =>
     Effect.gen(function* () {
@@ -214,6 +216,11 @@ export const ponging =
 
         answered += 1;
         const value = (n: number) => valueFrame(`${options.text}-${answered}-${n}`);
+
+        if (answered > (options.values ?? Infinity)) {
+          yield* far.send([PONG]);
+          continue;
+        }
 
         switch (options.shape) {
           case "f1: a pong alone in its batch":
