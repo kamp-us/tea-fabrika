@@ -20,7 +20,7 @@ export * as AccessGrant from "./AccessGrant.ts";
 export * as Author from "./Author.ts";
 
 /**
- * The change request classes, its id, source branch and filter.
+ * The change request classes, its id, source branch and filter, and the issues one closes.
  *
  * @category models
  */
