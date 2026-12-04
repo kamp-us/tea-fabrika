@@ -1,18 +1,6 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
-import {
-  Cause,
-  Clock,
-  Deferred,
-  Effect,
-  ErrorReporter,
-  Exit,
-  FiberHandle,
-  Option,
-  Schema,
-  Stream,
-  type Tracer,
-} from "effect";
+import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";
@@ -212,8 +200,8 @@ export const runLife = (
       const handed = new Map<DeliveryId, Metadata>();
       let initFailure: Cause.Cause<unknown> | undefined;
       let booting = true;
-      // Done when the run reports a failure of its own: the life ends on it at once.
-      const saveFailed = yield* Deferred.make<void>();
+      // Set when the run reports a failure of its own, a save that failed among them, and not a step's.
+      let runFailed = false;
       let recovered = 0;
 
       const keep = (cause: Cause.Cause<unknown>) => {
@@ -358,7 +346,7 @@ export const runLife = (
           } else {
             // The run's own failure, a save that failed after its step ended among them: the step's end was not kept, so it ends the life.
             ended = { _tag: "died", cause: Cause.die(error) };
-            Deferred.doneUnsafe(saveFailed, Effect.void);
+            runFailed = true;
           }
         },
         interpret: { step, init },
@@ -379,7 +367,7 @@ export const runLife = (
 
       const bootEnd = ended;
 
-      if (bootEnd?._tag === "died" && (yield* Deferred.isDone(saveFailed))) {
+      if (bootEnd?._tag === "died" && runFailed) {
         return Stream.fromEffect(classify(parts.name, bootEnd.cause));
       }
 
@@ -508,22 +496,7 @@ export const runLife = (
         ),
       );
 
-      // A save that failed after its step ended, a takeover among them, ends the life as soon as the run reports it, not at the next message.
-      const failedSave = Stream.fromEffect(
-        Deferred.await(saveFailed).pipe(
-          Effect.andThen(
-            Effect.suspend((): Effect.Effect<ReadonlyArray<Labelled>> => {
-              const last = ended;
-
-              return last?._tag === "died" ? classify(parts.name, last.cause) : Effect.never;
-            }),
-          ),
-        ),
-      );
-
-      return Stream.concat(first, Stream.merge(taken, failedSave, { haltStrategy: "left" })).pipe(
-        Stream.flattenIterable,
-      );
+      return Stream.concat(first, taken).pipe(Stream.flattenIterable);
     }),
   ).pipe(
     Stream.withSpan("program.run", {
