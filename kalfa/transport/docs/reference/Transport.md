@@ -110,6 +110,8 @@ The format is [`Format.layerJsonRpc`](./Format.md); another format writes other 
   interval in. A ping still unanswered at the next fails the chain with `Stalled`, `waiting: "pong"`, and closes the
   socket with 4000 and the reason `Stalled`.
 - Only the exact pong text clears a ping, and the chain never reads a pong. Every other frame reaches it.
+- A pong counts when it comes, even while a stage is busy: the socket is read on a loop of its own, which holds up to 64
+  batches the chain has not asked for yet. A chain that falls further behind holds back its pongs too, and stalls.
 - `ConnectWait` is a `Context.Reference` of a `Duration`, 10 seconds by default. `ConnectWait.layer(wait)` sets it.
 - `Transport.pingFrames: Effect<{ ping: Frame; pong: Frame }, never, Format>` gives the two fixed frames. In JSON-RPC:
 

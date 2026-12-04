@@ -41,6 +41,10 @@ _Avoid_: heartbeat, keepalive, beat
 The gateway's fixed answer to a ping, which the platform sends while the object sleeps; only its exact text counts, and a chain never reads it.
 _Avoid_: ack, echo, heartbeat reply
 
+**Connect wait**:
+How long `connect` waits for the gateway's challenge, and then again for its answer, before it fails as stalled: 10 seconds unless the app provides its own `ConnectWait`. Each wait starts when its read starts, so the app's own `make` never counts against it.
+_Avoid_: connect timeout, handshake timeout, deadline
+
 **Stalled**:
 A connection whose gateway stopped answering: no pong by the next ping, or no challenge or answer within the connect wait. The client closes it with the refusal close code, and never connects again by itself.
 _Avoid_: timeout, dead, hung
