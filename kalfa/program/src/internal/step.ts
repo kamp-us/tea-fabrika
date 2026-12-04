@@ -170,16 +170,20 @@ interface StepInput {
   readonly states: Readonly<Record<string, unknown>>;
 }
 
+/** The span a step or an init runs in. */
+type StepSpan = "program.step" | "program.init";
+
 /**
- * One step: runs the author's body on a buffer over the Model it starts from, in a `program.step` span, which ends with the step's own exit.
- * When it ends well it answers the writes in their saved form, all at once. Every failure, a typed error, a defect or an interrupt, keeps
- * nothing and dies with `StepFailed`, which holds the `Cause` whole.
+ * One step, or the init: runs the author's body on a buffer over the Model it starts from, in its span (`program.step` or `program.init`),
+ * which ends with the body's own exit. When it ends well it answers the writes in their saved form, all at once. Every failure, a typed
+ * error, a defect or an interrupt, keeps nothing and dies with `StepFailed`, which holds the `Cause` whole.
  */
 export const runStep = (
   names: Names,
   body: Body,
   given: object,
   input: StepInput,
+  span: StepSpan = "program.step",
 ): Effect.Effect<{ readonly writes: Record<string, unknown> }> => {
   const buffer = new StepBuffer(names, input.states, true);
 
@@ -188,7 +192,7 @@ export const runStep = (
     Effect.provideContext(bufferContext(buffer)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
-    Effect.withSpan("program.step", { attributes: { "kalfa.program.name": names.program } }),
+    Effect.withSpan(span, { attributes: { "kalfa.program.name": names.program } }),
     Effect.catchCause((cause) => Effect.die(new StepFailed({ cause }))),
   );
 };

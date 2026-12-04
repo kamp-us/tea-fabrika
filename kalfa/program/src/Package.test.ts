@@ -92,7 +92,7 @@ const ENGINE_WORDS = [
   part("run", "ner"),
 ];
 
-// P2. Plant: export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; export a name beside the three from the root;
+// P2. Plant: drop the `init` export from Program; export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; export a name beside the three from the root;
 // leave `Journal` out of the root; add a `reset` to `State`'s exports.
 it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State and Journal, each with exactly its names, and the public source files hold none of the engine's words", () => {
   // scenario: the package's source at head; no generated input says what a file says.
@@ -114,7 +114,8 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
     "Program",
     "State",
   ]);
-  expect(Object.keys(Program.Program).toSorted(), "Program has make, inputs and outputs").toEqual([
+  expect(Object.keys(Program.Program).toSorted(), "Program has init, make, inputs and outputs").toEqual([
+    "init",
     "inputs",
     "make",
     "outputs",
