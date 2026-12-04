@@ -50,6 +50,7 @@ import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
 import { recordLaw } from "./internal/lawTally.ts";
+import { issueSuite, type IssueSubject } from "./IssueTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
 import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
 import * as Read from "./Read.ts";
@@ -109,6 +110,12 @@ export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
 export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
   reviewCheckSuite(name, subject, options, recordLaw(name));
+
+export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.ts";
+
+/** Runs the issue read laws, I1 to I8, and adds their IDs to the tally for this suite. */
+export const issueReads = <R>(name: string, subject: IssueSubject<R>, options: SuiteOptions): void =>
+  issueSuite(name, subject, options, recordLaw(name));
 
 export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
 

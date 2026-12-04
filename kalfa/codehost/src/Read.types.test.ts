@@ -1,11 +1,12 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect } from "effect";
+import { type DateTime, Effect, type Option } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import type * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
 import type { HostSettings } from "./HostSettings.ts";
+import * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Review from "./Review.ts";
@@ -100,4 +101,38 @@ const closingTypes = (
 
 it("CV4 type: the closing read answers ClosingIssues, which is not a change request and holds no title, source or state", () => {
   expectTypeOf(closingTypes).toBeFunction();
+});
+
+// IV4. Plant: `Read.issues` gives a list; one `Issue` class with optional close fields.
+const issueTypes = (
+  id: Issue.IssueId,
+  repository: RepositoryPath.RepositoryPath,
+  host: CodeHost.CodeHost["Service"],
+  filter: Issue.Filter,
+  at: DateTime.Utc,
+  open: ConstructorParameters<typeof Issue.Open>[0],
+) => {
+  expectTypeOf(host.get(Read.Read.issues(repository, filter))).toEqualTypeOf<
+    Effect.Effect<Issue.Page, Errors.ReadError>
+  >();
+  expectTypeOf(host.get(Read.Read.issue(id))).toEqualTypeOf<
+    Effect.Effect<Option.Option<Issue.Issue>, Errors.ReadError>
+  >();
+  expectTypeOf(Read.Read.issues(repository, filter)).not.toExtend<Read.Read<ReadonlyArray<Issue.Issue>>>();
+  return [
+    // @ts-expect-error a page read is no list read
+    Read.Read.issues(repository, filter) satisfies Read.Read<ReadonlyArray<Issue.Issue>>,
+    // @ts-expect-error an open issue holds no reason it was closed
+    new Issue.Open({ ...open, closedAs: "Completed" }),
+    // @ts-expect-error an open issue holds no close time
+    new Issue.Open({ ...open, closedAt: at }),
+    // @ts-expect-error a closed issue holds why it was closed
+    new Issue.Closed({ ...open, closedAt: at }),
+    // @ts-expect-error a closed issue holds when it was closed
+    new Issue.Closed({ ...open, closedAs: "Duplicate" }),
+  ];
+};
+
+it("IV4 type: an issue read gives a page, never a list, and only a closed issue holds why and when it was closed", () => {
+  expectTypeOf(issueTypes).toBeFunction();
 });

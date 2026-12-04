@@ -176,6 +176,8 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
     closingIssues: () => Effect.succeed<ReadonlyArray<Read.Closing>>([]),
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
       Effect.succeed<ReadonlyArray<ChangeRequest.ChangeRequest>>([]),
+    issue: () => Effect.succeed(Option.none()),
+    issues: () => Effect.succeed([]),
   } satisfies Read.Reads;
 
   expectTypeOf<typeof reads>().toExtend<Read.Reads>();

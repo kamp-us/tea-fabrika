@@ -79,6 +79,8 @@ const nothingHeld: Read.Reads = {
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
   closingIssues: () => Effect.die("closing read not set up"),
+  issue: () => Effect.succeed(Option.none()),
+  issues: () => Effect.succeed([]),
 };
 
 // (k) The fixed list of read, write and control keys, together with the post check writer tested below.

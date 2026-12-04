@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { type Arbitrary, Effect, Redacted, Result, Schema, type Tracer } from "effect";
+import { Arbitrary, DateTime, Effect, Option, Redacted, Result, Schema, type Tracer } from "effect";
 import { ClosingIssues, Filter } from "./ChangeRequest.ts";
 import {
   closingScene,
@@ -12,8 +12,9 @@ import {
   limitWorld,
   sameChange,
 } from "./Closing.test-support.ts";
-import { failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
-import { CodeHost, Errors, Read } from "./index.ts";
+import { between, failureWord, lying, passes, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
+import { CodeHost, Errors, Issue, Read } from "./index.ts";
+import { byUpdate, hereOf, issueWorlds, second } from "./Issue.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
 
@@ -257,6 +258,60 @@ it.effect.prop(
         expectedAnswer(world.world.held, world.closes, world.repository, everything),
       );
       expect(answer.every(Schema.is(ClosingIssues)), "each a ClosingIssues").toBe(true);
+    }),
+  run,
+);
+
+// The core's own part of I2 and I1, over stand-in adapters: whatever order an adapter answers in, the page is in update order; an
+// answer of another repository, one the filter does not pass, or one of another id, fails HostUnreadable.
+// Plant: the core skips its sort; the core skips its `matches` check; the core drops the issue id check.
+it.effect.prop(
+  "Read.issues sorts the adapter's answer by update time and refuses an issue the read did not ask for; Read.issue refuses another id",
+  { world: issueWorlds, keys: Arbitrary.array(between(0, 999), { minLength: 24, maxLength: 24 }) },
+  ({ world, keys }) =>
+    Effect.gen(function* () {
+      const here = hereOf(world);
+      const shuffled = here.toSorted((a, b) => (keys[here.indexOf(a)] ?? 0) - (keys[here.indexOf(b)] ?? 0));
+      const handed: Array<number> = [];
+      const answering = (answer: ReadonlyArray<Issue.Issue>, one: Option.Option<Issue.Issue> = Option.none()) =>
+        CodeHost.make(
+          lying([], {
+            issues: (_repository, _filter, most) => {
+              handed.push(most);
+              return Effect.succeed(answer);
+            },
+            issue: () => Effect.succeed(one),
+          }),
+          withMost(here.length + 1),
+        );
+      const everything = new Issue.Filter({});
+
+      const page = yield* answering(shuffled).get(Read.Read.issues(world.repository, everything));
+      expect(
+        page.issues.map((each) => DateTime.toEpochMillis(each.updatedAt)),
+        "oldest update first",
+      ).toEqual(here.map((each) => DateTime.toEpochMillis(each.updatedAt)).toSorted((a, b) => a - b));
+      expect(handed, "the limit, as set").toEqual([here.length + 1]);
+
+      const [first] = here.toSorted(byUpdate);
+      const elsewhere = world.held.find((each) => each.id.repository === world.other);
+      if (first === undefined || elsewhere === undefined) return yield* Effect.die("a world holds these");
+      const open = new Issue.Filter({ states: ["Open"] });
+      const late = new Issue.Filter({ updatedSince: Issue.Since.from(second(world.start + 1)) });
+      const wrong = [
+        ["another repository", everything, [...here, elsewhere]],
+        ["a state the filter does not pass", open, here],
+        ["an issue before the point", late, [...here.filter((each) => late.matches(each)), first]],
+      ] as const;
+      for (const [label, filter, answer] of wrong) {
+        const result = yield* Effect.result(answering(answer).get(Read.Read.issues(world.repository, filter)));
+        expect(Result.isFailure(result) ? failureWord(result.failure) : "a page", label).toBe("HostUnreadable");
+      }
+
+      const other = yield* Effect.result(answering([], Option.some(elsewhere)).get(Read.Read.issue(first.id)));
+      expect(Result.isFailure(other) ? failureWord(other.failure) : "an issue", "an answer of another id").toBe(
+        "HostUnreadable",
+      );
     }),
   run,
 );

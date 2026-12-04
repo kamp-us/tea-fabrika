@@ -2,7 +2,7 @@
  * The memory host's links from a change request to the issues it closes, and the closing read over them. Structural, as `memoryRead.ts` is: it
  * imports nothing from `MemoryHost.ts`, and takes any host that holds change requests, issues and links.
  */
-import { HashMap, HashSet, Option } from "effect";
+import { HashMap, Option } from "effect";
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import type * as Issue from "../Issue.ts";
 import type * as Read from "../Read.ts";
@@ -11,12 +11,12 @@ import type { RepositoryPath } from "../RepositoryPath.ts";
 /** What the closing read needs of a host. */
 interface HeldClosing {
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
-  readonly issues: HashSet.HashSet<Issue.IssueId>;
+  readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
   readonly closing: HashMap.HashMap<ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>>;
 }
 
 /** Whether the host holds this issue: the one place that reads how the host keeps its issues. */
-const holdsIssue = (host: HeldClosing, id: Issue.IssueId): boolean => HashSet.has(host.issues, id);
+const holdsIssue = (host: HeldClosing, id: Issue.IssueId): boolean => HashMap.has(host.issues, id);
 
 /** The host with this change request closing exactly these issues; none when the change request or one of the issues is not held. */
 export const link = <H extends HeldClosing>(

@@ -3,6 +3,7 @@ import { Effect, Layer, Option, Result } from "effect";
 import { closingScene, closingWorld, issueId } from "./Closing.test-support.ts";
 import { changeId, SEED, withMost } from "./CodeHost.test-support.ts";
 import { CLOSING_LAWS, type ClosingSubject, closingIssues, lawsRun } from "./CodeHostTest.ts";
+import { openIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 
 const subject: ClosingSubject<MemoryHost.MemoryHost> = {
@@ -11,7 +12,7 @@ const subject: ClosingSubject<MemoryHost.MemoryHost> = {
       Effect.sync(() => {
         let host = MemoryHost.empty;
         for (const each of seed.changeRequests) host = Result.getOrThrow(MemoryHost.add(host, each));
-        for (const each of seed.issues) host = Result.getOrThrow(MemoryHost.file(host, each));
+        for (const each of seed.issues) host = Result.getOrThrow(MemoryHost.file(host, openIssue(each)));
         for (const [id, issues] of seed.closes) host = Result.getOrThrow(MemoryHost.closes(host, id, issues));
 
         return MemoryHost.layer(host, settings);
