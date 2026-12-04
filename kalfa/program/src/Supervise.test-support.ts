@@ -63,7 +63,9 @@ const Thrown = Schema.Literals(["error", "tagged", "string", "number"]);
 export type Thrown = typeof Thrown.Type;
 
 /** A tagged error made by a schema, thrown as a defect. Its `name` is its tag. */
-export class Boom extends Schema.TaggedError<Boom>()("Boom", { text: Schema.String }) {}
+export class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()("Boom", {
+  text: Schema.String,
+}) {}
 
 /** How a body dies: on its first `times` runs, as `thrown`, with `text` or `code` as the message a record must never hold. */
 const Death = Schema.Struct({ times: Schema.Int, thrown: Thrown, text: Schema.String, code: Schema.Int });
@@ -82,13 +84,18 @@ export type Where = typeof StepWhere.Type | "init" | "outputs";
 export const WHERES: ReadonlyArray<Where> = ["init", "step", "throw", "interrupt", "encode", "outputs"];
 
 /** The typed error of a step. */
-export class Refused extends Schema.TaggedError<Refused>()("Refused", { id: Schema.Int }) {}
+export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
+  id: Schema.Int,
+}) {}
 
 /** The typed error of an init. */
-export class InitRefused extends Schema.TaggedError<InitRefused>()("InitRefused", {}) {}
+export class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()(
+  "InitRefused",
+  {},
+) {}
 
 /** The typed error of an input. */
-export class Oops extends Schema.TaggedError<Oops>()("Oops", {}) {}
+export class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()("Oops", {}) {}
 
 /** One message: its number, and how its step ends: well, with a typed error, by waiting for a stop, or by a defect. */
 export const Add = Schema.Struct({
@@ -136,6 +143,9 @@ const classAt = (where: Where, death: Death): string =>
   where === "interrupt" ? "Error" : where === "encode" ? "SchemaError" : classOf(death.thrown);
 
 // ---- the world: what the bodies did, kept outside every journal
+
+/** The most lives a law lets a process live: a run past it fails the law rather than hang. */
+export const LIVES = 50;
 
 /** One thing a body did, in the order of all of them: a start, or a death with the defect it made, when the program made it itself. */
 export type Event =
@@ -200,6 +210,11 @@ const step = (world: World, message: Add, args: Args) => {
 
   world.lastStep.set(args.key, message.id);
 
+  // A restart loop that never yields never lets `drive` count its lives, so past the cap the body parks, and `drive` stops the run.
+  if (run > LIVES) {
+    return Effect.never;
+  }
+
   if (dies && fault.where === "throw") {
     const defect = defectFor(fault.death);
 
@@ -248,6 +263,10 @@ export const flaky = (world: World, name = "flaky") =>
   Program.make(name, { args: Args }).pipe(
     Program.init(function* ({ args }) {
       const run = bump(world, args.key, "init");
+
+      if (run > LIVES) {
+        return yield* Effect.never;
+      }
 
       world.events.push({ _tag: "start", key: args.key, site: "init", at: yield* Clock.currentTimeMillis });
 
@@ -610,9 +629,6 @@ export const tracing = () => {
   return { tracer, spans };
 };
 
-/** The most lives a law lets a process live: a run past it fails the law rather than hang. */
-export const LIVES = 50;
-
 /**
  * Runs `effect` to its end under the TestClock, moving the clock a second at a time while it waits. A run that passes `limit` seconds, or whose
  * records pass `LIVES`, is stopped, and the law gets a defect that says so.
@@ -651,8 +667,8 @@ export interface Observed {
   readonly records: ReadonlyArray<Entry>;
 }
 
-/** The layers a supervised run needs: a memory journal and the memory records. */
-export const layers = Layer.merge(Journal.layerMemory, SupervisorMemory.layer);
+/** The layers a supervised run needs: a memory journal and the memory records, made anew at each provide, so a run nested in another keeps its own. */
+export const layers = Layer.fresh(Layer.merge(Journal.layerMemory, SupervisorMemory.layer));
 
 /** Runs `effect` with a reporter that keeps each Cause it hears. */
 export const hearing = <A, E, R>(effect: Effect.Effect<A, E, R>, heard: Array<Cause.Cause<unknown>>) =>
@@ -686,7 +702,7 @@ export const supervisedRun = (
     const heard: Array<Cause.Cause<unknown>> = [];
     const supervised = Program.supervise(flaky(world), { restart });
     const exit = yield* drive(hearing(Effect.exit(into(input.pipe(supervised(run.args)), outputs)), heard));
-    const records = yield* Effect.flatMap(SupervisorMemory.asEffect(), (memory) => memory.records);
+    const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
     return { outputs, exit, heard, records } satisfies Observed;
   });

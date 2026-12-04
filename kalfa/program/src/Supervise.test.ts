@@ -142,7 +142,7 @@ it.effect.prop(
       yield* TestClock.adjust("1 day");
 
       expect(new Map(world.runs), "no body ran again").toEqual(runs);
-      expect((yield* Effect.flatMap(SupervisorMemory.asEffect(), (memory) => memory.records)).length).toBe(records);
+      expect((yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records)).length).toBe(records);
     }).pipe(Effect.provide(layers)),
   check(200),
 );
@@ -174,7 +174,7 @@ it.effect.prop(
           { concurrency: "unbounded" },
         ),
       );
-      const records = yield* Effect.flatMap(SupervisorMemory.asEffect(), (memory) => memory.records);
+      const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
       expect(
         [a, b, c].map((exit) => exit._tag),
@@ -253,7 +253,7 @@ const runFor = (world: World, run: Run, input: Stream.Stream<Add, unknown>, supe
     }
 
     const exit = yield* Fiber.await(fiber);
-    const records = yield* Effect.flatMap(SupervisorMemory.asEffect(), (memory) => memory.records);
+    const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
     return { outputs, exit, heard: heard.map((cause) => cause.reasons.length), records };
   }).pipe(Effect.provide(layers));
@@ -297,7 +297,7 @@ it.effect.prop(
       yield* Fiber.interrupt(fiber);
 
       const exit = yield* Fiber.await(fiber);
-      const records = yield* Effect.flatMap(SupervisorMemory.asEffect(), (memory) => memory.records);
+      const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), "the stop ends it as a stop").toBe(true);
       expect(records, "and the policy recorded nothing").toEqual([]);
@@ -421,10 +421,11 @@ it.effect.prop(
       const named =
         draw.where === "interrupt" ? "Error" : draw.where === "encode" ? "SchemaError" : classOf(draw.thrown);
 
-      expect(restarts.length, "one span for each restart, none for the stop").toBe(records.length);
-      expect(spans.filter((span) => span.name === "program.run").length, "one run span for each life").toBe(
-        records.length + 1,
-      );
+      const owed = model(run, draw.m).records.filter((record) => record._tag === "restart").length;
+
+      expect(records.length, "every restart the model says happened").toBe(owed);
+      expect(restarts.length, "one span for each restart, none for the stop").toBe(owed);
+      expect(spans.filter((span) => span.name === "program.run").length, "one run span for each life").toBe(owed + 1);
 
       for (const [index, span] of restarts.entries()) {
         const at = spans.indexOf(span);
