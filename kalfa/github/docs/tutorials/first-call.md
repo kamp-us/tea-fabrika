@@ -5,32 +5,19 @@ name and how many stars it has. Then we will break it twice. First we will ask f
 see GitHub's answer come back as a typed error. Then we will misspell a field and see the compiler refuse it before the
 program runs.
 
-You need Node 26 or newer, pnpm, a terminal, and a network connection. No GitHub token is needed.
+You need Node 22.19 or newer, the oldest Node that `@effect/platform-node` runs on, a terminal, and a network
+connection. Node runs the program's TypeScript file as it is. No GitHub token is needed.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so we build and pack it from a checkout of the source repository
-that holds it first. In the checkout, run:
-
-```sh
-pnpm install
-pnpm --filter @kalfa/github build
-pnpm --filter @kalfa/github pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-```
-
-Then make an empty folder and install the three archives with their peers:
+Make an empty folder and install the package, with `@kalfa/config`, `effect` and `@effect/platform-node` beside it:
 
 ```sh
 mkdir first-call && cd first-call
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-github-0.0.0.tgz ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+npm install @kalfa/github @kalfa/config effect @effect/platform-node
 ```
-
-Once the package is on npm, the last line becomes
-`npm install @kalfa/github @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3`.
 
 ## Write the program
 
