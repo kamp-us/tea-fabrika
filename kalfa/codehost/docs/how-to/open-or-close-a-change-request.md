@@ -6,7 +6,7 @@
 ## Open one, or find the one already open
 
 ```ts
-import { ChangeRequests, Comment } from "@kalfa/codehost";
+import { ChangeRequest, ChangeRequests, Comment } from "@kalfa/codehost";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, Schema } from "effect";
 

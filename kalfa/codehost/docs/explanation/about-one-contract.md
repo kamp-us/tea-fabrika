@@ -25,8 +25,9 @@ hand `get` a made-up answer type. Another kind of read is one more constructor, 
 interface.
 
 The core, not the adapter, checks each answer. An answer about another id, a list item of another repository, or one
-the filter does not pass, is `HostUnreadable`. A list is counted against one limit and sorted by number. So every
-adapter fails the same way, and the same answer is equal on every host.
+the filter does not pass, is `HostUnreadable`. A list is held to one limit, and the core puts it in one order: change
+requests by number, an issue page by update time, checks by name. So every adapter fails the same way, and the same
+answer is equal on every host.
 
 ## One writer for each kind of write
 

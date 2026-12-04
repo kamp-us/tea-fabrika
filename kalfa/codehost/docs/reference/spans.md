@@ -1,7 +1,7 @@
 # Spans
 
 Each call has one span. The attributes follow OpenTelemetry's version control names where they exist (`vcs.*`) and
-`kalfa.codehost.*` where they do not. No title, description, account name, path, message, comment text, check name,
+`kalfa.codehost.*` where they do not. No title, description, account name, file path, message, comment text, check name,
 label, milestone title, file content or secret is ever an attribute.
 
 ## `codehost.get`
@@ -18,8 +18,6 @@ Every read. It always holds `kalfa.codehost.read` (the read's name) and `kalfa.c
 | `issue` | `kalfa.codehost.issue.id`; `kalfa.codehost.found`; when found, `kalfa.codehost.issue.state` (`open` or `closed`) |
 | `issues` | `kalfa.codehost.count`; `kalfa.codehost.more` |
 | `closingIssues` | `kalfa.codehost.count` (change requests); `kalfa.codehost.issue.count` (issues, summed) |
-
-On GitHub, each request is a `github.call` child span holding `http.response.status_code` and `kalfa.github.operation`.
 
 ## The write spans
 
@@ -47,6 +45,16 @@ One for each grant. Once the proof passes it holds `kalfa.codehost.repository`, 
 
 No grant span holds the secret or the account.
 
-## `codehost.watch`
+## The memory host's own spans
 
-`MemoryHost.watch`'s span. A host settings watch keeps the answer and the failure out of it.
+| Span | Made by | Holds |
+|---|---|---|
+| `codehost.hostSettings` | `MemoryHost.hostSettings(repository)` | `kalfa.codehost.repository`. It keeps no answer and no failure. |
+| `codehost.watch` | `MemoryHost.watch(read)` | `kalfa.codehost.read` and the read's own attributes. A host settings watch keeps the answer and the failure out of it. |
+
+## Spans inside spans
+
+- `codehost.openOrFind` holds the `codehost.get` of its list read and, when it opens one, the `codehost.open` of its
+  write.
+- On GitHub, each request is a `github.call` child span of the read or write that sent it, holding
+  `http.response.status_code` and `kalfa.github.operation`.

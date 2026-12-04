@@ -90,9 +90,11 @@ settings held fails `HostRefused` `missing`.
 | `clear(host, name)` | Writes of that kind answer again. |
 
 A `Trouble` is `HostUnavailable`, `HostRefused`, `HostUnreadable`, or `Unclear({ applies })`, which fails
-`WriteMayHaveApplied` and keeps the write only when `applies` is true. A write the host's rule refuses still fails with
-its own error under a trouble. On `"open"`, `"close"` and `"postCheck"`, a `HostUnreadable` trouble fails
-`HostRefused` `denied`, since those writes have no `HostUnreadable`.
+`WriteMayHaveApplied` and keeps the write only when `applies` is true. `HostUnavailable`, `HostRefused` and
+`HostUnreadable` fail every write of that kind before the host's rule runs. Under `Unclear` the rule runs first, so a
+write the rule refuses fails with its own error, and only a write it accepts fails `WriteMayHaveApplied`. On `"open"`,
+`"close"` and `"postCheck"`, a `HostUnreadable` trouble fails `HostRefused` `denied`, since those writes have no
+`HostUnreadable`.
 
 A read failure set with `fail` comes before every other answer of that read.
 

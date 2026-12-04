@@ -69,7 +69,7 @@ The steps for each part of a host:
 `MemoryHost.get` reads the host as it is now.
 
 ```ts
-import { CodeHost, Comment, Write } from "@kalfa/codehost";
+import { CodeHost, Comment, Read, Write } from "@kalfa/codehost";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
@@ -123,7 +123,8 @@ yield* MemoryHost.update((host) => Result.succeed(MemoryHost.trouble(host, "comm
 - `fail(host, name, error)` makes every read of that kind fail with the error, until `answer(host, name)`.
 - `trouble(host, name, trouble)` makes every write of that kind fail, until `clear(host, name)`. A trouble is
   `HostUnavailable`, `HostRefused`, `HostUnreadable`, or `Unclear({ applies })`, which fails `WriteMayHaveApplied` and
-  keeps the write only when `applies` is true. A write the host's own rule refuses still fails with its own error.
+  keeps the write only when `applies` is true. The first three fail every write of that kind before the host's rule
+  runs. Under `Unclear` the rule runs first, so a write the rule refuses still fails with its own error.
 
 ## Watch a read change
 

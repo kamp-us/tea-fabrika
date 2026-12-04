@@ -201,8 +201,8 @@ fail `HostUnreadable` when an untimed run and a legacy status share a name and d
 |---|---|
 | `RateLimited`, `ServerError` (5xx), `Unavailable` | `HostUnavailable` |
 | `ClientError` 401 | `HostRefused` `login` |
-| `ClientError` 404 | none on a one read, `HostRefused` `missing` on a list (a missing repository and a hidden one look the same) |
-| `ClientError` 410 | `HostRefused` `missing` |
+| `ClientError` 404 | none on the one change request read and the one issue read; `HostRefused` `missing` on every other read, host settings and lists included (a missing repository and a hidden one look the same) |
+| `ClientError` 410 | none on the one issue read; `HostRefused` `missing` on every other read |
 | any other `ClientError` | `HostRefused` `denied` |
 | `Undecodable` answer | `HostUnreadable` |
 | `Undecodable` input (a token no header can carry) | `HostRefused` `login` |
@@ -293,8 +293,10 @@ exact text, at the instant it is asked:
 | a host commit | `push` |
 | a comment on an issue | `comment` |
 | a comment on a change request | `read` and `comment` |
-| open, close, a close note | `open` or `close` |
+| opening a change request | `open` |
+| closing a change request, with or without a note | `close` |
 | a Draft and Open list for one known source | `open` is enough |
+| posting a check | `postCheck` |
 
 A grant that does not open the call fails `HostRefused` `grant`, and one that has expired `HostRefused` `expired`;
 nothing is sent. A list read checks once, before its first page. A grant that ends while later pages are asked gets

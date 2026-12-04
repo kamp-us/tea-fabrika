@@ -50,7 +50,8 @@ const withGrant = (grant: AccessGrant.AccessGrant) => CodeHostGitHub.granted(gra
 - Under `granted`, each read and write is checked against the grant first. A grant that does not open it fails
   `HostRefused` with reason `grant`, and one that has run out fails `expired`. Nothing is sent then.
 - A read needs `read`. A commit needs `push`. A comment on an issue needs `comment`, and one on a change request needs
-  `read` and `comment`. Opening and closing need `open` and `close`.
+  `read` and `comment`. Opening needs `open`, closing needs `close` (a close note included), and posting a check needs
+  `postCheck`.
 - `push` does not reach files under `.github/workflows/`: GitHub asks for a permission there that no action names, and
   a commit that changes one fails `HostRefused` with reason `denied`.
 
