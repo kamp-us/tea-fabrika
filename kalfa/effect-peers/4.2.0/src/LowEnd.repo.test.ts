@@ -68,7 +68,7 @@ describe("the low end agrees with the build pin, in this repository", () => {
 
 describe("the root run reaches the low-end run", () => {
   // Plant: the root config's package glob one folder deep, as `{kalfa,...}/*/vitest.config.ts` alone.
-  it("LE15: the root Vitest config holds this folder's own project, so a root run of one of its test files finds it", async () => {
+  it("LE15: a root Vitest run of this folder's law file finds it, in this folder's own project", async () => {
     const vitest = await createVitest("test", {
       root: repo,
       config: join(repo, "vitest.config.ts"),
@@ -77,9 +77,11 @@ describe("the root run reaches the low-end run", () => {
     });
 
     try {
-      expect(vitest.projects.map((project) => project.name)).toContain(
-        `@kalfa/effect-peers-${basename(join(import.meta.dirname, ".."))}`,
-      );
+      const found = await vitest.globTestSpecifications([join(import.meta.dirname, "LowEnd.test.ts")]);
+
+      expect(found.map((spec) => spec.project.name)).toEqual([
+        expect.stringContaining(`@kalfa/effect-peers-${basename(join(import.meta.dirname, ".."))}`),
+      ]);
     } finally {
       await vitest.close();
     }
