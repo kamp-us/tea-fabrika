@@ -8,8 +8,9 @@
  *
  * An issue is `Open` or `Closed`, one class each, told apart by `_tag`. Only a `Closed` holds why and when it was closed. An issue read gives one `Page` at a time, oldest update first, and says where the next one starts with a `Since`: a time, and the issues of that very second an earlier page already gave. `Since.admits` and `Page.cut` are the one rule the core and every host share.
  */
-import { DateTime, Option, Schema } from "effect";
+import { type DateTime, Option, Schema } from "effect";
 import { HostAccount } from "./HostAccount.ts";
+import * as Keyset from "./internal/keyset.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 
 /**
@@ -116,6 +117,9 @@ export type Issue = typeof Issue.Type;
  */
 export const State = Schema.Literals(["Open", "Closed"]);
 
+// An issue's place in a read: its update time, and its number to break a tie.
+const stampOf = (issue: Issue): Keyset.Stamp<IssueNumber> => ({ at: issue.updatedAt, key: issue.id.number });
+
 /**
  * Where an issue read starts: issues updated after `at`, and those updated exactly at `at` whose numbers are not in `given`.
  *
@@ -137,10 +141,7 @@ export class Since extends Schema.Class<Since, { readonly brand: unique symbol }
 
   /** Whether a read from here gives this issue: updated after `at`, or exactly at `at` and not given yet. */
   admits(issue: Issue): boolean {
-    return (
-      DateTime.isGreaterThan(issue.updatedAt, this.at) ||
-      (DateTime.Equivalence(issue.updatedAt, this.at) && !this.given.includes(issue.id.number))
-    );
+    return Keyset.admits(this, stampOf(issue));
   }
 }
 
@@ -189,18 +190,8 @@ export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>(
    * from `from`, one second held more than a page, and the numbers `from` gave join them.
    */
   static cut(from: Since | undefined, sorted: ReadonlyArray<Issue>, most: number): Page {
-    const issues = sorted.slice(0, most);
-    const last = issues.at(-1);
+    const { taken, next } = Keyset.cut(from, sorted, most, stampOf);
 
-    if (sorted.length <= most || last === undefined) {
-      return new Page({ issues, next: Option.none() });
-    }
-
-    const at = last.updatedAt;
-    const here = issues.filter((each) => DateTime.Equivalence(each.updatedAt, at)).map((each) => each.id.number);
-    const before = from !== undefined && DateTime.Equivalence(from.at, at) ? from.given : [];
-    const given = [...new Set([...before, ...here])].toSorted((a, b) => a - b);
-
-    return new Page({ issues, next: Option.some(new Since({ at, given })) });
+    return new Page({ issues: taken, next: Option.map(next, (each) => new Since(each)) });
   }
 }
