@@ -62,3 +62,15 @@ export const hostSettingsWorld = ({
 
   return { repository, twin, missing, current, changed, uniform, failures, branchMarker, causeMarker };
 };
+
+export const hostSettingsPutWorld = (drawn: Drawn<typeof hostSettingsDraw>) => {
+  const { repository, twin, current, changed, branchMarker } = hostSettingsWorld(drawn);
+  return {
+    seed: { repository, twin, current, neighbor: changed, missing: path(`Group${drawn.word}/pRoject`) },
+    changed,
+    branchMarker,
+    causeMarker: `synthetic put cause ${drawn.word}`,
+  };
+};
+
+export type HostSettingsPutSeed = ReturnType<typeof hostSettingsPutWorld>["seed"];
