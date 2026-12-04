@@ -58,7 +58,7 @@ const base = (): Files => ({
   ...pkg("priv-dep", { name: "@toy/priv-dep", private: true, dependencies: { "@toy/pub": "workspace:*" } }),
 });
 
-const PUBLISHED = new Set(["@toy/pub", "@toy/pub-needs"]);
+const PUBLISHED = new Set(["@toy/pub", "@toy/pub-needs", "@toy/pub-peer"]);
 
 const write = (root: string, files: Files) => {
   for (const [path, content] of Object.entries(files)) {
@@ -196,24 +196,42 @@ it.each([
     },
     names: ["@toy/pub-needs", "@toy/priv"],
   },
+  // (s2) A published package that asks for a private package as a peer: the same tree check refuses it.
+  {
+    label: "s2",
+    change: {
+      ...pkg("pub-peer", { name: "@toy/pub-peer", peerDependencies: { "@toy/priv": "workspace:*" } }),
+      ".changeset/s2.md": note({ "@toy/pub-peer": "minor" }),
+    },
+    names: ["@toy/pub-peer", "@toy/priv"],
+  },
+  // (s3) The (s) tree already on main, and a change with no release note and no package file: the refusal holds on
+  // every pull request, not only one that adds a note or touches the package.
+  {
+    label: "s3",
+    base: pkg("pub-needs", { name: "@toy/pub-needs", dependencies: { "@toy/priv": "workspace:*" } }),
+    change: {},
+    names: ["@toy/pub-needs", "@toy/priv"],
+  },
   // (m) One note naming a published and a private package.
   { label: "m", change: { ".changeset/m.md": note({ "@toy/pub": "minor", "@toy/priv": "minor" }) }, names: [] },
   // (n) A note naming a package not in the workspace.
   { label: "n", change: { ".changeset/n.md": note({ "@toy/nowhere": "minor" }) }, names: ["@toy/nowhere"] },
-])("C3: status and version refuse the tree or note and change no version ($label)", ({ change, names }) => {
-  // Plant: set `privatePackages` to `{ "version": true }`: (s) passes. (m) and (n) are Changesets' own guards with no
+])("C3: status, status --since=main and version refuse the tree or note and change no version ($label)", (row) => {
+  // Plant: set `privatePackages` to `{ "version": true }`: (s), (s2) and (s3) pass. (m) and (n) are Changesets' own guards with no
   // plant in our config; they pin that a bump of the tool keeps them.
-  const root = workspace(base(), change);
+  const root = workspace({ ...base(), ...("base" in row ? row.base : {}) }, row.change);
   const manifests = () =>
     globSync("kalfa/*/package.json", { cwd: root }).map((path) => readFileSync(join(root, path), "utf8"));
   const before = manifests();
 
-  for (const command of ["status", "version"]) {
-    const done = changeset(root, command);
+  // `status --since=<base>` is how CI's release job runs it.
+  for (const command of [["status"], ["status", "--since=main"], ["version"]]) {
+    const done = changeset(root, ...command);
 
-    expect(done.status, `${command}: ${done.output}`).toBe(1);
-    for (const name of names) {
-      expect(done.output, `${command} names ${name}`).toContain(name);
+    expect(done.status, `${command.join(" ")}: ${done.output}`).toBe(1);
+    for (const name of row.names) {
+      expect(done.output, `${command.join(" ")} names ${name}`).toContain(name);
     }
   }
   expect(manifests()).toEqual(before);
