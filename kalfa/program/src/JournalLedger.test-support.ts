@@ -263,8 +263,8 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble) => {
 // ---- the generators
 
 /** Text with each lone surrogate, half of a character and no text, put as the replacement character. */
-const wellFormed = (text: string): string =>
-  text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+// The compiler's ES2023 library has no type for toWellFormed; the pinned Node runs it.
+const wellFormed = (text: string): string => (text as string & { toWellFormed(): string }).toWellFormed();
 
 /** A process name: plain, with `/` in it, empty, or of non-ASCII text. */
 const NAMES = ["counting", "a/b", "", "név-ü", "日本/語", "x", "journal", "with space"] as const;
