@@ -1,6 +1,7 @@
 // LE12 (ticket 3197): the low-end run's config. One project per kalfa package this folder lists, rooted at that
 // package, running its unit tests as its own `test` script does, with effect, @effect/vitest and @effect/platform-node
-// resolved from this folder, and the version setup file. The run never skips: it runs on every pull request it is
+// resolved from this folder, the version setup file and the package's own vitest.config.ts, so an alias or setup it adds
+// holds here too (ticket 3205: ledger's `cloudflare:workers` stand-in). The run never skips: it runs on every pull request it is
 // affected by, even while the low end and the build pin are one installed copy (the lead's call on the plan).
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -14,12 +15,13 @@ const here = join(import.meta.dirname, "..");
 
 const runs = { numRuns: runsFor({ fast: 100, full: 1000 }) };
 
-const SIX = [
+const LISTED = [
   "@kalfa/codehost",
   "@kalfa/config",
   "@kalfa/diagnostics",
   "@kalfa/git",
   "@kalfa/github",
+  "@kalfa/ledger",
   "@kalfa/markdown",
 ];
 
@@ -52,15 +54,18 @@ const other = fc.oneof(
 );
 
 describe("LE12: the low-end run's config", () => {
-  it("LE12: lists the six publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
-    expect([...listed(manifest)].sort()).toEqual(SIX);
+  it("LE12: lists the seven publish-bound packages this folder names in its devDependencies, the test tools aside", () => {
+    expect([...listed(manifest)].sort()).toEqual(LISTED);
   });
 
-  it("LE12: each project is rooted at its package and runs its unit tests with the version setup and the low-end resolver", () => {
+  it("LE12: each project is rooted at its package and runs its unit tests on its own vitest.config.ts, with the version setup and the low-end resolver", () => {
     for (const name of listed(manifest)) {
       const p = project(name);
 
       expect(p.root).toBe(realpathSync(join(here, "node_modules", name)));
+      expect(p.extends, "the package's own config, as its own `test` script reads it").toBe(
+        join(realpathSync(join(here, "node_modules", name)), "vitest.config.ts"),
+      );
       expect(p.test.name).toBe(`${name} on effect 4.2.0`);
       expect(p.test.exclude).toContain("**/*.{integration,visual,repo}.test.*");
       expect(p.test.setupFiles).toContain(join(here, "src/version.setup.ts"));
