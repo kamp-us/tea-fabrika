@@ -111,8 +111,16 @@ export const Ref = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}
 
 export type Ref = typeof Ref.Type;
 
-/** What a down message for an ended pid carries: every exit reason but `taken_over`, which keeps the pid and so reaches no monitor. */
-const Ended = Schema.Union([ExitReason.cases.normal, ExitReason.cases.shutdown, ExitReason.cases.killed, Defect]);
+/**
+ * How a pid ended, as a down message and an `exited` fact carry it: every exit reason but `taken_over`, which keeps the pid, so no pid ends
+ * taken over and no monitor hears it.
+ */
+export const Ended = Schema.Union([
+  ExitReason.cases.normal,
+  ExitReason.cases.shutdown,
+  ExitReason.cases.killed,
+  Defect,
+]);
 
 export type Ended = typeof Ended.Type;
 

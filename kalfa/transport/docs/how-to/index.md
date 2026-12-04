@@ -11,12 +11,10 @@ Each guide gets one job done, for someone who has sent values with the package b
   object slept, and handle a `NoteError`.
 - [How to end a connection](./end-a-connection.md): close it from a handler with your own code and reason, and know
   what a failing handler does.
+- [How to push to open connections](./push-to-open-connections.md): tag a connection when it opens, push a value to
+  every connection with a tag or to one by its id from a method of the class, and read it on the page.
 - [How to test a gateway in memory](./test-a-gateway-in-memory.md): run your handlers in a stand-in Durable Object, put
   it to sleep between frames, and connect a stranger socket.
-
-Sending to open pages from outside a handler, such as when a stream grows, is not in the package yet: today a
-connection is reached only from inside one of its own handlers. Ticket
-[#3223](https://github.com/kamp-us/tea-fabrika/issues/3223) adds it.
 
 ## Clients and streams
 

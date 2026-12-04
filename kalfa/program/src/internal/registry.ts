@@ -4,6 +4,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  ErrorReporter,
   Exit,
   Fiber,
   Option,
@@ -16,6 +17,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
+import { type Facts, noFacts } from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
 import { runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
@@ -108,6 +110,8 @@ interface Entry {
   asked: boolean;
   /** Why something outside ended it at once: a signal it did not trap. The first one wins. */
   stopping: Ended | undefined;
+  /** The pid whose `started` fact was sent, from just before it was sent until its `exited` is: a life ended in between owes its end too. */
+  sent: Pid | undefined;
 }
 
 /** One pid from its start until it ends: whose life it is, and the pids it is linked to. */
@@ -117,7 +121,7 @@ interface Linked {
 }
 
 /** The memory place: the table of names, and what each call answers. */
-interface Registry {
+export interface Registry {
   readonly place: Place;
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
   readonly terminate: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
@@ -132,6 +136,8 @@ interface Registry {
   readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   /** Hands one message to `name`'s live process, or keeps it while a restart is owed; any other name fails `NoProcess`. */
   readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
+  /** The mailbox of a name that has a run, for the package's own writers. */
+  readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
   /** The pids linked to `pid`, or none once it ended: for the laws. */
   readonly linksOf: (pid: Pid) => ReadonlyArray<Pid> | undefined;
   /** How the name's last pid ended, or none while it is starting, live or down, or when nothing holds it. */
@@ -245,8 +251,10 @@ const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
  * layer's scope, with the services of the call that started it but none of its step's, and reads its mailbox. A start answers once the child
  * is ready, or once its run ended before that; each call's first answer is kept by caller and id, so a repeat gets it and does nothing. A
  * send hands a message to a live name's mailbox, or a name owed a restart, wrapped as a delivery with no id, so the receiver mints its own.
+ * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
+ * pid whose `started` was sent, kept or not.
  */
-export const makeRegistry = (place: Place) =>
+export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const lock = yield* Semaphore.make(1);
@@ -288,7 +296,7 @@ export const makeRegistry = (place: Place) =>
 
     /**
      * The one place a pid's end is told, under the lock: the pid leaves the table, each pid linked to it is untied and gets the signal of its
-     * end, and each monitor on it fires, in the order it was made. 2144's `exited` fact hooks in here.
+     * end, and each monitor on it fires, in the order it was made. Its `exited` fact is told outside the lock, by `tellEnd`.
      */
     const exited = (entry: Entry, pid: Pid, reason: Ended): Effect.Effect<void> =>
       Effect.suspend(() => {
@@ -341,12 +349,31 @@ export const makeRegistry = (place: Place) =>
           current: undefined,
           asked: false,
           stopping: undefined,
+          sent: undefined,
         };
         let ready = false;
+        const journal = yield* journalKey(child.name);
+
+        /**
+         * Tells the port that `pid` ended, when its `started` was sent. A failure is reported and changes nothing: the life is over already,
+         * and its name ends as it would have.
+         */
+        const tellEnd = (pid: Pid | undefined, reason: Ended): Effect.Effect<void> =>
+          Effect.suspend(() => {
+            if (pid === undefined || entry.sent !== pid) {
+              return Effect.void;
+            }
+
+            entry.sent = undefined;
+
+            return facts
+              .exited(child.name, { _tag: "exited", pid, reason })
+              .pipe(Effect.catchCause(ErrorReporter.report));
+          });
 
         const hooks: Hooks = {
           name: child.name,
-          journal: yield* journalKey(child.name),
+          journal,
           link,
           begin: (pid) =>
             locked(
@@ -356,16 +383,34 @@ export const makeRegistry = (place: Place) =>
               }),
             ),
           ready: (pid) =>
-            locked(
-              Effect.suspend(() => {
-                ready = true;
+            Effect.suspend(() => {
+              // Marked before the append: a life ended while the append is out, or after one that failed but was kept, still owes its end.
+              entry.sent = pid;
 
-                return Effect.andThen(
-                  move(entry, { _tag: "live", pid }),
-                  Deferred.succeed(answer, { _tag: "started", pid }),
-                );
-              }),
-            ).pipe(Effect.asVoid),
+              return facts.started({
+                _tag: "started",
+                pid,
+                process: child.name,
+                program: parts.name,
+                ...(parent === undefined ? {} : { parent: { process: parent.name, pid: parent.pid } }),
+                place,
+                journal,
+              });
+            }).pipe(
+              Effect.andThen(
+                locked(
+                  Effect.suspend(() => {
+                    ready = true;
+
+                    return Effect.andThen(
+                      move(entry, { _tag: "live", pid }),
+                      Deferred.succeed(answer, { _tag: "started", pid }),
+                    );
+                  }),
+                ),
+              ),
+              Effect.asVoid,
+            ),
           // The pid ended on a defect: its reason is written now, before the policy is asked, and its end is told. Before its first ready
           // life a name stays `starting`, whatever its init's deaths and its policy's answers.
           down: (pid, reason) =>
@@ -377,7 +422,7 @@ export const makeRegistry = (place: Place) =>
 
                 yield* exited(entry, pid, reason);
               }),
-            ),
+            ).pipe(Effect.andThen(tellEnd(pid, reason))),
           decided: (pid, owed) =>
             locked(
               Effect.suspend(() => {
@@ -398,33 +443,39 @@ export const makeRegistry = (place: Place) =>
         };
 
         /**
-         * The run ended: the pid it lived on ends, unless a restart owed already ended it, with the reason someone outside gave or else the
-         * one its end says, and the name records that pid, even one still booting. A child never ready did not start, and its name is
-         * free again; any other ends its name. Either way the monitors this start of the name made end with it.
+         * The run ended: its pid's end is told to the port first. Then the pid it lived on ends, unless a restart owed already ended it, with
+         * the reason someone outside gave or else the one its end says, and the name records that pid, even one still booting. A child never
+         * ready did not start, and its name is free again; any other ends its name. Either way the monitors this start of the name made end
+         * with it.
          */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
-          locked(
-            Effect.gen(function* () {
-              const pid = entry.current;
+          tellEnd(entry.current, entry.stopping ?? classifyExit(exit, entry.asked)).pipe(
+            Effect.andThen(
+              locked(
+                Effect.gen(function* () {
+                  const pid = entry.current;
 
-              monitors.dropWatcher(entry);
-              const reason = entry.stopping ?? classifyExit(exit, entry.asked);
+                  monitors.dropWatcher(entry);
+                  const reason = entry.stopping ?? classifyExit(exit, entry.asked);
 
-              if (pid !== undefined) {
-                yield* exited(entry, pid, reason);
-              }
+                  if (pid !== undefined) {
+                    yield* exited(entry, pid, reason);
+                  }
 
-              if (ready) {
-                return yield* move(entry, endOf(entry.life, pid, reason));
-              }
+                  if (ready) {
+                    return yield* move(entry, endOf(entry.life, pid, reason));
+                  }
 
-              if (table.get(child.name) === entry) {
-                table.delete(child.name);
-              }
+                  if (table.get(child.name) === entry) {
+                    table.delete(child.name);
+                  }
 
-              yield* Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(exit) });
-            }),
-          ).pipe(Effect.andThen(Deferred.succeed(entry.ended, undefined)));
+                  yield* Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(exit) });
+                }),
+              ),
+            ),
+            Effect.andThen(Deferred.succeed(entry.ended, undefined)),
+          );
 
         const given = { args: child.args, hasArgs: parts.hasArgs };
         const input = Stream.fromQueue(mailbox);
@@ -703,6 +754,7 @@ export const makeRegistry = (place: Place) =>
       monitor,
       demonitor,
       send,
+      mailbox: (name) => table.get(name)?.mailbox,
       linksOf: (pid) => {
         const linked = pids.get(pid);
 

@@ -1,5 +1,5 @@
 // G18 (ticket 2069): the platform answers the exact ping text with the exact pong text, awake or asleep, and no handler sees it. One law
-// on the `World` of `GatewayLaws.test-support.ts`, so it runs on two worlds: the stand-in on every pull request (`Ping.test.ts`) and real
+// on the `World` of `GatewayWorld.test-support.ts`, so it runs on two worlds: the stand-in on every pull request (`Ping.test.ts`) and real
 // workerd in the proof run (`GatewayLaws.integration.test.ts`), which holds the stand-in to what the platform does. The docs say neither
 // that the platform answers while the object is awake nor that it compares text only; workerd's source does, and this law is the proof.
 import { expect } from "@effect/vitest";
@@ -11,7 +11,7 @@ import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { ReportText } from "./gateway-wire.test-support.ts";
 import type { Called, Script } from "./gateway-wire.test-support.ts";
 import { connected, echo, send } from "./GatewayLaws.test-support.ts";
-import type { Session, World } from "./GatewayLaws.test-support.ts";
+import type { Session, World } from "./GatewayWorld.test-support.ts";
 
 /** format: the ping, as Transport's client writes it. */
 const PING = '{"jsonrpc":"2.0","method":"ping","params":{"value":null}}';
