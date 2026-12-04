@@ -15,13 +15,13 @@ import {
   References,
   Result,
   Schema,
-  Scope,
+  type Scope,
   Stream,
   Tracer,
 } from "effect";
 import type { Socket } from "effect/socket";
 import type { Entry } from "../Entry.ts";
-import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
+import { BadRow, type EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
 import * as Remote from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
