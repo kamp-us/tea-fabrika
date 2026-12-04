@@ -1,5 +1,5 @@
-// Who a service sends as: a plain token, the App, or one installation of it, over a wire that carries only a token or
-// nobody. `@octokit/auth-app` signs the App's JWT and asks, keeps and renews the installation token; the one request it
+// Who a service sends as: a plain token, no token (the app's HTTP client adds the credential), the App, or one installation of
+// it, over a wire that carries only a token or nobody. `@octokit/auth-app` signs the App's JWT and asks, keeps and renews the installation token; the one request it
 // makes goes through this same service, so it gets the client's headers, redirect rules, spans and test fake. auth-app's two
 // retries from its `hook`, a JWT GitHub refuses for its time and a new token's first 401, are done here, since the client does
 // not use the hook. Not exported from the package: the live Layer and the laws use it.
@@ -25,8 +25,13 @@ export interface Wire {
   readonly poll: Duration.Duration;
 }
 
-/** What logging in may fail with: nothing for a plain token, which is not checked; a failed check for an App or an installation. */
-export type Failure<L extends Login.Login> = L extends Login.Token ? never : GitHub.GitHubError | GitHub.RateLimited;
+/**
+ * What logging in may fail with: nothing for a plain token or an injected login, which are not checked; a failed check for an
+ * App or an installation.
+ */
+export type Failure<L extends Login.Login> = L extends Login.Token | Login.Injected
+  ? never
+  : GitHub.GitHubError | GitHub.RateLimited;
 
 /** The App itself: the check of an App login. */
 const AppItself = GitHub.route("GET /app", { auth: "app" });
@@ -162,12 +167,29 @@ const serviceFor = (wire: Wire, asLogin: LoginSend, asApp: LoginSend): GitHub.Gi
   ...(wire.sendGraphQL === undefined ? {} : { sendGraphQL: sending(wire.sendGraphQL, asLogin, asApp) }),
 });
 
+/**
+ * An `auth: "app"` route on a login that holds no App key: a mistake in the code, so the call dies naming the route and why the
+ * login cannot sign.
+ */
+const cannotSign =
+  (why: string): LoginSend =>
+  (operation) =>
+    Effect.die(`${operation} is declared auth: "app", and ${why}`);
+
 /** A plain token: each `login` request goes with it, and an `auth: "app"` route is a mistake in the code. */
 const withToken = (login: Login.Token, wire: Wire): GitHub.GitHub["Service"] =>
   serviceFor(
     wire,
     (_, send) => send(GitHub.Auth.Token({ token: login.token })),
-    (operation) => Effect.die(`${operation} is declared auth: "app", and a plain token cannot sign as the App`),
+    cannotSign("a plain token cannot sign as the App"),
+  );
+
+/** No token: each `login` request goes with nobody, and the HTTP client under the wire adds the credential. */
+const withInjected = (wire: Wire): GitHub.GitHub["Service"] =>
+  serviceFor(
+    wire,
+    (_, send) => send(GitHub.Auth.None()),
+    cannotSign("Login.Injected sends no token, so it cannot sign as the App"),
   );
 
 /** The App, or one installation of it: auth-app is made once here, and the login is checked before the service is given. */
@@ -314,14 +336,24 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
   return service;
 });
 
-const loggedIn = (login: Login.Login, wire: Wire) =>
-  login._tag === "Token" ? Effect.succeed(withToken(login, wire)) : withApp(login, wire);
+const loggedIn = (login: Login.Login, wire: Wire) => {
+  switch (login._tag) {
+    case "Token":
+      return Effect.succeed(withToken(login, wire));
+    case "Injected":
+      return Effect.succeed(withInjected(wire));
+    case "App":
+    case "Installation":
+      return withApp(login, wire);
+  }
+};
 
 /**
- * The service of a login, over a wire that carries only a token or nobody. A plain token is not checked. An App or an
- * installation is checked first (GET /app, or one token ask), so logging in fails when the login does.
+ * The service of a login, over a wire that carries only a token or nobody. A plain token and an injected login are not checked.
+ * An App or an installation is checked first (GET /app, or one token ask), so logging in fails when the login does.
  */
-// SAFETY: a Token login is `Effect.succeed`, which fails with nothing; only an App or an installation reaches `withApp`.
+// SAFETY: a Token or an Injected login is `Effect.succeed`, which fails with nothing; only an App or an installation reaches
+// `withApp`.
 export const logIn = loggedIn as <L extends Login.Login>(
   login: L,
   wire: Wire,
