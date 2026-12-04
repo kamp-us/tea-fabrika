@@ -135,6 +135,28 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 Not read: how the compare endpoint pages (GitHub sends no link there, so `pages` reads one page), an empty repository's 409 (it
 fails the stream as a `ClientError`, as `call` does), and endpoints paged by `since`.
 
+## Watch a read
+
+```ts
+import * as GitHub from "@kalfa/github";
+import { Schema, Stream } from "effect";
+
+const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", { success: Schema.Struct({ id: Schema.Int }) });
+const changes = GitHub.watch(GetRepo, { params: { owner: "octocat", repo: "Hello-World" } });
+const firstTwo = changes.pipe(Stream.take(2), Stream.runCollect);
+```
+
+A watch prepares one GET per subscription and asks for it immediately on consumption. While pulled, it waits one interval
+from the end of each read before asking again, without overlap or catch-up. The interval is `github.poll-interval` (30 seconds
+by default), or a positive, finite Effect `Duration.Input` passed as `{ every }`. Stop consuming to stop polling.
+
+The first decoded answer is always emitted. Later answers are compared to the preceding answer using Effect equality,
+so fresh equal records and arrays do not emit. This compares what the declared Schema reads, not the response body or
+headers. A failed read ends the stream with the same typed failure as `call`; rate-limit waits stay in the service.
+
+A subscription has one `github.watch` span. Each logical read has a direct `github.call` child, even when the value is
+unchanged or the read fails. Input refused before sending has no child span.
+
 ## Errors
 
 A call fails with `GitHubError`, which names the route text in `operation` and holds a `reason`, or with `RateLimited`, which

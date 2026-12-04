@@ -7,10 +7,22 @@
  * A route is written as GitHub writes it, such as `"GET /repos/{owner}/{repo}/commits/{ref}/check-runs"`. The checks read
  * `@octokit/openapi-types`, so a typo in a route, a parameter, a query key, a payload key or an answer field does not
  * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
- * list as a Stream of pages. The package never logs and imports no Node module.
+ * list as a Stream of pages. `watch` polls a read and streams changes to its decoded answer. The package never logs and
+ * imports no Node module.
  */
-import type { Duration, Redacted } from "effect";
-import { Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+import {
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  type Redacted,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -481,7 +493,7 @@ export const refusedBy =
   (error: Schema.SchemaError): GitHubError =>
     refuse(op, side, error.message, error);
 
-// What `call` and `pages` do before they send: the checks of the input, and its encoding into the request.
+// What `call`, `pages` and `watch` do before they send: the checks of the input, and its encoding into the request.
 const prepare = Effect.fnUntraced(function* (
   op: AnyRoute,
   given: CallInput,
@@ -551,7 +563,7 @@ const prepare = Effect.fnUntraced(function* (
   } satisfies Request;
 });
 
-// What `call` and `pages` do after the input is encoded: send the request, and read the reply.
+// What `call`, `pages` and `watch` do after the input is encoded: send the request, and read the reply.
 const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   const github = yield* GitHub;
   const reply = yield* github.send(request);
@@ -787,6 +799,63 @@ const paged = (op: AnyRoute, given: CallInput) =>
 export const pages = paged as <Op extends AnyRoute>(
   op: Op & Pageable<Op>,
   input: Input<Op>,
+) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
+
+// Intersect the checks of union members, as for `Pageable`, so a GET cannot carry a write through the check.
+type Watchable<Op extends AnyRoute> = (
+  Op extends AnyRoute ? (each: Check.Watchable<Op["route"]>) => void : never
+) extends (all: infer I) => void
+  ? I
+  : never;
+
+const readOnce = Effect.fn("github.call")(function* (op: AnyRoute, request: Request) {
+  yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+
+  return (yield* read(op, request)).value;
+});
+
+const watched = (op: AnyRoute, given: CallInput, options?: { readonly every?: Duration.Input }) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      if (op.method !== "GET") {
+        return yield* Effect.die("watch only reads GET routes");
+      }
+
+      const github = yield* GitHub;
+      const interval = Duration.fromInput(options?.every ?? github.poll);
+
+      if (Option.isNone(interval) || !Duration.isPositive(interval.value) || !Duration.isFinite(interval.value)) {
+        return yield* Effect.die("watch needs a positive, finite interval");
+      }
+
+      const request = yield* prepare(op, given);
+
+      return Stream.fromEffectSchedule(readOnce(op, request), Schedule.spaced(interval.value)).pipe(Stream.changes);
+    }),
+  ).pipe(
+    Stream.withSpan("github.watch", {
+      attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+    }),
+  );
+
+/**
+ * Polls a declared GET, emitting its first decoded answer immediately and later answers only when they change.
+ *
+ * **Details**
+ *
+ * The request is prepared once per subscription. Further reads happen on pull, one interval after the last read finishes,
+ * never in parallel. The interval is `every` or the service's `poll` (30 seconds by default). A non-GET forced past the
+ * types or an invalid, non-positive or infinite interval dies before sending. Each read uses the same decoder and failures
+ * as `call`. Effect equality compares consecutive decoded answers, not the wire replies. Stopping the stream stops polling.
+ * One `github.watch` span covers the subscription, with a `github.call` child for each read, even if it fails or emits nothing.
+ *
+ * @category calls
+ */
+// SAFETY: as for `call`; `Watchable` and the guard hold the request to a GET.
+export const watch = watched as <Op extends AnyRoute>(
+  op: Op & Watchable<Op>,
+  input: Input<Op>,
+  options?: { readonly every?: Duration.Input },
 ) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
