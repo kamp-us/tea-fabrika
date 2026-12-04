@@ -1,6 +1,6 @@
 import { StoreRefusedError } from "@demlik/tea";
 import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
-import { Cause, Effect, ErrorReporter, Exit, Schema, Stream } from "effect";
+import { Cause, Effect, ErrorReporter, Exit, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
 import type { HasInit, Program } from "../Program.ts";
@@ -10,6 +10,8 @@ import { isDelivery } from "./delivery.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import { type Answered, arrival, dropped, logged, machine } from "./machine.ts";
 import { type Args, given, messagesOf, type Parts, partsOf } from "./parts.ts";
+import { Pid } from "./schemas.ts";
+import { type Hooks, rawHooks, type Self } from "./self.ts";
 import {
   bufferContext,
   isTyped,
@@ -63,6 +65,19 @@ export const mint: Effect.Effect<DeliveryId> = Effect.service(WebCrypto.WebCrypt
   Effect.flatMap((crypto) => SecureRandom.make((size) => crypto.getRandomValues(new Uint8Array(size))).uuidV4()),
   Effect.map((uuid) => DeliveryId.make(uuid)),
 );
+
+/**
+ * A new pid, for one life: a random UUID, so no two lives share one. It reads the platform's crypto, not the `WebCrypto` reference, so a life's
+ * pid never takes the random bytes a delivery id is made from, and a law that swaps those bytes in sees each one become a delivery id.
+ */
+export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRandom.uuidV4Unsafe()));
+
+/** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
+interface LifeOf {
+  readonly self: Self;
+  readonly ready: Effect.Effect<void>;
+  readonly link: Tracer.AnySpan | undefined;
+}
 
 /**
  * What a value of the input stream is when it arrives: a delivery's message, id and metadata, or a plain message with a new id and no metadata.
@@ -123,18 +138,26 @@ const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
 };
 
 /**
- * One process of a program, as a stream: it opens its own place in the journal and lives one life on it (`runLife`).
+ * One process of a program, as a stream: it opens its own place in the journal under its process name, mints its one life's pid, and lives
+ * that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   input: Stream.Stream<unknown, unknown, unknown>,
+  hooks: Hooks = rawHooks(parts.name),
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
-    Effect.map(
-      Effect.flatMap(Journal, (journal) => journal.open(parts.name)),
-      (opened) => runLife(parts, options, opened, input),
-    ),
+    Effect.gen(function* () {
+      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      const pid = yield* Effect.tap(mintPid, hooks.begin);
+
+      return runLife(parts, options, opened, input, {
+        self: { name: hooks.name, pid },
+        ready: hooks.ready(pid),
+        link: hooks.link,
+      });
+    }),
   );
 
 /**
@@ -154,6 +177,7 @@ export const runLife = (
   options: { readonly args: Args; readonly hasArgs: boolean },
   opened: Opened,
   input: Stream.Stream<unknown, unknown, unknown>,
+  lived: LifeOf,
 ): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -243,10 +267,17 @@ export const runLife = (
 
         return usesFor(cmd.id, ctx).pipe(
           Effect.flatMap((uses) =>
-            runStep(names, body, extras, { message: cmd.message, states: cmd.states, delivery, uses }, messages.read, {
-              span: "program.step",
-              recovered: again,
-            }),
+            runStep(
+              names,
+              body,
+              extras,
+              { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
+              messages.read,
+              {
+                span: "program.step",
+                recovered: again,
+              },
+            ),
           ),
           Effect.flatMap((exit) => {
             if (Exit.isSuccess(exit)) {
@@ -284,7 +315,7 @@ export const runLife = (
           names,
           (_message, handed) => body(handed),
           extras,
-          { message: null, states: {}, delivery: undefined, uses: undefined },
+          { message: null, states: {}, delivery: undefined, uses: undefined, self: undefined },
           Effect.succeed,
           { span: "program.init", recovered: life.found() },
         ).pipe(
@@ -325,8 +356,9 @@ export const runLife = (
         return Stream.fromEffect(stopStart(parts.name, initFailure));
       }
 
-      // A good init's answer, or a step run again at boot, is folded once the run is quiet, before the first message.
+      // A good init's answer, or a step run again at boot, is folded once the run is quiet, before the first message: the life is ready.
       yield* live.idle();
+      yield* lived.ready;
 
       const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> => {
         const output = parts.output;
@@ -393,7 +425,12 @@ export const runLife = (
 
       return Stream.concat(again, taken).pipe(Stream.flattenIterable);
     }),
-  ).pipe(Stream.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }));
+  ).pipe(
+    Stream.withSpan("program.run", {
+      attributes: { "kalfa.program.name": parts.name },
+      links: lived.link === undefined ? [] : [{ span: lived.link, attributes: {} }],
+    }),
+  );
 
 /**
  * Inside the package only: a program's run call, giving each output, and each step refused with its typed error, with the delivery id of the

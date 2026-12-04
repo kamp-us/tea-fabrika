@@ -1,6 +1,6 @@
 # Delivery's defaults follow GitHub, then Gerrit, and each is a setting
 
-Wherever Delivery's answer is "it depends", the answer is a setting, as its glossary already says. Each setting's default is what GitHub's merge queue does. Where GitHub's documents are silent, the default is what Gerrit with Zuul's gate does. We invent no behavior where a known one exists. We chose this because people who run a repository on GitHub already expect its behavior, a default nobody else has is a surprise each time, and a setting costs little once the choosing is one pure value. The facts behind each default are in [the research file](https://github.com/kamp-us/tea-fabrika/blob/research/merge-queue-defaults/.kalfa/research/merge-queue-defaults.md), and the design ticket is https://github.com/kamp-us/tea-fabrika/issues/1760.
+Wherever Delivery's answer is "it depends", the answer is a setting, as its glossary already says. Each setting's default is what GitHub's merge queue does. Where GitHub's documents are silent, the default is what Gerrit with Zuul's gate does. We invent no behavior where a known one exists. We chose this because people who run a repository on GitHub already expect its behavior, a default nobody else has is a surprise each time, and a setting costs little once the choosing is one pure value. The facts behind each default are in [the research file](../research/merge-queue-defaults.md), and the design ticket is https://github.com/kamp-us/tea-fabrika/issues/1760.
 
 Two defaults differ from the known behavior on purpose:
 

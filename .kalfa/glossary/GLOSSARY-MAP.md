@@ -270,6 +270,11 @@ words are ours. The client names no operation: each entry point declares the Git
   human getting back in after losing every device.
 - **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
   waiting build getting a free slot **seating**.
+- **Tag** means two things: in Shared names, the kind of a value, its `_tag`; in Transport, a word the app gives a
+  connection so a push can pick it. They meet in a push's target: `Target.cases.tag.make({ tag })` is the value of
+  kind `tag` that holds a Transport tag. Read the case name as the kind and the field as the Transport tag.
+- **Push** means two things: in Source control, changing one ref on a remote; in Transport, the gateway sending one
+  value to the open connections a tag or an id picks. Neither context says it for the other's act.
 
 ## Open clashes
 
@@ -277,3 +282,5 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
+- **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
+  message a monitor sends.

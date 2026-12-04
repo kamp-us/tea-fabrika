@@ -1,9 +1,9 @@
 /**
- * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep, and `serve`, which builds them from three handlers.
+ * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep, `push`, which the class calls from its own methods outside any socket event, and `serve`, which builds them from three handlers.
  *
  * **Details**
  *
- * The slots take the platform's own socket, so a plain class passes its own `ws` straight in, and nothing here names a class. `serve` keeps no memory of a connection but a lock, since the object sleeps between frames: the id, the note and the frame count live in the socket's attachment.
+ * The slots take the platform's own socket, so a plain class passes its own `ws` straight in, and nothing here names a class. `serve` keeps no memory of a connection but a lock, since the object sleeps between frames: the id, the note and the frame count live in the socket's attachment, and a push finds its sockets by asking the platform.
  */
 import type * as cf from "@cloudflare/workers-types";
 import {
@@ -24,9 +24,10 @@ import {
 import type { Tracer } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Socket } from "effect/socket";
-import { Format } from "../index.ts";
-import type { Frame } from "../index.ts";
-import { CloseCode, CloseReason, ConnectionId, NoteError } from "./Connection.ts";
+import { Format, Transport } from "../index.ts";
+import type { Frame, FormatError } from "../index.ts";
+import * as Message from "../internal/message.ts";
+import { CloseCode, CloseReason, ConnectionId, NoteError, Tag, Target } from "./Connection.ts";
 import type { Connection } from "./Connection.ts";
 import type { HeldSocket } from "./Hibernation.ts";
 import { Hibernation } from "./Hibernation.ts";
@@ -39,14 +40,22 @@ import * as Held from "./internal/held.ts";
  *
  * **Details**
  *
- * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. A socket may be the same object for each event of one wake (real workerd) or a new one (the stand-in, and every wake after a sleep), so a gateway never keys on a socket's identity.
+ * `upgrade(options)` is for the class's `fetch`, once the app has routed and checked the request; `traceFrames: false` says the connection carries spans, whose frames make no span of their own, and `tags` are the words a push picks the connection by: at most 9 distinct, set once, since the platform cannot change a socket's tags later. `push(to, schema, value)` sends one value, as one frame, to every open connection the target picks, from a method of the class that runs outside any socket event: `fetch`, an alarm or an RPC method. A handler of `serve` cannot reach it, since `serve`'s Layer is the `Gateway`. `webSocketMessage`, `webSocketClose` and `webSocketError` are for the class's slots of the same names. A socket may be the same object for each event of one wake (real workerd) or a new one (the stand-in, and every wake after a sleep), so a gateway never keys on a socket's identity.
  *
  * @category services
  */
 export class Gateway extends Context.Service<
   Gateway,
   {
-    readonly upgrade: (options?: { readonly traceFrames?: boolean }) => Effect.Effect<cf.Response>;
+    readonly upgrade: (options?: {
+      readonly traceFrames?: boolean;
+      readonly tags?: ReadonlyArray<Tag>;
+    }) => Effect.Effect<cf.Response>;
+    readonly push: <S extends Schema.Top>(
+      to: Target,
+      schema: S,
+      value: S["Type"],
+    ) => Effect.Effect<void, FormatError, S["EncodingServices"]>;
     readonly webSocketMessage: (socket: HeldSocket, message: string | ArrayBuffer) => Effect.Effect<void>;
     readonly webSocketClose: (
       socket: HeldSocket,
@@ -58,10 +67,38 @@ export class Gateway extends Context.Service<
   }
 >()("@kalfa/transport/cloudflare/Gateway") {}
 
+/** The most distinct tags an app gives one connection: the platform's 10, less the connection's own id. */
+const MOST_TAGS = 9;
+
 /** The options `upgrade` takes, checked when it runs: a value a cast lets through dies there, before any socket is accepted. */
-const Options = Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean) });
+const Options = Schema.Struct({
+  traceFrames: Schema.optionalKey(Schema.Boolean),
+  tags: Schema.optionalKey(
+    Schema.Array(Tag).check(Schema.makeFilter((tags: ReadonlyArray<Tag>) => new Set(tags).size <= MOST_TAGS)),
+  ),
+});
 
 const checkOptions = Schema.decodeUnknownEffect(Options);
+
+/** A push's target, checked when it runs, as the options are. */
+const checkTarget = Schema.decodeUnknownEffect(Target);
+
+/** The platform tag an app's tag is stored as: the gateway owns the platform's tag space, so an app tag and an id never meet. */
+const appTag = (tag: Tag): string => `t:${tag}`;
+
+/** The platform tag a connection's id is stored as. */
+const idTag = (id: string): string => `c:${id}`;
+
+/** The platform tag a push finds its sockets by. */
+const platformTag = (to: Target): string =>
+  Target.match(to, { tag: ({ tag }) => appTag(tag), connection: ({ id }) => idTag(id) });
+
+/** Whether a connection is one a push picks: any for a tag, and for an id only the connection with it, since another part of the class may tag a socket `c:<id>` itself. */
+const picks = (to: Target, id: string): boolean =>
+  Target.match(to, { tag: () => true, connection: (target) => target.id === id });
+
+/** What a push did with one socket the platform gave it. */
+type Delivery = "sent" | "skipped" | "dropped";
 
 /** The code of a close the gateway sends for a handler that failed or a socket it does not know. */
 const INTERNAL_ERROR = 1011;
@@ -129,7 +166,7 @@ export interface ServeOptions<S extends Schema.Top, E, R> {
  *
  * **Details**
  *
- * The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, which says its event and connection, and on `closed` the frame count, the close code and who started the end (`app`, `client`, `failure` or `error`); a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span.
+ * The Layer sets the object's auto-response to Transport's ping and pong (`Transport.pingFrames`), so the platform answers a client's ping itself, awake or asleep, and `frame` never sees one; a class that sets an auto-response of its own replaces it. The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, which says its event and connection, and on `closed` the frame count, the close code and who started the end (`app`, `client`, `failure` or `error`); a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span. A push runs in one span, `transport.push`, a child of the caller's, which says who it went to (`tag` or `connection`) and how many sockets it found, sent to, skipped and dropped, and never a tag, an id or the value; the frame carries that span's trace.
  *
  * @category layers
  */
@@ -141,6 +178,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
     Effect.gen(function* () {
       const hibernation = yield* Hibernation;
       const format = yield* Format;
+
+      // The platform answers the client's ping with the pong itself, awake or asleep, so no handler sees a ping and no ping wakes the object.
+      // Set at each build, so a new deploy sets it again before its first socket; the platform keeps it through a sleep.
+      const { ping, pong } = yield* Transport.pingFrames;
+      yield* hibernation.autoRespond(ping, pong);
 
       const context = yield* Effect.context<R | S["EncodingServices"] | S["DecodingServices"]>();
 
@@ -286,7 +328,50 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
               ),
         ).pipe(Effect.catchCause(() => Effect.void));
 
+      /**
+       * What a push does with one socket the platform listed: one the gateway did not accept, or whose state it cannot read, is skipped and never
+       * closed, since no event of it came; one that is closing, or is not the connection an id target names, is skipped; any other gets the
+       * frame, and a send that throws is dropped.
+       */
+      const deliver = (held: HeldSocket, to: Target, frame: Frame): Effect.Effect<Delivery> => {
+        const socket = attach(held);
+
+        return Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
+          Result.isFailure(found) || isClosing(found.success) || !picks(to, found.success.id)
+            ? Effect.succeed<Delivery>("skipped")
+            : socket.send(frame).pipe(
+                Effect.as<Delivery>("sent"),
+                Effect.catchDefect(() => Effect.succeed<Delivery>("dropped")),
+              ),
+        );
+      };
+
       return Gateway.of({
+        push: Effect.fn("transport.push")(function* <S extends Schema.Top>(to: Target, schema: S, value: S["Type"]) {
+          const target = yield* Effect.orDie(checkTarget(to));
+
+          yield* Effect.annotateCurrentSpan("kalfa.transport.push.to", target._tag);
+
+          const frame = yield* Message.send("value")(schema)({ value, trace: yield* Message.currentTrace }).pipe(
+            Effect.provideService(Format, format),
+          );
+
+          const sockets = yield* hibernation.find(platformTag(target));
+          const counts: Record<Delivery, number> = { sent: 0, skipped: 0, dropped: 0 };
+
+          // No lock: a push waits for no handler, and one started inside a handler's own effect would wait for itself. A send is one
+          // synchronous call of the platform, so the frames of one socket still go out in the order they were sent.
+          for (const held of sockets) {
+            counts[yield* deliver(held, target, frame)] += 1;
+          }
+
+          yield* Effect.annotateCurrentSpan({
+            "kalfa.transport.push.found": sockets.length,
+            "kalfa.transport.push.sent": counts.sent,
+            "kalfa.transport.push.skipped": counts.skipped,
+            "kalfa.transport.push.dropped": counts.dropped,
+          });
+        }),
         upgrade: (given) =>
           Effect.gen(function* () {
             const checked = yield* Effect.orDie(checkOptions(given ?? {}, { onExcessProperty: "error" }));
@@ -295,7 +380,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
               Effect.provide(SecureRandom.layerWebCrypto),
             );
 
-            const [response, held] = yield* hibernation.upgrade;
+            // The id first, then the app's tags, each once: the platform keeps a socket's tags as it is accepted, and never changes them.
+            const [response, held] = yield* hibernation.upgrade([
+              idTag(id),
+              ...Array.from(new Set(checked.tags), appTag),
+            ]);
             const socket = attach(held);
 
             const state = { id, traceFrames: checked.traceFrames ?? true, closing: false, frames: 0 };
