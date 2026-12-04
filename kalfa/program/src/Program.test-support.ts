@@ -8,7 +8,6 @@
 // to it. A step that fails typed drops its writes and the model goes on, as the process does; a defect, a step that interrupts itself among them,
 // ends the fold.
 import { isDeepStrictEqual } from "node:util";
-import type { Store } from "@demlik/tea";
 import type { Duration } from "effect";
 import {
   Arbitrary,
@@ -18,7 +17,6 @@ import {
   ErrorReporter,
   Exit,
   Fiber,
-  Layer,
   Option,
   Predicate,
   Result,
@@ -27,7 +25,7 @@ import {
   Tracer,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
-import { fromStore, type Saved, storeIn } from "./internal/journal.ts";
+import { recording } from "./Recording.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 212601;
@@ -523,45 +521,6 @@ export const changes = (saves: ReadonlyArray<Encoded>): ReadonlyArray<Encoded> =
   }
 
   return found;
-};
-
-// ---- the recording journal: the memory journal, with a note of every save of every process it opened
-
-/** A store that notes each save before it keeps it. */
-const noting = (store: Store<Saved>, saves: Array<Saved>): Store<Saved> => ({
-  load: () => store.load(),
-  migrate: (raw) => store.migrate(raw),
-  save: (state, msg) => {
-    saves.push(state);
-
-    return store.save(state, msg);
-  },
-});
-
-/** The memory journal, and a list per opened process of every Model it saved, in order. */
-export const recording = () => {
-  const places: Array<Array<Saved>> = [];
-
-  const layer = Layer.effect(
-    Journal,
-    Effect.gen(function* () {
-      const memory = yield* Journal;
-
-      return Journal.of({
-        open: memory.open.pipe(
-          Effect.map((opened) => {
-            const saves: Array<Saved> = [];
-
-            places.push(saves);
-
-            return fromStore(noting(storeIn(opened), saves));
-          }),
-        ),
-      });
-    }),
-  ).pipe(Layer.provide(Journal.layerMemory));
-
-  return { layer, places };
 };
 
 // ---- the recording reporter: Effect's own `ErrorReporter.make`, noting each Cause it hears

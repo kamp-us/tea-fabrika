@@ -10,13 +10,24 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./test": "./src/ProgramTest.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@demlik/tea": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

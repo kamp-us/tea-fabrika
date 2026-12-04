@@ -15,7 +15,8 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { Effect, Pipeable, type Schema, type Stream, type Types } from "effect";
-import { type Args, type Parts, runProcess } from "./internal/process.ts";
+import { type Args, type Parts, partsOf, register } from "./internal/parts.ts";
+import { runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
@@ -107,30 +108,16 @@ type ServicesIn<Eff> = Eff extends Effect.Effect<any, any, infer R> ? R : never;
 
 type ErrorsIn<Eff> = Eff extends Effect.Effect<any, infer E, any> ? E : never;
 
-const parts = new WeakMap<object, Parts>();
-
-const build = (made: Parts): any => {
-  const program = Object.assign(
-    (...args: ReadonlyArray<Args>) =>
-      (input: Stream.Stream<Message, unknown, unknown>) =>
-        runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input),
-    Pipeable.Prototype,
+const build = (made: Parts): any =>
+  register(
+    Object.assign(
+      (...args: ReadonlyArray<Args>) =>
+        (input: Stream.Stream<Message, unknown, unknown>) =>
+          runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input),
+      Pipeable.Prototype,
+    ),
+    made,
   );
-
-  parts.set(program, made);
-
-  return program;
-};
-
-const describe = (program: object): Parts => {
-  const found = parts.get(program);
-
-  if (found === undefined) {
-    throw new Error("not a program made by Program.make");
-  }
-
-  return found;
-};
 
 /**
  * Starts a program with a name, and with args when it takes them: values a process is started with, which stay fixed for its life.
@@ -144,7 +131,14 @@ export const make: {
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
 } = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({ name, hasArgs: options !== undefined, init: undefined, step: undefined, output: undefined });
+  build({
+    name,
+    hasArgs: options !== undefined,
+    input: undefined,
+    init: undefined,
+    step: undefined,
+    output: undefined,
+  });
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
@@ -166,10 +160,11 @@ export const inputs: {
     self: Program<Name, Args, never, Out, E, R, I>,
   ) => ClashOr<R | R1, Program<Name, Args, M["Type"], Out, E | E1, R | R1, I>>;
 } =
-  (_schema: Schema.Top, step: (message: any, given: any) => any) =>
+  (schema: Schema.Top, step: (message: any, given: any) => any) =>
   (self: object): any =>
     build({
-      ...describe(self),
+      ...partsOf(self),
+      input: schema,
       step: (message, given) => {
         const made = step(message, given);
 
@@ -190,7 +185,7 @@ export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any
 ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>, I>> =
   (_schema: Schema.Top, output: (given: any) => any) =>
   (self: object): any =>
-    build({ ...describe(self), output: (given) => Effect.gen(() => output(given)) });
+    build({ ...partsOf(self), output: (given) => Effect.gen(() => output(given)) });
 
 /**
  * Declares what runs once when a process starts, before its first message, as a generator or as a function that gives an Effect. It is
@@ -214,7 +209,7 @@ export const init: {
   (body: (given: any) => any) =>
   (self: object): any =>
     build({
-      ...describe(self),
+      ...partsOf(self),
       init: (given) => {
         const made = body(given);
 

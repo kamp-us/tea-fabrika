@@ -49,7 +49,7 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
   has no reset and no delete.
 - **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which is lost when the process ends.
+  `Journal.layerMemory`, which keeps steps in memory for the app's life and is lost when the app stops.
 
 ## What the run needs, and what it does not
 
@@ -145,9 +145,46 @@ A process has no stop call. It stops the way any Effect stream stops:
 - **Time limit:** put `Effect.timeout` around the run. When it runs out, the process stops as in a hard stop, and the run fails with
   `Cause.TimeoutError`.
 
+## Recovery
+
+Each process keeps its steps on a log in its place in the journal. A message is written before its step runs, and the step's end after:
+its writes, or its typed error. A step whose end the log holds is a confirmed step, and it never runs again.
+
+A process started again on the place it opened goes on from what the log holds. It gets the last kept values, and runs again only the
+step that has no end on the log: one cut off by a hard stop, or one that ended on a defect. That step runs before any new message, and
+then the process shows its end once, as any step's: its output, its reported typed error, or its defect, which ends the process again.
+Nothing is replayed from the start.
+
+- A step can run again after its writes were kept, if the process stopped between keeping them and confirming the step. The writes of
+  the first run stand, and the second run's are not kept.
+- States and messages are saved in their JSON form, `Schema.toCodecJson` of their schema, so a `Date` is saved as text and read back as
+  a `Date`. A state is decoded at its first read in a step, so a saved value that no longer fits its schema is a defect there, and not
+  when the process starts.
+
+## Testing: `@kalfa/program/test`
+
+The test entry point imports Vitest, so only tests import it.
+
+- **`suite(name, { journal })`** is the laws every journal passes, as one `describe` block: a cut step runs again and a confirmed one
+  never does, a defect leaves its step unconfirmed, a saved value that no longer fits is a defect at its first read, places do not mix,
+  and a recovered step's span says so. A journal's own test file calls it with a function that builds a fresh layer.
+- **`step(program, message, { states, args })`** runs one step alone, from the state values the test names, with no stream and no
+  journal. It gives `exit`, how the step ended, and `read(state)`, each value after it. The values go through their JSON form as a real
+  step's do.
+
+```ts
+import { Journal } from "@kalfa/program";
+import { step, suite } from "@kalfa/program/test";
+
+suite("memory journal", { journal: () => Journal.layerMemory });
+
+const after = yield* step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, 3]] });
+after.read(Seen); // 4
+```
+
 ## Spans
 
 Each process, init, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`,
 `program.init`, `program.step`, `program.outputs`, `program.read`, `program.set` and `program.update`. The init's span is a child of the
-run's and ends before the first step's starts. They carry `kalfa.program.name`, and a state call carries
-`kalfa.program.state`. No span holds a state value or a message.
+run's and ends before the first step's starts. They carry `kalfa.program.name`, and a state call carries `kalfa.program.state`. The span of
+a step a process ran again when it started again also carries `kalfa.program.recovered: true`. No span holds a state value or a message.

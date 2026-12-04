@@ -54,6 +54,12 @@ Handling one message. What it writes to states is kept together when it ends wel
 it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
+**Confirmed step**:
+A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
+again.
+_Avoid_: Committed, acked, done, settled
+
 **Restart policy**:
 How often and how soon a stopped process starts again, given where the program is supervised.
 When it runs out, the process stops and waits for a person.
@@ -71,8 +77,8 @@ _Avoid_: Replay, rebuild, restore
 
 **Journal**:
 Where a process's steps are saved, so a confirmed step never runs twice. Every process has one,
-and the app always picks its backend: memory, which is lost at a restart, or a ledger, which is
-kept. Nothing is picked by default.
+and the app always picks its backend: memory, which is lost when the app stops, or a ledger, which
+is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
 
 **Tool**:
