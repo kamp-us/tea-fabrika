@@ -84,6 +84,8 @@ const handlers = serve({
 - A hello that does not fit fails `accept` with `FormatError`. Left unhandled, the handler fails and the gateway closes
   the connection with 1011.
 - The ping is whole milliseconds above 0 on the wire, and a `Duration` on both ends.
+- Keep the challenge only in the note. A sleep drops all memory, so a challenge kept in a variable is gone by the
+  time the hello comes, and the proof matches nothing. The connection id stays the same across the sleep.
 
 The client above connects to this gateway through the [in-memory stand-in](./test-a-gateway-in-memory.md):
 `object` is `yield* MemoryGateway.make(handlers.pipe(Layer.provide(Format.layerJsonRpc)))`.
