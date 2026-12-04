@@ -1,5 +1,5 @@
 import { HashMap, Option, Result } from "effect";
-import type { ChangeRequestSeed } from "./ChangeRequestTest.ts";
+import type { ChangeRequestSeed } from "./ChangeRequestTest.test-support.ts";
 import { openIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 

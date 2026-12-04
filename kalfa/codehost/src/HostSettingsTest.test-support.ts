@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, type Layer, Option, Result, type Tracer } from "effect";
 import { failureWord, forms, SEED, shown, traced } from "./CodeHost.test-support.ts";
 import { CodeHost } from "./CodeHost.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import type { ReadError } from "./Errors.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
 import { HostSettings } from "./HostSettings.ts";

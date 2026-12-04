@@ -9,7 +9,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option, Ref } from "effect";
 import type * as ChangeRequest from "../ChangeRequest.ts";
-import type { ClosingSubject } from "../ClosingTest.ts";
+import type { ClosingSubject } from "../ClosingTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import type * as Issue from "../Issue.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";

@@ -1,5 +1,5 @@
 // The values and generators the laws of `@kalfa/codehost` share: a scene drawn from plain text and numbers, the world of change requests it makes,
-// the stand-in adapters that answer wrongly or honestly, and a recorder for spans. `CodeHostTest.ts` (the `/test` entry point) and this package's own laws
+// the stand-in adapters that answer wrongly or honestly, and a recorder for spans. `CodeHostTest.test-support.ts` and this package's own laws
 // both read them, so a host adapter passes the same laws as `/memory` does.
 //
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
@@ -59,7 +59,7 @@ const number = (value: number): ChangeRequest.ChangeNumber =>
 export const accountId = (value: number): HostAccount.AccountId =>
   Schema.decodeUnknownSync(HostAccount.AccountId)(value);
 
-// The commit id and the branch name are the schemas of the change request's own fields, so this file, which `/test` loads, imports no other package.
+// The commit id and the branch name are the schemas of the change request's own fields, so this file, which the shared laws load, imports no other package.
 const Commit = ChangeRequest.Draft.fields.newest;
 
 const Branch = ChangeRequest.Draft.fields.target;
