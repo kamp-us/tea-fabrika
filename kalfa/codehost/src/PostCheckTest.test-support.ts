@@ -5,12 +5,12 @@ import { Deferred, Effect, Fiber, type Layer, Option, Redacted, Result, type Tra
 import * as Check from "./Check.ts";
 import { SEED, shown, traced, withMost, wordPart } from "./CodeHost.test-support.ts";
 import type * as CodeHost from "./CodeHost.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import * as Errors from "./Errors.ts";
 import { postCheckScene, row, states } from "./PostCheck.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import { checksOf, plainChecks } from "./ReviewCheck.test-support.ts";
-import type { ReviewCheckSeed } from "./ReviewCheckTest.ts";
+import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
 type CheckCommitSeed = ReviewCheckSeed["commits"][number];

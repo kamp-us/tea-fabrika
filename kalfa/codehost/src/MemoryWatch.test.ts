@@ -4,7 +4,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { vi } from "vitest";
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import { path, SEED, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, WATCH_LAWS, watches, type WatchSubject } from "./CodeHostTest.ts";
+import { lawsRun, WATCH_LAWS, watches, type WatchSubject } from "./CodeHostTest.test-support.ts";
 import { HostRefused, WriteMayHaveApplied } from "./Errors.ts";
 import { ChangeRequest, ChangeRequests, Check } from "./index.ts";
 import { changeHost } from "./MemoryChangeRequests.test-support.ts";

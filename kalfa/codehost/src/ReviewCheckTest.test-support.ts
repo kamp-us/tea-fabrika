@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, type Layer, Option } from "effect";
 import { hostErrors, SEED, withMost } from "./CodeHost.test-support.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import {
   type ChangeRequest,
   type Check,

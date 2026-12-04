@@ -1,4 +1,4 @@
-// The access grant laws every code host adapter passes, N0 to N7 and N9, loaded by the `/test` entry point (`CodeHostTest.accessGrants`). A runner gives a
+// The access grant laws every code host adapter passes, N0 to N7 and N9, run through `CodeHostTest.test-support.ts`'s `accessGrants`. A runner gives a
 // `GrantSubject`: how to make a host from a plain seed and the grant settings, and how the next grants fail. Each law draws a scene, makes the world it
 // describes (every class of the plan's Generators section), puts it in a new host for each case and asks the service, on the test clock. The suite
 // gives each ask a proof of its own stand-in key, so a runner needs no Permissions.

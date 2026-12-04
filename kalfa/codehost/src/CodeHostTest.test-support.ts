@@ -1,4 +1,4 @@
-// The laws every code host adapter passes, exported as `/test`: C1 to C7 for reads, H1 to H11 for host commits, W1 to W7 for comments (`CommentTest.ts`). For reads a runner gives a `Subject`:
+// The laws every code host adapter passes, the package's shared laws: C1 to C7 for reads, H1 to H11 for host commits, W1 to W7 for comments (`CommentTest.test-support.ts`). For reads a runner gives a `Subject`:
 // how to make a host that holds some change requests, how the host changes one as a person would, and how one kind of read is made to fail. For host
 // commits it gives a `CommitSubject`: how to make a host that holds some commits and branches, how to read a branch and a commit back, how a person moves
 // a branch, and how the next commit writes fail. For comments it gives a `CommentSubject`: how to make a host that holds some change requests and
@@ -6,10 +6,10 @@
 // puts it in a new host for each run and asks the service. A host that passes these answers as every other one does.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } from "effect";
-import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
+import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.test-support.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { changeRequestSuite, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
+import { changeRequestSuite, type ChangeRequestSubject } from "./ChangeRequestTest.test-support.ts";
 import {
   accountTexts,
   byNumber,
@@ -32,18 +32,18 @@ import {
   worldFrom,
 } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import { commentSuite, type CommentSubject } from "./CommentTest.ts";
+import { commentSuite, type CommentSubject } from "./CommentTest.test-support.ts";
 import type * as Errors from "./Errors.ts";
-import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
-import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.ts";
-import { recordLaw } from "./internal/lawTally.ts";
-import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.ts";
-import { issueSuite, type IssueSubject } from "./IssueTest.ts";
-import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.ts";
+import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.test-support.ts";
+import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.test-support.ts";
+import { recordLaw } from "./internal/lawTally.test-support.ts";
+import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.test-support.ts";
+import { issueSuite, type IssueSubject } from "./IssueTest.test-support.ts";
+import { postCheckSuite, type PostCheckSubject } from "./PostCheckTest.test-support.ts";
 import * as Read from "./Read.ts";
-import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
+import { reviewCheckSuite, type ReviewCheckSubject } from "./ReviewCheckTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
-import { watchSuite, type WatchSubject } from "./WatchTest.ts";
+import { watchSuite, type WatchSubject } from "./WatchTest.test-support.ts";
 
 export type { CommentSeed, HeldComment } from "./Comment.test-support.ts";
 export type { File, Held, Seed, SeedCommit, SeedRepository, Trouble } from "./HostCommit.test-support.ts";
@@ -68,13 +68,13 @@ export interface SuiteOptions {
   readonly timeout: number;
 }
 
-export { lawsRun } from "./internal/lawTally.ts";
+export { lawsRun } from "./internal/lawTally.test-support.ts";
 
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
 
-export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.ts";
-export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.ts";
+export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.test-support.ts";
+export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.test-support.ts";
 
 /** Runs the host commit laws, H1 to H11, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions): void =>
@@ -84,50 +84,58 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
 export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
   grantSuite(name, subject, options, recordLaw(name));
 
-export { CHANGE_REQUEST_LAWS, type ChangeRequestSeed, type ChangeRequestSubject } from "./ChangeRequestTest.ts";
-export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.ts";
+export {
+  CHANGE_REQUEST_LAWS,
+  type ChangeRequestSeed,
+  type ChangeRequestSubject,
+} from "./ChangeRequestTest.test-support.ts";
+export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.test-support.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
 export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>
   changeRequestSuite(name, subject, options, recordLaw(name));
 
-export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from "./ReviewCheckTest.ts";
+export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from "./ReviewCheckTest.test-support.ts";
 
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
 export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
   reviewCheckSuite(name, subject, options, recordLaw(name));
 
-export { COMMENT_LAWS, type CommentSubject } from "./CommentTest.ts";
+export { COMMENT_LAWS, type CommentSubject } from "./CommentTest.test-support.ts";
 
 /** Runs the comment write laws, W1 to W7, and adds their IDs to the tally for this suite. */
 export const comments = <R>(name: string, subject: CommentSubject<R>, options: SuiteOptions): void =>
   commentSuite(name, subject, options, recordLaw(name));
 
-export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.ts";
+export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.test-support.ts";
 
 /** Runs the issue read laws, I1 to I8, and adds their IDs to the tally for this suite. */
 export const issueReads = <R>(name: string, subject: IssueSubject<R>, options: SuiteOptions): void =>
   issueSuite(name, subject, options, recordLaw(name));
 
-export { ISSUE_COMMENT_LAWS, type IssueCommentHeld, type IssueCommentSubject } from "./IssueCommentTest.ts";
+export {
+  ISSUE_COMMENT_LAWS,
+  type IssueCommentHeld,
+  type IssueCommentSubject,
+} from "./IssueCommentTest.test-support.ts";
 
 /** Runs the issue comment read laws, IC1 to IC7, and adds their IDs to the tally for this suite. */
 export const issueComments = <R>(name: string, subject: IssueCommentSubject<R>, options: SuiteOptions): void =>
   issueCommentSuite(name, subject, options, recordLaw(name));
 
-export { WATCH_LAWS, type WatchSubject } from "./WatchTest.ts";
+export { WATCH_LAWS, type WatchSubject } from "./WatchTest.test-support.ts";
 
 /** Runs the watch laws and adds their IDs to the tally for this suite. */
 export const watches = <R>(name: string, subject: WatchSubject<R>, options: SuiteOptions): void =>
   watchSuite(name, subject, options, recordLaw(name));
 
-export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.ts";
+export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.test-support.ts";
 
 /** Runs the post check laws and adds their IDs to the tally for this suite. */
 export const postChecks = <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions): void =>
   postCheckSuite(name, subject, options, recordLaw(name));
 
-export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.ts";
+export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.test-support.ts";
 
 /** Runs the host settings laws and adds their IDs to the tally for this suite. */
 export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, options: SuiteOptions): void =>

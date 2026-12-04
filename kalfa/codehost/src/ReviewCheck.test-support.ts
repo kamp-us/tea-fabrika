@@ -1,7 +1,7 @@
 import { Arbitrary, Schema } from "effect";
 import { accountId, changeId, listing, scene, worldFrom } from "./CodeHost.test-support.ts";
 import { ChangeRequest, Check, CodeHost, HostAccount, Read, Review } from "./index.ts";
-import type { ReviewCheckSeed } from "./ReviewCheckTest.ts";
+import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
 
 const Commit = ChangeRequest.Draft.fields.newest;
 

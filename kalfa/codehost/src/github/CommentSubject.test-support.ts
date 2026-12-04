@@ -4,7 +4,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Match, Option, Ref, Schema } from "effect";
 import { withMost } from "../CodeHost.test-support.ts";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
 import * as Comment from "../Comment.ts";
 import {

@@ -5,7 +5,7 @@
  *
  * The ask names a repository, the branch with where the caller saw it (`OnBranch`) or the commit a new branch starts from (`NewBranch`), git's own `Edit` and a message. There is no author, committer or time: the host makes the commit as the account that holds the access, at its own clock.
  *
- * Every adapter follows one rule, in this order, and the laws of `/test` pin it:
+ * Every adapter follows one rule, in this order, and the package's shared laws pin it:
  *
  * 1. `on.parent` is a commit of `repository`, else `NoSuchCommit`. A commit held only in another repository is not one.
  * 2. Each changed path is one `CommitEdit.check` accepts over the parent's files: `NotAFile`, then `PathInTheWay`, each naming the first path by UTF-8 bytes.

@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Redacted, Result } from "effect";
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { readChange } from "./ChangeRequestTest.ts";
+import { readChange } from "./ChangeRequestTest.test-support.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
 import { HostUnreadable } from "./Errors.ts";
 import { ChangeRequests } from "./index.ts";

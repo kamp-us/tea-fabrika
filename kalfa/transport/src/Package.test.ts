@@ -1,112 +1,20 @@
-// P1, P1b, E1, P2, P3 and P4: what the package's own files say. It stands alone (decision on small libraries usable alone): it names no other package of
-// this repository but `@kalfa/diagnostics`, for `NoteError`'s hidden cause, and it has three errors of its own, `FormatError`, `NoSharedVersion` and
-// `NoteError`, with no `Unreachable` and no `TransportUnavailable` (a socket that cannot be reached is the socket Layer's `SocketError`, never Transport's word). The hello says `features`,
-// and today's word `has` appears nowhere. The two Cloudflare entry points are loaded by `import()` inside the test, so a Cloudflare file that
-// is not there fails its own laws and no other.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+// E1, P2, P3, P4 and P5: what the package's own files say. It has three errors of its own, `FormatError`, `NoSharedVersion` and
+// `NoteError`, with no `Unreachable` and no `TransportUnavailable` (a socket that cannot be reached is the socket Layer's
+// `SocketError`, never Transport's word). The hello says `features`, and today's word `has` appears nowhere. The build holds
+// what the package publishes: tsdown fails when a built file imports anything but the package's dependencies and peers,
+// or when publint or attw find a problem in the tarball. The two Cloudflare entry points are loaded by `import()` inside
+// the test, so a Cloudflare file that is not there fails its own laws and no other.
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "@effect/vitest";
 import { Effect, Predicate, Schema } from "effect";
-import manifest from "../package.json" with { type: "json" };
 import * as Root from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
-const Manifest = Schema.Struct({
-  name: Schema.String,
-  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  devDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
-  optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.String),
-});
-
-// The names are written in two halves so this file does not hold them whole.
-const OTHERS = [`@kal${"fa"}/`, `@kam${"pus"}/`, `@tea-fab${"rika"}/`, `@dem${"lik"}/`];
-
-const EXPORTS = [".", "./memory", "./cloudflare", "./cloudflare/memory", "./Settings", "./package.json"];
-
-/** Alchemy's two packages: the test workers deploy through them, so they are dev dependencies, and nothing a user installs names them. */
-const ALCHEMY = ["@alchemy.run/cloudflare", "alchemy"];
-
-/** The platform's own types: named by the product's types, installed for this package's own checks at one exact version. */
+/** The platform's own types: named by the product's types by `import type` only. */
 const WORKERS_TYPES = "@cloudflare/workers-types";
 
-// Plant: keep `alchemy` an optional peer; make the platform's types a range (`^5.20261027.1`); put them in the dependencies; drop
-// `./cloudflare/memory` from the exports; point `./memory` at a file that is not there.
-it("P1 scenario: the manifest names effect as the one peer with no peer settings, Alchemy's two packages as dev dependencies from the catalog, the platform's types as a dev dependency at an exact version, exports exactly the plan's list, and each export is a file", () => {
-  const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
-
-  expect(parsed.optionalDependencies ?? {}, "no optional dependencies").toEqual({});
-  expect(Object.keys(parsed.peerDependencies), "the one peer is effect").toEqual(["effect"]);
-  expect(parsed.peerDependenciesMeta, "no peer settings").toBeUndefined();
-
-  for (const name of ALCHEMY) {
-    expect(parsed.devDependencies[name], `${name} is a dev dependency from the catalog`).toBe("catalog:");
-    expect(Object.keys(parsed.dependencies ?? {}), `${name} is no dependency`).not.toContain(name);
-  }
-
-  expect(
-    parsed.devDependencies[WORKERS_TYPES],
-    "the platform's types are a dev dependency at an exact version",
-  ).toMatch(/^\d+\.\d+\.\d+$/u);
-  expect(Object.keys(parsed.dependencies ?? {}), "the platform's types are no dependency").not.toContain(WORKERS_TYPES);
-  expect(Object.keys(parsed.peerDependencies), "and no peer").not.toContain(WORKERS_TYPES);
-  expect(Object.keys(parsed.exports).sort()).toEqual([...EXPORTS].sort());
-
-  for (const [name, target] of Object.entries(parsed.exports)) {
-    expect(
-      existsSync(fileURLToPath(new URL(target, new URL("../", import.meta.url)))),
-      `${name} is the file ${target}`,
-    ).toBe(true);
-  }
-});
-
-/** The packages of this repository the package may name, and how: `@kalfa/diagnostics` for `NoteError`'s hidden cause, and `@kalfa/config` for
- * the settings of `./Settings` (ticket 2069), each a workspace link. */
-const DIAGNOSTICS = "@kalfa/diagnostics";
-
+/** `@kalfa/config`, the settings of `./Settings` (ticket 2069): only `Settings.ts` may name it. */
 const CONFIG = "@kalfa/config";
-
-const OWN = [DIAGNOSTICS, CONFIG];
-
-// Plant: move `@kalfa/diagnostics` to the dev dependencies: the dependencies are not exactly the two, red; write `@kalfa/config` as a range
-// (`^0.0.0`): red; add `@kalfa/github` to the dependencies: red; add a tea package (`@demlik/tea`) to the peers: red.
-it("P1b scenario: the dependencies are exactly @kalfa/diagnostics and @kalfa/config as workspace links, and no other package of this repository and no tea package is named anywhere in the manifest", () => {
-  const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
-
-  const names = [
-    ...Object.keys(devOnly(parsed.devDependencies)),
-    ...Object.keys(parsed.peerDependencies),
-    ...Object.keys(parsed.dependencies ?? {}),
-    ...Object.keys(parsed.optionalDependencies ?? {}),
-    ...Object.keys(parsed.peerDependenciesMeta ?? {}),
-  ];
-
-  expect(
-    parsed.dependencies ?? {},
-    "the dependencies are Diagnostics and Configuration, linked in the workspace",
-  ).toEqual({
-    [DIAGNOSTICS]: "workspace:*",
-    [CONFIG]: "workspace:*",
-  });
-  expect(
-    names.filter((name) => !OWN.includes(name) && OTHERS.some((other) => name.startsWith(other))),
-    "no other package of this repository and no tea package",
-  ).toEqual([]);
-  expect(
-    Object.keys(parsed.peerDependencies).filter((name) => OWN.includes(name)),
-    "and neither is a peer",
-  ).toEqual([]);
-});
 
 const FORBIDDEN = ["Unreachable", "TransportUnavailable"];
 

@@ -22,29 +22,16 @@ const program = Effect.gen(function* () {
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. It depends on
-`@kalfa/git`, `@kalfa/config` and `@kalfa/diagnostics`. The `/github` entry point also needs `@kalfa/github`, an
-optional peer. `vitest` and `@effect/vitest` are optional peers, needed only by `/test`.
-
 ```sh
-npm install @kalfa/codehost effect@4.1.3
+npm install @kalfa/codehost effect
 npm install @kalfa/github # only for @kalfa/codehost/github
 ```
 
-It is not on npm yet. Until its first release, pack it with its three dependencies from a checkout of its source
-repository, and install the archives:
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/git`, `@kalfa/config` and
+`@kalfa/diagnostics`. The `/github` entry point also needs `@kalfa/github`, an optional peer that only `/github` uses.
+The package imports no Node module, and its build checks that.
 
-```sh
-pnpm install
-for p in codehost git config diagnostics; do pnpm --filter @kalfa/$p pack --pack-destination ~/kalfa-packs; done
-npm install ~/kalfa-packs/kalfa-codehost-0.0.0.tgz ~/kalfa-packs/kalfa-git-0.0.0.tgz \
-  ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-```
-
-For `/github`, also build and pack `@kalfa/github` as its own docs say, and install that archive too.
-
-The archive holds the package's TypeScript source today. Node does not run TypeScript inside `node_modules`, so run your
-program through a tool that compiles it, such as `tsx` or a bundler.
+The archive holds the built JavaScript, its types, and the source its maps point into.
 
 ## Entry points meant for outside use
 
@@ -54,8 +41,6 @@ program through a tool that compiles it, such as `tsx` or a bundler.
 | `@kalfa/codehost/memory` | A host held in memory, with controls to seed and change it, for your tests. |
 | `@kalfa/codehost/github` | The host over `@kalfa/github`'s client: with the client's own login, or with one access grant. |
 
-`@kalfa/codehost/test` holds the laws every host adapter passes. It is for an adapter's author, not meant for outside
-use, and will leave the published entry points before the first release: use `/memory` as your fake instead.
 `internal/` and test files are private. `@kalfa/codehost/package.json` is exported for tools that read the manifest.
 
 ## Documentation

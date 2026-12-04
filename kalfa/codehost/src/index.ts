@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * `CodeHost` is the service that reads and `Read` the value that asks it; the writer tags are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
+ * `CodeHost` is the service that reads and `Read` the value that asks it; the writer tags are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`.
  */
 /**
  * An access grant: the ask, what was given, the service that gives one, and `make`, which wraps an adapter's `give`.
