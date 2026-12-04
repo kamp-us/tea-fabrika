@@ -336,6 +336,29 @@ export const chainOn = <E>(
   });
 
 /**
+ * A chain on a socket whose stage takes `lag` ms for each frame, as a stage that writes to a slow store or waits for a person: it asks
+ * for its next frame only when the last is done.
+ */
+export const slowChainOn = (socket: Socket.Socket, lag: number) =>
+  Effect.gen(function* () {
+    const read: Array<Frame> = [];
+
+    const fiber = yield* Stream.never.pipe(
+      Transport.socket,
+      Stream.mapEffect((frame) => Effect.as(Effect.sleep(Duration.millis(lag)), frame)),
+      Stream.runForEach((frame) => Effect.sync(() => void read.push(frame))),
+      Effect.provideService(Socket.Socket, socket),
+      Effect.forkChild,
+    );
+
+    return { read, fiber };
+  });
+
+/** Whether `prefix` is where `whole` starts: nothing lost, nothing out of order, and maybe more to come. */
+export const startsWith = <A>(whole: ReadonlyArray<A>, prefix: ReadonlyArray<A>): boolean =>
+  prefix.length <= whole.length && prefix.every((each, index) => each === whole[index]);
+
+/**
  * A socket over another that counts each batch its reader gives that is empty: Effect's reader promises a batch of one frame or more, which
  * a reader that took every pong out of a batch of pongs alone would break.
  */

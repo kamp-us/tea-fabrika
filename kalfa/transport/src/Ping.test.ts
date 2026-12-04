@@ -14,6 +14,8 @@ import * as MemorySocket from "./MemorySocket.ts";
 import {
   batchesChecked,
   chainOn,
+  slowChainOn,
+  startsWith,
   closingAfter,
   connectOn,
   countingClock,
@@ -56,15 +58,46 @@ const after = (millis: number) => TestClock.adjust(Duration.millis(millis));
 
 // N1. Plant: send the first ping at once, not after one interval (the times are off by one interval: red); keep the pong in the batch
 // (the chain reads a pong: red); drop the rest of a batch after a pong (f2's second value is lost: red); return an empty batch when it held
-// only pongs (f4: the reader gives an empty batch, which breaks Effect's promise of one frame or more: red).
+// only pongs (f4: the reader gives an empty batch, which breaks Effect's promise of one frame or more: red); take the pongs out only as
+// the chain asks for its next frame (a stage of 2 or more intervals stalls a healthy socket: red).
 it.effect.prop(
-  "N1 property: over a far end that answers each ping with the pong, sent each way (f1 to f5), a chain run for k intervals makes the far end read exactly k pings, each the ping text, one at each n × interval; the chain reads every value frame the far end sent, in order, and no pong; nothing fails",
-  { draw: pingDraw },
-  ({ draw }) =>
+  "N1 property: over a far end that answers each ping with the pong, sent each way (f1 to f5), a chain run for k intervals makes the far end read exactly k pings, each the ping text, one at each n × interval; the chain reads every value frame the far end sent, in order, and no pong; nothing fails; and a chain whose stage takes 1 to 3 intervals for each frame never stalls and, given the time, reads every value frame in order",
+  { draw: pingDraw, lag: between(1, 3) },
+  ({ draw, lag }) =>
     Effect.gen(function* () {
       reaches(PONG_SHAPES, PONG_SHAPES, "N1");
 
       for (const shape of PONG_SHAPES) {
+        // A pong counts when it comes, not when the chain next asks for a frame: a slow stage never stalls a healthy socket.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const name = `${shape}, a stage of ${lag} intervals`;
+            const { client, seen } = yield* line(
+              ponging({ ping: draw.ping, nonce: draw.nonce, shape, answers: Infinity, text: draw.text }),
+            );
+            const connected = yield* connectOn(client);
+            const from = yield* Clock.currentTimeMillis;
+            const chain = yield* slowChainOn(connected.socket, lag * draw.ping);
+
+            yield* after(draw.runs * draw.ping);
+
+            expect(chain.fiber.pollUnsafe(), `${name}: no stall`).toBeUndefined();
+            expect(pingTimes(seen, from), `${name}: one ping at each n × interval`).toEqual(
+              dueTimes(draw.ping, draw.runs),
+            );
+
+            const sent = valuesSent(seen);
+
+            // Time for the stage to read every value sent so far; the far end goes on sending meanwhile.
+            yield* after((sent.length + 1) * lag * draw.ping);
+
+            expect(chain.fiber.pollUnsafe(), `${name}: still no stall`).toBeUndefined();
+            expect(startsWith(chain.read, sent), `${name}: every value sent by then is read, in order`).toBe(true);
+            expect(startsWith(valuesSent(seen), chain.read), `${name}: and nothing else, and no pong`).toBe(true);
+            expect(seen.errors, `${name}: the far end saw no failure`).toEqual([]);
+          }),
+        );
+
         yield* Effect.scoped(
           Effect.gen(function* () {
             const { client, seen } = yield* line(
@@ -478,9 +511,9 @@ const tapped = (socket: Socket.Socket) => {
 // N7. Plant: set the auto-response in `upgrade` only, not at each Layer build, together with a stand-in that forgets the pair at `sleep`
 // (after the first sleep the ping reaches `frame`: red). Either half alone stays green, which is why G19 pins the stand-in's half.
 it.effect.prop(
-  "N7 property: end to end on the stand-in: connect to a served gateway that names the drawn interval, then a chain for k intervals with the object put to sleep z times between pings: no stall, every ping gets its pong, every echoed value comes back in order, and frame is called for the hello and the values only",
-  { draw: pingDraw, sleeps: between(0, 3) },
-  ({ draw, sleeps }) =>
+  "N7 property: end to end on the stand-in: connect to a served gateway that names the drawn interval, then a chain for k intervals, its stage taking 0 to 3 intervals for each value, with the object put to sleep z times between pings: no stall, every ping gets its pong, every echoed value comes back in order, and frame is called for the hello and the values only",
+  { draw: pingDraw, sleeps: between(0, 3), lag: between(0, 3) },
+  ({ draw, sleeps, lag }) =>
     Effect.gen(function* () {
       const frames: Array<Frame> = [];
       const object = yield* MemoryGateway.make(echoApp(draw.ping, draw.nonce, frames));
@@ -498,6 +531,7 @@ it.effect.prop(
         Transport.encode(Message),
         Transport.socket,
         Transport.decode(Message),
+        Stream.mapEffect((value) => Effect.as(Effect.sleep(Duration.millis(lag * draw.ping)), value)),
         Stream.runForEach((value) => Effect.sync(() => void read.push(value))),
         Effect.provideService(Socket.Socket, connected.socket),
         Effect.forkChild,
@@ -514,6 +548,12 @@ it.effect.prop(
       expect(chain.pollUnsafe(), "no stall, and nothing fails").toBeUndefined();
       expect(counts.pings, "a ping each interval").toBe(draw.runs);
       expect(counts.pongs, "and a pong for each").toBe(draw.runs);
+
+      // Time for a slow stage to read every echo; the pings go on meanwhile, each with its pong.
+      yield* after((draw.runs + 1) * lag * draw.ping);
+
+      expect(chain.pollUnsafe(), "still no stall").toBeUndefined();
+      expect(counts.pongs, "a pong for every ping").toBe(counts.pings);
       expect(read, "every echoed value, in order").toEqual(values);
       expect(
         frames.filter((frame) => frame === PING),
