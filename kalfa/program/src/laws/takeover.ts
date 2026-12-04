@@ -1,6 +1,6 @@
-// The takeover laws every journal passes, O1 to O4, called by `suite`: a journal opened again under the same key is owned by its newest open,
+// The takeover laws every journal passes, O1 to O4 and O10, called by `suite`: a journal opened again under the same key is owned by its newest open,
 // counted on the journal and never by clock, so an older copy's next save is refused, writes nothing and ends its life with the defect
-// `TakenOver`; and two keys never take each other over. Each law builds the journal fresh for each drawn run, opens the same key more than once
+// `TakenOver`; two keys never take each other over; and a timer the older copy set fires on the newer open. Each law builds the journal fresh for each drawn run, opens the same key more than once
 // on that one build, and moves the test clock between the opens, forward or back, so a rule that picks the owner by time picks wrong.
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -48,6 +48,7 @@ import {
   subject,
   draws,
 } from "./support.ts";
+import { Act, DAY, keptOn, life as timerLife, makeLab as timerLab, timers } from "./timers.ts";
 
 /** A kind of journal, as the takeover laws reach it: a fresh, empty journal for each run. */
 interface Made<E> {
@@ -558,6 +559,53 @@ export const takeoverLaws = <E>(made: Made<E>, runs: number): void => {
           }),
         ),
       check,
+    );
+    // O10. Plant: drop the Model's timers at a new open, and it is red: no timeout comes.
+    it.effect.prop(
+      "O10 property: a timer moves with the journal: for every timer length, lateness past it and clock move between the opens, a timer the older copy set fires once, on the newer open's life, with the point it was set for and its timer's delivery id, never on the older copy, whose life ends with TakenOver naming open 1 and newest 2, and the place keeps no timer after",
+      { length: between(1, DAY), late: between(0, DAY), clock: clocks },
+      ({ length, late, clock }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const journal = yield* journalOf;
+            const lab = yield* timerLab;
+            const older = yield* journal.open("timed");
+            const zero = yield* Clock.currentTimeMillis;
+            // Longer than any clock move, so the older copy, still the owner, never sees its timer fall due before the newer open.
+            const wait = 1_000_000_000 + length;
+            const one = yield* timerLife(timers(lab)(), older);
+
+            yield* one.send(
+              Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: wait } }], end: "ok" }),
+            );
+            yield* one.probe(1);
+            yield* moveClock(clock);
+
+            const newer = yield* journal.open("timed");
+            const two = yield* timerLife(timers(lab)(), newer);
+
+            yield* two.probe(2);
+            yield* TestClock.adjust(Math.max(0, zero + wait - (yield* Clock.currentTimeMillis)) + late);
+            yield* two.probe(3);
+
+            const ref = lab.refs.get(0);
+
+            expect(
+              lab.fired.map((fired) => [fired.ref, fired.at, fired.delivery]),
+              "one timeout, its point the one it was set for, under its timer's delivery id",
+            ).toEqual([[ref, zero + wait, `timer:${ref}`]]);
+            expect(
+              lab.log.slice(lab.log.indexOf("probe-2") + 1),
+              "the newer open's life runs it, between its own messages",
+            ).toEqual([`timeout-${ref}`, "probe-3"]);
+            expect(takenOverOf(yield* Fiber.await(one.fiber)), "the older copy's life ends taken over").toEqual({
+              open: 1,
+              newest: 2,
+            });
+            expect((yield* keptOn(newer)).timers, "the place keeps no timer").toEqual([]);
+          }),
+        ),
+      { arbitrary: { runs: Math.min(runs, 30), seed: SEED } },
     );
   });
 };
