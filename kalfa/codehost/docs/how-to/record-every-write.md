@@ -30,7 +30,8 @@ const recordingComments = Layer.effect(
   }),
 );
 
-// Give the recorder the host's writer, and your program the recorder.
+// Give the recorder the host's writer, and your program the recorder. `hostLayer` is your host's layer, such as
+// `CodeHostGitHub.layer(settings)`.
 const comments = recordingComments.pipe(Layer.provide(hostLayer));
 ```
 
