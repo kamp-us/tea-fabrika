@@ -3,12 +3,15 @@
 // platform's own message, and `PRAGMA encoding` with `SQLITE_AUTH`; a transaction is `transactionSync`, which commits when its closure returns and rolls back
 // when it throws, throwing again. It is handed to Alchemy's own `fromDurableObjectState`, so Alchemy's wrapper and the patch run as written.
 //
-// It can break as the plan's class (f) says: throw on the `n`-th `exec`, as `transactionSync` begins, or at its commit, with a value a law hands it.
+// It can break as the plan's class (f) says: throw on the `n`-th `exec`, as the `n`-th `transactionSync` begins, or at its commit, with a value a law hands
+// it. It records the work the Ledger object hands `waitUntil`, reads the parked waits' table past the platform, and gives the object a Waker that records
+// each wake (ticket 2089), unless a law hands it another.
 import { DatabaseSync } from "node:sqlite";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type * as cf from "@cloudflare/workers-types";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Effect, Layer } from "effect";
+import { type Wake, Waker } from "./Waker.ts";
 
 /** What the platform says to a transaction statement sent through `exec` (R2). */
 const TRANSACTION_REFUSED =
@@ -21,11 +24,11 @@ const TRANSACTION_WORDS = /^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i
 
 const PRAGMA_ENCODING = /^\s*PRAGMA\s+encoding\b/iu;
 
-/** Where a break is put: the `n`-th `exec` after it is armed, `transactionSync` before its closure, or at its commit. */
+/** Where a break is put: the `n`-th `exec` after it is armed, or the `n`-th `transactionSync` (the first when left out) before its closure or at its commit. */
 export type BreakPoint =
   | { readonly at: "exec"; readonly n: number }
-  | { readonly at: "begin" }
-  | { readonly at: "commit" };
+  | { readonly at: "begin"; readonly n?: number }
+  | { readonly at: "commit"; readonly n?: number };
 
 /** A value the platform hands `exec`: what the adapter binds. */
 type Binding = string | number | null;
@@ -36,8 +39,20 @@ export interface StandIn {
   readonly state: Cloudflare.DurableObjectState["Service"];
   /** Every row of the ledger's table, in the log's order, read past the platform: what the storage holds whatever the ledger says. */
   readonly rows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  /** Every row of the parked waits' table, by reader and stream, read past the platform. */
+  readonly parked: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  /** Writes one row of the parked waits' table past the platform, keeping the lower `after`, as a broken build could have left it. */
+  readonly plant: (row: { readonly reader: string; readonly stream: string; readonly after: number }) => void;
   /** The `exec` and `transactionSync` calls since the last arming or reset. */
   readonly counted: () => { readonly execs: number; readonly transactions: number };
+  /** The text of each `exec` since the last arming or reset, in order. */
+  readonly queries: () => ReadonlyArray<string>;
+  /** Settles once every piece of work handed to `waitUntil` so far has settled. */
+  readonly background: () => Promise<void>;
+  /** The wakes the stand-in's own Waker was handed, in order. */
+  readonly wakes: () => ReadonlyArray<Wake>;
+  /** Records one wake, as the stand-in's own Waker does. */
+  readonly record: (wake: Wake) => void;
   readonly reset: () => void;
   /** Throws `thrown` once, at `point`, counted from now. */
   readonly arm: (point: BreakPoint, thrown: unknown) => void;
@@ -73,6 +88,9 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
 
   let execs = 0;
   let transactions = 0;
+  let queries: Array<string> = [];
+  const handed: Array<Promise<unknown>> = [];
+  const wakes: Array<Wake> = [];
   let armed: { readonly point: BreakPoint; readonly thrown: unknown } | undefined = undefined;
   let fired = false;
 
@@ -89,6 +107,7 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
 
   const exec = (query: string, ...bindings: ReadonlyArray<Binding>) => {
     execs += 1;
+    queries.push(query);
     fireAt((point) => point.at === "exec" && point.n === execs);
 
     if (TRANSACTION_WORDS.test(query)) {
@@ -122,13 +141,16 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
 
   const transactionSync = <T>(closure: () => T): T => {
     transactions += 1;
-    fireAt((point) => point.at === "begin");
+
+    const nth = transactions;
+
+    fireAt((point) => point.at === "begin" && (point.n ?? 1) === nth);
     db.exec("BEGIN");
 
     try {
       const answer = closure();
 
-      fireAt((point) => point.at === "commit");
+      fireAt((point) => point.at === "commit" && (point.n ?? 1) === nth);
       db.exec("COMMIT");
 
       return answer;
@@ -159,7 +181,9 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object id, which the Ledger never reads
     id: { name: "stand-in", toString: () => "stand-in", equals: () => false } as unknown as cf.DurableObjectId,
     exports: {},
-    waitUntil: () => undefined,
+    waitUntil: (promise) => {
+      handed.push(promise);
+    },
   };
 
   return {
@@ -171,14 +195,32 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
           "SELECT position, stream, revision, id, arrived_at, type, body, metadata FROM ledger_entries ORDER BY position",
         )
         .all(),
+    parked: () => db.prepare("SELECT reader, stream, after FROM ledger_parked ORDER BY reader, stream").all(),
+    plant: (row) => {
+      db.prepare(
+        "INSERT INTO ledger_parked (reader, stream, after) VALUES (?, ?, ?) ON CONFLICT (reader, stream) DO UPDATE SET after = min(after, excluded.after)",
+      ).run(row.reader, row.stream, row.after);
+    },
     counted: () => ({ execs, transactions }),
+    queries: () => [...queries],
+    background: async () => {
+      for (let seen = 0; seen < handed.length; seen = handed.length) {
+        await Promise.allSettled(handed.slice(seen));
+      }
+    },
+    wakes: () => [...wakes],
+    record: (wake) => {
+      wakes.push(wake);
+    },
     reset: () => {
       execs = 0;
       transactions = 0;
+      queries = [];
     },
     arm: (point, thrown) => {
       execs = 0;
       transactions = 0;
+      queries = [];
       fired = false;
       armed = { point, thrown };
     },
@@ -196,9 +238,20 @@ const runtime: RuntimeContext["Service"] = {
   set: (id) => Effect.succeed(id),
 };
 
-/** The services a Ledger object's class has, over `standIn`. */
-export const objectServices = (standIn: StandIn): Layer.Layer<Cloudflare.DurableObjectState | RuntimeContext> =>
-  Layer.mergeAll(Layer.succeed(Cloudflare.DurableObjectState, standIn.state), Layer.succeed(RuntimeContext, runtime));
+/** A Waker that records each wake in the stand-in, and reaches no reader. */
+const recordingWaker = (standIn: StandIn): Layer.Layer<Waker> =>
+  Layer.succeed(Waker, Waker.of({ wake: (wake) => Effect.sync(() => standIn.record(wake)) }));
+
+/** The services a Ledger object's class has, over `standIn`: the platform's, and the app's Waker, which records each wake unless a law hands its own. */
+export const objectServices = (
+  standIn: StandIn,
+  waker: Layer.Layer<Waker> = recordingWaker(standIn),
+): Layer.Layer<Cloudflare.DurableObjectState | RuntimeContext | Waker> =>
+  Layer.mergeAll(
+    Layer.succeed(Cloudflare.DurableObjectState, standIn.state),
+    Layer.succeed(RuntimeContext, runtime),
+    waker,
+  );
 
 /** A new stand-in for the scope, closed after. */
 export const standInScoped = (encoding: Encoding = "UTF-8") =>

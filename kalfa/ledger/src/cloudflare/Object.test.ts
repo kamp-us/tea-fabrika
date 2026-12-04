@@ -180,6 +180,17 @@ const faultWorld = <A, E>(
     }),
   );
 
+/**
+ * What an operation did itself on a clean run. The sweep of parked waits after a write is P5's, since a throw there never fails the write: P5 throws this
+ * law's kind of secret at each of the sweep's break points and checks that no span or log line holds it (ticket 2089).
+ */
+const ownCount = (standIn: StandIn) => {
+  const queries = standIn.queries();
+  const sweep = queries.findIndex((query) => query.includes("ledger_parked"));
+
+  return { execs: sweep === -1 ? queries.length : sweep, transactions: standIn.counted().transactions };
+};
+
 /** Every break point of an operation that made `execs` execs and `transactions` transactions on a clean run. */
 const breakPoints = (counted: { readonly execs: number; readonly transactions: number }): ReadonlyArray<BreakPoint> => [
   ...Arr.range(1, counted.execs).map((n) => ({ at: "exec" as const, n })),
@@ -227,7 +238,7 @@ it.effect.prop(
               true,
             );
 
-            return standIn.counted();
+            return ownCount(standIn);
           }),
         );
 
@@ -574,19 +585,19 @@ const servedAndMemory = (texture: Drawn<typeof serveTexture>) =>
       });
     }
 
-    // A wait on a stream that holds an entry answers at once on both; one that never grows is S8's, with turns short enough to wait out.
+    // A wait on a stream that holds an entry answers at once on both, Ready; one that never grows is parked, P1's.
     for (const stream of STREAMS) {
       if ((yield* Stream.runCollect(memory.read(stream, Revision.make(0)))).length === 0) {
         continue;
       }
 
       const twin = yield* Effect.exit(Effect.asSome(memory.wait(stream, Revision.make(0))));
-      const raw = yield* calls.wait({ stream, after: 0 });
+      const raw = yield* calls.wait({ stream, after: 0, reader: "r" });
       const served = yield* Schema.decodeUnknownEffect(Waited)(raw).pipe(Effect.orDie);
 
       pairs.push({
         name: `wait ${stream}`,
-        served: compared(Exit.map(served, Option.getOrNull)),
+        served: compared(Exit.map(served, (waited) => (waited._tag === "Ready" ? waited.revision : null))),
         memory: compared(Exit.map(twin, Option.getOrNull)),
       });
     }

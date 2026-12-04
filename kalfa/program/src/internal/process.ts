@@ -137,7 +137,7 @@ export const runProcess = (
  * off, or ended on a defect, runs again before the life is ready, with its own delivery and `kalfa.program.recovered` on its span, and so
  * does an init that did not end well. Then the life shows that step's end once, as any step's, before it takes its first message.
  */
-const runLife = (
+export const runLife = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   opened: Opened,
