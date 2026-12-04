@@ -58,3 +58,49 @@ export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: uni
 
 /** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
 export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);
+
+/**
+ * Why a pid ended: it ended well with nobody asking (`normal`), it ended well after a terminate asked (`shutdown`), it was interrupted, its
+ * shutdown time past or its scope closed (`killed`), it died (`defect`, named by the error's class, never its message), or the same process
+ * was opened again elsewhere (`taken_over`, seen only in the Supervisor's records).
+ */
+export const ExitReason = Schema.TaggedUnion({
+  normal: {},
+  shutdown: {},
+  killed: {},
+  defect: { class: Schema.String },
+  taken_over: {},
+});
+
+export type ExitReason = typeof ExitReason.Type;
+
+/** A death on a defect, named by the error's class, never its message: the Supervisor's records carry it. */
+export const Defect = ExitReason.cases.defect;
+
+export type Defect = typeof Defect.Type;
+
+/** What a monitor answers when the name had no live process. Never an exit reason. */
+export const NoProc = Schema.TaggedStruct("noproc", {});
+
+/** One monitor's id: a random UUID, minted per monitor, with a Ledger entry id's shape. */
+export const Ref = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/Ref"),
+);
+
+export type Ref = typeof Ref.Type;
+
+/** What a down message for an ended pid carries: every exit reason but `taken_over`, which keeps the pid and so reaches no monitor. */
+const Ended = Schema.Union([ExitReason.cases.normal, ExitReason.cases.shutdown, ExitReason.cases.killed, Defect]);
+
+export type Ended = typeof Ended.Type;
+
+/**
+ * The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process name, the pid and its exit reason; or at
+ * once, with `noproc` and no pid, when the name had no live process.
+ */
+export const Down = Schema.Union([
+  Schema.TaggedStruct("down", { ref: Ref, process: Name, pid: Pid, reason: Ended }),
+  Schema.TaggedStruct("down", { ref: Ref, process: Name, reason: NoProc }),
+]);
+
+export type Down = typeof Down.Type;

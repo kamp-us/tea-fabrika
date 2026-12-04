@@ -8,20 +8,27 @@ import {
   Fiber,
   Option,
   Queue,
+  Schema,
   Semaphore,
   Stream,
   type Tracer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { classifyExit } from "./exit.ts";
+import { Monitors, noproc } from "./monitors.ts";
 import { runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
   classOf,
-  type Name,
+  type Defect,
+  type Down,
+  type ExitReason,
+  Name,
   NotChild,
   type NotStarted,
-  type Pid,
+  Pid,
   type Place,
+  Ref,
   type StartAnswer,
   type Where,
 } from "./schemas.ts";
@@ -49,14 +56,27 @@ interface Child {
   readonly shutdown?: Duration.Input | undefined;
 }
 
-/** The life of a name: forked and not ready yet, live with a pid, owed a restart after its last pid died, or ended. */
-type Life =
-  | { readonly _tag: "starting" }
-  | { readonly _tag: "live"; readonly pid: Pid }
-  | { readonly _tag: "restarting"; readonly last: Pid }
-  | { readonly _tag: "ended" };
+/** What a monitor call takes: the id whose first answer a repeat gets, and the watcher, a process: the app has no mailbox. */
+export interface MonitorOptions {
+  readonly id: string;
+  readonly caller: Caller;
+}
 
-/** One name in the table: its program's name, who started it, its life, its mailbox and how long ending it waits. */
+/**
+ * How a name's last pid ended: owed a restart after it died on a defect, or ended for good, each with that pid and its exit reason. A defect
+ * written at the death stays when a kill in the restart wait ends the name, since that kill had no pid.
+ */
+type Exited =
+  | { readonly _tag: "restarting"; readonly last: Pid; readonly reason: Defect }
+  | { readonly _tag: "ended"; readonly last: Pid; readonly reason: ExitReason };
+
+/** The life of a name: forked and not ready yet, live with a pid, or its last pid ended. */
+type Life = { readonly _tag: "starting" } | { readonly _tag: "live"; readonly pid: Pid } | Exited;
+
+/**
+ * One name in the table: its program's name, who started it, its life, its mailbox, whether its program can read a down message, whether a
+ * terminate asked it to stop, and how long ending it waits.
+ */
 interface Entry {
   readonly program: string;
   /** The process that started it, by name and by its pid at the start, or none when the app did. */
@@ -64,6 +84,10 @@ interface Entry {
   life: Life;
   /** The child's input: only this package writes to it. */
   readonly mailbox: Queue.Queue<unknown, Cause.Done>;
+  /** Its program lists `Process.Down` among its inputs, so it may monitor. */
+  readonly readsDown: boolean;
+  /** A terminate asked it to stop: a run that then ends well ends `shutdown`, not `normal`. */
+  asked: boolean;
   readonly shutdown: Duration.Duration;
   /** Done once the child's run has ended, however it ended. */
   readonly ended: Deferred.Deferred<void>;
@@ -76,8 +100,12 @@ interface Registry {
   readonly start: (child: Child, options: CallOptions) => Effect.Effect<StartAnswer>;
   readonly terminate: (name: Name, options: CallOptions) => Effect.Effect<void, NotChild>;
   readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
+  readonly monitor: (name: Name, options: MonitorOptions) => Effect.Effect<Ref>;
+  readonly demonitor: (ref: Ref, options: { readonly caller: Caller }) => Effect.Effect<void>;
   /** The mailbox of a name that has a run, for the package's own writers. */
   readonly mailbox: (name: Name) => Queue.Enqueue<unknown, Cause.Done> | undefined;
+  /** How the name's last pid ended, or none while it is starting or live, or when nothing holds it. */
+  readonly exitOf: (name: Name) => Exited | undefined;
 }
 
 /** The shutdown time when a child spec names none: five seconds, OTP's worker default. */
@@ -111,6 +139,29 @@ class Answers<A> {
 /** The journal key of one start of a name: the name, `#` and a new random id, so no two starts share one, in this app or a later one. */
 const journalKey = (name: Name): Effect.Effect<string> => Effect.sync(() => `${name}#${SecureRandom.uuidV4Unsafe()}`);
 
+/** The made-up ref, name and pid of the sample down messages. */
+const sample = { ref: Ref.make("sample"), name: Name.make("sample"), pid: Pid.make("sample") };
+
+/** A down message of each kind a watcher may get: a program reads down messages when its inputs take every one. */
+const SAMPLES: ReadonlyArray<Down> = [
+  ...(["normal", "shutdown", "killed"] as const).map((tag): Down => ({
+    _tag: "down",
+    ref: sample.ref,
+    process: sample.name,
+    pid: sample.pid,
+    reason: { _tag: tag },
+  })),
+  { _tag: "down", ref: sample.ref, process: sample.name, pid: sample.pid, reason: { _tag: "defect", class: "Error" } },
+  { _tag: "down", ref: sample.ref, process: sample.name, reason: { _tag: "noproc" } },
+];
+
+/** Whether a program whose inputs are `input` can read every down message. */
+const readsDown = (input: Schema.Top | undefined): boolean =>
+  input !== undefined && SAMPLES.every((down) => Schema.is(input)(down));
+
+/** A new monitor's ref: a random UUID, so no two monitors share one. */
+const mintRef: Effect.Effect<Ref> = Effect.sync(() => Ref.make(SecureRandom.uuidV4Unsafe()));
+
 /** Why a start did not happen, from how the child's run ended before it was ready: a defect, a typed error, or an interrupt. */
 const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
   if (Exit.isSuccess(exit)) {
@@ -143,6 +194,8 @@ export const makeRegistry = (place: Place) =>
     const table = new Map<Name, Entry>();
     const starts = new Answers<Deferred.Deferred<StartAnswer>>();
     const ends = new Answers<Deferred.Deferred<void, NotChild>>();
+    const watches = new Answers<Ref>();
+    const monitors = new Monitors<Entry>();
 
     /** Forks the child's run under `name`, as `starting`, and settles the start's answer when it is ready or its run ends. */
     const launch = (
@@ -159,6 +212,8 @@ export const makeRegistry = (place: Place) =>
           parent,
           life: { _tag: "starting" },
           mailbox,
+          readsDown: readsDown(parts.input),
+          asked: false,
           shutdown: Duration.fromInputUnsafe(child.shutdown ?? SHUTDOWN),
           ended: yield* Deferred.make<void>(),
           fiber: undefined,
@@ -178,22 +233,45 @@ export const makeRegistry = (place: Place) =>
                 return Deferred.succeed(answer, { _tag: "started", pid });
               }),
             ).pipe(Effect.asVoid),
-          restarting: (pid) =>
+          // The pid ended on a defect: its reason is written now, before the policy's wait, and its monitors fire.
+          restarting: (pid, reason) =>
             locked(
-              Effect.sync(() => {
-                entry.life = { _tag: "restarting", last: pid };
+              Effect.suspend(() => {
+                entry.life = { _tag: "restarting", last: pid, reason };
+
+                return monitors.fire(pid, reason);
               }),
             ),
         };
 
-        /** The run ended: a child never ready did not start, and its name is free again; any other ends its name. */
+        /**
+         * The run ended: a child never ready did not start, and its name is free again; any other ends its name. A live pid ends here, with the
+         * reason its run's end gives, and its monitors fire; a pid owed a restart already ended, so its defect stays. Either way the monitors
+         * this start of the name made end with it.
+         */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
           locked(
             Effect.suspend(() => {
-              if (ready) {
-                entry.life = { _tag: "ended" };
+              monitors.dropWatcher(entry);
 
-                return Effect.void;
+              if (ready) {
+                const life = entry.life;
+
+                switch (life._tag) {
+                  case "live": {
+                    const reason = classifyExit(exit, entry.asked);
+
+                    entry.life = { _tag: "ended", last: life.pid, reason };
+
+                    return monitors.fire(life.pid, reason);
+                  }
+                  case "restarting":
+                    entry.life = { _tag: "ended", last: life.last, reason: life.reason };
+
+                    return Effect.void;
+                  default:
+                    return Effect.void;
+                }
               }
 
               if (table.get(child.name) === entry) {
@@ -242,6 +320,7 @@ export const makeRegistry = (place: Place) =>
             } else {
               starts.forget(child.name);
               ends.forget(child.name);
+              watches.forget(child.name);
               yield* launch(child, options.caller, made, link);
             }
 
@@ -290,7 +369,8 @@ export const makeRegistry = (place: Place) =>
             } else if (entry.life._tag === "ended") {
               yield* Deferred.succeed(made, undefined);
             } else {
-              // The gentle stop: the input ends, so the step in flight finishes and the run ends after it.
+              // The gentle stop: the input ends, so the step in flight finishes and the run ends after it, `shutdown`.
+              entry.asked = true;
               yield* Queue.end(entry.mailbox);
               yield* Effect.forkIn(Effect.andThen(stop(entry), Deferred.succeed(made, undefined)), scope);
             }
@@ -311,12 +391,83 @@ export const makeRegistry = (place: Place) =>
           : Option.none();
       });
 
+    /** The caller's start of its name: none for a raw run call, whose name is its program's and is in no table. */
+    const entryOf = (caller: Caller): Entry | undefined =>
+      Schema.is(Name)(caller.name) ? table.get(caller.name) : undefined;
+
+    /**
+     * Binds a monitor to the live pid of `name`, for the caller's start of its name, or, with no live pid, puts `noproc` in the caller's mailbox
+     * at once. A caller with no name in the table, a raw run call, or whose program cannot read a down message dies here, where the mistake is.
+     */
+    const monitor = (name: Name, options: MonitorOptions): Effect.Effect<Ref> =>
+      locked(
+        Effect.gen(function* () {
+          const first = watches.get(options);
+
+          if (first !== undefined) {
+            return first;
+          }
+
+          const watcher = entryOf(options.caller);
+
+          if (watcher === undefined) {
+            return yield* Effect.die(
+              new Error(`program ${options.caller.name}: a process with no name in the table cannot monitor ${name}`),
+            );
+          }
+
+          if (!watcher.readsDown) {
+            return yield* Effect.die(
+              new Error(
+                `program ${watcher.program}: its inputs do not list Process.Down, so it cannot monitor ${name}`,
+              ),
+            );
+          }
+
+          const ref = yield* mintRef;
+          const target = table.get(name);
+
+          watches.set(options, ref);
+
+          if (target?.life._tag === "live") {
+            monitors.add(ref, name, target.life.pid, watcher);
+          } else {
+            yield* noproc(watcher, ref, name);
+          }
+
+          return ref;
+        }),
+      );
+
+    /** Stops the caller's monitor `ref`; one that fired or never was does nothing, and another watcher's is a defect. */
+    const demonitor = (ref: Ref, options: { readonly caller: Caller }): Effect.Effect<void> =>
+      locked(
+        Effect.suspend(() => {
+          const watcher = entryOf(options.caller);
+
+          return monitors.remove(ref, watcher) === "other"
+            ? Effect.die(
+                new Error(`process ${options.caller.name} cannot stop monitor ${ref}: another process made it`),
+              )
+            : Effect.void;
+        }),
+      );
+
+    const exitOf = (name: Name): Exited | undefined => {
+      const life = table.get(name)?.life;
+
+      return life?._tag === "restarting" || life?._tag === "ended" ? life : undefined;
+    };
+
     const registry: Registry = {
       place,
       start,
       terminate,
       whereis,
+      monitor,
+      demonitor,
       mailbox: (name) => table.get(name)?.mailbox,
+      exitOf,
     };
 
     return registry;
