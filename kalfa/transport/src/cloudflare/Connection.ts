@@ -92,12 +92,13 @@ export const Tag = Schema.String.check(
 export type Tag = typeof Tag.Type;
 
 /**
- * Schema for who a push goes to: every open connection that carries a tag.
+ * Schema for who a push goes to: every open connection that carries a tag, or the one connection with an id.
  *
  * @category models
  */
 export const Target = Schema.TaggedUnion({
   tag: { tag: Tag },
+  connection: { id: ConnectionId },
 });
 
 /**

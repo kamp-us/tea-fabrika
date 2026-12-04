@@ -90,7 +90,12 @@ const appTag = (tag: Tag): string => `t:${tag}`;
 const idTag = (id: string): string => `c:${id}`;
 
 /** The platform tag a push finds its sockets by. */
-const platformTag = (to: Target): string => Target.match(to, { tag: ({ tag }) => appTag(tag) });
+const platformTag = (to: Target): string =>
+  Target.match(to, { tag: ({ tag }) => appTag(tag), connection: ({ id }) => idTag(id) });
+
+/** Whether a connection is one a push picks: any for a tag, and for an id only the connection with it, since another part of the class may tag a socket `c:<id>` itself. */
+const picks = (to: Target, id: string): boolean =>
+  Target.match(to, { tag: () => true, connection: (target) => target.id === id });
 
 /** What a push did with one socket the platform gave it. */
 type Delivery = "sent" | "skipped" | "dropped";
@@ -320,13 +325,14 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       /**
        * What a push does with one socket the platform listed: one the gateway did not accept, or whose state it cannot read, is skipped and never
-       * closed, since no event of it came; one that is closing is skipped; any other gets the frame, and a send that throws is dropped.
+       * closed, since no event of it came; one that is closing, or is not the connection an id target names, is skipped; any other gets the
+       * frame, and a send that throws is dropped.
        */
-      const deliver = (held: HeldSocket, frame: Frame): Effect.Effect<Delivery> => {
+      const deliver = (held: HeldSocket, to: Target, frame: Frame): Effect.Effect<Delivery> => {
         const socket = attach(held);
 
         return Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
-          Result.isFailure(found) || isClosing(found.success)
+          Result.isFailure(found) || isClosing(found.success) || !picks(to, found.success.id)
             ? Effect.succeed<Delivery>("skipped")
             : socket.send(frame).pipe(
                 Effect.as<Delivery>("sent"),
@@ -351,7 +357,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
           // No lock: a push waits for no handler, and one started inside a handler's own effect would wait for itself. A send is one
           // synchronous call of the platform, so the frames of one socket still go out in the order they were sent.
           for (const held of sockets) {
-            counts[yield* deliver(held, frame)] += 1;
+            counts[yield* deliver(held, target, frame)] += 1;
           }
 
           yield* Effect.annotateCurrentSpan({

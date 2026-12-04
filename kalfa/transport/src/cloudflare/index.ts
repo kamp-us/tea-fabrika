@@ -53,7 +53,7 @@ export {
    */
   Tag,
   /**
-   * Who a push goes to: every open connection that carries a tag.
+   * Who a push goes to: every open connection that carries a tag, or the one connection with an id.
    *
    * @category models
    */
