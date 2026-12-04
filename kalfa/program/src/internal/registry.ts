@@ -331,4 +331,3 @@ export const remember = <S extends object>(service: S, registry: Registry): S =>
 
   return service;
 };
-
