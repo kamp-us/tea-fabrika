@@ -8,16 +8,24 @@ You need Node 26 or newer, and a terminal.
 
 ## Make a folder for the program
 
-Make an empty folder and install the package with its peers:
+The package is not on npm until its first release, so we pack it from a checkout of this repo first. In the checkout,
+with pnpm, run:
+
+```sh
+pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
+pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
+```
+
+Then make an empty folder and install both archives with the peers:
 
 ```sh
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3
+npm install ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
 ```
 
-Until the first release is on npm, install from the archives instead, as the [README](../../README.md#install) says.
+Once the package is on npm, the last line becomes `npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3`.
 
 ## Declare the setting
 

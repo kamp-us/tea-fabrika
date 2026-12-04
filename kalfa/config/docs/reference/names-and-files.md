@@ -49,7 +49,13 @@ files may set a value. A flag and a variable may set any setting that is not fil
 - A missing file counts as empty.
 - Each file is checked whole before any value is resolved, so a bad value stops the start even when a higher source
   sets that setting.
-- A start reads only its own group's keys. Every other key is left out, since another package of the app may own it.
+- A start reads only its own group's keys: the keys on the way to one of the group's settings, or inside one. Every
+  other key is left out before the strict check, since another package of the app may own it. A key left out, typo or
+  not, is in no message, no log and no span of the start. The `config` command, which joins every group, reports it.
+- Every fault on an own key still stops the start: a value its schema refuses, a setting in a file its scope leaves out,
+  `<app>-version` in the user configuration, a plain value where its table belongs, or a member its value does not
+  name.
+- An edit leaves every key it does not own as it was, byte for byte.
 - The repo configuration's `<app>-version` is the oldest app version it accepts. A running app older than it stops with
   reason `version`, before the user configuration is read. In the user configuration, `<app>-version` stops the start.
 - A setting with a dotted name is a table in TOML. A record value can be written inline, under its own header, or by

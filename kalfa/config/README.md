@@ -19,17 +19,25 @@ const Demo = SettingGroup.make("demo", port);
 
 ## Install
 
-The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. To read real files, also supply your
-platform's Effect `FileSystem` and `Path`, such as `@effect/platform-node`'s `NodeServices.layer`.
+Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. To read real
+files, also supply your platform's Effect `FileSystem` and `Path`, such as `@effect/platform-node`'s
+`NodeServices.layer`.
 
 ```sh
 npm install @kalfa/config effect@4.1.3 @effect/platform-node@4.1.3
 ```
 
 It is not on npm yet. The first release is tracked in
-[#3200](https://github.com/kamp-us/tea-fabrika/issues/3200). Until then it installs only from an archive that CI packs,
-`kalfa-config-0.0.0.tgz`, with the `kalfa-diagnostics-0.0.0.tgz` archive beside it, since `@kalfa/diagnostics` is a
-runtime dependency.
+[#3200](https://github.com/kamp-us/tea-fabrika/issues/3200). Until then, pack it and `@kalfa/diagnostics`, its one kalfa
+runtime dependency, from a checkout of this repo, and install both archives:
+
+```sh
+pnpm --filter @kalfa/config pack --pack-destination ~/kalfa-packs
+pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
+npm install ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3 @effect/platform-node@4.1.3
+```
+
+Its other runtime dependencies are the TOML parser and serializer, and Ajv for JSON Schema rules.
 
 ## Entry points meant for outside use
 

@@ -43,6 +43,8 @@ table, or one environment variable. Two groups may share a field name.
   as `SettingGroup.edit`. A file left unchanged is not written.
 - `get` and `list` read as a start reads, with the strict check: a key no group names fails `unknown`, with the nearest
   name. Their faults end `<app> would not start with these settings.`
+- `set` and `remove` keep the same strict check, so a file that holds a key no group names is not edited until it is
+  fixed.
 - A typed name that is no setting fails `unknown`, with the nearest name when one is within two edits.
 - Each text is built whole and printed once, so a failed run prints nothing.
 - Each run is a span `config.<subcommand>` with `kalfa.config.app`, and `kalfa.config.setting` once a typed name is
