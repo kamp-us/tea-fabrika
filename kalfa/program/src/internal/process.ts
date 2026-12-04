@@ -38,7 +38,7 @@ const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {}
  * Inside the package only: an output, and the delivery id of the step it follows. The public stream gives the value alone; the code that writes
  * what a process showed reads the id, to say which message it answers.
  */
-export interface Shown<A = unknown> {
+interface Shown<A = unknown> {
   readonly _tag: "shown";
   readonly answers: DeliveryId;
   readonly value: A;
@@ -48,7 +48,7 @@ export interface Shown<A = unknown> {
  * Inside the package only: a step that failed typed, its delivery id and its whole `Cause`. It sits on the same stream as `Shown`, in order, so
  * one writer can record both; Effect's `ErrorReporter.make` hears one error object once, so a reporter cannot be that writer.
  */
-export interface Refused {
+interface Refused {
   readonly _tag: "refused";
   readonly answers: DeliveryId;
   readonly cause: Cause.Cause<unknown>;
