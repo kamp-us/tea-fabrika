@@ -715,6 +715,8 @@ export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>):
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
   changeRequests: (repository, filter) => Effect.succeed(modelList(held, repository, filter)),
+  issue: () => Effect.die("issue read not set up"),
+  issues: () => Effect.die("issue list read not set up"),
 });
 
 /** A stand-in that is honest except where the caller replaces a function: the replacement is the lie. */
