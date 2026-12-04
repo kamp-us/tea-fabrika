@@ -168,12 +168,23 @@ _Avoid_: To (today's column), subscriber, listener, waiter, client
 
 **Wake**:
 The hint the Ledger object sends a reader once, after an entry past its parked wait is kept. It promises nothing: the
-reader asks again, and a lost wake is caught by its recheck.
+reader asks again, and a lost wake is caught by its recheck. Over a connection, a wake is a frame, `Wake { stream,
+revision }`, and the command's half asks again under the same call.
 _Avoid_: Ring, notification, signal, event, message (Program's)
 
 **Waker**:
 What the app gives the Ledger object to send a wake to a reader's object.
 _Avoid_: Doorbell (today's name), notifier, bell, dispatcher
+
+**Connection's reader**:
+The reader a connection's far waits park under, `@kalfa/ledger/connection/<id>`, one for each connection the Ledger
+object holds. Its rows go when the connection ends, and no program's reader may take the prefix.
+_Avoid_: Session, socket reader, client reader
+
+**Sign-in**:
+What the app gives the Ledger object's class to let a connection in: a challenge for each connection, and a check of
+the hello's proof against the Ledger it runs beside.
+_Avoid_: Auth, login, handshake (Transport's hello is the frame), session
 
 **Recheck**:
 How long a reader's wait goes with no wake before it asks the Ledger again.

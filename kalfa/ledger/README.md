@@ -501,8 +501,43 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   `ledger.<call>` span is its child and the app's stamps see the command's trace. It holds no stream, id, type, body or metadata. On the span log neither half
   makes a `ledger.*` span, and no frame carries a trace.
 
-The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`). The halves touch no platform: the Ledger
-object serving them is ticket 2091.
+- **A wait the far end parked.** `layer(log, { recheck })` asks a far wait again, under the same `ref`, at each `Wake { stream, revision }` the app sends
+  for its stream, and at each `recheck` (`RECHECK`, 20 seconds, when left out). A wake is a hint: a lost one costs one recheck. Node's `serve` never parks,
+  so asking again there runs one wait under that `ref` however often it is asked.
+- **One step for both hosts.** What one frame's value does is one pure step, shared by `serve` and the Ledger object's class: before an `Open` only an
+  `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
+  is no call gets one defect answer, and anything else is dropped.
+
+The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`).
+
+### On the Ledger object's class
+
+```ts
+import { LedgerObject } from "@kalfa/ledger/cloudflare";
+import * as MembershipLedger from "@kalfa/identity/ledger";
+
+// The app's Worker routes a WebSocket upgrade to the object's own fetch: `env.LEDGER.getByName(name).fetch(request)`.
+export class WorkspaceLedger extends LedgerObject(settings, {
+  admissions: { list: [MembershipLedger.Admission], layer: MembershipLedger.admission },
+  waker: (env: Env) => wakerOf(env),
+  signIn: MembershipLedger.signIn,
+}) {}
+```
+
+With `signIn`, the class serves the app's half itself, on the platform's own sockets, through Transport's gateway. With none, `fetch` answers 404 and no
+socket is taken.
+
+- **Sign-in.** A connection gets a challenge from `signIn.issue`, and its hello is checked by `signIn.check` against the Ledger the object runs beside,
+  through the `RemoteLedger` only, so a check cannot run a transaction. A refused hello gets the app's refusal answer, then a close with 1000; a hello that
+  does not fit closes with 4000 and the error's name. The challenge and the opened log live in the socket's note, so they outlive a sleep. A request with no
+  `Upgrade: websocket` gets 426. `@kalfa/identity/ledger`'s `signIn` refuses `hands` (decisions 0076 and 0079).
+- **Only the app's log.** The class serves `"app"`. An `Open` of the span log ends the connection with a `ledger.serve.refused` event.
+- **A far wait holds nothing.** It parks one row under the connection's own reader, `@kalfa/ledger/connection/<id>`, and the frame ends; that reader's rows
+  go when the connection ends, however it ends. The prefix is reserved: `Reader.layer` and a stub's wait call naming it die. Until the push to one
+  connection lands, a connection's wake is dropped before the app's `Waker`, so a far wait on the class answers at its recheck.
+- **Spans.** Each frame runs in Transport's `transport.serve` span, and a call's `ledger.<call>` span is its child, in the command's trace.
+
+The class's connection laws run in Node on Transport's stand-in object (`Connections.test.ts`); C11 to C13 run them on workerd through a real WebSocket.
 
 ## One append, step by step
 
