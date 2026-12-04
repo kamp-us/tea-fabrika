@@ -18,9 +18,9 @@
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
-import { Effect, Pipeable, type Schema, Stream, type Types } from "effect";
+import { Effect, Pipeable, Result, type Schema, Stream, type Types } from "effect";
 import { partsOf, register } from "./internal/parts.ts";
-import { type Args, type Parts, runProcess } from "./internal/process.ts";
+import { type Args, type InitError, type Parts, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
@@ -57,9 +57,6 @@ export interface NoInit {
 export interface HasInit<E> {
   readonly error: Types.Covariant<E>;
 }
-
-/** The errors a program's init can fail with: none when it has no init. */
-export type InitError<I> = I extends HasInit<infer E> ? E : never;
 
 /**
  * A program: its name, its args, the messages it reads, the outputs it shows, the errors of its steps, what they require, and whether it
@@ -124,7 +121,9 @@ const build = (made: Parts): any =>
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input).pipe(Stream.map((shown) => shown.value)),
+          runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input).pipe(
+            Stream.filterMap((one) => (one._tag === "shown" ? Result.succeed(one.value) : Result.failVoid)),
+          ),
       Pipeable.Prototype,
     ),
     made,

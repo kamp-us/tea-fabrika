@@ -129,12 +129,16 @@ Stream.make(Refresh.make({})).pipe(board(), Stream.runDrain, Effect.provide(Jour
   no delivery id, sent past the types, ends the process with the defect
   `program <program>: a delivery id must be 1 to 255 letters, digits, -, _, . or :`.
 - **Metadata** (`Program.Metadata`) is a record of JSON values in named slots that other packages own, such as `identity`. The step
-  reads the same object that was handed in; the program reads none of it and puts none of it on a span.
+  reads the same object that was handed in; the program reads none of it and puts none of it on a span. Metadata that is no record of
+  JSON values, sent past the types, ends the process with the defect
+  `program <program>: a delivery's metadata must be a record of JSON values`.
 - The id and metadata ride with the message on the journal, so a step that runs again reads the ones its first run read.
 - The program does not drop a message whose id it has seen: two deliveries with one id are two steps. Telling a resend apart is the
   inbox reader's job.
-- A step's **typed error** is reported with that step's `Program.Step` in the reporting fiber's context, so a reporter can read which
-  message failed with `Context.getOption(fiber.context, Program.Step)`.
+- A step's **typed error** is reported with that step's `Program.Step` in the reporting fiber's context, for logs. Do not use a reporter
+  to record which message failed: `ErrorReporter.make` hears one error object once, so a second step that fails with the same object
+  is never heard. Inside this package, the run gives each step that did not die, in order, as shown (its output) or refused (its
+  `Cause`), with the step's delivery id, so the code that writes what a process answered has one stream to read.
 
 ## Two states of one name
 
@@ -150,8 +154,8 @@ A failed step keeps none of its writes and shows nothing. What happens next depe
 
 - **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
   the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
-  `ErrorReporter.layer`, with the failed step's `Program.Step` in the reporting fiber's context. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's and the
-  init's, never a step's.
+  `ErrorReporter.layer`, with the failed step's `Program.Step` in the reporting fiber's context. The public stream has no errors of
+  its own, and the stream's error is the input's and the init's, never a step's.
 - **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's reasons, in
   order, and nothing is reported. A typed error beside a defect in one `Cause` is a defect too: it becomes a defect that holds the same
   error value, as `Effect.orDie` does. So the stream's `Cause` holds no typed error of the step, and a `Stream.mapError` or

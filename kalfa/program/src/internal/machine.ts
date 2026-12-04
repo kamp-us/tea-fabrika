@@ -1,5 +1,5 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { DeliveryId, Metadata } from "../Step.ts";
 import type { Message } from "./step.ts";
 
@@ -64,5 +64,23 @@ export const machine = Machine.make({
   },
 });
 
-/** The one message the machine takes for each message of the stream, with the delivery id and metadata it arrived with. */
-export const arrival = (message: Message, id: DeliveryId, metadata: Metadata) => Input.make({ message, id, metadata });
+const isId = Schema.is(Id);
+
+const isSlots = Schema.is(Slots);
+
+/**
+ * The one message the machine takes for each message of the stream, with the delivery id and metadata it arrived with. Both are checked here,
+ * against the machine's own schemas, since a caller from JavaScript can pass anything: an id that is no delivery id, or metadata that is no
+ * record of JSON values, is a defect of the process that names which one was wrong.
+ */
+export const arrival = (program: string, message: Message, id: unknown, metadata: unknown) => {
+  if (!isId(id)) {
+    return Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`));
+  }
+
+  if (!isSlots(metadata)) {
+    return Effect.die(new Error(`program ${program}: a delivery's metadata must be a record of JSON values`));
+  }
+
+  return Effect.succeed(Input.make({ message, id, metadata }));
+};

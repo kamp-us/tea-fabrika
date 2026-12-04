@@ -2,7 +2,7 @@ import { run } from "@demlik/tea/effect";
 import { Cause, Effect, ErrorReporter, Schema, Stream } from "effect";
 import { SecureRandom, WebCrypto } from "effect/crypto";
 import { Journal } from "../Journal.ts";
-import type { InitError, Program } from "../Program.ts";
+import type { HasInit, Program } from "../Program.ts";
 import type * as State from "../State.ts";
 import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
 import { isDelivery } from "./delivery.ts";
@@ -39,17 +39,33 @@ const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {}
  * what a process showed reads the id, to say which message it answers.
  */
 export interface Shown<A = unknown> {
+  readonly _tag: "shown";
   readonly answers: DeliveryId;
   readonly value: A;
 }
 
-/** A message as a step takes it: its body, and its delivery. */
-interface Arrived {
-  readonly message: Message;
-  readonly delivery: StepDelivery;
+/**
+ * Inside the package only: a step that failed typed, its delivery id and its whole `Cause`. It sits on the same stream as `Shown`, in order, so
+ * one writer can record both; Effect's `ErrorReporter.make` hears one error object once, so a reporter cannot be that writer.
+ */
+export interface Refused {
+  readonly _tag: "refused";
+  readonly answers: DeliveryId;
+  readonly cause: Cause.Cause<unknown>;
 }
 
-const isDeliveryId = Schema.is(DeliveryId);
+/** What the package's own run gives for each step that did not die. */
+export type Labelled<A = unknown> = Shown<A> | Refused;
+
+/** The errors a program's init can fail with: none when it has no init. */
+export type InitError<I> = I extends HasInit<infer E> ? E : never;
+
+/** A value of the input stream as it arrives: its body, and the id and metadata it came with, not yet checked. */
+interface Arrived {
+  readonly message: Message;
+  readonly id: unknown;
+  readonly metadata: unknown;
+}
 
 /**
  * A new delivery id: a random UUID, from the random bytes of Effect's `WebCrypto` reference, so it adds no requirement and a test can swap
@@ -62,42 +78,41 @@ const mint: Effect.Effect<DeliveryId> = Effect.service(WebCrypto.WebCrypto).pipe
 
 /**
  * What a value of the input stream is when it arrives: a delivery's message, id and metadata, or a plain message with a new id and no metadata.
- * A delivery with no id gets a new one too. An id that is no delivery id got past the types, so it is a defect of the process.
+ * A delivery with no id gets a new one too. The machine's `arrival` checks what came.
  */
-const arrive = (program: string, value: unknown): Effect.Effect<Arrived> => {
+const arrive = (value: unknown): Effect.Effect<Arrived> => {
   if (!isDelivery(value)) {
-    return Effect.map(mint, (id) => ({ message: value, delivery: { id, metadata: {} } }));
+    return Effect.map(mint, (id) => ({ message: value, id, metadata: {} }));
   }
 
   const { message, id, metadata } = value;
 
-  if (id === undefined) {
-    return Effect.map(mint, (made) => ({ message, delivery: { id: made, metadata } }));
-  }
-
-  return isDeliveryId(id)
-    ? Effect.succeed({ message, delivery: { id, metadata } })
-    : Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`));
+  return id === undefined
+    ? Effect.map(mint, (made) => ({ message, id: made, metadata }))
+    : Effect.succeed({ message, id, metadata });
 };
 
 /**
  * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
  * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so no step's error reaches the
  * stream; else a typed error is reported to the app's `ErrorReporter`, with the failed step's delivery as `Program.Step` in the reporting
- * fiber's context, and nothing is shown, so the process goes on; else the step interrupted itself, which no type expects, so it is a defect
+ * fiber's context, for logs, and the step is refused on the package's own stream, so the process goes on; else the step interrupted itself, which no type expects, so it is a defect
  * too. This is Effect's own order for recovery: a defect skips the handler, and an interrupt beside a typed error does not.
  */
 const classify = (
   program: string,
   cause: Cause.Cause<unknown>,
   delivery: StepDelivery,
-): Effect.Effect<ReadonlyArray<never>> => {
+): Effect.Effect<ReadonlyArray<Refused>> => {
   if (Cause.hasDies(cause)) {
     return Effect.orDie(Effect.failCause(cause));
   }
 
   if (Cause.hasFails(cause)) {
-    return ErrorReporter.report(cause).pipe(Effect.provideService(Step, delivery), Effect.as([]));
+    return ErrorReporter.report(cause).pipe(
+      Effect.provideService(Step, delivery),
+      Effect.as([{ _tag: "refused", answers: delivery.id, cause }]),
+    );
   }
 
   return Effect.die(new Error(`program ${program}: a step interrupted itself`, { cause }));
@@ -125,14 +140,14 @@ const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<
  * One process of a program, as a stream: it opens its own place in the journal, boots one machine, which runs the init once when the
  * program has one, and then takes one message at a time from the input. A failed init stops the start before the input is read. Each
  * message arrives with its delivery (`arrive`) and is one step. When the step ends well, the outputs read the new Model and emit, each
- * with the step's delivery id. A failed step folds nothing, so the next message starts from the values before it, and `classify` says
+ * with the step's delivery id; a step that fails typed is refused with it. A failed step folds nothing, so the next message starts from the values before it, and `classify` says
  * whether the process goes on. The stream's own error is the input's and the init's.
  */
 export const runProcess = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
   input: Stream.Stream<unknown, unknown, unknown>,
-): Stream.Stream<Shown, unknown, unknown> =>
+): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const journal = yield* Journal;
@@ -166,7 +181,7 @@ export const runProcess = (
         return Stream.fromEffect(stopStart(parts.name, stopped));
       }
 
-      const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Shown>, unknown, unknown> => {
+      const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> => {
         const output = parts.output;
 
         if (output === undefined) {
@@ -178,16 +193,18 @@ export const runProcess = (
         return output(extras).pipe(
           Effect.provideContext(bufferContext(buffer)),
           Effect.withSpan("program.outputs", { attributes: { "kalfa.program.name": names.program } }),
-          Effect.map((value) => [{ answers, value }]),
+          Effect.map((value) => [{ _tag: "shown", answers, value } as const]),
         );
       };
 
       return input.pipe(
         Stream.mapEffect((value) =>
           Effect.gen(function* () {
-            const { message, delivery } = yield* arrive(parts.name, value);
+            const arrived = yield* arrive(value);
+            const input = yield* arrival(parts.name, arrived.message, arrived.id, arrived.metadata);
+            const delivery = { id: input.id, metadata: input.metadata };
 
-            yield* live.dispatch(arrival(message, delivery.id, delivery.metadata)).pipe(Effect.orDie);
+            yield* live.dispatch(input).pipe(Effect.orDie);
 
             const cause = failure;
 
@@ -235,14 +252,14 @@ const initFor = (names: Names, parts: Parts, extras: object) => {
 };
 
 /**
- * Inside the package only: a program's run call, giving each output with the delivery id of the step it follows. It takes a program with no args;
- * the public run call gives this stream's values.
+ * Inside the package only: a program's run call, giving each output, and each step refused with its typed error, with the delivery id of the
+ * step. It takes a program with no args; the public run call gives the shown values alone.
  */
 export const labelled: <Name extends string, In, Out, E, R, I>(
   program: Program<Name, never, In, Out, E, R, I>,
 ) => <E2, R2>(
   input: Stream.Stream<In | Delivery<In>, E2, R2>,
-) => Stream.Stream<Shown<Out>, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal> =
+) => Stream.Stream<Labelled<Out>, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal> =
   (program: object) =>
   (input: Stream.Stream<unknown, unknown, unknown>): any =>
     runProcess(partsOf(program), { args: undefined, hasArgs: false }, input);
