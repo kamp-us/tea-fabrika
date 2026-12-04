@@ -1,5 +1,5 @@
 // The laws of the history (S5 to S8): merge bases, ancestors, limits and shallow stores.
-// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `/test`'s `suite`
+// One group of the shared laws of Repository: `GROUPS` in SharedLaws.test-support.ts names it, so `RepositoryTest.suite`
 // runs it on every adapter, and MemoryRepository.history.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";

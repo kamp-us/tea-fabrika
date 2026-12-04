@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 // group's laws are written: in the file named for the group. What the package publishes, and that it imports no other
 // package of this repository, is held by its build (tsdown.config.ts) and the layer rules, not here.
 import { expect, it } from "@effect/vitest";
-import * as HistoryTest from "./HistoryTest.ts";
+import * as HistoryTest from "./HistoryTest.test-support.ts";
 import { MEMORY, memorySubject } from "./MemorySeed.test-support.ts";
 import * as Rebase from "./Rebase.test-support.ts";
-import * as RepositoryTest from "./RepositoryTest.ts";
+import * as RepositoryTest from "./RepositoryTest.test-support.ts";
 import { GROUPS, part } from "./SharedLaws.test-support.ts";
 import * as Squash from "./Squash.test-support.ts";
 
@@ -67,11 +67,11 @@ it("K3 scenario: no file of the package names a signature for a human being; the
   }
 });
 
-// Plant: export one more helper from either entry; leave `FetchTest` out of `/test`; leak a carrier helper into `FetchTest`.
-it("K4 scenario: the public test entries export only what a caller needs", () => {
-  expect(Object.keys(RepositoryTest).sort(), "/test").toEqual(["FetchTest", "settings", "suite"]);
-  expect(Object.keys(HistoryTest).sort(), "/test/History").toEqual(["shapes", "textureArb"]);
-  expect(Object.keys(RepositoryTest.FetchTest).sort(), "/test's FetchTest").toEqual([
+// Plant: export one more helper from either file; leave `FetchTest` out of RepositoryTest; leak a carrier helper into `FetchTest`.
+it("K4 scenario: the law suite files export only what a runner needs", () => {
+  expect(Object.keys(RepositoryTest).sort(), "RepositoryTest").toEqual(["FetchTest", "settings", "suite"]);
+  expect(Object.keys(HistoryTest).sort(), "HistoryTest").toEqual(["shapes", "textureArb"]);
+  expect(Object.keys(RepositoryTest.FetchTest).sort(), "RepositoryTest's FetchTest").toEqual([
     "NOWHERE",
     "ORIGIN",
     "fetchCarrier",
@@ -82,8 +82,8 @@ it("K4 scenario: the public test entries export only what a caller needs", () =>
   ]);
 });
 
-// What K5 leaves out: a test names a time on purpose, the two test layers hold test settings, and `Settings.ts` is where limits are named.
-const NOT_SCANNED = /(?:\.test\.ts|\.test-support\.ts)$|^(?:RepositoryTest|HistoryTest|Settings)\.ts$/;
+// What K5 leaves out: a test or its support names a time on purpose, and `Settings.ts` is where limits are named.
+const NOT_SCANNED = /(?:\.test\.ts|\.test-support\.ts)$|^Settings\.ts$/;
 
 const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
 

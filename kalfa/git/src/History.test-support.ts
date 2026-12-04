@@ -1,5 +1,5 @@
-// The history value and its generators, shared by every adapter's laws. HistoryTest.ts exports the part a caller of
-// `/test/History` needs; the rest is for this package's own laws. Each part lives in History.<part>.test-support.ts;
+// The history value and its generators, shared by every adapter's laws. HistoryTest.test-support.ts exports the part a runner of
+// the laws needs; the rest is for this package's own laws. Each part lives in History.<part>.test-support.ts;
 // this file lists, by name, what the laws may import, so a helper the parts share stays theirs.
 // A history is plain data: commits by index (a parent has a lower index), refs by name, and the indexes
 // of shallow commits. It names no id: each adapter's seeder turns it into a store and hands back the ids.

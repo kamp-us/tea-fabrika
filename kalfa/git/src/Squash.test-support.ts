@@ -1,5 +1,5 @@
 // The laws of `squash` (S42 to S46, ticket 1937), run on each adapter's store, in four groups. `RepositoryTest.suite` runs every
-// group of SharedLaws.test-support.ts, these with them, so every adapter that runs `/test` runs them: a call written once over
+// group of SharedLaws.test-support.ts, these with them, so every adapter that runs `RepositoryTest.suite` runs them: a call written once over
 // the raw calls must give one answer on both adapters. Each law draws one carrier history
 // (`squashCarrier`) whose every class is reached in every run, seeds it, and holds each answer to `squashModel` (the rebase's model read
 // for a squash), to the tree ids of the nodes the carrier made for it, and to what `rebase` answers for the same commits.
@@ -58,7 +58,7 @@ import {
 } from "./Rebase.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded, Subject } from "./RepositoryTest.ts";
+import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 
 /** What a squash is called with: the case's commits, and an author and message the law picks. */
 interface Caller {

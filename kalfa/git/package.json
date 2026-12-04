@@ -23,8 +23,8 @@
     "./Credentials": "./src/Credentials.ts",
     "./memory": "./src/MemoryRepository.ts",
     "./process": "./src/ProcessRepository.ts",
-    "./test": "./src/RepositoryTest.ts",
-    "./test/History": "./src/HistoryTest.ts",
+    "./test": "./src/RepositoryTest.test-support.ts",
+    "./test/History": "./src/HistoryTest.test-support.ts",
     "./package.json": "./package.json"
   },
   "peerDependencies": {

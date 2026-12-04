@@ -1,7 +1,7 @@
 // The laws of the merge commit helper (S15 and S16), run on each adapter's store. A runner gives the same `Subject` the
 // shared laws of Repository take. The helper is written once over the service, so these laws hold the two adapters to one
-// answer: the commit a merge makes, the merges it refuses, the spans it ends. They sit beside RepositoryTest.ts, which is
-// `/test`, and not in it: a law of the helper needs the helper's own module, and a runner that did not run them would
+// answer: the commit a merge makes, the merges it refuses, the spans it ends. They sit beside RepositoryTest.test-support.ts, the
+// suite a runner calls, and not in it: a law of the helper needs the helper's own module, and a runner that did not run them would
 // never load it.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
@@ -43,7 +43,7 @@ import {
 import * as MergeCommit from "./MergeCommit.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings, type Seeded, type Subject, type SuiteOptions } from "./RepositoryTest.ts";
+import { settings, type Seeded, type Subject, type SuiteOptions } from "./RepositoryTest.test-support.ts";
 
 /** Makes the merge commit of two commits of a seeded store, as a caller does: the helper asks the service for the rest. */
 const merging = (

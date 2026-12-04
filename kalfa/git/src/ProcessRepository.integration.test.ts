@@ -57,7 +57,7 @@ import {
 import * as Ref from "./Ref.ts";
 import { COMMITTER, expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import * as RepositoryTest from "./RepositoryTest.ts";
+import * as RepositoryTest from "./RepositoryTest.test-support.ts";
 import * as Tree from "./Tree.ts";
 
 const commitIdFrom = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);

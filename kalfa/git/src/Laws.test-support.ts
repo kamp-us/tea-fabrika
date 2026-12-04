@@ -1,6 +1,6 @@
 // What the shared laws of Repository and the laws of the merge commit helper share: reading a drawn history's ids, trees
 // and refs back, seeding a history for each shape, the failure a call must give, the clock a written commit reads, the spans
-// a call ends, and what a merge case must answer. RepositoryTest.ts is `/test`, so these are not exported from there.
+// a call ends, and what a merge case must answer. RepositoryTest.test-support.ts is the suite a runner calls, so these are not exported from there.
 import { expect } from "@effect/vitest";
 import { Effect, Result, Schema, Tracer } from "effect";
 import { TestClock } from "effect/testing";
@@ -20,7 +20,7 @@ import {
 } from "./History.test-support.ts";
 import * as Ref from "./Ref.ts";
 import * as Repository from "./Repository.ts";
-import type { Seeded, Subject } from "./RepositoryTest.ts";
+import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 
