@@ -1,9 +1,10 @@
-// C2 to C7, the Ledger object's laws on real workerd (ticket 2088), through Alchemy's local dev, with the fixture Worker of `ledger-worker.test-support.ts`.
-// The Node side holds `stub` itself, handed `Calls` that post the wire to a caller object of the Worker (`http-calls.test-support.ts`), which answers over
-// its own stub of a Ledgers object: so every call crosses a real object call inside workerd, and the shared suites run unchanged. Each run has a Ledgers
-// object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
+// C2 to C8, the Ledger object's laws on real workerd (tickets 2088 and 3221), through Alchemy's local dev, with the plain module Worker of
+// `ledger-worker.test-support.ts`, its classes bound in `env`. The Node side holds `stub` itself, handed a namespace that posts the wire to a caller object
+// of the Worker (`http-calls.test-support.ts`), which answers over its own stub of a Ledger object: so every call crosses a real object call inside workerd,
+// and the shared suites run unchanged. Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { afterAll, expect, it } from "@effect/vitest";
 import { Array as Arr, Clock, Console, Effect, Exit, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -21,15 +22,28 @@ import { stub } from "./Stub.ts";
 /** The Worker, built and run once for this file, and the HTTP client the Node side calls it with. */
 const world = ManagedRuntime.make(
   Layer.merge(
-    deployed("ledger-laws", async ({ Alchemy, Cloudflare }) => {
-      const fixture = await import("./ledger-worker.test-support.ts");
-
-      return Alchemy.Stack(
+    deployed("ledger-laws", async ({ Alchemy, Cloudflare, port }) =>
+      Alchemy.Stack(
         "ledger-laws",
         { providers: Cloudflare.providers(), state: Alchemy.localState() },
-        fixture.Host.pipe(Effect.asVoid, Effect.provide(fixture.default)),
-      );
-    }),
+        // A plain module Worker: Alchemy bundles `main` as it is, keeping its classes, and binds each as a SQLite Durable Object.
+        Cloudflare.Worker("LedgerLawHost", {
+          main: join(import.meta.dirname, "ledger-worker.test-support.ts"),
+          dev: { host: "127.0.0.1", port, strictPort: true },
+          compatibility: { date: "2026-10-12" },
+          env: {
+            LEDGERS: Cloudflare.DurableObject("LedgerLaws"),
+            FACTORY: Cloudflare.DurableObject("LedgerFactoryLaws"),
+            OVERLIMIT: Cloudflare.DurableObject("LedgerOverLimit"),
+            CALLERS: Cloudflare.DurableObject("LedgerLawCallers"),
+            JUNK: Cloudflare.DurableObject("LedgerLawJunk"),
+            THROWER: Cloudflare.DurableObject("LedgerLawThrower"),
+            HANGERS: Cloudflare.DurableObject("LedgerLawHanger"),
+            SPINNERS: Cloudflare.DurableObject("LedgerLawSpinner"),
+          },
+        }).pipe(Effect.asVoid),
+      ),
+    ),
     FetchHttpClient.layer,
   ),
 );
@@ -46,9 +60,8 @@ const remote = (object: string, caller = "c1", target = "ledgers") =>
   inWorld(
     Effect.gen(function* () {
       const { origin } = yield* Deployed;
-      const namespace = yield* httpNamespace(origin, caller, target);
 
-      return yield* Effect.provide(Effect.service(RemoteLedger), stub(namespace, object));
+      return yield* Effect.provide(Effect.service(RemoteLedger), stub(httpNamespace(origin, caller, target), object));
     }),
     // A Worker that would not start is a fault of the set-up, not an answer of the Ledger.
   ).pipe(Effect.orDie);
@@ -74,8 +87,8 @@ const run = (runs: number, timeout = 180_000) => ({ arbitrary: { runs, seed: SEE
 
 // ---- C2: the suites through the stub inside workerd
 
-// C2. Plant: send `BEGIN` through `exec` in the adapter on the platform, which refuses it (every append fails Unreachable through the relay). The plan's
-// plant, `transaction: (body) => body()`, leaves C2 green: its suites make no transaction and its objects hold no admission; C5 holds that one.
+// C2. Plant: return Effect's default `ReadableStream` from `serve` (workerd refuses to send it, so every read fails Unreachable); send `BEGIN` through
+// `exec` in the adapter on the platform, which refuses it (every append fails Unreachable through the relay).
 const throughWorkerd: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
     Layer.unwrap(
@@ -90,7 +103,7 @@ LedgerTest.streams("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 
 // ---- C3: two callers in two objects at one head
 
-// C3. Plant: answer the refusal through Alchemy's envelope (it arrives as a plain object, not a RevisionConflict: Unreachable).
+// C3. Plant: reject the promise for a refusal (it arrives as a rejected call, not a RevisionConflict: Unreachable).
 it.live.prop(
   "C3 two callers in two objects append with one expectedRevision at once: one Placed, one RevisionConflict decoded with both revisions, never Unreachable or BadRow",
   { history: between(0, 3) },
@@ -134,7 +147,7 @@ it.live.prop(
 
 // ---- C4: junk and a thrower
 
-// C4. Plant: map Alchemy's RpcCallError to BadRow (the thrower's call fails BadRow).
+// C4. Plant: map a rejected call to BadRow (the thrower's call fails BadRow).
 it.live(
   "C4 scenario: a call to a Calls object that answers junk fails BadRow, and a call to a Thrower that has the Calls shape fails Unreachable",
   () =>
@@ -261,6 +274,38 @@ it.live(
       yield* Fiber.join(spinning);
       expect(hanging.pollUnsafe(), "the Hanger still holds its call").toBeUndefined();
       yield* Fiber.interrupt(hanging);
+    }),
+  180_000,
+);
+
+// ---- C8: the class LedgerObject gives, as an app writes it
+
+// C8. Plant: make the class's methods instance fields (`append = (call) => ...`): workerd exposes no such member over RPC, so every call fails Unreachable.
+it.live(
+  "C8 scenario: on workerd, the class LedgerObject(defaults, { list: [Quota], layer: quota }) gives, bound in env, answers an append, a read, a wait and a list through the stub from another object, and refuses an admitted entry as AdmissionRefused with its key; and LedgerObject with a limit above the row limit refuses to start, so its append fails Unreachable",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the two classes are fixed by the fixture, as an app writes them; the names are new each run.
+      const object = `factory-${randomUUID()}`;
+      const ledger = yield* remote(object, "c8", "factory");
+      const over = yield* remote(`over-${randomUUID()}`, "c8", "overlimit");
+      const placed = yield* Effect.exit(ledger.append("c8/s", EntryId.make("a"), { type: "T", body: { n: 1 } }));
+
+      expect(answerKind(placed), "an append").toBe("placed");
+      expect(
+        Arr.fromIterable(yield* Stream.runCollect(ledger.read("c8/s", Revision.make(0)))).map((entry) => entry.id),
+        "a read",
+      ).toEqual(["a"]);
+      expect(yield* ledger.wait("c8/s", Revision.make(0)), "a wait").toBe(1);
+      expect(Arr.fromIterable(yield* Stream.runCollect(ledger.streams("c8/"))), "a list").toEqual(["c8/s"]);
+      expect(
+        answered(yield* Effect.exit(ledger.append("refused/x", EntryId.make("r"), { type: "T", body: {} }))),
+        "an admitted entry refused, with its key and reason",
+      ).toBe(answered(Exit.fail(new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }))));
+      expect(
+        answerKind(yield* Effect.exit(over.append("s", EntryId.make("x"), { type: "T", body: {} }))),
+        "a class above the row limit refuses to start",
+      ).toBe("Unreachable");
     }),
   180_000,
 );

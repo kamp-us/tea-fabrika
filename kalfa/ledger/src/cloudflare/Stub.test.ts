@@ -1,6 +1,6 @@
-// S1 to S8, the stub's laws on the channel (ticket 2088): `stub` over `Channel.test-support.ts`, an object call as Alchemy makes one, to a Ledger object on
-// the stand-in storage, or to answers a law puts in its place. They run in Node on every pull request; the real object call runs the same stub in
-// `Laws.integration.test.ts`.
+// S1 to S9, the stub's laws on the channel (tickets 2088 and 3221): `stub` over `Channel.test-support.ts`, an object call as Workers RPC makes one, with
+// nothing of Alchemy's, to a Ledger object on the stand-in storage, or to answers a law puts in its place. They run in Node on every pull request; the real
+// object call runs the same stub in `Laws.integration.test.ts`.
 import { expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -15,7 +15,9 @@ import {
   Option,
   Predicate,
   Redacted,
+  Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -48,6 +50,13 @@ import {
   answerTexture,
   appendAnswers,
   appended,
+  bodyBytes,
+  chunked,
+  CUT_WAYS,
+  cutTexture,
+  wideEntries,
+  wideLines,
+  wideNames,
   comparedAnswer,
   ENDS,
   entriesOf,
@@ -58,8 +67,9 @@ import {
   waitTurns,
 } from "./Answers.test-support.ts";
 import { type Channel, channel } from "./Channel.test-support.ts";
+import { Appended } from "./internal/wire.ts";
 import * as LedgerObject from "./LedgerObject.ts";
-import { objectServices, standInScoped } from "./Storage.test-support.ts";
+import { standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
@@ -72,7 +82,7 @@ const NAME = "app";
 const objectChannel = (settings: Settings, turn: Duration.Input = LedgerObject.TURN) =>
   Effect.gen(function* () {
     const standIn = yield* standInScoped();
-    const object = yield* Layer.build(LedgerObject.layer(settings).pipe(Layer.provide(objectServices(standIn))));
+    const object = yield* Layer.build(LedgerObject.layer(standIn.storage, settings));
     const calls = yield* LedgerObject.serveTurning(turn).pipe(Effect.provide(object));
 
     return yield* channel(calls);
@@ -81,13 +91,12 @@ const objectChannel = (settings: Settings, turn: Duration.Input = LedgerObject.T
 /** The RemoteLedger the stub gives over `wire`. */
 const remoteOver = (wire: Channel) => Effect.provide(Effect.service(RemoteLedger), stub(wire.namespace, NAME));
 
-/** Calls no law reaches: every answer a law of (a) to (c) reads is one it put in the object's place. */
-const NO_OBJECT: LedgerObject.Calls = {
-  append: () => Effect.die(new Error("no object")),
-  read: () => Stream.die(new Error("no object")),
-  wait: () => Effect.die(new Error("no object")),
-  streams: () => Stream.die(new Error("no object")),
+/** A call no law reaches: every answer a law of (a) to (c) reads is one it put in the object's place. */
+const noObject = async (): Promise<never> => {
+  throw new Error("no object");
 };
+
+const NO_OBJECT: LedgerObject.Calls = { append: noObject, read: noObject, wait: noObject, streams: noObject };
 
 // ---- S1: the suites through the stub
 
@@ -175,7 +184,16 @@ it.effect.prop(
 
 // ---- S3: answers that do not decode
 
-// S3. Plant: `Effect.orDie` on the decode (as Effect RPC's client); map a decode error to Unreachable.
+/** (b) for a read and a list: answers that pass the promise and are no stream, each a value the platform can carry. */
+const notStreams = (texture: typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never) => [
+  { id: "an empty record", value: {} },
+  { id: "a number", value: texture.revision },
+  { id: "the lines as an array", value: readLines(texture, "nothing") },
+  { id: "null", value: null },
+];
+
+// S3. Plant: `Effect.orDie` on the decode (as Effect RPC's client); map a decode error to Unreachable; hand a read's answer that is no stream to
+// `Stream.fromReadableStream` (a defect, not BadRow).
 it.effect.prop(
   "S3 an answer that does not decode fails BadRow, never a defect and never Unreachable, with its cause hidden, for an append, a read, a list and a wait",
   { texture: answerTexture },
@@ -214,13 +232,24 @@ it.effect.prop(
           "BadRow",
         );
       }
+
+      // A read or a list whose answer is no stream at all: it crossed, so the object was reached, but there is no body to read.
+      for (const notStream of notStreams(texture)) {
+        wire.answer("read", { kind: "value", value: notStream.value });
+        wire.answer("streams", { kind: "value", value: notStream.value });
+
+        expect(answerKind((yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit), notStream.id).toBe(
+          "BadRow",
+        );
+        expect(answerKind((yield* collected(ledger.streams(""))).exit), notStream.id).toBe("BadRow");
+      }
     }),
   run(200),
 );
 
 // ---- S4: a call that breaks on its way
 
-// S4. Plant: map RpcCallError to BadRow; drop the lines before the break.
+// S4. Plant: map a rejection to BadRow; map a broken body to BadRow; drop the lines before the break.
 it.effect.prop(
   "S4 a call that never reached the object, and a read or a list that broke while it was read, fail Unreachable; a line that is no JSON fails BadRow; and the lines decoded before a break reach the caller first",
   { texture: answerTexture, cut: between(0, 5) },
@@ -246,7 +275,6 @@ it.effect.prop(
 
       for (const [then, kind] of [
         ["break", "Unreachable"],
-        ["marker", "Unreachable"],
         ["garbage", "BadRow"],
       ] as const) {
         wire.answer("read", { kind: "lines", lines, ending: then });
@@ -346,7 +374,7 @@ it.effect.prop(
 /** What (e) draws: the entries the stream holds first, and whether the two callers send one id and entry (a resend) or two. */
 const twoTexture = Arbitrary.all({ history: between(0, 3), same: between(0, 1), word: textBetween(NAME_CHARS, 1, 10) });
 
-// S6. Plant: decide the conflict on the caller's side from a read made before (both are placed); answer a refusal through Alchemy's envelope.
+// S6. Plant: decide the conflict on the caller's side from a read made before (both are placed); reject the promise for a refusal.
 it.effect.prop(
   "S6 two callers at one head, through two stubs at once with the same expectedRevision: exactly one gets Placed and the other RevisionConflict with the expected revision and the head after the winner, unless both sent the same id and entry, when both get the first Placed; never Unreachable or BadRow",
   { texture: twoTexture },
@@ -354,7 +382,7 @@ it.effect.prop(
     Effect.scoped(
       Effect.gen(function* () {
         const standIn = yield* standInScoped();
-        const object = yield* Layer.build(LedgerObject.layer(defaults).pipe(Layer.provide(objectServices(standIn))));
+        const object = yield* Layer.build(LedgerObject.layer(standIn.storage, defaults));
         const calls = yield* LedgerObject.serve.pipe(Effect.provide(object));
         const first = yield* remoteOver(yield* channel(calls));
         const second = yield* remoteOver(yield* channel(calls));
@@ -401,12 +429,25 @@ const rpcOf = (call: string) => ({
   "server.address": NAME,
 });
 
+/** (i) a trace context that is not W3C's, each sent past the types: empty, a version with no ids, a long text, and a drawn word with three dashes. */
+const badTraceparents = (word: string): ReadonlyArray<string> => [
+  "",
+  "00-xyz",
+  word.repeat(Math.ceil(1024 / word.length)).slice(0, 1024),
+  `00-${word}-${word}-01`,
+];
+
+/** The W3C `traceparent` of a span, as the platform's own propagation writes it. */
+const traceparentOf = (span: Tracer.Span | undefined): string | undefined =>
+  span === undefined ? undefined : `00-${span.traceId}-${span.spanId}-${span.sampled ? "01" : "00"}`;
+
 /** What S7 draws: a word every name it sends is made of, so a span that holds a name shows it. */
 const spanTexture = { word: textBetween(NAME_CHARS, 8, 16), texture: answerTexture };
 
-// S7. Plant: put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn.
+// S7. Plant: put the stream name on the stub's span; end the read's span when the first line arrives; make one span per wait turn; leave `traceparent`
+// out of the record (the object's span is no child); decode `traceparent` with a strict schema (a bad one dies the call).
 it.effect.prop(
-  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child; a read's span ends when its stream ends, a wait's covers every turn, and no stub span holds a stream, id, type, body or metadata",
+  "S7 each stub call ends exactly one span, ledger.<call>, of kind client, with rpc.system.name, rpc.method and server.address, error.type set exactly when it failed (_OTHER for a defect), the Ledger object's own span its child through the record's traceparent; with tracing off no traceparent is sent; a traceparent that is not W3C's leaves the object's span a root and the call answers as usual; a read's span ends when its stream ends, a wait's covers every turn, and no stub span holds a stream, id, type, body or metadata",
   spanTexture,
   ({ word, texture }) =>
     Effect.gen(function* () {
@@ -438,12 +479,55 @@ it.effect.prop(
           expectSpan("a kept append", "append", undefined);
 
           const parent = lastClient("ledger.append");
-          const inner = watch.spans.filter((span) => span.name === "ledger.append" && span.kind !== "client");
+          const objectSpans = () =>
+            watch.spans.filter((span) => span.name === "ledger.append" && span.kind !== "client");
+          const sentAppends = () => wire.sent.filter((each) => each.method === "append").map((each) => each.record);
 
           expect(
-            inner.some((span) => Option.getOrUndefined(span.parent)?.spanId === parent?.spanId),
+            objectSpans().some((span) => Option.getOrUndefined(span.parent)?.spanId === parent?.spanId),
             "the Ledger object's ledger.append span is the stub span's child",
           ).toBe(true);
+          const kept = sentAppends().at(-1);
+
+          expect(
+            Predicate.hasProperty(kept, "traceparent") ? kept.traceparent : undefined,
+            "the record carries the stub span's traceparent",
+          ).toBe(traceparentOf(parent));
+
+          // Tracing off: the record carries no trace context at all. These appends go to a stream of their own, so the read below reads one line.
+          const aside = `${stream}-aside`;
+
+          yield* ledger.append(aside, EntryId.make(`${word}-off`), entry).pipe(Effect.withTracerEnabled(false));
+          expect(
+            Predicate.hasProperty(sentAppends().at(-1), "traceparent"),
+            "with tracing off, no traceparent is sent",
+          ).toBe(false);
+
+          // A trace context that is not W3C's, sent past the types: the call answers as usual, and the object's span has no parent.
+          for (const [at, bad] of badTraceparents(word).entries()) {
+            const before = objectSpans().length;
+            const answer = yield* Effect.promise(() =>
+              wire.namespace.getByName(NAME).append({
+                stream: aside,
+                id: `${word}-bad-${at}`,
+                type: "T",
+                body: "{}",
+                metadata: "{}",
+                traceparent: bad,
+              }),
+            );
+
+            expect(
+              comparedAnswer(yield* Schema.decodeUnknownEffect(Appended)(answer).pipe(Effect.orDie)),
+              `${JSON.stringify(bad.slice(0, 20))}: answered`,
+            ).toMatch(/^ok /u);
+            expect(
+              objectSpans()
+                .slice(before)
+                .map((span) => Option.isNone(span.parent)),
+              `${JSON.stringify(bad.slice(0, 20))}: the object's span is a root`,
+            ).toEqual([true]);
+          }
 
           // A refusal the stub makes, one the object makes, a call that never arrived, and a defect.
           yield* Effect.exit(sendRaw(ledger, { stream, id: `${word}-x`, entry: { type: "T", body: () => word } }));
@@ -549,4 +633,37 @@ it.live.prop(
     ),
   // 25, not the plan's 100: each run waits out real 50 ms turns on the live clock, about 1 s a run.
   run(25),
+);
+
+// ---- S9: chunk edges of a byte body
+
+// S9. Plant: decode each chunk with its own `new TextDecoder().decode(chunk)` (a cut inside a character turns it into U+FFFD, so an entry changes); parse
+// each chunk as one line (a line cut in two is no JSON).
+it.effect.prop(
+  "S9 a read and a list give the same values, and end the same way, whatever the chunk edges of the body: a line cut in two, many lines in one chunk, a character of 2, 3 or 4 bytes cut inside, one byte a chunk, and the whole body as one chunk",
+  { texture: answerTexture, cuts: cutTexture },
+  ({ texture, cuts }) =>
+    Effect.gen(function* () {
+      const wire = yield* channel(NO_OBJECT);
+      const ledger = yield* remoteOver(wire);
+
+      for (const end of ["nothing", "StorageFailed"] as const) {
+        const lines = wideLines(texture, end);
+        const kind = end === "nothing" ? "ok" : end;
+
+        for (const way of CUT_WAYS) {
+          wire.answer("read", { kind: "chunks", chunks: chunked(bodyBytes(lines.read), way, cuts) });
+          wire.answer("streams", { kind: "chunks", chunks: chunked(bodyBytes(lines.streams), way, cuts) });
+
+          const read = yield* collected(ledger.read("ci/requests", Revision.make(0)));
+          const listed = yield* collected(ledger.streams("s/"));
+
+          expect(read.seen, `a read cut ${way}, ending with ${end}: every entry`).toEqual(wideEntries(texture));
+          expect(answerKind(read.exit), `a read cut ${way}, ending with ${end}`).toBe(kind);
+          expect(listed.seen, `a list cut ${way}, ending with ${end}: every name`).toEqual(wideNames(texture));
+          expect(answerKind(listed.exit), `a list cut ${way}, ending with ${end}`).toBe(kind);
+        }
+      }
+    }),
+  run(200),
 );

@@ -1,14 +1,13 @@
 // The stand-in for a Durable Object's storage, on `node:sqlite`, so the Ledger object's laws run in Node on every pull request (ticket 2088). It keeps the
 // platform's rules the probes measured (`Probe.integration.test.ts`, R2): `exec` refuses `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` with the
 // platform's own message, and `PRAGMA encoding` with `SQLITE_AUTH`; a transaction is `transactionSync`, which commits when its closure returns and rolls back
-// when it throws, throwing again. It is handed to Alchemy's own `fromDurableObjectState`, so Alchemy's wrapper and the patch run as written.
+// when it throws, throwing again. It is the platform's own shape, with nothing of Alchemy's around it (ticket 3221): `layer` takes `storage` as the
+// platform hands it to a class, and a class takes `state` as its `ctx`.
 //
 // It can break as the plan's class (f) says: throw on the `n`-th `exec`, as `transactionSync` begins, or at its commit, with a value a law hands it.
 import { DatabaseSync } from "node:sqlite";
-import * as Cloudflare from "@alchemy.run/cloudflare";
 import type * as cf from "@cloudflare/workers-types";
-import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 
 /** What the platform says to a transaction statement sent through `exec` (R2). */
 const TRANSACTION_REFUSED =
@@ -32,8 +31,10 @@ type Binding = string | number | null;
 
 /** One stand-in storage: the platform's object, a healthy read of its table, and its break switch. */
 export interface StandIn {
-  /** The platform's state, as Alchemy's bridge gives it to a class. */
-  readonly state: Cloudflare.DurableObjectState["Service"];
+  /** The platform's storage, as a class reaches it at `ctx.storage`. */
+  readonly storage: cf.DurableObjectStorage;
+  /** The platform's state, as it hands it to a class's constructor. */
+  readonly state: cf.DurableObjectState;
   /** Every row of the ledger's table, in the log's order, read past the platform: what the storage holds whatever the ledger says. */
   readonly rows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
   /** The `exec` and `transactionSync` calls since the last arming or reset. */
@@ -153,18 +154,19 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
     },
   };
 
-  const raw: Pick<cf.DurableObjectState, "storage" | "id" | "exports" | "waitUntil"> = {
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's storage, with only the members Alchemy's SQL and transactionSync reach
-    storage: storage as unknown as cf.DurableObjectStorage,
+  // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's storage, with only the members the Ledger reaches
+  const platform = storage as unknown as cf.DurableObjectStorage;
+  const raw: Pick<cf.DurableObjectState, "storage" | "id" | "waitUntil"> = {
+    storage: platform,
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object id, which the Ledger never reads
     id: { name: "stand-in", toString: () => "stand-in", equals: () => false } as unknown as cf.DurableObjectId,
-    exports: {},
     waitUntil: () => undefined,
   };
 
   return {
-    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object state, with only the members Alchemy's wrapper reads when it is made
-    state: Cloudflare.fromDurableObjectState(raw as unknown as cf.DurableObjectState),
+    storage: platform,
+    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object state, with only the members a Ledger object reads
+    state: raw as unknown as cf.DurableObjectState,
     rows: () =>
       db
         .prepare(
@@ -186,19 +188,6 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
     close: () => db.close(),
   };
 };
-
-/** The runtime context Alchemy's bridge gives an object's calls: the stand-in's names nothing the Ledger reads. */
-const runtime: RuntimeContext["Service"] = {
-  Type: "stand-in",
-  id: "stand-in",
-  env: {},
-  get: () => Effect.undefined,
-  set: (id) => Effect.succeed(id),
-};
-
-/** The services a Ledger object's class has, over `standIn`. */
-export const objectServices = (standIn: StandIn): Layer.Layer<Cloudflare.DurableObjectState | RuntimeContext> =>
-  Layer.mergeAll(Layer.succeed(Cloudflare.DurableObjectState, standIn.state), Layer.succeed(RuntimeContext, runtime));
 
 /** A new stand-in for the scope, closed after. */
 export const standInScoped = (encoding: Encoding = "UTF-8") =>
