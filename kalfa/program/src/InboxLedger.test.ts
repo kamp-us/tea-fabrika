@@ -218,6 +218,43 @@ it.effect.prop(
   check(50),
 );
 
+/** Sender name lengths around the entry name's limit: base64url of 157 letters is 209 characters, and longer names need two or more parts. */
+const LONG_SENDERS = [156, 157, 158, 320, 407] as const;
+
+// I3, long senders. Plant: put the whole base64url name in one `child`, with no parts, and a name past 156 letters dies: red; keep only the last
+// part, and two senders that differ only at the start share one entry: red.
+it.effect.prop(
+  "I3 property, long senders: a send from a process whose name is too long for one entry name is still one entry under one valid id: for every drawn length, two relays whose names differ only in their first letter send with the same key, the inbox holds one entry for each, and a step run again after its send adds nothing",
+  { length: pick(LONG_SENDERS), cut: pick(["none", "afterKept"] as const) },
+  ({ length, cut }) =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      const tail = "x".repeat(length - 1);
+      const senders = [`a${tail}`, `b${tail}`];
+
+      yield* startHearer(w, "h:0", plain("h:0"));
+
+      for (const [index, name] of senders.entries()) {
+        yield* w.run(w.process.startChild({ name: nameOf(name), program: relaySupervised }, { id: `start-r${index}` }));
+        yield* appSend(w, name, Relay.make({ cut, to: "h:0", label: `long-${index}` }), "d-long");
+      }
+
+      yield* untilHeard(w.lab, "h:0", 2);
+      yield* until(() => notesOf(w.lab.bench, "relay/answers").length >= 2, "both relays answered", 5_000);
+      yield* settle();
+
+      const ids = (yield* inboxOf(w.raw, "h:0")).map((entry) => entry.id);
+
+      expect(ids.length, `${length} letters, ${cut}: one entry per relay`).toBe(2);
+      expect(new Set(ids).size, "two senders, two ids").toBe(2);
+      expect(
+        ids.every((id) => Schema.is(EntryId)(id) && id.startsWith("send:")),
+        "each a valid send id",
+      ).toBe(true);
+    }).pipe(Effect.scoped),
+  check(10),
+);
+
 // ---- I4 and I19: ids outside a program
 
 /** (k) An id string: arbitrary text, or one at a boundary of the entry id's shape. */
@@ -431,6 +468,39 @@ it.effect(
         new Process.NoProcess({ process: nameOf("t:0") }),
       );
       expect((yield* inboxOf(w.raw, "t:0")).length, "nothing appended").toBe(before);
+    }).pipe(Effect.scoped),
+);
+
+// I6's bound starts at the first down. Plant: wrap the whole fact check, the first read included, in the `answer` bound, and a slow read of a
+// live name fails NoProcess: red.
+it.effect(
+  "I6 scenario, a slow read: the `answer` bound starts only once the name reads down, so a send to a live name whose facts read takes longer than `answer` is still kept",
+  () =>
+    Effect.gen(function* () {
+      // scenario: one live name, its facts read held 5 seconds against a 3 second bound, under the TestClock.
+      const w = yield* world({ answer: "3 seconds", recheck: "1 second" });
+
+      yield* startHearer(w, "h:0", plain("h:0"));
+
+      const before = (yield* inboxOf(w.raw, "h:0")).length;
+
+      w.stood.arm("h:0", Effect.sleep("5 seconds"));
+
+      const sending1 = yield* Effect.forkChild(appSend(w, "h:0", Poke.make({ label: "slow" }), "slow-1"));
+
+      yield* settle();
+
+      for (let second = 0; second < 7; second += 1) {
+        yield* TestClock.adjust("1 second");
+        yield* settle();
+      }
+
+      const exit = yield* Fiber.await(sending1);
+
+      expect(w.stood.armed(), "the slow read ran").toBe(false);
+      expect(errorOf(exit), "no NoProcess").toBeUndefined();
+      expect(Exit.isSuccess(exit), "the send is kept").toBe(true);
+      expect((yield* inboxOf(w.raw, "h:0")).length, "one entry").toBe(before + 1);
     }).pipe(Effect.scoped),
 );
 
@@ -848,10 +918,11 @@ it.effect.prop(
 // ---- I16: a step links to the writer's span
 
 // I16. Plant: make the writer's span the step's parent, and the parent line is red; decode `trace` strictly and die, and the malformed slot is
-// red; keep the link only in memory, not in `Input`, and the run-again line is red.
+// red; keep the link only in memory, not in `Input`, and the run-again line is red; take a slot with empty ids as a link, and the empty slot is
+// red.
 it.effect.prop(
-  "I16 property: a step links to the writer's span: for an entry with a well-formed `trace` slot, the step's span has exactly one link, to that span id, and that span is not its parent; a missing or malformed slot gives no link and the entry is still handled; a step run again links too",
-  { slot: pick(["trace", "badTrace", "none"] as const), n: between(1, 1000), again: pick([false, true]) },
+  "I16 property: a step links to the writer's span: for an entry with a well-formed `trace` slot, the step's span has exactly one link, to that span id, and that span is not its parent; a missing or malformed slot, or one with empty ids, gives no link and the entry is still handled; a step run again links too",
+  { slot: pick(["trace", "badTrace", "emptyTrace", "none"] as const), n: between(1, 1000), again: pick([false, true]) },
   ({ slot, n, again }) =>
     Effect.gen(function* () {
       const traced = tracing();

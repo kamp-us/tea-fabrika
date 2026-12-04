@@ -323,8 +323,8 @@ export const teller = Program.make("teller").pipe(
 /** Who writes one entry: a teller's step, the app's plain send, or a press, a direct append. */
 const WRITERS = ["teller:1", "teller:2", "app", "press"] as const;
 
-/** The metadata a press carries: none, a sender slot, a garbage `program` slot, or a trace slot well-formed or not. */
-const SLOTS = ["none", "sender", "program", "trace", "badTrace"] as const;
+/** The metadata a press carries: none, a sender slot, a garbage `program` slot, or a trace slot well-formed, malformed or with empty ids. */
+const SLOTS = ["none", "sender", "program", "trace", "badTrace", "emptyTrace"] as const;
 
 type Slot = (typeof SLOTS)[number];
 
@@ -348,6 +348,8 @@ export const metadataOf = (slot: Slot, n: number, json: Schema.Json): Record<str
       return { trace: traceSlot(n) };
     case "badTrace":
       return { trace: { traceId: n, spanId: [json] } };
+    case "emptyTrace":
+      return { trace: { traceId: "", spanId: "", sampled: true } };
   }
 };
 
