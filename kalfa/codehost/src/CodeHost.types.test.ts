@@ -173,8 +173,11 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
     hostSettings: () => Effect.die("settings read not set up"),
     reviews: () => Effect.succeed<ReadonlyArray<Review.Review>>([]),
     checks: () => Effect.succeed<ReadonlyArray<Check.Check>>([]),
+    closingIssues: () => Effect.succeed<ReadonlyArray<Read.Closing>>([]),
     changeRequests: (_repository: RepositoryPath.RepositoryPath, _filter: ChangeRequest.Filter, _most: Settings.Most) =>
       Effect.succeed<ReadonlyArray<ChangeRequest.ChangeRequest>>([]),
+    issue: () => Effect.succeed(Option.none()),
+    issues: () => Effect.succeed([]),
   } satisfies Read.Reads;
 
   expectTypeOf<typeof reads>().toExtend<Read.Reads>();
