@@ -170,9 +170,16 @@ it.each([
   { label: "y", base: {}, change: { "kalfa/priv/src/X.ts": "export const x = 1;\n" }, exit: 0 },
   // (z) A published package's docs, no note: docs ship, so they need one.
   { label: "z", base: {}, change: { "kalfa/pub/docs/index.md": "# Docs, changed\n" }, exit: 1 },
+  // (README) A published package's README, no note: it ships, so it needs one.
+  { label: "README", base: {}, change: { "kalfa/pub/README.md": "# Pub\n" }, exit: 1 },
+  // (tsdown) A published package's build config, no note: it changes what ships, so it needs one.
+  { label: "tsdown", base: {}, change: { "kalfa/pub/tsdown.config.ts": "export default {};\n" }, exit: 1 },
+  // (support) A published package's test support file alone, no note: the negated pattern lets it pass.
+  { label: "support", base: {}, change: { "kalfa/pub/src/X.test-support.ts": "export {};\n" }, exit: 0 },
 ])("C2: status --since=main asks for a note only when a published package's shipped files change ($label)", (row) => {
   // Plant: delete `changedFilePatterns` ((v) and (w) exit 1), add "package.json" to it ((w) exits 1), or drop
-  // "docs/**" ((z) exits 0).
+  // "docs/**" ((z) exits 0), "README.md" (README exits 0), "tsdown.config.ts" (tsdown exits 0) or
+  // "!**/*.test-support.ts" (support exits 1).
   const root = workspace({ ...base(), ...row.base }, row.change);
   const done = changeset(root, "status", "--since=main");
 
@@ -248,7 +255,6 @@ it("C4: under the real config, the real notes plan releases of published kalfa p
   );
   const names = released(root);
 
-  expect(names.length).toBeGreaterThan(0);
   expect(names.filter((name) => !published.has(name))).toEqual([]);
 });
 

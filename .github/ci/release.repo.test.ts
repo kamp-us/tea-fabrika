@@ -125,3 +125,21 @@ it("R5: one step of all workflows runs pkg.pr.new, in check.yaml's release job, 
     "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   );
 });
+
+it("R6: check.yaml's release job runs pull request code, so it holds no secret, no id-token and no git credentials", () => {
+  // Plant: add `env: NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` to the test release step, or `id-token: write` on the job.
+  const workflow = read(".github/workflows/check.yaml");
+  const job = workflow.jobs?.["release"];
+  const checkouts = (job?.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+  // A job with no `permissions` of its own gets the workflow's.
+  const permissions = job?.permissions ?? workflow.permissions ?? {};
+
+  expect(job).toBeDefined();
+  // The parsed job, comments gone: no value names a secret, and no permission grants an OIDC token.
+  expect(JSON.stringify(job)).not.toMatch(/secrets\./);
+  expect(JSON.stringify(permissions)).not.toMatch(/id-token|write-all/);
+  expect(checkouts.length).toBeGreaterThan(0);
+  for (const checkout of checkouts) {
+    expect(checkout.with?.["persist-credentials"]).toBe(false);
+  }
+});
