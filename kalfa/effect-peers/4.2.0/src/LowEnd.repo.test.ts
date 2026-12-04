@@ -1,8 +1,9 @@
 // LE11 (ticket 3197): this repository's build pin, peer ranges, low-end catalog and low-end folder agree. It reads the
 // whole workspace, so it is a repo test, and `pnpm check` runs it.
 import { globSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
+import { createVitest } from "vitest/node";
 import { parse } from "yaml";
 import { check, type Inputs } from "./LowEnd.ts";
 import { listed } from "./Run.ts";
@@ -62,5 +63,25 @@ const read = (): Inputs => {
 describe("the low end agrees with the build pin, in this repository", () => {
   it("LE11: check answers no drift on this repository", () => {
     expect(check(read())).toEqual([]);
+  });
+});
+
+describe("the root run reaches the low-end run", () => {
+  // Plant: the root config's package glob one folder deep, as `{kalfa,...}/*/vitest.config.ts` alone.
+  it("LE15: the root Vitest config holds this folder's own project, so a root run of one of its test files finds it", async () => {
+    const vitest = await createVitest("test", {
+      root: repo,
+      config: join(repo, "vitest.config.ts"),
+      watch: false,
+      run: true,
+    });
+
+    try {
+      expect(vitest.projects.map((project) => project.name)).toContain(
+        `@kalfa/effect-peers-${basename(join(import.meta.dirname, ".."))}`,
+      );
+    } finally {
+      await vitest.close();
+    }
   });
 });
