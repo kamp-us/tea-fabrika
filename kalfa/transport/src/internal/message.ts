@@ -3,7 +3,7 @@
  *
  * @internal
  */
-import { Effect, Schema } from "effect";
+import { Context, Effect, Option, Schema, Tracer } from "effect";
 import { Format, FormatError } from "../Format.ts";
 import type { Frame } from "../Frame.ts";
 import type { Traced } from "../Traced.ts";
@@ -48,3 +48,19 @@ export const receive =
 
       return { value, trace: read.trace };
     });
+
+/**
+ * The span the current fiber runs under, as the trace a frame carries: none when tracing is off or the span says not to pass it on.
+ *
+ * @internal
+ */
+export const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.map(
+  Effect.option(Effect.currentSpan),
+  Option.filter((span) => !Context.get(span.annotations, Tracer.DisablePropagation)),
+).pipe(
+  Effect.map(
+    Option.map(({ traceId, spanId, sampled, annotations }) =>
+      Tracer.externalSpan({ traceId, spanId, sampled, annotations }),
+    ),
+  ),
+);
