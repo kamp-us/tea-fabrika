@@ -8,7 +8,7 @@ import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { serve } from "./cloudflare/index.ts";
 import * as MemoryGateway from "./cloudflare/MemoryGateway.ts";
-import { Format, Transport } from "./index.ts";
+import { Format, Stalled, Transport } from "./index.ts";
 import type { Frame } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 import {
@@ -340,11 +340,26 @@ const failingRead = (cause: unknown): Socket.Socket =>
     writer: Effect.succeed({ write: () => Effect.void, writeAll: () => Effect.void }),
   });
 
+/**
+ * A socket that reads as `over` does, which keeps Effect's rule that a read fails when its scope closes, and whose own write fails with a
+ * `SocketWriteError` of `cause`: a write failure, never a stall.
+ */
+const failingWrite = (over: Socket.Socket, cause: unknown) => {
+  const error = new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause }) });
+  const socket = Socket.make({
+    reader: over.reader,
+    writer: Effect.succeed({ write: () => Effect.fail(error), writeAll: () => Effect.fail(error) }),
+  });
+
+  return { socket, error };
+};
+
 // N6. Plant: map in `Transport.socket` any `SocketReadError` whose cause is an `Error` (the socket's own read error comes out as its
 // cause: red); map after the stage's errors are unwrapped (a stage's own SocketError holding a stall-shaped cause comes out changed: red);
-// ping on every socket in `Transport.socket` (the plain pair reads pings: red).
+// ping on every socket in `Transport.socket` (the plain pair reads pings: red); map any `SocketError` whose cause is a `Stalled`, read or
+// write (a socket whose own write fails with a Stalled cause comes out as the Stalled: red).
 it.effect.prop(
-  "N6 property: read outside Transport.socket, a stall is a SocketError of a SocketReadError whose cause is Stalled waiting for the pong; through Transport.socket it is the Stalled itself, never a SocketError; a socket's own read error and a stage's own SocketError come out as they are; a socket from MemorySocket.pair never pings",
+  "N6 property: read outside Transport.socket, a stall is a SocketError of a SocketReadError whose cause is Stalled waiting for the pong; through Transport.socket it is the Stalled itself, never a SocketError; a socket's own read error, a socket's own write error even with a Stalled cause, and a stage's own SocketError come out as they are; a socket from MemorySocket.pair never pings",
   { draw: pingDraw },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -404,6 +419,20 @@ it.effect.prop(
       const own = yield* chainOn(failingRead(new Error(draw.text)));
       yield* Fiber.await(own.fiber);
       expect(Socket.isSocketError(failedWith(own.fiber, "the socket's own read error")), "the socket's own").toBe(true);
+
+      // Only a read the keepalive failed is a stall: a write that fails, whatever its cause, is the socket's own failure.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const [left] = yield* MemorySocket.pair;
+          const writing = failingWrite(left, new Stalled({ waiting: "pong" }));
+          const written = yield* chainOn(writing.socket, Stream.make(PING));
+
+          yield* Fiber.await(written.fiber);
+          expect(failedWith(written.fiber, "the socket's own write error"), "a write error comes out as it is").toBe(
+            writing.error,
+          );
+        }),
+      );
 
       for (const cause of [new Error(draw.text), { _tag: "Stalled", waiting: "pong" }]) {
         yield* Effect.scoped(
