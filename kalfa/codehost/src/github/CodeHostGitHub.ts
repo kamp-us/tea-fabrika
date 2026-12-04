@@ -42,6 +42,7 @@ import * as CheckWrite from "./CheckWrite.ts";
 import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
 import * as Closing from "./Closing.ts";
 import * as Commit from "./Commit.ts";
+import * as IssueComments from "./IssueComments.ts";
 import * as Issues from "./Issues.ts";
 import {
   exactContents,
@@ -154,7 +155,7 @@ const check = (on: Comment.Target): Effect.Effect<void, HostError, GitHub.GitHub
 const comment = (
   on: Comment.Target,
   text: Comment.Text,
-): Effect.Effect<Comment.Comment, HostUnreadable | WriteError, GitHub.GitHub> =>
+): Effect.Effect<Comment.Posted, HostUnreadable | WriteError, GitHub.GitHub> =>
   check(on).pipe(
     Effect.andThen(
       GitHub.call(PostComment, {
@@ -163,7 +164,7 @@ const comment = (
       }).pipe(Effect.mapError(writeError)),
     ),
     Effect.flatMap((posted) =>
-      Schema.decodeUnknownEffect(Comment.Comment)({ id: posted.id, link: posted.html_url }).pipe(
+      Schema.decodeUnknownEffect(Comment.Posted)({ id: posted.id, link: posted.html_url }).pipe(
         Effect.mapError((cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) })),
       ),
     ),
@@ -273,6 +274,15 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
   issue: (id) => Effect.andThen(guard(id.repository, ["read"]), ask(Issues.one(id))),
   issues: (repository, filter, most) =>
     Effect.andThen(guard(repository, ["read"]), ask(Issues.scan(repository, filter, most))),
+  issueComments: (repository, filter, most) =>
+    Effect.andThen(
+      guard(repository, ["read"]),
+      ask(
+        filter.issue === undefined
+          ? IssueComments.repository(repository, filter, most)
+          : IssueComments.issue(repository, filter.issue, filter, most),
+      ),
+    ),
 });
 
 /**
@@ -409,6 +419,9 @@ const hosting = (
  * After each GitHub page it asks page 1 again from the newest time seen, so an issue edited during the read moves no other one out of
  * sight; only inside one second that fills a GitHub page does it follow page numbers.
  *
+ * A page of a repository's issue comments reads `GET /repos/{owner}/{repo}/issues/comments` by the same loop; one issue's reads
+ * `GET /repos/{owner}/{repo}/issues/{issue_number}/comments` whole, in GitHub's id order, and sorts it here. Pull request conversation
+ * comments, told by their `/pull/` page, are dropped; a 404 or 410 on one issue is no comments.
  * The closing read pages the same pull list, then asks GraphQL for each matched pull request's `closingIssuesReferences` by its node id,
  * 100 pull requests a call and 25 references each, then 100 at a time for one with more. It sends no GraphQL past the limit. An issue
  * of the pull request's own repository carries the asked path; any other, GitHub's `nameWithOwner`. Any `null` in the answer, or a node
