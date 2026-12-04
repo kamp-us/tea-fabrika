@@ -1,6 +1,6 @@
 /**
- * The ledger entry point, `@kalfa/program/ledger`: a journal that keeps each process's steps on the Ledger, so a process started again after the app
- * stopped gets its states back and runs only the step that was cut off.
+ * The journal on the Ledger, in the ledger entry point `@kalfa/program/ledger`: a journal that keeps each process's steps on the Ledger, so a
+ * process started again after the app stopped gets its states back and runs only the step that was cut off.
  *
  * **Details**
  *
@@ -56,7 +56,7 @@ export class ProgramUnavailable extends Schema.TaggedError<ProgramUnavailable, {
 const unavailable = (reason: Failure | RevisionConflict) => new ProgramUnavailable({ reason });
 
 /**
- * A journal on the Ledger: the place under `key` is the stream `journal/<key>`. It asks only for the `RemoteLedger`, so it runs no
+ * A journal on the Ledger: the journal under `key` is the stream `journal/<key>`. It asks only for the `RemoteLedger`, so it runs no
  * transaction and works the same over a connection as in memory. A second open of a key still open in this layer dies with an `Error` that names
  * the stream; the key is free again once the first open's scope closes. Settings that do not decode die when the layer is built.
  *

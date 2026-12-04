@@ -61,7 +61,7 @@ again.
 _Avoid_: Committed, acked, done, settled
 
 **Restart**:
-A supervised process stopped by a defect starting again on its own place, under the same process
+A supervised process stopped by a defect starting again on its own journal, under the same process
 name, by its restart policy. The step that died runs again first.
 _Avoid_: Retry, respawn, reboot
 
@@ -94,7 +94,7 @@ _Avoid_: Managed program, guarded program
 **Supervisor**:
 The service that records each restart and each stop of a supervised process. It does not decide
 them; the restart policy does. It records the restart number, the defect's class, the wait and the
-time; never the defect's message.
+time; never the defect's message. On the ledger its records are on `supervisor/<process name>`.
 _Avoid_: Watchdog, manager
 
 **Recovery**:
@@ -231,13 +231,31 @@ run out. Its name has no live pid.
 _Avoid_: Pending restart, backoff
 
 **Registry**:
-The list of live processes: each process name with its pid and its place.
+The list of live processes: each process name with its pid, its place and its program, folded from
+the facts streams.
 _Avoid_: Directory, process table, lookup
 
 **Place**:
 Where a process runs, such as one browser tab or one server. The app names its places; a program
-never reads one.
-_Avoid_: Host, node, location
+never reads one. Each `started` fact says its place.
+_Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
+
+**Process fact**:
+One of the two entries written about one pid on its facts stream: `started` when the life is ready
+(its pid, process name, program name, parent, place and journal key) and `exited` when it ends (its
+pid and exit reason). Time and sender come from the entry, never from a field.
+_Avoid_: Lifecycle event, history entry, record (the Supervisor's)
+
+**Facts stream**:
+The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
+folded from these streams, so every place reads the same list.
+_Avoid_: Registry stream, process stream, history
+
+**Journal key**:
+What a process's journal is opened under: its process name, `#` and its start's id, the same across
+a supervised child's restarts and new each time the name is started. A raw run's is its program's
+name.
+_Avoid_: Journal id, journal name, stream (the Ledger's)
 
 **Timer**:
 A process's ask to get one message at a set time. It is saved with the process's state and lives as
