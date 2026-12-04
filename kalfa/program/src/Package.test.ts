@@ -239,18 +239,63 @@ it("P3 scenario: the engine runs unpatched: the workspace file's patched depende
   ).toEqual([]);
 });
 
-// L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red.
-it("L15 scenario: the ledger entry point names no Ledger layer: JournalLedger.ts imports only effect, the Ledger's root and files of this package, and no subpath of the Ledger", () => {
-  // scenario: the entry point's source at head; no generated input says what a file imports.
-  const text = readFileSync(join(root, "src", "JournalLedger.ts"), "utf8");
-  const imported = [...text.matchAll(/^import\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
+/** The imports a source file names, `import x from "y"` and a bare `import "y"` alike. */
+const importsOf = (text: string): ReadonlyArray<string> =>
+  [...text.matchAll(/^import\s+(?:[^;]*?\s+from\s+)?"([^"]+)";$/gms)].flatMap((found) =>
     found[1] === undefined ? [] : [found[1]],
   );
 
-  expect(imported.length, "the imports are read").toBeGreaterThan(0);
+const LayerRules = Schema.Struct({
+  layers: Schema.Array(Schema.Struct({ name: Schema.String, paths: Schema.Array(Schema.String) })),
+});
+
+/** The product files of the ledger entry point: every file the `kalfa-program-ledger` layer rule names, but tests and test support. */
+const ledgerFiles = (): ReadonlyArray<string> => {
+  const rules = Schema.decodeUnknownSync(Schema.fromJsonString(LayerRules))(
+    readFileSync(join(root, "..", "..", "layer-rules.json"), "utf8"),
+  );
+  const rule = rules.layers.find((layer) => layer.name === part("kalfa-program", "-ledger"));
+
+  return (rule?.paths ?? []).flatMap((path) => {
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    const name = new RegExp(
+      `^${path
+        .slice(path.lastIndexOf("/") + 1)
+        .replaceAll(".", "\\.")
+        .replaceAll("*", ".*")}$`,
+    );
+
+    return readdirSync(join(root, "..", "..", folder))
+      .filter((file) => name.test(file) && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+      .map((file) => join(folder, file));
+  });
+};
+
+// L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red.
+it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and JournalLedger.ts imports only effect, the Ledger's root and files of this package", () => {
+  // scenario: the entry point's sources at head; no generated input says what a file imports.
+  const files = ledgerFiles();
+
+  expect(files.toSorted(), "the rule's product files").toEqual([
+    "kalfa/program/src/JournalLedger.ts",
+    "kalfa/program/src/internal/ledger.ts",
+  ]);
+
+  for (const file of files) {
+    const imported = importsOf(readFileSync(join(root, "..", "..", file), "utf8"));
+
+    expect(imported.length, `${file}'s imports are read`).toBeGreaterThan(0);
+    expect(
+      imported.filter((from) => from.startsWith(`${LEDGER}/`)),
+      `${file} imports no subpath of the Ledger`,
+    ).toEqual([]);
+  }
+
+  const entry = importsOf(readFileSync(join(root, "src", "JournalLedger.ts"), "utf8"));
+
   expect(
-    imported.filter((from) => from !== "effect" && from !== LEDGER && !from.startsWith("./")),
-    "only effect, the Ledger's root and this package's files",
+    entry.filter((from) => from !== "effect" && from !== LEDGER && !from.startsWith("./")),
+    "JournalLedger.ts imports only effect, the Ledger's root and this package's files",
   ).toEqual([]);
-  expect(imported, "the Ledger's root").toContain(LEDGER);
+  expect(entry, "the Ledger's root").toContain(LEDGER);
 });
