@@ -94,16 +94,7 @@
         "next/packages/libfabrika/src/cloudflare/readers.laws.test.ts",
         "next/packages/libfabrika/src/cloudflare/readers.origins.laws.test.ts"
       ],
-      "imports": [
-        "next-vitest",
-        "next-workers",
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-ledger",
-        "next-settings",
-        "next-telemetry",
-        "next-transport"
-      ]
+      "imports": ["next-vitest", "next-workers", "next-ledger", "next-settings", "next-telemetry", "next-transport"]
     },
     {
       "name": "next-workers",
