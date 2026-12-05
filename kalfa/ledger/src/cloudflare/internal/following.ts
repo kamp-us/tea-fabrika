@@ -39,6 +39,9 @@ const DUE = `SELECT f.reader AS reader, f.ref AS ref FROM ledger_follows f
   ON h.stream = f.stream
   WHERE h.revision > f.after`;
 
+/** Whether any follow is saved: read once when the layer is built. */
+const ANY = "SELECT EXISTS (SELECT 1 FROM ledger_follows) AS any";
+
 /** One row, as a delivery reads it when it starts. */
 const ROW = "SELECT stream, after FROM ledger_follows WHERE reader = ? AND ref = ?";
 
@@ -103,11 +106,17 @@ export const make = (
   background: (work: Effect.Effect<void>) => Effect.Effect<void>,
 ): Effect.Effect<Following, StorageFailed> =>
   Effect.gen(function* () {
-    yield* Effect.try({
+    /**
+     * Whether a follow may be saved: read from the table when the layer is built, so it lives through a sleep, and set before a follow saves its row. While
+     * it is false, a write reads no rows due, so an object nobody follows runs nothing more after a write than it did before follows.
+     */
+    let followed = yield* Effect.try({
       try: () =>
         database.transaction(() => {
           database.run(TABLE, []);
           database.run(INDEX, []);
+
+          return database.run(ANY, []).some((row) => Number(row["any"]) === 1);
         }),
       catch: (thrown) => new StorageFailed({ cause: Redacted.make(thrown) }),
     });
@@ -180,6 +189,7 @@ export const make = (
           return;
         }
 
+        followed = true;
         yield* Rows.atomically(database, () => Rows.rowsOf(database, FOLLOW, [reader, ref, stream, after]));
         yield* deliver(reader, ref);
       });
@@ -203,7 +213,7 @@ export const make = (
      * all it ran: the rows due, then each delivery, one after another. The write was kept whatever happens here: a row whose delivery is lost is still
      * behind, and the next write delivers it from its saved `after`.
      */
-    const delivered: Effect.Effect<void> = background(
+    const sweep: Effect.Effect<void> = background(
       Effect.yieldNow.pipe(
         Effect.andThen(due),
         Effect.matchCauseEffect({
@@ -220,6 +230,9 @@ export const make = (
         }),
       ),
     );
+
+    /** What runs after a write succeeded: nothing while no follow was ever saved, the sweep otherwise. */
+    const delivered: Effect.Effect<void> = Effect.suspend(() => (followed ? sweep : Effect.void));
 
     const wrap = (inner: Ledger["Service"]): Ledger["Service"] => ({
       ...inner,
