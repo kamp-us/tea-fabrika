@@ -13,7 +13,7 @@
 // Before it saves, the writer sends counter:1 one input, so the home holds a Process checkpoint. To save it again before a later slice, on the commit before
 // that slice's product code:
 //
-//   T502_PORT_HOME=write pnpm exec vitest run next/apps/fabrika/src/port-home.laws.integration.test.ts
+//   T502_PORT_HOME=write pnpm --dir next/apps/fabrika exec vitest run --config vitest.integration.config.ts src/port-home.laws.integration.test.ts
 //
 // The saved home is older than the code store, and the two T833 laws below need one that is: a home
 // saved again on a build with the code store fails them. So it keeps the Msgs it was saved with,

@@ -40,8 +40,14 @@ _Avoid_: mock, fake, double
 **Test base**:
 The test settings a package's Vitest config merges: one time limit for every test and hook, a global setup that makes
 the run folder, and a setup file that gives each test file a fresh home inside the run folder and one seed for both
-property engines. A package takes it; it never copies it.
+property engines. It leaves out every integration law, so a plain run starts no real thing. A package takes it; it
+never copies it.
 _Avoid_: shared config, preset, defaults
+
+**Integration config**:
+A package's `vitest.integration.config.ts`: its own test settings with only its integration laws (`*.integration.test.*`)
+included. Only its `test:integration` script, CI's scheduled integration leg and a hand run on CI or a cloud box use it.
+_Avoid_: integration project, e2e config
 
 **Run folder**:
 The one temp folder a main Vitest process makes for each project when it starts. Every fresh home of that run is

@@ -25,5 +25,11 @@
       }
     ]
   },
-  "include": ["src", "tsdown.config.ts", "vitest.config.ts", "workers-module.test-support.d.ts"]
+  "include": [
+    "src",
+    "tsdown.config.ts",
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "workers-module.test-support.d.ts"
+  ]
 }

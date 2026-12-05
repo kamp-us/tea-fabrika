@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Our CI: ask for a build of a commit and read where it stands, with the builds of one repository seated by priority class into a fixed number of slots, every fact kept on the Ledger; a build host held in memory, and the laws every build host passes. Beside it, the docs-only classifier: which changed path is code, instruction text or docs, importing nothing at all.",
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
