@@ -108,5 +108,26 @@ export const Words = Schema.Array(Schema.Literals(WORDS)).check(Schema.isBetween
 /** A file name's slug from drawn words. */
 export const slug = (words: ReadonlyArray<string>) => words.slice(0, 3).join("-");
 
+/** The sev skill, which links every sev runbook. */
+export const SKILL = ".agents/skills/sev/SKILL.md";
+
+/** The level-two headings every sev runbook has. */
+export const HEADINGS = ["Trigger", "Roles", "Steps", "Exit", "Comms"] as const;
+
+/**
+ * A runbook's text: a frontmatter with a `summary` unless `fault` is "summary", and each of `headings` as a
+ * level-two heading, but `heading` when `fault` is "heading".
+ */
+export const runbook = (fault: string, headings: ReadonlyArray<string>, heading: string) =>
+  `${[
+    "---",
+    ...(fault === "summary" ? [] : ["summary: what happened and when to open this file"]),
+    "---",
+    "",
+    "# A runbook",
+    "",
+    ...headings.flatMap((h) => (fault === "heading" && h === heading ? [] : [`## ${h}`, "", "- [ ] a step", ""])),
+  ].join("\n")}\n`;
+
 /** A file of `count` lines of `width` characters, each ending in a newline: `wc -l` counts `count` of them. */
 export const fileLines = (count: number, width: number) => `${"x".repeat(width)}\n`.repeat(count);
