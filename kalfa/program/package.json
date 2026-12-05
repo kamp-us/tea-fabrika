@@ -26,20 +26,20 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./ledger": "./src/ledger.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./view": "./src/view.ts",
-    "./cloudflare": "./src/cloudflare/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "access": "public",
     "exports": {
       ".": "./dist/index.js",
+      "./cloudflare": "./dist/cloudflare.js",
       "./ledger": "./dist/ledger.js",
       "./memory": "./dist/memory.js",
       "./view": "./dist/view.js",
-      "./cloudflare": "./dist/cloudflare.js",
       "./package.json": "./package.json"
     }
   },
