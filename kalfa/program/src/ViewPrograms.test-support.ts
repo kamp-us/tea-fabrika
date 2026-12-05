@@ -4,7 +4,7 @@
 // words, so every program here is made up.
 import { Arbitrary, DateTime, Effect, Schedule, Schema } from "effect";
 import { Process, Program, State } from "./index.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 
 export { between, pick };
 

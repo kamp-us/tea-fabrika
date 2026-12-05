@@ -9,7 +9,7 @@ import type { Failure } from "../Errors.ts";
 import { answered, between, NAME_CHARS, SEED, send, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
-import * as LedgerTest from "../LedgerTest.ts";
+import * as LedgerTest from "../LedgerTest.test-support.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import { CHARGES, chargesLayer } from "../Sqlite.test-support.ts";

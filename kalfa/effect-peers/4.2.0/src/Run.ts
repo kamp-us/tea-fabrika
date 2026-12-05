@@ -39,17 +39,24 @@ export const PLUGIN: Plugin = {
   },
 };
 
-/** One listed package's unit tests, as its own `test` script runs them, on this folder's copies. */
-export const project = (name: string) => ({
-  extends: true as const,
-  root: realpathSync(join(here, "node_modules", name)),
-  plugins: [PLUGIN],
-  test: {
-    name: `${name} on effect ${lowEnd}`,
-    exclude: UNIT_ONLY,
-    setupFiles: [join(here, "src/version.setup.ts")],
-  },
-});
+/**
+ * One listed package's unit tests, as its own `test` script runs them, on this folder's copies. The project extends the
+ * package's own vitest.config.ts, so an alias or a setup it adds holds here too: ledger's `cloudflare:workers` stand-in.
+ */
+export const project = (name: string) => {
+  const root = realpathSync(join(here, "node_modules", name));
+
+  return {
+    extends: join(root, "vitest.config.ts"),
+    root,
+    plugins: [PLUGIN],
+    test: {
+      name: `${name} on effect ${lowEnd}`,
+      exclude: UNIT_ONLY,
+      setupFiles: [join(here, "src/version.setup.ts")],
+    },
+  };
+};
 
 /** The manifest of this folder. */
 export const manifest = (): { readonly devDependencies?: Record<string, string> } =>

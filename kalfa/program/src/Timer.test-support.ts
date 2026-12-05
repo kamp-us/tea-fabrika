@@ -1,11 +1,22 @@
-// What the timer laws of this package share beyond the program in laws/timers.ts: the generators the plan names ((a) good whens, (b) bad
+// What the timer laws of this package share beyond the program in laws/timers.test-support.ts: the generators the plan names ((a) good whens, (b) bad
 // whens, (c) timer scripts, (e) ties), a plain model of the timers with no engine and no Effect, the way a law plays a script on one life, and
 // (g) the child kinds of `Process.layerMemory`.
 import { Arbitrary, Clock, Context, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal } from "./Journal.ts";
-import { between, pick } from "./laws/support.ts";
-import { Act, type Call, DAY, life, makeLab, Probe, runsOf, timers, until, type When } from "./laws/timers.ts";
+import { between, pick } from "./laws/support.test-support.ts";
+import {
+  Act,
+  type Call,
+  DAY,
+  life,
+  makeLab,
+  Probe,
+  runsOf,
+  timers,
+  until,
+  type When,
+} from "./laws/timers.test-support.ts";
 import { policyOf, send as sendTo, settle as settleFor } from "./Process.test-support.ts";
 import { Process } from "./Process.ts";
 import * as Program from "./Program.ts";

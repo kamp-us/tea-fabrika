@@ -8,19 +8,20 @@
  * does not change. A process keeps its journal on the Ledger stream `journal/<key>`, `key` being what `Journal.open` was given. Each save is one entry, appended with the revision
  * the journal just read, under an id built from what it saves, so a save sent twice is kept once. A conflict is read again and decided again, up to
  * `Settings.conflicts` in a row, and the process's code never sees it. A Ledger failure, or a save that met the bound, ends the process with the
- * defect `ProgramUnavailable`, which a supervised program restarts on. A refusal of the Ledger ends it with that refusal as the defect. One layer
- * opens a name once at a time: a second open of a name still open dies.
+ * defect `ProgramUnavailable`, which a supervised program restarts on. A refusal of the Ledger ends it with that refusal as the defect. Each open
+ * is one entry too, `opened:<count>`: a second open of a name, in this layer or on another place, takes the process over, and the older copy's
+ * next save is refused with `Journal.TakenOver`.
  */
 import { BadRow, type Failure, RemoteLedger, RevisionConflict, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Effect, Layer, Schema } from "effect";
-import { fromJournal } from "./internal/journal.ts";
+import { openOn } from "./internal/journal.ts";
 import { guardOf, runnerOf, streamOf, textOn } from "./internal/ledger.ts";
 import { Journal } from "./Journal.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /**
- * The settings of the journal on the ledger: `conflicts` is the most conflicts in a row one save takes before it fails. The app reads them through its
+ * The settings of the journal on the ledger: `conflicts` is the most conflicts in a row one save, or one open, takes before it fails. The app reads them through its
  * own settings and hands them to `layer`.
  *
  * @category models
@@ -57,8 +58,8 @@ const unavailable = (reason: Failure | RevisionConflict) => new ProgramUnavailab
 
 /**
  * A journal on the Ledger: the journal under `key` is the stream `journal/<key>`. It asks only for the `RemoteLedger`, so it runs no
- * transaction and works the same over a connection as in memory. A second open of a key still open in this layer dies with an `Error` that names
- * the stream; the key is free again once the first open's scope closes. Settings that do not decode die when the layer is built.
+ * transaction and works the same over a connection as in memory. Each open reads the stream and appends its `opened` entry with the revision
+ * it read, so a second open of a key, in this layer or another, takes it over. Settings that do not decode die when the layer is built.
  *
  * @category layers
  */
@@ -68,33 +69,20 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Journal, never
     Effect.gen(function* () {
       const { conflicts } = yield* Schema.decodeUnknownEffect(Settings)(settings).pipe(Effect.orDie);
       const ledger = yield* RemoteLedger;
-      const open = new Set<string>();
-
-      const take = (stream: string) =>
-        Effect.acquireRelease(
-          Effect.suspend(() => {
-            if (open.has(stream)) {
-              return Effect.die(new Error(`the journal stream ${stream} is open already in this layer`));
-            }
-
-            open.add(stream);
-
-            return Effect.void;
-          }),
-          () => Effect.sync(() => open.delete(stream)),
-        );
 
       return Journal.of({
         open: (name) =>
           Effect.gen(function* () {
             const stream = streamOf(name);
-
-            yield* take(stream);
-
             const failures = new WeakMap();
             const run = runnerOf(yield* Effect.context(), ledger);
 
-            return fromJournal(textOn(stream, run, failures), stream, guardOf(conflicts, failures, unavailable));
+            return yield* openOn(
+              textOn(stream, run, failures),
+              stream,
+              name,
+              guardOf(conflicts, failures, unavailable),
+            );
           }),
       });
     }),

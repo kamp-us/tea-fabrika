@@ -6,7 +6,7 @@
  *
  * There is no append without an id: the writer makes it, so a writer that lost its answer sends the same entry again and gets the first answer. Read code asks
  * for the `RemoteLedger`, so it runs the same in the app and in a command; a layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger. The
- * memory ledger is `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
+ * memory ledger is `@kalfa/ledger/memory`. The laws every provider passes live in the package's own tests.
  */
 import { type Array as Arr, Context, type Effect, type Option, type Result, type Stream } from "effect";
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";

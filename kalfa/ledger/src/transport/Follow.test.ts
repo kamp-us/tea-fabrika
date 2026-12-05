@@ -21,7 +21,7 @@ import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
 import { followRaw } from "../Follow.test-support.ts";
-import { upTo } from "../laws/common.ts";
+import { upTo } from "../laws/common.test-support.ts";
 import {
   answerKind,
   BAD_AFTERS,

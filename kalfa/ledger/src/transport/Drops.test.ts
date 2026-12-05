@@ -6,7 +6,7 @@ import { Arbitrary, Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "e
 import { Socket } from "effect/socket";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { upTo } from "../laws/common.ts";
+import { upTo } from "../laws/common.test-support.ts";
 import { answerKind, between, NAME_CHARS, SEED, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";

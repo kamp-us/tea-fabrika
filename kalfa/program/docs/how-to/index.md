@@ -30,6 +30,8 @@ Each guide gets one job done, for someone who has run a program before. If you h
   process by name.
 - [How to link and monitor processes](./link-and-monitor.md): hear that another process ended.
 - [How to run processes on the ledger](./run-processes-on-the-ledger.md): find any place's processes from every place.
+- [How to move a process to another app](./move-a-process-to-another-app.md): open its journal in the new app, and let
+  the old copy go.
 
 ## Testing
 
@@ -39,7 +41,5 @@ Each guide gets one job done, for someone who has run a program before. If you h
 
 These tickets add a guide when they land:
 
-- [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142), takeover: how to take over a process that another place
-  ran, under "Several processes".
 - [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner: how to run programs in a Durable
   Object, under a new "On Cloudflare" heading.

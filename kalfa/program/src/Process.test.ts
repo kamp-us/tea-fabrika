@@ -20,7 +20,6 @@ import {
   End,
   goodNames,
   INIT_CALLS,
-  keyedJournal,
   kid,
   Lab,
   makeLab,
@@ -519,7 +518,7 @@ it.effect.prop(
         "both are tracker",
       ).toEqual(["tracker", "tracker"]);
       expect(new Set(found.map((where) => where.pid)).size, "each has its own pid").toBe(2);
-    }).pipe(Effect.provide(servicesOf(lab, { journal: keyedJournal })));
+    }).pipe(Effect.provide(servicesOf(lab, { journal: Journal.layerMemory })));
   },
   check(50),
 );
@@ -765,7 +764,7 @@ it.effect.prop(
   { drawn: goodNames, pokes: between(1, 3) },
   ({ drawn, pokes }) =>
     Effect.gen(function* () {
-      const seen = yield* reuseName(keyedJournal, drawn, pokes);
+      const seen = yield* reuseName(Journal.layerMemory, drawn, pokes);
 
       expect(seen.first, "the first process counts 1, 2, and on").toEqual(
         Array.from({ length: pokes }, (_, index) => index + 1),
@@ -855,7 +854,7 @@ const shownOn = (end: (typeof ENDS)[number], drawn: string, seconds: number, pro
 
   return Effect.map(runEnd(end, drawn, seconds, Layer.mergeAll(Journal.layerMemory, kept.layer, process)), (seen) => ({
     answer: seen.answer._tag === "not_started" ? seen.answer : seen.answer._tag,
-    records: kept.records.map((record) => [record._tag, record.restarts]),
+    records: kept.records.map((record) => [record._tag, "restarts" in record ? record.restarts : undefined]),
   }));
 };
 

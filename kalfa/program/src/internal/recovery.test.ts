@@ -1,4 +1,4 @@
-import type { Journal as TextJournal } from "@demlik/tea/persistence";
+import type { FencedJournal } from "@demlik/tea/persistence";
 // The laws of what the engine writes around a step, each on a stand-in text journal in memory, so they run on every pull request. J7: a kept
 // answer is kept once. A step's answer and its confirmation are two writes of the engine under the run, so a life cut between them leaves an
 // answered step unconfirmed, and the next life runs its body again; the first answer stands, and the second run's writes are not folded on top
@@ -18,14 +18,15 @@ import {
   live,
   makeWorld,
   outside,
+  placeIn,
   refusals,
   runsOf,
   SEED,
   shown,
   subject,
-} from "../laws/support.ts";
-import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.ts";
-import { fromJournal, memoryText } from "./journal.ts";
+} from "../laws/support.test-support.ts";
+import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.test-support.ts";
+import { memoryText } from "./journal.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */
 const Line = Schema.fromJsonString(Schema.Struct({ record: Schema.Struct({ _tag: Schema.String }) }));
@@ -34,14 +35,16 @@ const confirms = (text: string): boolean =>
   Option.exists(Schema.decodeUnknownOption(Line)(text), (line) => line.record._tag === "confirmed");
 
 /** A text journal in memory that refuses, once, the append that carries the `nth` confirmation, and nothing else. */
-const losing = (nth: number): TextJournal => {
+const losing = (nth: number): FencedJournal => {
   const memory = memoryText();
   let seen = 0;
   let refused = false;
 
   return {
     read: (stream, after) => memory.read(stream, after),
-    append: (stream, records) => {
+    fenced: true,
+    append: (stream, records) => memory.append(stream, records),
+    appendFenced: (stream, records, expected) => {
       const counted = records.filter(confirms).length;
 
       if (!refused && counted > 0 && seen + counted >= nth) {
@@ -52,7 +55,7 @@ const losing = (nth: number): TextJournal => {
 
       seen += counted;
 
-      return memory.append(stream, records);
+      return memory.appendFenced(stream, records, expected);
     },
     close: () => memory.close(),
   };
@@ -70,7 +73,7 @@ it.effect.prop(
       const k = outside(draw, first.length);
       const next = later(draw, k.id + 1);
       // Every step of the first life is confirmed once, a typed error too, so step k's confirmation is the one after theirs.
-      const opened = fromJournal(losing(first.length + 1), "journal/lost");
+      const opened = yield* placeIn(losing(first.length + 1), "journal/lost");
       const program = counting(world)();
 
       yield* live(program, opened, [...first, k]);
@@ -101,10 +104,12 @@ const stopping = (nth: number, stopped: Deferred.Deferred<void>) => {
     release = resolve;
   });
 
-  const journal: TextJournal = {
+  const journal: FencedJournal = {
     read: (stream, after) => memory.read(stream, after),
-    append: async (stream, records) => {
-      const written = await memory.append(stream, records);
+    fenced: true,
+    append: (stream, records) => memory.append(stream, records),
+    appendFenced: async (stream, records, expected) => {
+      const written = await memory.appendFenced(stream, records, expected);
       const before = seen;
 
       seen += records.filter(confirms).length;
@@ -134,7 +139,7 @@ it.effect.prop(
       const next = later(draw, k.id + 1);
       // Every step of the first life is confirmed once, a typed error too, so step k's confirmation is the one after theirs.
       const stopped = stopping(first.length + 1, world.entered);
-      const opened = fromJournal(stopped.journal, "journal/stopped");
+      const opened = yield* placeIn(stopped.journal, "journal/stopped");
       const program = counting(world)();
 
       const one = yield* cut(program, world, opened, [...first, k], undefined, stopped.released);
@@ -163,7 +168,7 @@ it.effect.prop(
       const next = draw.later.map((uses, index) => Job.make({ id: k.id + 1 + index, uses, side: false }));
       const hand = (jobs: ReadonlyArray<Job>) => jobs.map((job) => Program.deliver(job, { id: jobId(job.id) }));
       // Every step of the first life is confirmed once, so step k's confirmation is the one after theirs.
-      const opened = fromJournal(losing(first.length + 1), "journal/lost");
+      const opened = yield* placeIn(losing(first.length + 1), "journal/lost");
       const run = runOf(desk, far);
 
       yield* live(run, opened, hand([...first, k]));

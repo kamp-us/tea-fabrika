@@ -3,9 +3,8 @@
 // with. The package names no app's words, so every program here is made up.
 import { Arbitrary, Context, Deferred, type Duration, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { Journal, Process, Program, State } from "./index.ts";
-import { logOf } from "./internal/journal.ts";
 import { registries, remember } from "./internal/registry.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 import { SupervisorMemory } from "./SupervisorMemory.ts";
 
 /** The registry under a `Process` service made by `Process.layerMemory`, or none for any other. */
@@ -209,32 +208,6 @@ export const policyOf = (restarts: number, wait: Duration.Input = "0 millis") =>
   Schedule.recurs(restarts).pipe(Schedule.addDelay(() => Effect.succeed(wait)));
 
 // ---- the services a law runs on
-
-/** A journal that keeps one place per name, as a journal kept past the app's life does: a second open of a name finds the first's place. */
-export const keyedJournal: Layer.Layer<Journal> = Layer.effect(
-  Journal,
-  Effect.gen(function* () {
-    const memory = yield* Journal;
-    const places = new Map<string, ReturnType<typeof logOf>>();
-
-    return Journal.of({
-      open: (name) =>
-        Effect.gen(function* () {
-          const found = places.get(name);
-
-          if (found !== undefined) {
-            return found;
-          }
-
-          const opened = logOf(yield* memory.open(name));
-
-          places.set(name, opened);
-
-          return opened;
-        }),
-    });
-  }),
-).pipe(Layer.provide(Journal.layerMemory));
 
 /**
  * What every process law runs on: the memory journal, the memory records, one place, and the lab. A law may swap the journal and wrap the

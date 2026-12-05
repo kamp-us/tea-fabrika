@@ -4,31 +4,20 @@ In this tutorial we will write a small Node program that keeps entries in a ledg
 send it again and see the Ledger answer the same, append with a stale revision and see it refused, then read the
 stream back.
 
-You need Node 26 or newer, pnpm, and a terminal.
+You need Node 26 or newer, npm, and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so first we pack it from a checkout of its source repository,
-together with `@kalfa/diagnostics`, the one package of that repository it depends on. In the checkout, run:
-
-```sh
-pnpm install
-pnpm --filter @kalfa/ledger pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-```
-
-Then make an empty folder and install the two archives with `effect`, the package's peer:
+Make an empty folder and install the package with `effect`, its peer:
 
 ```sh
 mkdir ledger-demo && cd ledger-demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-ledger-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-npm install --save-dev tsx
+npm install @kalfa/ledger effect
 ```
 
-Today the ledger archive holds the package's TypeScript source, and Node does not run TypeScript inside
-`node_modules`, so we run the program with `tsx`.
+Node 26 runs a TypeScript file as it is, so we need no build step.
 
 ## Append one entry
 
@@ -57,7 +46,7 @@ Effect.runPromise(program);
 Run it:
 
 ```sh
-npx tsx entries.ts
+node entries.ts
 ```
 
 ```text

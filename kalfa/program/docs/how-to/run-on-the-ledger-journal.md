@@ -92,15 +92,13 @@ Effect.runPromise(Effect.andThen(once, watched)).then(console.log);
 A save the Ledger refuses, such as one past its size limit, ends the process with that refusal as the defect, not
 with `ProgramUnavailable`.
 
-## Run one name at a time
+## Run one process per key
 
-One `JournalLedger` layer opens a journal key once at a time. A second open of a key still open dies, naming the stream.
-A raw run call's key is its program's name, so two raw runs of one program at once on one layer die. To run several
-processes of one program, start each under its own process name: see
-[How to start processes and send them messages](./start-and-message-processes.md).
-
-Two apps on one ledger that run the same name are not made safe yet. That is takeover,
-[#2142](https://github.com/kamp-us/tea-fabrika/issues/2142).
+The newest open of a journal key owns it. A raw run call's key is its program's name, so a second raw run of one
+program, in this app or another on the same ledger, takes the first over: the first stops at its next save with the
+defect `Journal.TakenOver`. To run several processes of one program, start each under its own process name: see
+[How to start processes and send them messages](./start-and-message-processes.md). To move a process on purpose, see
+[How to move a process to another app](./move-a-process-to-another-app.md).
 
 ## See also
 

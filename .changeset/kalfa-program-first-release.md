@@ -1,0 +1,10 @@
+---
+"@kalfa/program": minor
+---
+
+First release: a program with named states, run as a stream of messages on a journal, with Effect. Programs, states
+and tools; each step's delivery id and metadata; the Journal, Process and Supervisor services with their memory layers;
+processes with names, messages sent by name, links, monitors, timers and supervision; takeover, where the newest open
+of a process's journal owns it and an older copy ends `taken_over`; the journal, processes and Supervisor records on
+the Ledger, with each process's inbox read from the Ledger and checked on every append (`/ledger`); the Supervisor's
+records in memory (`/memory`); and a page's view of a process with the inbox admission (`/view`).

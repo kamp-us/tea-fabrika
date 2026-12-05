@@ -3,10 +3,10 @@
 // restart and each stop is a record, and each restart is a span. They run in memory on every pull request, on the memory journal, the memory
 // records and Effect's TestClock.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Schedule, Schema, Stream } from "effect";
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Process, Program } from "./index.ts";
-import { tracing } from "./laws/support.ts";
+import { Journal, Process, Program } from "./index.ts";
+import { tracing } from "./laws/support.test-support.ts";
 import {
   ALWAYS,
   Add,
@@ -57,7 +57,11 @@ const runsMatch = (world: World, run: Run, budget: number) => {
 
 /** The records, without the program, the wait and the time, as the model says them. */
 const said = (records: ReadonlyArray<Entry>) =>
-  records.map((record) => ({ _tag: record._tag, restarts: record.restarts, class: record.reason.class }));
+  records.map((record) =>
+    record._tag === "taken_over"
+      ? { _tag: record._tag, restarts: -1, class: "" }
+      : { _tag: record._tag, restarts: record.restarts, class: record.reason.class },
+  );
 
 // S1. Plant: wrap the run in a retry that runs the input again, and (b) is red, `1` twice; open a new place per life, and the states line is red; pull
 // the input with no rechunk, and (b) is red, messages lost; run init on every life, and the init line is red.
@@ -166,9 +170,11 @@ it.effect.prop(
   check(200),
 );
 
-// S3. Plant: make the Schedule's step once in `supervise`, per program, and the crash-looping process runs out early, or the other one does.
+// S3. Plant: make the Schedule's step once in `supervise`, per program, and the crash-looping process runs out early, or the other one does. Two raw
+// runs of one program under one memory journal are one process (2142), so the crash-looping one runs under a journal of its own, as a second process
+// name gets a log of its own; the records stay one set.
 it.effect.prop(
-  "S3 property: one process's restarts are its own: two processes of one program and one of another, under one journal and one set of records, one of them dying on every run: the others show and record what they would alone, and the crash-looping one runs out after exactly m restarts, counted alone",
+  "S3 property: one process's restarts are its own: two processes of one program, each with its own journal, and one of another, under one set of records, one of them dying on every run: the others show and record what they would alone, and the crash-looping one runs out after exactly m restarts, counted alone",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -187,7 +193,9 @@ it.effect.prop(
         Effect.all(
           [
             Effect.exit(into(Stream.fromIterable(recovering.messages).pipe(same(recovering.args)), outputs.a)),
-            Effect.exit(into(Stream.fromIterable(looping.messages).pipe(same(looping.args)), outputs.b)),
+            Effect.exit(into(Stream.fromIterable(looping.messages).pipe(same(looping.args)), outputs.b)).pipe(
+              Effect.provide(Layer.fresh(Journal.layerMemory)),
+            ),
             Effect.exit(into(Stream.fromIterable(other.messages).pipe(another(other.args)), outputs.c)),
           ],
           { concurrency: "unbounded" },
@@ -403,7 +411,7 @@ it.effect.prop(
         const death = deaths[index];
 
         expect(record.program).toBe("flaky");
-        expect(record.reason).toEqual({ _tag: "defect", class: classOf(draw.thrown) });
+        expect("reason" in record ? record.reason : undefined).toEqual({ _tag: "defect", class: classOf(draw.thrown) });
         expect(DateTime.toEpochMillis(record.at), `record ${index}: the time the life stopped`).toBe(death?.at);
 
         if (record._tag === "restart") {

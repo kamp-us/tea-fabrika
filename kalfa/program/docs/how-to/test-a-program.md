@@ -90,11 +90,6 @@ describe("reminder", () => {
 The input stays open with `Stream.never`, so the process lives until its timer fires. `Stream.take(2)` ends the run
 after the second output.
 
-## Test a journal you wrote
-
-`@kalfa/program/test` holds `suite`, the laws every journal passes, and `step`, one step run alone. It is not meant for
-outside use. See [The test entry point](../reference/test.md).
-
 ## See also
 
 - [How to set a timer](./set-a-timer.md) and [How to handle a step's errors](./handle-step-errors.md).

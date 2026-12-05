@@ -5,7 +5,7 @@
  *
  * It gives the ids, the entries, the settings, the errors, the Ledger service and the `RemoteLedger` (the Ledger without the transaction), each under its own
  * name, `followByWaiting`, which a provider written outside the package follows with, and the stamps' and the admissions' modules. The memory ledger is
- * `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
+ * `@kalfa/ledger/memory`. The laws every provider passes live in the package's own tests.
  */
 export * from "./Entry.ts";
 

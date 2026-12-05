@@ -65,4 +65,3 @@ throws.
 ## See also
 
 - [The memory ledger](../reference/memory.md).
-- [The laws](../reference/laws.md): what every provider, the memory ledger included, is held to.

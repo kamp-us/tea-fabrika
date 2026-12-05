@@ -1,10 +1,10 @@
 // U3 to U8, U10 to U12, U17 and U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
-// memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.ts).
+// memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.test-support.ts).
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Predicate, Schema, Stream } from "effect";
 import { Journal, Program, Tool } from "./index.ts";
-import { between, cut, defectOf, live, pick, SEED, tracing } from "./laws/support.ts";
+import { between, cut, defectOf, live, pick, SEED, tracing } from "./laws/support.test-support.ts";
 import {
   firstOutcomes,
   gotBy,
@@ -17,8 +17,8 @@ import {
   toolDraws,
   toolLives,
   type Use,
-} from "./laws/tools.ts";
-import { step } from "./ProgramTest.ts";
+} from "./laws/tools.test-support.ts";
+import { step } from "./ProgramTest.test-support.ts";
 
 /** A fresh place on a fresh memory journal; one name serves, since each journal holds one place. */
 const place = Effect.flatMap(Layer.build(Journal.layerMemory), (context) =>

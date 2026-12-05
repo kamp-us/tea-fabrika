@@ -34,10 +34,6 @@ import { EntryId, Ledger, LedgerAdmission, LedgerMiddleware, RemoteLedger, Revis
 
 ## Not for outside use
 
-| Import | What it is |
-| --- | --- |
-| `@kalfa/ledger/test` | [The laws](./laws.md) every provider passes, for a provider's author. It leaves the published entry points before the first release. |
-
 `internal/` and the test files are private: they are not entry points. `@kalfa/ledger/package.json` is exported for tools
 that read the manifest.
 

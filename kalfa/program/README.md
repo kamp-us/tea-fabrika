@@ -32,30 +32,20 @@ const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.2.0 today. It depends
-on `@kalfa/ledger`, which depends on `@kalfa/diagnostics`, and on `@demlik/tea` 0.31.0. Vitest and `@effect/vitest` are
-optional peers, needed only for `@kalfa/program/test`.
-
-It is not on npm yet. Until its first release, pack it with its two packages from a checkout of its source repository:
-
 ```sh
-pnpm install
-pnpm --filter @kalfa/program pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/ledger pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
+npm install @kalfa/program effect
 ```
 
-Today the package needs a fix to `@demlik/tea` 0.31.0 that is not released
-([kamp-us/demlik#1060](https://github.com/kamp-us/demlik/issues/1060)); without it, the package fails to load. tea also
-asks for effect `~4.1.1` ([kamp-us/demlik#1059](https://github.com/kamp-us/demlik/issues/1059)). So install with pnpm,
-which applies the source repository's patch, `patches/@demlik__tea@0.31.0.patch`, and accepts effect 4.2. The
-[tutorial](./docs/tutorials/first-program.md#make-a-folder-for-the-program) has the whole `package.json` and
-`pnpm-workspace.yaml`. Both steps go with the package's npm release,
-[#3207](https://github.com/kamp-us/tea-fabrika/issues/3207).
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger` and on `@demlik/tea` 0.31.0, its
+engine. It ships JavaScript, its type files and its source.
 
-The archive holds the package's TypeScript source. Node does not run TypeScript inside `node_modules`, so run your
-program through a tool that compiles it, such as `tsx`, or a bundler. To typecheck, set `allowImportingTsExtensions`
-and `noEmit` in your `tsconfig.json`.
+It is not on npm yet: it waits on a release of `@demlik/tea` that accepts effect 4.2
+([kamp-us/demlik#1059](https://github.com/kamp-us/demlik/issues/1059)) and has `answerOf`, which this repository adds
+by a patch today ([kamp-us/demlik#1060](https://github.com/kamp-us/demlik/issues/1060)); without that patch the
+package fails to load. Until then, install it with pnpm from a checkout of its source repository, which applies the
+patch, `patches/@demlik__tea@0.31.0.patch`. The
+[tutorial](./docs/tutorials/first-program.md#make-a-folder-for-the-program) has the whole `package.json` and
+`pnpm-workspace.yaml`.
 
 ## Entry points meant for outside use
 
@@ -66,9 +56,8 @@ and `noEmit` in your `tsconfig.json`.
 | `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records kept in memory. |
 | `@kalfa/program/view` | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it. |
 
-`@kalfa/program/test` holds `step`, one step run alone, and `suite`, the laws every journal passes. It imports Vitest,
-and is not meant for outside use. `@kalfa/program/package.json` is exported for tools that read the manifest.
-`internal/` and the test files are private.
+`@kalfa/program/package.json` is exported for tools that read the manifest. `internal/` and the test files are
+private.
 
 The root imports no other package of its repository, no Node module and no telemetry. Only `@kalfa/program/ledger`
 imports `@kalfa/ledger`, and never a Ledger layer: the app picks one. The view entry point imports the Ledger only as
@@ -81,7 +70,7 @@ types. The engine under the package, `@demlik/tea`, never shows: no name of it i
 - [How-to guides](./docs/how-to/index.md): write a program with inputs and outputs, run it on the ledger journal,
   define a view, run a page's loop, check inbox appends, handle errors, use a tool, set a timer, supervise, start and
   link processes, run them on the ledger, and test a program.
-- [Reference](./docs/reference/index.md): every export of the four entry points and of `/test`, every defect, the
+- [Reference](./docs/reference/index.md): every export of the four entry points, every defect, the
   streams and the spans.
 - [Explanation](./docs/explanation/index.md): programs as streams, recovery, processes, and views.
 

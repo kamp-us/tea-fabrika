@@ -24,7 +24,7 @@ import {
   Stream,
 } from "effect";
 import { Journal, Program, State } from "./index.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 import { recording } from "./Recording.test-support.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */

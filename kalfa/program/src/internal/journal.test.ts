@@ -1,11 +1,23 @@
-import type { Journal as TextJournal } from "@demlik/tea/persistence";
+import type { FencedJournal } from "@demlik/tea/persistence";
 // J11: the log's check on what it reads back. A text journal is outside the package, so a record of a process's log can come back in a shape the
 // machine never wrote: another writer at the same key, or a damaged line. The law pins what a life does then: it ends with a defect before any
 // step runs. It runs in memory on every pull request, on a stand-in text journal that spoils one record as it reads it.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
-import { before, counting, draws, later, live, makeWorld, pick, runsOf, SEED, subject } from "../laws/support.ts";
-import { fromJournal, memoryText } from "./journal.ts";
+import {
+  before,
+  counting,
+  draws,
+  later,
+  live,
+  makeWorld,
+  pick,
+  placeIn,
+  runsOf,
+  SEED,
+  subject,
+} from "../laws/support.test-support.ts";
+import { memoryText } from "./journal.ts";
 
 /**
  * The record the law spoils, by what the log reads it as, and how: the Model at birth becomes a number; the first message the machine took
@@ -20,7 +32,7 @@ const spoils = {
 type Spoiled = keyof typeof spoils;
 
 /** A text journal in memory that spoils, as it reads it back, the first record that matches `spoiled`. Appends go through untouched. */
-const spoiling = (memory: TextJournal, spoiled: Spoiled): TextJournal => {
+const spoiling = (memory: FencedJournal, spoiled: Spoiled): FencedJournal => {
   const { from, to } = spoils[spoiled];
 
   return {
@@ -40,7 +52,9 @@ const spoiling = (memory: TextJournal, spoiled: Spoiled): TextJournal => {
         ),
       };
     },
+    fenced: true,
     append: (stream, records) => memory.append(stream, records),
+    appendFenced: (stream, records, expected) => memory.appendFenced(stream, records, expected),
     close: () => memory.close(),
   };
 };
@@ -57,11 +71,11 @@ it.effect.prop(
       const next = later(draw, first.length);
       const program = counting(world)();
 
-      const one = yield* live(program, fromJournal(memory, "journal/spoiled"), first);
+      const one = yield* live(program, yield* placeIn(memory, "journal/spoiled"), first);
 
       expect(Exit.isSuccess(one.exit), "the first life ends well").toBe(true);
 
-      const second = yield* live(program, fromJournal(spoiling(memory, spoiled), "journal/spoiled"), next);
+      const second = yield* live(program, yield* placeIn(spoiling(memory, spoiled), "journal/spoiled"), next);
 
       expect(
         Exit.isFailure(second.exit) && Cause.hasDies(second.exit.cause),

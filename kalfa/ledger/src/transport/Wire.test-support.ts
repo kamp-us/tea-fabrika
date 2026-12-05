@@ -8,7 +8,7 @@ import { Socket } from "effect/socket";
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
-import { upTo } from "../laws/common.ts";
+import { upTo } from "../laws/common.test-support.ts";
 import { between, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { Answer, type Log, Sent } from "./internal/wire.ts";

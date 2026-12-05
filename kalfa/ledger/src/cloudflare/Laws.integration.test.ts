@@ -33,7 +33,7 @@ import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
 import { answerKind, answered, between, said, SEED } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
-import * as LedgerTest from "../LedgerTest.ts";
+import * as LedgerTest from "../LedgerTest.test-support.ts";
 import { layer as commandLayer } from "../transport/Remote.ts";
 import { wired } from "../transport/Wire.test-support.ts";
 import { Deployed, deployed } from "./deploy.test-support.ts";

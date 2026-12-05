@@ -40,7 +40,7 @@ holds.
 
 ## Use better-sqlite3
 
-Install `better-sqlite3`, an optional peer of the package, and use its adapter:
+Install `better-sqlite3` in your app, and use its adapter:
 
 ```ts
 import Database from "better-sqlite3";

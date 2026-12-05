@@ -48,10 +48,36 @@ answers `whereis` alike. The place is required, so two apps never share one by a
 The facts are the only shared table. There is no registry service to keep in step: a place reads a name's facts stream
 when it asks, and the Ledger's order settles who came last.
 
+## Takeover
+
+One process can be opened in two places at once: an app restarted elsewhere while the old one still runs, or two apps on
+one ledger running one program raw. Both copies would save to one journal, and a journal with two writers keeps neither
+story. So the journal decides who owns it, and the rule is simple: **the newest open owns it.**
+
+The opens are counted on the journal itself, never by a clock. Two machines' clocks disagree, and a rule that picks the
+owner by time picks wrong when one runs behind. A count written to the journal is the one thing both copies read alike.
+Two opens at the same moment both try the same count, and the Ledger keeps one; the other reads again and counts on.
+
+The older copy is not told. It finds out at its next save, which is refused, and its life ends with the defect
+`Journal.TakenOver`. Nothing of that save is written, so the newer copy reads the same journal the older one left, and
+runs again only the step that had no end there, as any recovery does. A timer moves with it, since timers are kept with
+the states.
+
+A takeover is not a death. The process lives on in its new place, so the old place restarts nothing, tells no watcher
+and no linked pid, and writes no `exited` fact: each of those would say the process ended, and it did not. The old place
+only lets go: its pid leaves the table, and on the ledger it writes a `taken_over` fact, so no place reads the name as
+live. A send to it then fails `NoProcess`, which is honest: a send answered ok that nobody will ever read would be
+worse.
+
+Two process names never take each other over, because each start of a name opens its own journal key. Takeover is
+about one journal, opened twice.
+
 ## Not yet
 
-- **Takeover.** Two places that start one name both run it today, and a place that stops without ending its processes
-  leaves them live on the ledger. Takeover, [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142), adds a
-  section here when it lands.
+- **The new place keeping the old pid, and sweeping a dead place's processes.** A taken-over name reads as not live
+  until the new place keeps it, and the messages its inbox held unread, with the one whose save was refused, wait for a
+  reader that knows where the old one stopped. Two places that start one name still both run it,
+  each start on its own journal key, and a place that stops without ending its processes leaves them live on the ledger.
+  Both are [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305).
 - **Links and monitors across places**, [#2145](https://github.com/kamp-us/tea-fabrika/issues/2145).
 - **Nothing checks who may start, end, signal or watch a process.** A guard pipes onto the call.

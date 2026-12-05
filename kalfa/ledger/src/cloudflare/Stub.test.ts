@@ -42,7 +42,7 @@ import {
   watching,
 } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
-import * as LedgerTest from "../LedgerTest.ts";
+import * as LedgerTest from "../LedgerTest.test-support.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import { BAD_PREFIXES, listRaw, LONE_PREFIXES } from "../Streams.test-support.ts";

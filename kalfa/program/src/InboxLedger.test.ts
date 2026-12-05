@@ -32,7 +32,7 @@ import {
 } from "./InboxLedger.test-support.ts";
 import { Process, Program, Tool } from "./index.ts";
 import { classOf } from "./internal/schemas.ts";
-import { tracing } from "./laws/support.ts";
+import { tracing } from "./laws/support.test-support.ts";
 import { InboxLedger, JournalLedger, ProcessLedger } from "./ledger.ts";
 import { trapper } from "./Links.test-support.ts";
 import { Watch, watcher } from "./Monitor.test-support.ts";

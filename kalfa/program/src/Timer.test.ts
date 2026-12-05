@@ -6,9 +6,20 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Clock, Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
-import { between, tracing } from "./laws/support.ts";
-import { Act, type Call, DAY, keptOn, life, makeLab, Probe, runsOf, timers, until } from "./laws/timers.ts";
-import { keyedJournal, policyOf } from "./Process.test-support.ts";
+import { between, tracing } from "./laws/support.test-support.ts";
+import {
+  Act,
+  type Call,
+  DAY,
+  keptOn,
+  life,
+  makeLab,
+  Probe,
+  runsOf,
+  timers,
+  until,
+} from "./laws/timers.test-support.ts";
+import { policyOf } from "./Process.test-support.ts";
 import {
   badWhens,
   childKinds,
@@ -357,7 +368,7 @@ it.effect.prop(
   { length: between(2, DAY) },
   ({ length }) =>
     Effect.gen(function* () {
-      const seen = yield* childKinds(keyedJournal, length);
+      const seen = yield* childKinds(Journal.layerMemory, length);
 
       expect(seen.endedFired, "a name started again gets no timeout").toEqual([]);
       expect(seen.early, "the restarted child's timeout is not early").toEqual([]);
