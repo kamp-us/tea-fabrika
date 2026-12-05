@@ -1,6 +1,6 @@
 # Admissions join as a list and run on every entry
 
-Ledger's protocol named one admission inside an append, but Identity, Permissions, the app's presence line and quotas each bring one, and the new Ledger reads no writer field, so nothing kept Permissions' relationships stream to real changes. We decided that the Ledger takes a list of admissions in the app's order, that Permissions guards its own stream by checking each change as it is kept, and that every admission runs on a direct entry too. We chose this because each package then ships its own rule and no app has to remember it, and because the store is still up when the app's process is down, so its checks have no reason to step aside. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1865.
+Ledger's protocol named one admission inside an append, but Identity, Permissions, the app's passkey proof line and quotas each bring one, and the new Ledger reads no writer field, so nothing kept Permissions' relationships stream to real changes. We decided that the Ledger takes a list of admissions in the app's order, that Permissions guards its own stream by checking each change as it is kept, and that every admission runs on a direct entry too. We chose this because each package then ships its own rule and no app has to remember it, and because the store is still up when the app's process is down, so its checks have no reason to step aside. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1865.
 
 A sketch:
 
@@ -32,3 +32,5 @@ Permissions' admission, in `@kalfa/permissions/ledger`, checks every entry on th
 - An empty list admits everything, for tests and small tools. Each app keeps a law that its list holds Identity's and Permissions' admissions.
 - A slow admission slows every append. Permissions' build measures a read of 10,000 changes inside an admission.
 - This holds while the append stays synchronous. A switch to the async transaction would be its own decision.
+
+The word: this decision first said "presence" for a passkey proof. Identity renamed it in https://github.com/kamp-us/tea-fabrika/pull/3156, and presence now means who is online, read at Transport's gateway (https://github.com/kamp-us/tea-fabrika/issues/3162).

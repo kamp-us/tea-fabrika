@@ -1,6 +1,6 @@
 # A passkey only approves, and its approval covers the message's body
 
-Decision 0073 gave a human a passkey for presence and left three things open: what kind of key a passkey is, who lets one in, and what ties an approval to the message's body. We decided that a passkey is a key of its own kind, `passkey`, that can do one thing, approve a message, and that the fingerprint it signs also holds a hash of the message's exact bytes. We chose this because a passkey of kind `human` would be able to let keys in and take them out, a power presence never needs, and because an approval of only the stream and the id leaves the body to code that nobody outside the app can check. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1901.
+Decision 0073 gave a human a passkey for passkey proofs and left three things open: what kind of key a passkey is, who lets one in, and what ties an approval to the message's body. We decided that a passkey is a key of its own kind, `passkey`, that can do one thing, approve a message, and that the fingerprint it signs also holds a hash of the message's exact bytes. We chose this because a passkey of kind `human` would be able to let keys in and take them out, a power a passkey proof never needs, and because an approval of only the stream and the id leaves the body to code that nobody outside the app can check. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1901.
 
 How it works:
 
@@ -20,5 +20,7 @@ How it works:
 
 ## Consequences
 
-- A human who has used a passkey and loses every passkey and the sheet cannot give presence again until someone above them invites them as the same human. For the owner nobody can, so those acts stay closed.
+- A human who has used a passkey and loses every passkey and the sheet cannot give a passkey proof again until someone above them invites them as the same human. For the owner nobody can, so those acts stay closed.
 - A reader of the Ledger can check an approval against the kept message with no trust in the app.
+
+The word: this decision first said "presence" for a passkey proof. Identity renamed it in https://github.com/kamp-us/tea-fabrika/pull/3156, and presence now means who is online, read at Transport's gateway (https://github.com/kamp-us/tea-fabrika/issues/3162).

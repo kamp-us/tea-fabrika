@@ -4,13 +4,13 @@
 // setup it adds holds here too (ticket 3205: ledger's `cloudflare:workers` stand-in; ticket 3207: program's inline of
 // tea). The run never skips: it runs on every pull request it is affected by, even while the low end and the build pin
 // are one installed copy (the lead's call on the plan).
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Predicate } from "effect";
 import * as fc from "fast-check";
-import { LOW_END, listed, PLUGIN, project, run } from "./Run.ts";
+import { LOW_END, listed, PLUGIN, project, run, tasks, tools } from "./Run.ts";
 
 const here = join(import.meta.dirname, "..");
 
@@ -161,5 +161,159 @@ describe("LE12: the low-end run's config", () => {
 
     expect(names).toEqual(["@kalfa/effect-peers-4.2.0", ...listed(manifest).map((name) => `${name} on effect 4.2.0`)]);
     expect(settings.passWithNoTests).not.toBe(true);
+  });
+});
+
+// LE16 and LE17 (ticket 3339): the run is split into one turbo task per listed package, so a change reruns only the
+// packages it reaches. Each task runs one project, writes its own report and is hashed on that package's transit and the
+// test tools' alone, beside the root files that package's own `test` task reads.
+
+/** A script's words as the shell splits them: single quotes hold a phrase, nothing else is quoted here. */
+const argv = (script: string): ReadonlyArray<string> =>
+  [...script.matchAll(/'([^']*)'|(\S+)/gu)].map((found) => found[1] ?? found[2] ?? "");
+
+/** The values each `--project` flag names, in order. */
+const projectsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> =>
+  words.flatMap((word, i) => (word === "--project" ? [words[i + 1] ?? ""] : []));
+
+const ROOT = "$TURBO_ROOT$";
+
+/** (n) A kalfa package's short name, never the test tool's. */
+const slug = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/u).filter((s) => s !== "quality");
+
+/** (p) Two short names that a loose rule would mix up: one the other's prefix, or one head before a `-`. */
+const confusable = fc
+  .oneof(
+    fc.tuple(slug, fc.stringMatching(/^[a-z0-9-]{1,5}$/u)).map(([head, tail]) => [head, `${head}${tail}`] as const),
+    fc
+      .tuple(
+        fc.stringMatching(/^[a-z][a-z0-9]{0,4}$/u),
+        fc.uniqueArray(fc.stringMatching(/^[a-z0-9]{1,4}$/u), { minLength: 2, maxLength: 2 }),
+      )
+      .map(([head, [a = "a", b = "b"]]) => [`${head}-${a}`, `${head}-${b}`] as const),
+  )
+  .filter(([a, b]) => a !== "quality" && b !== "quality" && a.length <= 11 && b.length <= 11);
+
+/** (n) and (p): the listed names, unique, with a confusable pair placed among them or not. */
+const listedDraw = fc
+  .record({
+    plain: fc.uniqueArray(slug, { maxLength: 12 }),
+    pair: fc.option(confusable, { nil: undefined }),
+    at: fc.nat(),
+  })
+  .map(({ plain, pair, at }) => {
+    const rest = plain.filter((s) => s !== pair?.[0] && s !== pair?.[1]);
+    const where = rest.length === 0 ? 0 : at % (rest.length + 1);
+    const slugs = pair === undefined ? rest : [...rest.slice(0, where), ...pair, ...rest.slice(where)];
+
+    return { names: slugs.map((s) => `@kalfa/${s}`), paired: pair !== undefined };
+  });
+
+/** (r) One package's `test` inputs: root reads mixed with package-relative entries. */
+const readsDraw = fc.array(
+  fc.oneof(
+    fc.stringMatching(/^[a-z][a-z0-9.-]{0,12}$/u).map((file) => `${ROOT}/${file}`),
+    fc.constantFrom("$TURBO_DEFAULT$", "src/**", "!**/*.md", "pnpm-workspace.yaml"),
+  ),
+  { maxLength: 5 },
+);
+
+/** (v) The low end, `X.Y.0`. */
+const lowEndDraw = fc
+  .tuple(fc.integer({ min: 1, max: 9 }), fc.integer({ min: 0, max: 20 }))
+  .map(([x, y]) => `${x}.${y}.0`);
+
+describe("LE16: the low-end tasks, one per listed package", () => {
+  it("LE16: property: each listed package gets its own task, project, report and hash inputs, and no other listed package's", () => {
+    const seen = { paired: false, empty: false, rootReads: false };
+
+    fc.assert(
+      fc.property(
+        listedDraw,
+        fc.uniqueArray(slug, { maxLength: 2 }),
+        fc.array(readsDraw, { minLength: 14, maxLength: 14 }),
+        lowEndDraw,
+        ({ names, paired }, extra, reads, lowEnd) => {
+          // (t) the test tools: @kalfa/quality and up to two other kalfa names that are not listed.
+          const tools = ["@kalfa/quality", ...extra.map((s) => `@kalfa/x-${s}`).filter((n) => !names.includes(n))];
+          const rootReads = (name: string) => reads[names.indexOf(name)] ?? [];
+          const got = tasks(names, tools, lowEnd, rootReads);
+
+          seen.paired ||= paired;
+          seen.empty ||= names.length === 0;
+          seen.rootReads ||= names.some((name) => rootReads(name).some((entry) => entry.startsWith(`${ROOT}/`)));
+
+          expect(got.map((task) => task.name)).toEqual(names);
+          expect(new Set(got.map((task) => task.task)).size).toBe(got.length);
+          expect(new Set(got.map((task) => task.report)).size).toBe(got.length);
+
+          for (const task of got) {
+            const short = task.name.slice("@kalfa/".length);
+
+            expect(task.task).toBe(`low-end:${short}`);
+            expect(task.report.startsWith(".turbo/")).toBe(true);
+            expect(task.report).not.toBe(".turbo/test-report.json");
+            expect(
+              argv(task.script),
+              "vitest runs exactly this package's project and writes this task's report",
+            ).toEqual([
+              "vitest",
+              "run",
+              "--project",
+              `${task.name} on effect ${lowEnd}`,
+              `--outputFile.json=${task.report}`,
+            ]);
+            expect(task.dependsOn, "this package's transit, then each tool's, and nothing else").toEqual([
+              `${task.name}#transit`,
+              ...tools.map((tool) => `${tool}#transit`),
+            ]);
+            expect(
+              task.inputs,
+              "this folder's files, then only the root reads of this package's own test task",
+            ).toEqual(["$TURBO_DEFAULT$", ...rootReads(task.name).filter((entry) => entry.startsWith(`${ROOT}/`))]);
+          }
+        },
+      ),
+      runs,
+    );
+
+    expect(seen, "every class was drawn").toEqual({ paired: true, empty: true, rootReads: true });
+  });
+});
+
+describe("LE17: this folder's scripts and turbo.json are the low-end tasks", () => {
+  it("LE17: the scripts and turbo.json match the tasks derived from this folder's devDependencies", () => {
+    const turbo = JSON.parse(readFileSync(join(here, "turbo.json"), "utf8"));
+    const scripts: Record<string, string> = manifest.scripts ?? {};
+    const rootReads = (name: string): ReadonlyArray<string> => {
+      const file = join(here, "node_modules", name, "turbo.json");
+
+      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8"))?.tasks?.test?.inputs ?? []) : [];
+    };
+    const expected = tasks(listed(manifest), tools(manifest), basename(here), rootReads);
+    const names = expected.map((task) => task.task);
+
+    expect(Object.keys(scripts).toSorted(), "test, typecheck and one script per low-end task").toEqual(
+      ["test", "typecheck", ...names].toSorted(),
+    );
+
+    for (const task of expected) {
+      expect(scripts[task.task], `package.json "scripts": ${JSON.stringify({ [task.task]: task.script })}`).toBe(
+        task.script,
+      );
+
+      const entry = { dependsOn: task.dependsOn, inputs: task.inputs, outputs: [task.report] };
+
+      expect(turbo?.tasks?.[task.task], `turbo.json "tasks": ${JSON.stringify({ [task.task]: entry })}`).toEqual(entry);
+    }
+
+    expect(turbo?.tasks?.test?.dependsOn, "the folder's test waits on every low-end task").toEqual([
+      "$TURBO_EXTENDS$",
+      ...names,
+    ]);
+    expect(Object.keys(turbo?.tasks ?? {}).toSorted()).toEqual(["test", ...names].toSorted());
+    expect(projectsOf(argv(scripts["test"] ?? "")), "the folder's test runs its own project alone").toEqual([
+      `@kalfa/effect-peers-${basename(here)}`,
+    ]);
   });
 });

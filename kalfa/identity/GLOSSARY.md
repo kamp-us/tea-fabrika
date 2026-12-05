@@ -226,4 +226,4 @@ _Avoid_: login service, OAuth client, connector
 **Passkey proof**:
 Proof that a human was there and approved one message, given with a passkey. An app asks for it only on the acts
 its own rules name.
-_Avoid_: presence (who is online now), approval (Delivery's yes), confirmation, second factor, step-up, sudo
+_Avoid_: presence (Transport's: who is online now), approval (Delivery's yes), confirmation, second factor, step-up, sudo
