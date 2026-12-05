@@ -265,6 +265,10 @@ patchedDependencies:
   # and wait until it is kept (`answerOf` from @demlik/tea/effect); a tool's saved answer needs it
   # (https://github.com/kamp-us/demlik/issues/1060). Drop it at the release that has it.
   '@demlik/tea@0.31.0': patches/@demlik__tea@0.31.0.patch
+  # rolldown/tsdown#1161: `deps.onlyImport` lets a `.d.ts` import `x` when `@types/x` is listed, the same
+  # mapping tsdown's external check already uses; a `.js` import of `x` still fails
+  # (https://github.com/rolldown/tsdown/issues/1161). Drop it at the release that carries it.
+  tsdown@0.23.8: patches/tsdown@0.23.8.patch
 
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.25.0 || 0.31.0'

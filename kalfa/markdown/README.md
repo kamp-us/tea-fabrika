@@ -28,16 +28,10 @@ The package's words are in the [reference](./docs/reference/index.md#words).
 npm install @kalfa/markdown effect
 ```
 
-It is not on npm yet. Until its first release, pack it from a checkout of its source and install the archive:
-
-```sh
-pnpm --filter @kalfa/markdown pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-markdown-0.0.0.tgz effect
-```
-
 To name the parts of a document in your own types (`Heading`, `Paragraph`), also install `@types/mdast`.
 
-The package runs on Node 26 or later.
+It imports `effect` and its YAML and Markdown readers, never a Node module, and its build checks that, so it is not
+tied to Node.
 
 ## Entry points
 
