@@ -851,6 +851,64 @@ it("FT6: scenario: the program, run in a folder of reports and a run summary, ta
   });
 });
 
+// FT10 (ticket 3339). A package may add test tasks of its own, each with its own report (the low end runs one task per
+// package it tests, each writing `.turbo/low-end/<package>/test-report.json`). So every report any turbo.json names
+// sits under a --files glob of the fast-times step, and the program, run with those globs, tables a report at either
+// depth. The turbo.json files are the repo's real ones, all checked; the folder holds one report of each shape.
+it("FT10: every test report a turbo.json names is under the fast-times step's globs, and the program tables both shapes", () => {
+  // Plant: leave the step's glob at `**/.turbo/test-report.json`.
+  const listed = spawnSync("git", ["ls-files", "*turbo.json"], { cwd: repo, encoding: "utf8" });
+  expect(listed.status, listed.stderr).toBe(0);
+
+  const files = listed.stdout.split("\n").filter((path) => path.endsWith("turbo.json"));
+  const reportsOf = (file: string): string[] => {
+    const tasks: Record<string, { outputs?: string[] }> =
+      JSON.parse(readFileSync(join(repo, file), "utf8"))?.tasks ?? {};
+
+    return Object.values(tasks).flatMap((task) =>
+      (task.outputs ?? []).filter((out) => out.endsWith("test-report.json")),
+    );
+  };
+  // The root's outputs hold in every package; a package's own, in its folder.
+  const paths = files.flatMap((file) =>
+    file === "turbo.json"
+      ? OWN.flatMap((folder) => reportsOf(file).map((out) => `${folder}/${out}`))
+      : reportsOf(file).map((out) => `${dirname(file)}/${out}`),
+  );
+  expect(files, "the law reads the real turbo.json files").toContain("turbo.json");
+
+  const globs = filesGlobs();
+  expect(
+    paths.filter((path) => !globs.some((glob) => match.isMatch(path, glob, { dot: true }))),
+    "reports no --files glob of the fast-times step reaches",
+  ).toEqual([]);
+
+  inFolder((temp, write) => {
+    write("a/package.json", { name: "@a/a" });
+    write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+    write("a/.turbo/low-end/x/test-report.json", reportOf(temp, "x/src/X.test.ts"));
+
+    const done = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "fast-times.ts"),
+        "--out",
+        join(temp, "out"),
+        ...globs.filter((glob) => glob.includes("test-report")).flatMap((glob) => ["--files", glob]),
+      ],
+      { cwd: temp, env: { ...process.env, GITHUB_STEP_SUMMARY: "" }, encoding: "utf8" },
+    );
+
+    expect(done.status, done.stderr).toBe(0);
+    const text = readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+    expect(
+      rowsUnder(text, "| File |")
+        .map((row) => row[0])
+        .toSorted(),
+    ).toEqual(["a/src/A.test.ts", "x/src/X.test.ts"]);
+  });
+});
+
 // The entry's depth label, in both tables: each depth variable is named with its own value. The program runs twice,
 // the two variables set to the two depths and then swapped, so a dropped name, a swap of the values, or a value written
 // as a fixed word each shows in one of the runs.
