@@ -90,7 +90,8 @@ jobs:
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
   # typecheck, and no step passes arguments after `--`: turbo hashes them, and an agent box's `turbo run test` must
   # hash the same to replay CI's tasks. Vitest reads its workers from VITEST_MAX_WORKERS, and each package's test run
-  # writes its JSON report (the shared base config), which fast-times.ts tables and turbo caches with the task. Then
+  # writes its JSON report (the shared base config), and each low-end task its own, which fast-times.ts tables and
+  # turbo caches with the task. Then
   # the root's own checks, which read the whole repository and belong to no package.
   turbo:
     needs: [config]
@@ -123,8 +124,9 @@ jobs:
         run: |-
           pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec turbo run typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-      # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
-      # It has no step limit of its own, so the job's limit (turbo_timeout_minutes) covers it.
+      # The root's check task (monorepo M4): the whole-repo tests, which read files no package owns. Turbo replays it from
+      # the cache unless one of its inputs (turbo.json) changed (ticket 3369). It has no step limit of its own, so the
+      # job's limit (turbo_timeout_minutes) covers it.
       - name: check
         if: ${{ !cancelled() }}
         run: pnpm exec turbo run check --summarize
@@ -161,7 +163,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_tables_timeout_minutes) }}
-        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/test-report.json'
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/**/test-report.json'
       - name: upload the fast times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -10,7 +10,35 @@
     "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
     "test:integration": { "dependsOn": ["transit"], "cache": false },
     "test:visual": { "dependsOn": ["transit"], "cache": false },
-    "//#check": { "cache": false },
+    "//#check": {
+      "inputs": [
+        "**/*.repo.test.{ts,tsx}",
+        "vitest.config.ts",
+        "scripts/vitest.setup.ts",
+        "scripts/testhome.ts",
+        "**/vitest.config.ts",
+        "**/vitest.integration.config.ts",
+        "**/*.integration.test.*",
+        "kalfa/quality/src/vitest/**",
+        "next/packages/vitest/src/**",
+        "**/package.json",
+        "pnpm-workspace.yaml",
+        "pnpm-lock.yaml",
+        "patches/**",
+        "**/turbo.json",
+        "**/tsconfig*.json",
+        ".github/workflows/**",
+        ".github/actions/**",
+        ".github/ci/**",
+        ".changeset/**",
+        "layer-rules.json",
+        "stryker.config.json",
+        "next/apps/fabrika/src/exam/rows.ts",
+        "kalfa/effect-peers/*/src/**",
+        "!**/node_modules/**",
+        "!**/.turbo/**"
+      ]
+    },
     "//#lint:dead": {
       "inputs": [
         "$TURBO_DEFAULT$",

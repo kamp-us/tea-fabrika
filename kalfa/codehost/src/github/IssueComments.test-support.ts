@@ -93,11 +93,29 @@ const sinceFilter = (held: Held, request: GitHub.Request) => {
     (held.since === "after" ? secondsOf(comment.updatedAt) > at : secondsOf(comment.updatedAt) >= at);
 };
 
+/**
+ * Each comment's row as GitHub's JSON text, written once. A comment is a value never changed in place: an edit makes a new comment
+ * (`changed`), so the text written for a value is the text every request gives for it.
+ */
+const written = new WeakMap<Comment.Comment, string>();
+
+const rowText = (comment: Comment.Comment): string => {
+  const found = written.get(comment);
+  if (found !== undefined) return found;
+  const row = JSON.stringify(commentRow(comment));
+  written.set(comment, row);
+  return row;
+};
+
 /** A page of `rows`, with GitHub's `link` header to the next one when there is one. */
 const paged = (route: GitHub.RouteName, request: GitHub.Request, rows: ReadonlyArray<Comment.Comment>) => {
   const perPage = Number(text(request.query["per_page"]) ?? 30);
   const page = Number(text(request.query["page"]) ?? 1);
-  const body = rows.slice((page - 1) * perPage, page * perPage).map(commentRow);
+  // The page text, byte for byte what `JSON.stringify` of the rows would write.
+  const body = `[${rows
+    .slice((page - 1) * perPage, page * perPage)
+    .map(rowText)
+    .join(",")}]`;
   const next = new URLSearchParams({
     ...Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, String(value)])),
     page: String(page + 1),
@@ -105,7 +123,7 @@ const paged = (route: GitHub.RouteName, request: GitHub.Request, rows: ReadonlyA
   const headers: Record<string, string> =
     page * perPage < rows.length ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` } : {};
 
-  return raw(route, 200, JSON.stringify(body), headers);
+  return raw(route, 200, body, headers);
 };
 
 /** The repository's list: sorted by update, oldest first, the ties of one second in this request's order. */

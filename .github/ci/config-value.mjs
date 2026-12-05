@@ -1,7 +1,7 @@
 /**
  * Each number the turbo job reads, with the value it takes when the config leaves the key out. M1's first measures: the
  * whole-repo measure's 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the
- * runner's 4 cores.
+ * runner's 4 cores, which #3370 measured fastest.
  */
 export const defaults = /** @type {const} */ ({
   // The turbo job's own timeout.
@@ -12,9 +12,13 @@ export const defaults = /** @type {const} */ ({
   turbo_times_timeout_minutes: 60,
   // The fast-times tables step's timeout.
   turbo_tables_timeout_minutes: 2,
-  // turbo's `--concurrency` for the test run: how many package test tasks run at once.
+  // turbo's `--concurrency` for the test run: how many package test tasks run at once. Kept at 2 by #3370's measure
+  // (https://github.com/kamp-us/tea-fabrika/issues/3370#issuecomment-7445157077). Median job time, tasks x workers:
+  // 2x2 821 s, 1x4 880 s, 4x1 1383 s. 2x2 also swung least run to run (slowest over fastest run per file: 1.20,
+  // against 1.75 and 1.68).
   turbo_test_concurrency: 2,
-  // vitest's `--maxWorkers` inside each package test task.
+  // vitest's `--maxWorkers` inside each package test task. Kept at 2 by the same measure: 1x4 lost to 2x2 even on the
+  // same CPU model.
   turbo_test_max_workers: 2,
   // How many days the fast-times tables are kept.
   fast_times_retention_days: 90,

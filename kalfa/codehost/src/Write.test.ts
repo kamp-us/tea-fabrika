@@ -2,7 +2,7 @@
 // recorders of docs/how-to/record-every-write.md, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
 // and every writer `writerOf` makes are frozen, so no program re-points a constructor or a writer for the code after it. That each host's own
 // writers are frozen is H11 and W7 of `/test`, run by every adapter; F10, over a GitHub grant, is in `github/Frozen.test.ts`. F6, that a
-// writer carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too. The moves are
+// writer carries a write only to its own layer's host, is in `github/CodeHostGitHub.forgers.test.ts`, since it builds GitHub hosts too. The moves are
 // in `Moves.test-support.ts`. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Schema } from "effect";

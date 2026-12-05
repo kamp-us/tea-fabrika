@@ -402,6 +402,16 @@ On an entry a step writes, the time on the writer's own clock when it wrote it, 
 beside the Ledger's own time.
 _Avoid_: SentAt, timestamp, created at
 
+**Quota**:
+The most writes and storage a program's processes may use on the Ledger. A write past it is refused by an admission
+(Ledger), so it is refused inside the append and never kept.
+_Avoid_: Budget, allowance, cap; `Quotas` and `Exceeded` (next/'s today's names)
+
+**Recovery reserve**:
+Room kept back for recovery's own writes, apart from a program's quota, so a program that has used up its quota can
+still be recovered.
+_Avoid_: Recovery budget, headroom; `RecoveryReserveExhausted` (next/'s today's name for running out of it)
+
 **Runner**:
 A Durable Object that hosts processes at one place, `RunnerObject` in `@kalfa/program/cloudflare`.
 It keeps nothing in memory between wakes: each process's journal and inbox are on the Ledger, and
