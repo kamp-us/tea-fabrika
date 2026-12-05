@@ -63,9 +63,9 @@ Run the checks in `AGENTS.md`, "Checks". CI runs laws at full depth, so run each
 helpers read set to `full` (`KALFA_QUALITY_VITEST_DEPTH` for `@kalfa/quality/vitest`, `FABRIKA_TEST_DEPTH` for
 `@kampus/vitest`); bound a slow law's inputs until it passes, and see its plant still red. Run `pnpm lint` before you report: a pull
 request's CI lint skips the whole-repo passes, so an unused export or a stale dead-exports ledger fails only in the
-merge queue. Commit with plain git, your own paths by name, plain-word subjects, and push each commit. A commit
-message names files by repo-relative path: rewrite any home or absolute path first, test output often quotes one.
-Pushed commits stay readable on the pull request after a squash merge, and we never force push. Leave the pull
+merge queue. Commit with plain git, your own paths by name, plain-word subjects, and push each commit. Test output
+often quotes an absolute path: rewrite it to a repo-relative one (the `AGENTS.md` path rule) before it goes into a commit
+message, since pushed commits stay readable on the pull request after a squash merge, and we never force push. Leave the pull
 request as it is: the lead marks it ready and merges.
 
 ## Merging main and the lockfile

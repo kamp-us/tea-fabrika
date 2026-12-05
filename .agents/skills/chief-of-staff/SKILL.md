@@ -37,7 +37,7 @@ Some procedures you delegate live in other skills, installed beside this one. To
 - **Heads.** A step agent's report quotes its branch head as the remote sees it (`git ls-remote origin <branch>`); compare it with the head it claims before acting on the report.
 - **Mid-step handbacks.** A lane can hand back while one of its step agents still runs. That step agent's report then comes to you: drive the lane's remaining steps (review, pull request body, ready, merge) yourself, or resume the lane with the report. Keep a note of which step agent belongs to which lane, so each report finds its lane.
 - **Reading results.** Read a step agent's one-line summary from the session list first; pull its full final text only when it has finished.
-- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, and stop any step agent still running for a pull request that already merged, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
+- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
 - **Pushes promptly.** A step agent pushes each commit as soon as it is made, so nothing waits in its box.
 
 ## Remember
