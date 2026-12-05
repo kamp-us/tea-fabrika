@@ -52,6 +52,8 @@ refused: TooBig
 
 - The stream's error is the input's and the init's, never a step's. A `Stream.mapError` or `Stream.tapError` on the
   stream never sees a step's error.
+- On the Cloudflare runner, a typed failure is also a `refused` entry on the process's output stream, naming the press
+  and the error's tag.
 - The reporting fiber's context holds the failed step's `Program.Step`, so a reporter can log its delivery id. Do not
   use a reporter to record which message failed: `ErrorReporter.make` hears one error object once, so a second step that
   fails with the same object is never heard.

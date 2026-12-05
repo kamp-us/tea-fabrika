@@ -4,7 +4,8 @@
 //   LedgerHost      the app's Ledger object, as an app writes it: `LedgerObject(defaults, { admissions, waker })`, with Program's live-name
 //                   admission. Its Waker reaches a runner by the reader's name, which is the runner's place: a place whose label starts `drop`
 //                   is never woken (C6), one whose label starts `throw` is an object of ThrowingRunner (C7), and any other is a TestRunner.
-//   TestRunner      the app's runner, as an app writes it: `RunnerObject({ programs, ledger, settings })`, with the fixture's own methods beside
+//   TestRunner      the app's runner, as an app writes it: `RunnerObject({ programs, ledger, settings })`, hosting the counter and the shower,
+//                   a program with outputs whose steps' ends the runner writes to its output stream (C9, ticket 3226), with the fixture's own methods beside
 //                   the three calls: `probe`, which reads and writes the object's storage and alarm and resets the object (C0, C3, C4), `state`,
 //                   a hosted process's Model read through its row's own open, which appends nothing, and `timers`, the count of timer handles
 //                   alive in the object's isolate (C5).
@@ -116,6 +117,25 @@ const counter = Program.make("counter").pipe(
   }),
 );
 
+/** A typed error of the shower: the step folds nothing, and the runner writes a `refused` entry. */
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+
+const Fail = Schema.TaggedStruct("fail", {});
+
+/** The shower (C9): it adds or fails, and shows its total. `Runner.integration.test.ts` reads its entries with the same output schema. */
+const shower = Program.make("shower").pipe(
+  Program.inputs(Schema.Union([Add, Fail]), function* (message) {
+    if (message._tag === "fail") {
+      return yield* new Refused();
+    }
+
+    yield* Total.update((total) => total + message.n);
+  }),
+  Program.outputs(Schema.Struct({ total: Schema.Int }), function* () {
+    return { total: yield* Total };
+  }),
+);
+
 // ---- the Worker's env and its places
 
 /** The Worker's env: one namespace per class, as `Runner.integration.test.ts` binds them. */
@@ -157,7 +177,7 @@ export class LedgerHost extends LedgerObject(ledgerDefaults, {
 
 /** The app's runner: the counter, on the Ledger its place names, with a recheck short enough for a law to wait out. */
 const Base = RunnerObject({
-  programs: [counter],
+  programs: [counter, shower],
   ledger: (env: Env, place) => ({ namespace: env.LEDGERS, name: partsOfPlace(place).ledger }),
   settings: { recheck: "2 seconds", retry: "1 second" },
 });

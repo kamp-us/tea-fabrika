@@ -73,10 +73,10 @@ const REACT = part("re", "act");
 
 // V13. Plant: import `Revision` from the Ledger as a value, and the type-only line is red; import the Ledger at run time in
 // `internal/streams.ts`, and the reached line is red; import `ProcessLedger.ts`, and the ledger-rule line
-// is red; import the drawing library in `ViewDefine.ts`, and the outside line is red; drop `admissions` from the entry, and the exports line
-// is red.
+// is red; import the drawing library in `ViewDefine.ts`, and the outside line is red; drop `admissions` or `outputStream` from the entry, and
+// the exports line is red.
 it.effect(
-  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; no file the entry reaches through run-time imports imports the Ledger or the drawing library at run time or is a file of the ledger entry point; and the entry exports exactly its thirteen names",
+  "V13 scenario: the view's product files, the kalfa-program-view rule's paths but tests, import only effect, the Ledger with `import type` alone, and this package's files outside the ledger rule, and none names the drawing library; no file the entry reaches through run-time imports imports the Ledger or the drawing library at run time or is a file of the ledger entry point; and the entry exports exactly its fourteen names",
   () =>
     // scenario: the files at head, read as text; no generated input says what a file imports.
     Effect.gen(function* () {
@@ -143,7 +143,23 @@ it.effect(
           "OutputEntry",
           "InboxAdmission",
           "admissions",
+          "outputStream",
         ].toSorted(),
       );
+    }),
+);
+
+/** A process name with a slash and a colon in it, as a pane's id may be. */
+const NAME = "board/team:7";
+
+// O8. Plants: drop the slash (`outputs` and the name); export `outputStream` from the ledger entry only (the view entry has none).
+it.effect(
+  "O8 scenario: the view entry's outputStream names a process's output stream: outputs/ and the process name whole, for a name with a slash and a colon",
+  () =>
+    // scenario: one string rule, read as it is; the export list is V13's.
+    Effect.gen(function* () {
+      const entry = yield* Effect.promise(() => import("./view.ts"));
+
+      expect(entry.outputStream(NAME), "the kind first, then the name whole").toBe(`outputs/${NAME}`);
     }),
 );

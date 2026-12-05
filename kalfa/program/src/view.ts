@@ -5,8 +5,8 @@
  * **Details**
  *
  * `define` makes a view of a program, with its outputs codec as `data`; `keyed`, `press`, `sent`, `heard` and `props` are a page's loop, and
- * `decodeEntry` reads each `shown` or `refused` entry it hears. `admissions(programs)` is the inbox admission an app hands its Ledger. Nothing
- * here imports the Ledger at run time, and nothing names how a page draws.
+ * `decodeEntry` reads each `shown` or `refused` entry it hears on the stream `outputStream(name)` names. `admissions(programs)` is the inbox
+ * admission an app hands its Ledger. Nothing here imports the Ledger at run time, and nothing names how a page draws.
  */
 /**
  * A view: `define`, the keystroke a key row presses, and the props a page renders.
@@ -63,6 +63,13 @@ export type {
    */
   Heard,
 } from "./ViewEntry.ts";
+
+/**
+ * The name of a pane's output stream, `outputs/<process name>`, which a page reads.
+ *
+ * @category streams
+ */
+export { outputStream } from "./internal/streams.ts";
 
 /**
  * The inbox admission, and the list and layer an app hands its Ledger.

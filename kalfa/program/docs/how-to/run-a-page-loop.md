@@ -3,9 +3,9 @@
 Use this to wire a page to one process: turn a key into a press, send it to the process's inbox, fold each output entry
 the page hears, and draw. It starts from a view, as in [How to define a view](./define-a-view.md).
 
-The runner that appends a process's output entries is not on main yet
-([#3226](https://github.com/kamp-us/tea-fabrika/issues/3226)), so the entries below are written by hand, as a test
-would.
+On the Cloudflare runner, a process's output entries are on `ProgramView.outputStream(name)`, one per step (a
+`refused` whose answer was lost may be followed by a `shown` for the same step, which the fold below takes). The
+example below has no runner, so it writes the entries by hand, as a test would.
 
 ## Keep one page per process
 
@@ -62,7 +62,8 @@ const send = (page: BoardPage, input: ProgramView.Pressable<typeof board>) =>
 
 ## Fold each entry heard
 
-Decode each entry of the process's output stream with the view, then fold it in:
+Read the process's output stream, `ProgramView.outputStream("board")`, from the last revision the page heard. Decode
+each entry with the view, then fold it in:
 
 ```ts
 const hear = (page: BoardPage, body: unknown): BoardPage =>

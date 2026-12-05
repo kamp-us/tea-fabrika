@@ -158,7 +158,7 @@ export const runProcess = (
  * One booted life, as its driver uses it: what a step run again at boot shows, one message as one step, every due timer as one step each, and
  * what the Model says of its timers and its inbox. A driver calls one at a time.
  */
-interface Life {
+export interface Life {
   /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
@@ -169,6 +169,8 @@ interface Life {
   readonly earliest: () => Option.Option<number>;
   /** The last inbox revision the Model took: 0 when it took none. */
   readonly cursor: () => number;
+  /** What the program shows of its Model as it stands, not encoded: none for a program with no outputs. */
+  readonly present: Effect.Effect<Option.Option<unknown>, unknown, unknown>;
 }
 
 /**
@@ -376,11 +378,12 @@ export const bootLife = (
 
     yield* lived.ready;
 
-    const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> => {
+    /** What the program shows of the Model as it stands: none for a program with no outputs. */
+    const present = Effect.suspend((): Effect.Effect<Option.Option<unknown>, unknown, unknown> => {
       const output = parts.output;
 
       if (output === undefined) {
-        return Effect.succeed([]);
+        return Effect.succeedNone;
       }
 
       const buffer = new StepBuffer(names, live.getState().states, false);
@@ -388,9 +391,16 @@ export const bootLife = (
       return output(extras).pipe(
         Effect.provideContext(bufferContext(buffer)),
         Effect.withSpan("program.outputs", { attributes: { "kalfa.program.name": names.program } }),
-        Effect.map((value) => [{ _tag: "shown", answers, value } as const]),
+        Effect.asSome,
       );
-    };
+    });
+
+    /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
+    const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> =>
+      Effect.map(
+        present,
+        Option.match({ onNone: () => [], onSome: (value) => [{ _tag: "shown", answers, value } as const] }),
+      );
 
     /**
      * What the last step's end shows: its outputs when it ended well, its refusal after its typed error, each with its delivery id, else
@@ -504,6 +514,7 @@ export const bootLife = (
       fireDue,
       earliest: () => earliest(live.getState().timers ?? []),
       cursor: () => cursorOf(live.getState()),
+      present,
     } satisfies Life;
   });
 

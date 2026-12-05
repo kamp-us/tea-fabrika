@@ -10,8 +10,12 @@
  * whose journal record carries the entry's revision. Then the alarm is the earliest of every process's earliest timer, now plus `recheck`, now
  * when a process had more than `batch` entries waiting, and now plus `retry` after a Ledger failure; with no hosted process, there is none.
  *
+ * Each step's end goes to the process's output stream, `outputs/<name>`, as it ends (`outputs.ts`), and a life catches up at boot the ends
+ * of steps a cut or failed wake kept on the journal but never wrote there.
+ *
  * A life ends three ways: taken over (another place opened its journal) writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
- * among them, writes one `exited` fact and leaves the row; any other Ledger failure is reported and kept, and a later wake tries again.
+ * among them, and an output append the Ledger refuses, writes one `exited` fact and leaves the row; any other Ledger failure is reported and
+ * kept, and a later wake tries again.
  */
 import { Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
 import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
@@ -41,6 +45,7 @@ import { classOf, type Name, type Place, type StartAnswer } from "../../internal
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { Process } from "../../Process.ts";
 import { type Alarm, type Kv, type Live, type Row, rowsOn } from "./hosted.ts";
+import { outputsOn } from "./outputs.ts";
 import { processOn } from "./process.ts";
 import type { Settings } from "./settings.ts";
 
@@ -185,20 +190,32 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
   /**
    * One life of a row's process in this wake: it opens the journal with the row's open id, boots, runs the step a cut wake left and every due
    * timer, then takes up to `budget` inbox entries past the Model's cursor and the row's floor, each one step, firing the due timers after each.
+   * Each step's end is appended to the output stream before the next step runs, and then the row is put with the Model's cursor, so the row's
+   * cursor marks how far the stream holds every end. At boot, the steps the journal kept past it, whose ends a cut or failed wake did not
+   * write, get one `shown` of the Model (`catchUp`).
    */
-  const lifeOnce = (row: Row, budget: number, floor: number) =>
+  const lifeOnce = (row: Live, budget: number) =>
     Effect.flatMap(partsFor(row.program), (parts) =>
       Effect.scoped(
         Effect.gen(function* () {
+          const floor = row.floor;
           const args = yield* argsOf(parts, row);
           const opened = yield* openLedgerJournal(ledger, row.journal, row.open, settings.conflicts, unavailable);
           const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
           });
+          const outputs = outputsOn(ledger, row.process, parts);
+          const recovered = yield* life.recovered;
+          /** The row, put with what the life reached once every end so far is on the stream. */
+          const written = Effect.suspend(() =>
+            rows.put({ ...row, cursor: Math.max(life.cursor(), floor), earliest: Option.getOrNull(life.earliest()) }),
+          );
 
-          yield* life.recovered;
-          yield* life.fireDue;
+          yield* outputs.write(recovered);
+          yield* outputs.catchUp(Math.max(row.cursor, floor), life, new Set(recovered.map((end) => end.answers)));
+          yield* outputs.write(yield* life.fireDue);
+          yield* written;
 
           let taken = 0;
 
@@ -213,8 +230,9 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
             }
 
             for (const entry of entries) {
-              yield* life.handle(deliveryOf(entry, { inbox: true }));
-              yield* life.fireDue;
+              yield* outputs.write(yield* life.handle(deliveryOf(entry, { inbox: true })));
+              yield* outputs.write(yield* life.fireDue);
+              yield* written;
               taken += 1;
             }
           }
@@ -290,7 +308,7 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           return [now];
         }
 
-        const ran = yield* lifeOnce(row, budget, row.floor);
+        const ran = yield* lifeOnce(row, budget);
 
         counts.taken += ran.taken;
         budget -= ran.taken;

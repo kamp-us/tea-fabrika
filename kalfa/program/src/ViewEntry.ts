@@ -8,29 +8,18 @@
  * codec a view's `data` holds; `decodeEntry` reads it back to the program's own type.
  */
 import { Result, Schema } from "effect";
-import { DeliveryId } from "./Step.ts";
+import { OutputEntry, type Refused } from "./internal/view.ts";
+import type { DeliveryId } from "./Step.ts";
 import type { OutputOf, View } from "./ViewDefine.ts";
 
 /**
- * A step's output, on the pane's output stream: the delivery ids it answers and the output's JSON form. Ledger `type`: `shown`.
+ * The entries' schemas: `Shown`, a step's output, the delivery ids it answers and the output's JSON form, Ledger `type` `shown`; `Refused`, a
+ * step that failed with a typed error, the delivery id it answers and the error's tag, Ledger `type` `refused`; and `OutputEntry`, either.
+ * They live beside the codec a view's `data` holds, so the code that writes entries uses the same schemas a page reads them with.
  *
  * @category models
  */
-export const Shown = Schema.TaggedStruct("shown", { answers: Schema.Array(DeliveryId), value: Schema.Json });
-
-/**
- * A step that failed with a typed error: the delivery id it answers and the error's tag. Ledger `type`: `refused`.
- *
- * @category models
- */
-export const Refused = Schema.TaggedStruct("refused", { answers: DeliveryId, error: Schema.String });
-
-/**
- * One entry of a pane's output stream: `shown` or `refused`.
- *
- * @category models
- */
-export const OutputEntry = Schema.Union([Shown, Refused]);
+export { OutputEntry, Refused, Shown } from "./internal/view.ts";
 
 /**
  * An output entry as a page reads it: a `shown` entry's `value` decoded with the program's outputs codec.
