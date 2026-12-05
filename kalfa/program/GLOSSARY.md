@@ -329,7 +329,8 @@ _Avoid_: Render, frame, update, snapshot
 
 **Output stream**:
 The Ledger stream `outputs/<process name>`, where the Cloudflare runner appends a process's `shown`
-and `refused` entries, one per step, and a page reads them.
+and `refused` entries, one per step, and a page reads them. A `refused` whose answer was lost may be
+followed by a `shown` for the same step.
 _Avoid_: Outbox, feed, render stream, channel
 
 **Refused entry**:
