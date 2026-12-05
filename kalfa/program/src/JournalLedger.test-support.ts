@@ -165,6 +165,8 @@ interface Call {
   /** The revision of the last entry the journal read on this stream, or of its last `Placed` there; undefined before either. */
   readonly seen: number | undefined;
   readonly answer: string;
+  /** For a read that answered: how many of its entries are the engine's records, not opens. Undefined for an append or a failed read. */
+  readonly records: number | undefined;
 }
 
 const failureOf = (tag: FailureTag) => {
@@ -191,8 +193,8 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
   let reads = 0;
   let appends = 0;
 
-  const note = (call: Omit<Call, "seen">) => {
-    calls.push({ ...call, seen: seen.get(call.stream) });
+  const note = (call: Omit<Call, "seen" | "records">, records?: number) => {
+    calls.push({ ...call, seen: seen.get(call.stream), records });
   };
 
   const service = RemoteLedger.of({
@@ -215,7 +217,10 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold
 
           const entries = yield* Stream.runCollect(ledger.read(stream, after, options));
 
-          note({ kind: "read", stream, after, id: undefined, expectedRevision: undefined, answer: "read" });
+          note(
+            { kind: "read", stream, after, id: undefined, expectedRevision: undefined, answer: "read" },
+            entries.filter((entry) => entry.type !== "opened").length,
+          );
           seen.set(stream, entries.at(-1)?.revision ?? after);
 
           return Stream.fromIterable(entries);

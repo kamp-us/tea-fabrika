@@ -73,11 +73,22 @@ const ranOf = (world: Parameters<typeof runsOf>[0], messages: ReadonlyArray<Move
   messages.filter((message) => runsOf(world, "counting", message.id) > 0);
 
 /**
- * The kinds of Ledger calls, with each run of reads in a row as one `read`. How many reads the engine makes before it writes again is the
- * engine's own (tea 0.40.0 probes the log with several), so a law holds the order, a read before the next append, not the count.
+ * The Ledger reads one engine reload makes, from the reload's first read: one when the log holds none of the engine's records, else three.
+ * The counts are tea 0.40.0's, not this package's: its reload probes the log, a read after the highest position and nothing more on an empty
+ * log, else that read, the newest record, and the whole log, since this package's logs carry no checkpoint pointer. The journal makes exactly
+ * one Ledger read for each engine read, so a journal that reads the Ledger more than the engine asks breaks this count. A tea bump that
+ * changes the probe moves this function, and only it.
  */
-const squeezed = (kinds: ReadonlyArray<string | undefined>): ReadonlyArray<string | undefined> =>
-  kinds.filter((kind, index) => kind !== "read" || kinds[index - 1] !== "read");
+const reloadReads = (first: { readonly records: number | undefined } | undefined): ReadonlyArray<string> =>
+  Array.from({ length: first?.records === 0 ? 1 : 3 }, () => "read");
+
+/** The kinds of the Ledger calls from `from` up to the first that is not a read, that one included. */
+const readsThenNext = (calls: ReadonlyArray<{ readonly kind: string }>, from: number): ReadonlyArray<string> => {
+  const kinds = calls.slice(from).map((call) => call.kind);
+  const next = kinds.findIndex((kind) => kind !== "read");
+
+  return next === -1 ? kinds : kinds.slice(0, next + 1);
+};
 
 /** The defect a life ended with, as `ProgramUnavailable`, when it is one. */
 const unavailableOf = (exit: Exit.Exit<unknown, unknown>) => unavailable(defectOf(exit));
@@ -235,9 +246,9 @@ it.effect.prop(
           const k = stand.calls.flatMap((call, index) => (call.kind === "append" ? [index] : []))[at] ?? -1;
 
           expect(
-            squeezed(stand.calls.slice(k + 1).map((call) => call.kind)).slice(0, 2),
-            "after the answer from elsewhere, reads, then the append again",
-          ).toEqual(["read", "append"]);
+            readsThenNext(stand.calls, k + 1),
+            "after the answer from elsewhere, one engine reload's reads, then the append again",
+          ).toEqual([...reloadReads(stand.calls[k + 1]), "append"]);
         }
       }),
     ),
@@ -313,12 +324,14 @@ it.effect.prop(
           expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
           expect(
             answers.flatMap((answer, index) =>
-              answer === "RevisionConflict"
-                ? [squeezed(stand.calls.slice(index + 1).map((call) => call.kind)).slice(0, 2)]
-                : [],
+              answer === "RevisionConflict" ? [readsThenNext(stand.calls, index + 1)] : [],
             ),
-            "after each conflict, reads, then the append again",
-          ).toEqual(answers.filter((answer) => answer === "RevisionConflict").map(() => ["read", "append"]));
+            "after each conflict, one engine reload's reads, then the append again",
+          ).toEqual(
+            answers.flatMap((answer, index) =>
+              answer === "RevisionConflict" ? [[...reloadReads(stand.calls[index + 1]), "append"]] : [],
+            ),
+          );
         } else {
           const reason = Option.map(unavailableOf(one.exit), (error) => error.reason._tag);
 
@@ -558,7 +571,7 @@ it.effect.prop(
 // O5. Plant: treat every conflict as stale, and (h0) is red; skip the read after a conflict, and (h) is red: the copy is refused on a stale view,
 // or its save lands over the newer open.
 it.effect.prop(
-  "O5 property: the ledger's held save: for every drawn run whose append k is held after its read until a newer open on another layer and 0 to 2 of its saves landed (h), the held append is refused, as a moved head, as a resend of the newer open's own record kept elsewhere, or as its id held with another body, the copy reads the stream once more, writes nothing and ends with TakenOver naming open 1 and newest 2, and the stream is as the newer open left it; with a conflict and no newer open (h0), the copy reads again and its save is kept",
+  "O5 property: the ledger's held save: for every drawn run whose append k is held after its read until a newer open on another layer and 0 to 2 of its saves landed (h), the held append is refused, as a moved head, as a resend of the newer open's own record kept elsewhere, or as its id held with another body, the copy reads the stream once more, as one engine reload, writes nothing and ends with TakenOver naming open 1 and newest 2, and the stream is as the newer open left it; with a conflict and no newer open (h0), the copy reads again and its save is kept",
   { draw: draws, spot: spots, saves: between(0, 2), none: pick([true, false]) },
   ({ draw, spot, saves, none }) =>
     Effect.scoped(
@@ -609,7 +622,12 @@ it.effect.prop(
           ["RevisionConflict", "Placed", "IdReused"].includes(answer ?? ""),
           `its append is refused by the newer open's records: ${answer}`,
         ).toBe(true);
-        expect(squeezed(rest), "it reads once more, and calls nothing after").toEqual(["read"]);
+        // A moved head or a resend kept elsewhere is a conflict to the engine, which reloads the log whole before the save's check ends the life:
+        // one reload's reads. An id held with another body is a refusal, not a conflict: the engine's next read finds the newer open, and
+        // the life ends after that one read.
+        expect(rest, "it reads once more, one reload or one read, and calls nothing after").toEqual(
+          answer === "IdReused" ? ["read"] : reloadReads(stand.calls[seen + 1]),
+        );
         expect(
           shapeOf(yield* entriesOf(ledger, "journal/counting")),
           "the stream is as the newer open left it",
