@@ -89,10 +89,14 @@ class Lab extends Context.Service<
     readonly held: Array<string>;
     /** One mark for each run of the refuser's init. */
     readonly refused: Array<string>;
+    /** The one error object every `fail` with `same` fails with in this world: Effect's reporter hears one object once (3226). */
+    readonly same: unknown;
   }
 >()("@kalfa/program/cloudflare/Runner.test-support/Lab") {}
 
-const makeLab = Effect.sync(() => Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [], refused: [] }));
+const makeLab = Effect.sync(() =>
+  Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [], refused: [], same: new Refused() }),
+);
 
 /** How often the body of delivery `id` ran. */
 export const runsOf = (lab: Lab["Service"], id: string): number => lab.runs.filter((one) => one === id).length;
@@ -110,8 +114,8 @@ export const Fail = Schema.TaggedStruct("fail", { same: Schema.optionalKey(Schem
 /** A defect: the process ends. */
 export const Boom = Schema.TaggedStruct("boom", {});
 
-/** Waits for ever on its first run, after telling the lab; any later run of it ends well. */
-const Hold = Schema.TaggedStruct("hold", {});
+/** Waits for ever on its first run, after telling the lab; any later run of it ends well, or fails typed when `fails` (3226). */
+const Hold = Schema.TaggedStruct("hold", { fails: Schema.optionalKey(Schema.Boolean) });
 
 /** Sends `{ _tag: "add", n }` to the process `to`. */
 export const SendTo = Schema.TaggedStruct("sendTo", { to: Schema.String, n: Schema.Int });
@@ -125,9 +129,6 @@ export const CALLS = ["startChild", "terminateChild", "link", "unlink", "exit", 
 export const Call = Schema.TaggedStruct("call", { which: Schema.Literals(CALLS) });
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
-
-/** The one error object every `fail` with `same` fails with: Effect's reporter hears one object once, so only the stream counts each. */
-const SAME = new Refused();
 
 const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
 
@@ -183,7 +184,7 @@ const counterStep = (message: CounterInput) =>
 
         return;
       case "fail":
-        return yield* message.same === true ? SAME : new Refused();
+        return yield* Effect.fail(message.same === true ? lab.same : new Refused());
       case "boom":
         return yield* Effect.die(new RangeError("the step blew up"));
       case "hold":
@@ -191,6 +192,10 @@ const counterStep = (message: CounterInput) =>
           lab.held.push(step.id);
 
           return yield* Effect.never;
+        }
+
+        if (message.fails === true) {
+          return yield* new Refused();
         }
 
         return;
@@ -718,11 +723,11 @@ export const world = (options: WorldOptions = {}) =>
         }),
       /**
        * A `hold` appended to `name` as `id`, and a wake of `place` cut inside its step, as a platform reset cuts a running wake: whatever the
-       * wake recorded before the step stays, and nothing after it is written.
+       * wake recorded before the step stays, and nothing after it is written. With `fails`, the step fails typed when it runs again.
        */
-      cut: (place: string, name: string, id: string) =>
+      cut: (place: string, name: string, id: string, fails = false) =>
         Effect.gen(function* () {
-          yield* Effect.orDie(w.append(name, { _tag: "hold" }, id));
+          yield* Effect.orDie(w.append(name, fails ? { _tag: "hold", fails } : { _tag: "hold" }, id));
           // Its wake, if the Ledger queued one, is taken off: the law wakes the place itself, as the platform would at the guard alarm.
           pending.length = 0;
 

@@ -92,7 +92,7 @@ type Move =
   | { readonly _tag: "wake"; readonly cause: "alarm" | "stream" | "start" }
   | { readonly _tag: "advance"; readonly millis: number }
   | { readonly _tag: "reset" }
-  | { readonly _tag: "cut"; readonly to: number; readonly id: string }
+  | { readonly _tag: "cut"; readonly to: number; readonly id: string; readonly fails: boolean }
   | { readonly _tag: "trouble"; readonly trouble: Trouble };
 
 /** (a) the moves of R1's scripts, with `fail` beside `add` and `arm`, each press under a drawn id (d). */
@@ -111,7 +111,11 @@ const baseMoves: ReadonlyArray<Arbitrary.Arbitrary<Move>> = [
   Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({ _tag: "wake", cause })),
   Arbitrary.map(between(0, 2 * RECHECK), (millis): Move => ({ _tag: "advance", millis })),
   Arbitrary.map(pick([0]), (): Move => ({ _tag: "reset" })),
-  Arbitrary.map(Arbitrary.all({ to: between(0, 2), id: ids }), (drawn): Move => ({ _tag: "cut", ...drawn })),
+  // A cut step that fails typed when it runs again: its `refused` is the recovered end at the next boot (3226).
+  Arbitrary.map(Arbitrary.all({ to: between(0, 2), id: ids, fails: pick([false, true]) }), (drawn): Move => ({
+    _tag: "cut",
+    ...drawn,
+  })),
 ];
 
 /**
@@ -142,13 +146,14 @@ const troubled = scriptsOf([...baseMoves, troubles, troubles]);
 
 type Script = typeof scripts extends Arbitrary.Arbitrary<infer A> ? A : never;
 
-/** One press a script made: its id, its message, and the value an `add` adds. */
+/** One press a script made: its id, its message, the value an `add` adds, and whether its step fails typed. */
 interface Pressed {
   readonly id: string;
   readonly message: "add" | "arm" | "fail" | "hold";
   readonly value: number;
   readonly same: boolean;
-  readonly body: { readonly _tag: string };
+  readonly fails: boolean;
+  readonly body: { readonly _tag: string; readonly fails?: boolean };
 }
 
 /** What a script appended to one process, in order. */
@@ -186,7 +191,14 @@ const play = (w: World, script: Script) =>
                 : Fail.make(move.same ? { same: true } : {});
 
           yield* Effect.orDie(w.append(name, body, id));
-          folds.get(name)?.presses.push({ id, message: move.message, value: move.value, same: move.same, body });
+          folds.get(name)?.presses.push({
+            id,
+            message: move.message,
+            value: move.value,
+            same: move.same,
+            fails: move.message === "fail",
+            body,
+          });
           yield* w.guarded(
             PLACE,
             w.deliver(() => move.quiet),
@@ -221,8 +233,15 @@ const play = (w: World, script: Script) =>
           const name = NAMES[move.to % script.hosted] ?? "p:0";
           const id = uniqueOf(move.id, taken);
 
-          yield* w.cut(PLACE, name, id);
-          folds.get(name)?.presses.push({ id, message: "hold", value: 0, same: false, body: { _tag: "hold" } });
+          yield* w.cut(PLACE, name, id, move.fails);
+          folds.get(name)?.presses.push({
+            id,
+            message: "hold",
+            value: 0,
+            same: false,
+            fails: move.fails,
+            body: move.fails ? { _tag: "hold", fails: true } : { _tag: "hold" },
+          });
           break;
         }
         case "trouble":
@@ -311,12 +330,12 @@ it.effect.prop(
           expect(entry.id, `${name}: the id of ${id}`).toBe(idOf(read._tag, id));
 
           if (read._tag === "refused") {
-            expect(press?.message, `${name}: only a fail is refused`).toBe("fail");
+            expect(press?.fails, `${name}: only a step that fails typed is refused`).toBe(true);
             expect(read.error, `${name}: the error's tag`).toBe("Refused");
             continue;
           }
 
-          expect(press?.message, `${name}: a fail is never shown`).not.toBe("fail");
+          expect(press?.fails, `${name}: a step that fails typed is never shown`).not.toBe(true);
           expect(read.answers, `${name}: a shown answers only its step`).toEqual([id]);
           expect(
             {
@@ -356,6 +375,70 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// O1, pinned: two cut steps in a row that each fail typed when they run again. The second cut's wake boots with the first as its recovered
+// step, writes its `refused`, then holds on the second. Plants: drop the `answered` filter in `catchUp` (the boot's gap holds the recovered
+// step, and it gets a `shown` too); drop the row put after boot (the next boot's gap holds the first, and it gets a `shown`).
+it.effect(
+  "O1 pinned: two holds cut in a row, each failing typed when it runs again: after the next wakes the stream holds one refused for each, and nothing else",
+  () =>
+    // pinned: a recovered step that fails typed, at two boots in a row; O1's scripts draw it, this run holds it every time.
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const name = "p:0";
+
+      yield* w.start(PLACE, showerCall(name));
+      yield* w.cut(PLACE, name, "first", true);
+      yield* w.cut(PLACE, name, "second", true);
+      yield* drain(w);
+
+      expect(
+        (yield* w.entries(streamOf(name))).map((entry) => entry.id),
+        "one refused for each",
+      ).toEqual([idOf("refused", "first"), idOf("refused", "second")]);
+    }).pipe(Effect.scoped),
+);
+
+// O3, pinned: the one case where a step gets two entries. A `refused` kept with its answer lost ends the life before the row is put, so the
+// next boot's catch-up adds a `shown` for the same step. Pages take no harm: the `refused` answers the press, and the `shown` answers no
+// waiting press, so the refusal stays. Plant: no catch-up for a one-step gap (the stream holds the `refused` alone).
+it.effect(
+  "O3 pinned: a refused kept with its answer lost is followed by one shown for the same step and nothing more; a page that sent the press keeps the refusal and waits on nothing",
+  () =>
+    // pinned: the bound the docs state; a later change must not make it worse without a red.
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const name = "p:0";
+      const body = Fail.make({});
+
+      yield* w.start(PLACE, showerCall(name));
+      yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "lose" });
+      yield* Effect.orDie(w.append(name, body, "failed"));
+      yield* w.deliver();
+      yield* drain(w);
+
+      const entries = yield* w.entries(streamOf(name));
+      let seen: Page<unknown, typeof view.data.Type> = sent(page(), {
+        id: DeliveryId.make("failed"),
+        input: body,
+        body,
+      });
+
+      for (const entry of entries) {
+        seen = heard(seen, Result.getOrThrow(decode(entry.body)));
+      }
+
+      expect(
+        entries.map((entry) => entry.id),
+        "the refused, then one shown",
+      ).toEqual([idOf("refused", "failed"), idOf("shown", "failed")]);
+      expect(seen.waiting, "nothing waits").toEqual([]);
+      expect(
+        Option.map(seen.refusal, (refusal) => refusal.error),
+        "the page keeps the refusal",
+      ).toEqual(Option.some("Refused"));
+    }).pipe(Effect.scoped),
+);
+
 // O2. Plants: no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the
 // writes. A timer's end lost in a gap is not caught up (the gap is counted in inbox revisions, and no page waits on a timer), so the page
 // presses once more after the drain, as a page that opens presses refresh, and the data is read after that press.
@@ -373,12 +456,34 @@ it.effect.prop(
       yield* drain(w);
       yield* w.disarm(PLACE);
 
+      // Before the last press: when every timer's end is on the stream, the newest `shown` already holds the final Model, catch-ups included.
+      for (const [name, fold] of folds) {
+        const entries = yield* w.entries(streamOf(name));
+        const shown = entries.flatMap((entry) => {
+          const read = decode(entry.body);
+
+          return Result.isSuccess(read) && read.success._tag === "shown" ? [read.success] : [];
+        });
+        const timers = entries.map(answerOf).filter((id) => id.startsWith("timer:")).length;
+        const newest = shown.at(-1);
+
+        if (newest !== undefined && timers === fold.presses.filter((press) => press.message === "arm").length) {
+          expect(
+            { total: newest.value.total, fired: newest.value.fired },
+            `${name}: the newest shown is the Model's output`,
+          ).toEqual({
+            total: fold.presses.reduce((sum, press) => sum + (press.message === "add" ? press.value : 0), 0),
+            fired: timers,
+          });
+        }
+      }
+
       for (const [name, fold] of folds) {
         const last = `last-${name.replace(":", "-")}`;
         const body = Add.make({ n: 0 });
 
         yield* Effect.orDie(w.append(name, body, last));
-        fold.presses.push({ id: last, message: "add", value: 0, same: false, body });
+        fold.presses.push({ id: last, message: "add", value: 0, same: false, fails: false, body });
       }
 
       yield* w.guarded(PLACE, w.deliver());
@@ -438,41 +543,42 @@ it.effect.prop(
 // O3. Plant: treat `IdReused` on an output append as a defect (red: an exited fact). The row's cursor is put after each step's ends, so a gap
 // is one step: the same body resent gets the first answer, and a body that differs, the step's `shown` again after a timer moved the Model,
 // gets IdReused.
-it.effect.prop(
-  "O3 scenario: an output append kept and its answer lost as Unreachable: the next wake's catch-up gets the first answer when it resends the same body, or IdReused when the Model moved since; the process stays live and the stream holds one entry under each id",
-  { reused: pick([false, true]) },
-  ({ reused }) =>
-    // scenario: the id rule has two cases, one fixed run each: an add's own shown lost (the same body), and an `arm 0` whose timer's shown is
-    // lost after the arm's own was kept (the catch-up's shown of the arm holds the fired timer).
-    Effect.gen(function* () {
-      const w = yield* world({ settings: SETTINGS });
-      const name = "p:0";
+// Both cases run every time. Plant: the catch-up shows `total + 1` (red on the same-body case: IdReused, not the first answer).
+for (const reused of [false, true]) {
+  it.effect(
+    `O3 scenario: an output append kept and its answer lost as Unreachable: the next wake's catch-up gets the first answer when it resends the same body, or IdReused when the Model moved since; the process stays live and the stream holds one entry under each id (${reused ? "the Model moved" : "the same body"})`,
+    () =>
+      // scenario: the id rule has two cases, one fixed run each: an add's own shown lost (the same body), and an `arm 0` whose timer's shown is
+      // lost after the arm's own was kept (the catch-up's shown of the arm holds the fired timer).
+      Effect.gen(function* () {
+        const w = yield* world({ settings: SETTINGS });
+        const name = "p:0";
 
-      yield* w.start(PLACE, showerCall(name));
-      yield* w.arm(PLACE, { _tag: "Outputs", at: reused ? 1 : 0, how: "lose" });
-      yield* Effect.orDie(w.append(name, reused ? Arm.make({ after: 0 }) : Add.make({ n: 1 }), "press"));
-      yield* w.deliver();
-      yield* drain(w);
+        yield* w.start(PLACE, showerCall(name));
+        yield* w.arm(PLACE, { _tag: "Outputs", at: reused ? 1 : 0, how: "lose" });
+        yield* Effect.orDie(w.append(name, reused ? Arm.make({ after: 0 }) : Add.make({ n: 1 }), "press"));
+        yield* w.deliver();
+        yield* drain(w);
 
-      const entries = yield* w.entries(streamOf(name));
-      const answers = (id: string) => w.outputs.filter((one) => one.id === id).map((one) => one.answer);
+        const entries = yield* w.entries(streamOf(name));
+        const answers = (id: string) => w.outputs.filter((one) => one.id === id).map((one) => one.answer);
 
-      expect(answers(idOf("shown", "press")), "the press, lost or kept, then caught up").toEqual(
-        reused ? ["Placed", "IdReused"] : ["lost", "Placed"],
-      );
-      expect(
-        entries.map((entry) => entry.id).filter((id) => id === idOf("shown", "press")),
-        "one entry under the press's id",
-      ).toHaveLength(1);
-      expect(entries.length, "one entry per step").toBe(reused ? 2 : 1);
-      expect(
-        (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
-        "still live",
-      ).toEqual([]);
-      expect(yield* w.rows(PLACE), "still hosted").toHaveLength(1);
-    }).pipe(Effect.scoped),
-  check(2),
-);
+        expect(answers(idOf("shown", "press")), "the press, lost or kept, then caught up").toEqual(
+          reused ? ["Placed", "IdReused"] : ["lost", "Placed"],
+        );
+        expect(
+          entries.map((entry) => entry.id).filter((id) => id === idOf("shown", "press")),
+          "one entry under the press's id",
+        ).toHaveLength(1);
+        expect(entries.length, "one entry per step").toBe(reused ? 2 : 1);
+        expect(
+          (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
+          "still live",
+        ).toEqual([]);
+        expect(yield* w.rows(PLACE), "still hosted").toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+}
 
 // O4. Plant: map every refusal of an output append to `ProgramUnavailable` (red: the row stays, retried every `retry`).
 it.effect.prop(
@@ -522,7 +628,7 @@ it.effect.prop(
 
 /** How many reports the app's `ErrorReporter` should hear for these fails: each fresh error once, and the one kept error object once. */
 const reportsOf = (presses: ReadonlyArray<Pressed>): number => {
-  const fails = presses.filter((press) => press.message === "fail");
+  const fails = presses.filter((press) => press.fails);
 
   return fails.filter((press) => !press.same).length + (fails.some((press) => press.same) ? 1 : 0);
 };
@@ -556,8 +662,8 @@ it.effect.prop(
   check(30),
 );
 
-// O7. Plant: write a `refused` entry only for an error object not seen before, as a writer fed by a reporter would (red on a second failure
-// with the same error object).
+// O7. Plants: write a `refused` entry only for an error object not seen before, as a writer fed by a reporter would, the seen set kept per
+// life, or per Ledger (red on the second of the two `same` fails every run ends with: one error object per world).
 it.effect.prop(
   "O7 property: with no output faults, each typed failure on a shower reaches the app's ErrorReporter once and is on its stream as one refused naming its press, the same error object failing twice included",
   { script: scripts },
@@ -569,13 +675,22 @@ it.effect.prop(
 
       const folds = yield* play(w, script);
 
+      // Two fails with the world's one error object, to one process, each in its own wake: the same object fails twice in every run.
+      for (const id of ["same-1", "same-2"]) {
+        const body = Fail.make({ same: true });
+
+        yield* Effect.orDie(w.append("p:0", body, id));
+        folds.get("p:0")?.presses.push({ id, message: "fail", value: 0, same: true, fails: true, body });
+        yield* w.guarded(PLACE, w.deliver());
+      }
+
       yield* drain(w);
 
       for (const [name, fold] of folds) {
         const refused = (yield* w.entries(streamOf(name))).filter((entry) => entry.type === "refused").map(answerOf);
 
-        expect(refused, `${name}: one refused per fail, in order`).toEqual(
-          fold.presses.filter((press) => press.message === "fail").map((press) => press.id),
+        expect(refused, `${name}: one refused per step that failed typed, in order`).toEqual(
+          fold.presses.filter((press) => press.fails).map((press) => press.id),
         );
       }
 
