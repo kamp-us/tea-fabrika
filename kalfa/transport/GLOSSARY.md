@@ -44,7 +44,17 @@ _Avoid_: door, server, proxy, broker
 
 **Connect**:
 A client opening a connection to the gateway; the client always connects, and the brain never calls out.
-_Avoid_: dial, call, knock, link
+_Avoid_: dial, call, knock, link, join (Identity's and Rooms')
+
+**Disconnect**:
+A client's connection to the gateway closing, from either end.
+_Avoid_: leave (Identity's and Rooms'), part, quit
+
+**Presence**:
+Whether a person or agent is online, away or offline, read from their clients' connections at the gateway. Away means
+the connection went quiet, never that the person stepped away; a check that fails reads as away. A room shows its
+members' presence and does not own it.
+_Avoid_: status, online state, idle, unknown, passkey proof (Identity's)
 
 **Ping**:
 The check that a connection is still alive: the client sends it at the interval the gateway named, and a ping with no pong by the next one stalls the connection.

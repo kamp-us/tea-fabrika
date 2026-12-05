@@ -102,6 +102,9 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
+- **next/ speaks kalfa's words where it shares a name** (decision 0111): a libfabrika folder whose subject a kalfa
+  context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
+  in the kalfa glossary until renamed.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
   changes its glossary too.
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
@@ -129,6 +132,8 @@ words are ours. The client names no operation: each entry point declares the Git
   approve. When Delivery takes a change request out (failed, replaced, withdrawn) it only says so, with the carry
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
+- **A person's yes on a merge ask is a Delivery approval** of that changeset, counted by the approver setting. Which
+  context owns the ask is open.
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build, job or check. A canceled build gives no verdict.
 - **Priority vs precedence:** CI's priority orders builds; Configuration's precedence orders which source wins.
@@ -184,7 +189,10 @@ words are ours. The client names no operation: each entry point declares the Git
   it covers.
 - **Approval vs passkey proof:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
   gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
-  is a passkey proof, never an approval, and Identity's grant is not one either. Presence means who is online now.
+  is a passkey proof, never an approval, and Identity's grant is not one either.
+- **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is
+  online, away or offline. Rooms shows it and does not own it. A passkey signing one message is Identity's passkey
+  proof, never presence.
 - **Rule** in Code quality is one thing a lint looks for in a repo's files. In Code hosting, a ref rule (a limit on matching refs) is never called a bare rule.
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
