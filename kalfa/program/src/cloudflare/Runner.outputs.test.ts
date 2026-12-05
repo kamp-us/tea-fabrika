@@ -200,7 +200,8 @@ const play = (w: World, script: Script) =>
             yield* w.guarded(PLACE, w.woken(PLACE, "inbox/nobody"));
           } else {
             others += 1;
-            yield* w.guarded(PLACE, w.start(PLACE, counterCall(`other:${others}`)));
+            // A start the Ledger fails answers with `ProgramUnavailable`, its row kept for a later wake: the script goes on.
+            yield* w.guarded(PLACE, Effect.exit(w.start(PLACE, counterCall(`other:${others}`))));
           }
 
           yield* w.guarded(PLACE, w.deliver());
@@ -330,6 +331,29 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   check(40),
+);
+
+// O1, pinned: the plan's catch-up read every step past the row's cursor as one whose end never reached the stream, and a wake cut after a
+// refused step wrote a second entry, `shown:<id>`, for it. Plant: put the row's cursor only once the life returns, not after each step.
+it.effect(
+  "O1 pinned: a fail and then a hold cut inside its step, in one wake: after the next wakes the stream holds one entry per step, refused then shown",
+  () =>
+    // pinned: the one run O1's scripts draw rarely, a refused end on the stream before a cut in the same wake.
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const name = "p:0";
+
+      yield* w.start(PLACE, showerCall(name));
+      yield* Effect.orDie(w.append(name, Fail.make({}), "failed"));
+      w.pending.length = 0;
+      yield* w.cut(PLACE, name, "held");
+      yield* drain(w);
+
+      expect(
+        (yield* w.entries(streamOf(name))).map((entry) => entry.id),
+        "one entry per step",
+      ).toEqual([idOf("refused", "failed"), idOf("shown", "held")]);
+    }).pipe(Effect.scoped),
 );
 
 // O2. Plants: no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the
