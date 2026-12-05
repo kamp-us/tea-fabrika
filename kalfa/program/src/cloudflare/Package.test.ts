@@ -1,4 +1,4 @@
-// P1's and P2's cloudflare lines and R5b (ticket 2146): what the runner's own files and the manifest say about the cloudflare entry point. They
+// P1's and P2's cloudflare lines and R5b (ticket 2146): what the runner's own files, the manifest and the build's config say about the cloudflare entry point. They
 // read the files at head, in memory, on every pull request. The file sits in the cloudflare folder, since it imports the entry point, which no
 // file of a lower layer may. The words R5b and P2 look for are written in pieces, so this file does not hold them whole.
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,8 +12,10 @@ const Manifest = Schema.Struct({
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
+  peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
+  publishConfig: Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) }),
   scripts: Schema.Record(Schema.String, Schema.String),
 });
 
@@ -45,24 +47,38 @@ const PLATFORM_MODULE = part("cloud", "flare:workers");
 
 const DEPLOYER = part("alch", "emy");
 
-// P1's cloudflare line (ticket 2146). Plant: export `makeRunner` from the cloudflare entry; make the platform's types a dependency; drop
-// `test:integration`.
+// P1's cloudflare line (ticket 2146). Plant: export `makeRunner` from the cloudflare entry; make the platform's types a dependency; make them
+// a required peer; drop `test:integration`; drop `./cloudflare` from the published exports; leave the cloudflare entry out of the build;
+// bundle the platform's module.
 it.effect(
-  "P1 scenario: the cloudflare entry point is `./src/cloudflare/index.ts`, the platform's types and the deployer are dev dependencies only, the manifest has `test:integration`, and the entry's values are exactly RunnerObject, start, Settings and defaults",
+  "P1 scenario: the cloudflare entry point is `./src/cloudflare/index.ts` at home and `./dist/cloudflare.js` published, built from that file with the platform's module left an import; the platform's types are a dev dependency and an optional peer, and the deployer is a dev dependency only; the manifest has `test:integration`; and the entry's values are exactly RunnerObject, start, Settings and defaults",
   () =>
-    // scenario: the manifest and the entry at head; no generated input says what a file exports.
+    // scenario: the manifest, the build's config and the entry at head; no generated input says what a file exports.
     Effect.gen(function* () {
       const found = manifest();
       const entry = yield* Effect.promise(() => import("./index.ts"));
-      const elsewhere = [found.dependencies ?? {}, found.peerDependencies, found.optionalDependencies ?? {}];
+      const build = (yield* Effect.promise(() => import("../../tsdown.config.ts"))).default;
+      const config = Array.isArray(build) ? build[0] : build;
+      const runtime = [found.dependencies ?? {}, found.optionalDependencies ?? {}];
 
       expect(found.exports["./cloudflare"], "the entry").toBe("./src/cloudflare/index.ts");
+      expect(found.publishConfig.exports["./cloudflare"], "the published entry").toBe("./dist/cloudflare.js");
+      expect(config?.entry?.["cloudflare"], "built from the entry's file").toBe("src/cloudflare/index.ts");
+      expect(config?.inputOptions?.external, "the platform's module stays an import").toContain(PLATFORM_MODULE);
       expect(found.scripts["test:integration"], "the integration script").toBeDefined();
 
-      for (const name of [PLATFORM_TYPES, DEPLOYER, part("@", DEPLOYER, ".run/cloudflare")]) {
+      expect(found.devDependencies[PLATFORM_TYPES], "the platform's types, a dev dependency").toBe("catalog:");
+      expect(found.peerDependencies[PLATFORM_TYPES], "and a peer").toBe("catalog:peers");
+      expect(found.peerDependenciesMeta?.[PLATFORM_TYPES], "an optional one").toEqual({ optional: true });
+      expect(
+        runtime.some((list) => PLATFORM_TYPES in list),
+        "the platform's types in no runtime list",
+      ).toBe(false);
+
+      for (const name of [DEPLOYER, part("@", DEPLOYER, ".run/cloudflare")]) {
         expect(found.devDependencies[name], `${name} is a dev dependency`).toBe("catalog:");
         expect(
-          elsewhere.some((list) => name in list),
+          [...runtime, found.peerDependencies].some((list) => name in list),
           `${name} is in no other list`,
         ).toBe(false);
       }
