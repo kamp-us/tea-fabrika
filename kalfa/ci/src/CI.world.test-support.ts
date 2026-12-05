@@ -28,10 +28,11 @@ export const RUNS = { arbitrary: { runs: 100 }, timeout: 60_000 };
 
 /**
  * Runs one case of a law on microtasks: each `Effect.yieldNow` and each fiber hop is a microtask, not a turn of Node's
- * event loop. It is Effect's own `MixedScheduler("sync")` under a fresh TestClock, built inside it so the clock's
- * tracking scheduler wraps it and `TestClock.adjust` still waits for the fibers it wakes. Both modes run tasks by
- * priority, first in first out, so a law sees the same order of work; only a turn's cost changes. Sync mode never
- * yields to the event loop, so a fiber that spins forever also starves Vitest's time limit.
+ * event loop. It is Effect's own `MixedScheduler("sync")` with a fresh TestClock built on top of it, as `@effect/vitest`
+ * gives each case a fresh clock. The wrapped laws poll after each `TestClock.adjust`, so none leans on what `adjust`
+ * waits for. Both modes run tasks by priority, first in first out, so a law sees the same order of work; only a turn's
+ * cost changes. Sync mode never yields to the event loop, so a fiber that spins forever also starves Vitest's time
+ * limit.
  */
 export const withMicrotasks = <A, E, R>(law: Effect.Effect<A, E, R>) =>
   law.pipe(
