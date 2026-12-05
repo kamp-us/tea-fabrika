@@ -1,0 +1,15 @@
+diff --git a/dist/deps-GzmEwtx4.mjs b/dist/deps-GzmEwtx4.mjs
+index 0ce1479db86641c9dce13908f9ebf08f96eb01cf..2886e9851ef84e2421965a1f54358013be9a8f95 100644
+--- a/dist/deps-GzmEwtx4.mjs
++++ b/dist/deps-GzmEwtx4.mjs
+@@ -159,6 +159,10 @@ function DepsPlugin({ pkg, deps: { neverBundle, alwaysBundle: jsAlwaysBundle, on
+ 							if (source[0] === ".") continue;
+ 							if (platform === "node" && isBuiltin(source)) continue;
+ 							if (matchPattern(parsePackageSpecifier(source)[0], onlyImport)) continue;
++							if (RE_DTS.test(chunk.fileName) && !source.startsWith("@types/")) {
++								const typesName = getTypesPackageName(source);
++								if (typesName && matchPattern(typesName, onlyImport)) continue;
++							}
+ 							errors.push(`${styleText.yellow(source)} is imported in ${styleText.blue(chunk.fileName)} but is not included in ${styleText.blue(`deps.onlyImport`)} option.\nTo fix this, either add it to ${styleText.blue(`deps.onlyImport`)} or bundle it manually by adding it to ${styleText.blue(`deps.alwaysBundle`)} option.`);
+ 						}
+ 					}
