@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Identity: a project's keys, each change signed over exact bytes, the pure value that applies them in order, and the Membership service that keeps them in a membership log.",
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p .",
-    "test:integration": "vitest run integration.test"
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "exports": {
     ".": "./src/index.ts",

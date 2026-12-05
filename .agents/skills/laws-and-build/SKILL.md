@@ -27,7 +27,8 @@ A law is a property over generated inputs, run on the real code through its publ
 - Assert what the code does, never its wording, a log line or a tuning number. Extend the law that covers a class
   before you add a new one.
 - A test that starts a real thing (a process, a port, the network, Electron) or writes to disk is a
-  `*.integration.test.ts`. Prefer a stand-in, so the law runs on every pull request. One exception: a read-only `git`
+  `*.integration.test.ts`. A plain run never collects one; only `vitest run --config vitest.integration.config.ts`
+  does, in CI. Prefer a stand-in, so the law runs on every pull request. One exception: a read-only `git`
   call on the checkout, such as `git ls-files`, may stay in a plain law, since only git knows what is ignored.
 - **See each new law red** because the product does not do it yet. A typo or a type error in the test is not that red.
 - **Plant a break once for each law:** in a scratch copy of the tree, break the product code the law guards, see the

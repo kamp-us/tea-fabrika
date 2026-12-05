@@ -5,8 +5,8 @@
   "type": "module",
   "description": "The checks on our records: the map of instruction files fits its readers' limit, and each runbook has its shape.",
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {

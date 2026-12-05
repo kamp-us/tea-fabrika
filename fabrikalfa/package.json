@@ -6,8 +6,8 @@
   "description": "fabrikalfa, the app that runs this repo's own work: its own Cloudflare Worker and Alchemy stack, deployed from a cloud session (runbook: .kalfa/runbooks/deploy-fabrikalfa.md).",
   "scripts": {
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
