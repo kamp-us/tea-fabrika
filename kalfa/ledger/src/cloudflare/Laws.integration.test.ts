@@ -124,7 +124,7 @@ const throughWorkerd: LedgerTest.RemoteSubject<Failure> = {
       Effect.map(remote(fresh(settings.limits.bytes, "c2")), (ledger) => Layer.succeed(RemoteLedger, ledger)),
     ),
 };
-const suiteOptions = { runs: 3, timeout: 180_000 };
+const suiteOptions = { runs: { fast: 3, full: 3 }, timeout: 180_000 };
 
 LedgerTest.suite("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 LedgerTest.waits("C2 the stub inside workerd", throughWorkerd, suiteOptions);

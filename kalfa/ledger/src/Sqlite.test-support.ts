@@ -96,10 +96,10 @@ const admissionSubject = (driver: Driver): LedgerTest.AdmissionSubject<StorageFa
 
 /**
  * Every suite of `/test` on the SQLite ledger of one driver, a new in-memory database for each run, and `suite`, `transactions` and `spans` again under `wrap()`,
- * as the memory ledger runs them: Q1 for node:sqlite, Q2 for better-sqlite3. The first runs are 100 for every suite.
+ * as the memory ledger runs them: Q1 for node:sqlite, Q2 for better-sqlite3. A suite runs 5 cases on a pull request and 100 on main's scheduled run, `follows` 3 and 50.
  */
 export const everySuite = (driver: Driver): void => {
-  const options = { runs: 100, timeout: 60_000 };
+  const options = { runs: { fast: 5, full: 100 }, timeout: 60_000 };
   const sqlite = subject(driver);
   const wrapped = wrappedSubject(driver);
   const admitted = admissionSubject(driver);
@@ -108,7 +108,7 @@ export const everySuite = (driver: Driver): void => {
   LedgerTest.transactions(driver, sqlite, options);
   LedgerTest.spans(driver, sqlite, options);
   LedgerTest.waits(driver, sqlite, options);
-  LedgerTest.follows(driver, sqlite, { runs: 50, timeout: 60_000 });
+  LedgerTest.follows(driver, sqlite, { runs: { fast: 3, full: 50 }, timeout: 60_000 });
   LedgerTest.streams(driver, sqlite, options);
   LedgerTest.stamps(driver, sqlite, options);
   LedgerTest.admissions(driver, admitted, options);

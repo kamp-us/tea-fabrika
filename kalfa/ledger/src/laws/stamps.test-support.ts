@@ -23,7 +23,7 @@ import {
   answered,
   recording,
   reusable,
-  SEED,
+  draw,
   said,
   type Service,
   type Sample,
@@ -83,7 +83,7 @@ import {
 import { sendOp } from "./transactions.test-support.ts";
 
 export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
   const { wrapped, bare, remoteOnly, throughEach, sendMove, everythingOf, twin, twins } = stampKit(subject);
 
   describe(`${name}: the stamp laws of a Ledger`, () => {

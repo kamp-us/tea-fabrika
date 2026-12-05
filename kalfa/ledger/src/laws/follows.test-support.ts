@@ -21,7 +21,7 @@ import {
   sentinels,
   startsWithin,
 } from "../Follow.test-support.ts";
-import { answerKind, BAD_AFTERS, defectText, refusedStreams, SEED, take, takeRaw } from "../Ledger.test-support.ts";
+import { answerKind, BAD_AFTERS, defectText, draw, refusedStreams, take, takeRaw } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { ended, letOthersRun, put, waitRaw } from "../Wait.test-support.ts";
 import { type RemoteSubject, type SuiteOptions, onFreshRemote } from "./common.test-support.ts";
@@ -67,7 +67,7 @@ const followTo = (ledger: Remote, id: string, stream: string, after: number, las
   gather(id, stream, after, followRaw(ledger, stream, after), Math.max(0, last - after));
 
 export const follows = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
   const fresh = onFreshRemote(subject);
 
   describe(`${name}: the follow laws of a Ledger`, () => {

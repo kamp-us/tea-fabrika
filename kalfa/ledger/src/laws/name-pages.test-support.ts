@@ -7,7 +7,7 @@ import {
   between,
   failedWith,
   ledgerAttributes,
-  SEED,
+  draw,
   send,
   settingsWithLimit,
   watching,
@@ -153,13 +153,11 @@ export const writeStreams = (
 const repeated = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
   names.filter((name, at) => names.indexOf(name) !== at);
 
-const runOf = (options: SuiteOptions) => ({ arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout });
-
 // ---- N4 and N5, in `streams`
 
 export const listPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const fresh = onFreshRemote(subject);
-  const run = runOf(options);
+  const run = draw(options.runs, options.timeout);
 
   // Plant: stop after the first page (n, one page and one); end on a page of p (n, whole pages and one); first page as `stream > prefix` (p, `pre3`); SELECT
   // without DISTINCT, deduped in the draft (q); memory's page sorted by `localeCompare` but walked by `>` (o, `B` and `a`); the SQLite page re-sorted with
@@ -273,7 +271,7 @@ const COUNT = "kalfa.ledger.stream_count";
 
 export const listPageSpans = <E>(subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const fresh = onFreshRemote(subject);
-  const run = runOf(options);
+  const run = draw(options.runs, options.timeout);
 
   // Plant: collect every page before giving the first (the stopped list counts every name); give each page its own `Effect.fn("ledger.streams")`; set the
   // count from the last page alone (n); keep today's span that ends before the stream is pulled (the stopped list counts every name).

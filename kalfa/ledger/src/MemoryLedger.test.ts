@@ -26,25 +26,25 @@ import * as MemoryLedger from "./MemoryLedger.ts";
 
 const memory: LedgerTest.Subject<never> = { ledger: (settings) => MemoryLedger.layer(settings) };
 
-LedgerTest.suite("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.suite("memory", memory, { runs: { fast: 10, full: 200 }, timeout: 60_000 });
 
 // M1 (amended). Plant: make the memory ledger's `transaction` keep nothing when the step returns, so `transactions` fails through this call (T2).
 // scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws.
-LedgerTest.transactions("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.transactions("memory", memory, { runs: { fast: 10, full: 200 }, timeout: 60_000 });
 
-LedgerTest.spans("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.spans("memory", memory, { runs: { fast: 10, full: 200 }, timeout: 60_000 });
 
-LedgerTest.waits("memory", memory, { runs: 300, timeout: 60_000 });
+LedgerTest.waits("memory", memory, { runs: { fast: 15, full: 300 }, timeout: 60_000 });
 
 // U1 to U6 (3224). Plant: in `provider.ts`, give `follow` as a read from `after` with no wait (a follow ends at the head: U1 never gets the entries after it).
 // scenario: one call of `follows` on the memory ledger; the suite carries the generated laws.
-LedgerTest.follows("memory", memory, { runs: 100, timeout: 60_000 });
+LedgerTest.follows("memory", memory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
-LedgerTest.streams("memory", memory, { runs: 300, timeout: 60_000 });
+LedgerTest.streams("memory", memory, { runs: { fast: 15, full: 300 }, timeout: 60_000 });
 
 // M1 (amended for 2084). Plant: make the memory ledger keep `{}` for every entry's metadata, so `stamps` fails through this call (H3).
 // scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws.
-LedgerTest.stamps("memory", memory, { runs: 200, timeout: 60_000 });
+LedgerTest.stamps("memory", memory, { runs: { fast: 10, full: 200 }, timeout: 60_000 });
 
 // M2. Plant: skip the one read and spread the caller's entry, so B1 fails (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice,
 // so T4 fails. scenario: three calls on the memory ledger under `wrap()`; the suites carry the generated laws.
@@ -52,11 +52,11 @@ const wrappedMemory: LedgerTest.Subject<never> = {
   ledger: (settings) => LedgerMiddleware.wrap().pipe(Layer.provide(MemoryLedger.layer(settings))),
 };
 
-LedgerTest.suite("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_000 });
+LedgerTest.suite("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
-LedgerTest.transactions("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_000 });
+LedgerTest.transactions("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
-LedgerTest.spans("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_000 });
+LedgerTest.spans("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
 // M3 (2086). Plant: make wrapRemote's wait never answer, so W1 fails through this call; make its streams list nothing, so N1 fails. scenario: the wait and listing
 // laws on the memory ledger, given as the RemoteLedger alone under `wrapRemote()`, as job 1's stub gives it; the suites carry the generated laws.
@@ -69,12 +69,12 @@ const remoteWrappedMemory: LedgerTest.RemoteSubject<never> = {
     ),
 };
 
-LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
+LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
 // U1 to U6 under wrapRemote() (3224). Plant: leave `follow` out of the stamped RemoteLedger (every follow law dies: no follow).
-LedgerTest.follows("memory under wrapRemote()", remoteWrappedMemory, { runs: 50, timeout: 60_000 });
+LedgerTest.follows("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 3, full: 50 }, timeout: 60_000 });
 
-LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
+LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
 
 // M1 (amended for 2085). Plant: make the memory ledger ignore its list of admissions, so `admissions` fails through this call (R3).
 // scenario: one call of `admissions` and one of `admissionSpans` on the memory ledger; the suites carry the generated laws.
@@ -82,9 +82,9 @@ const admitted: LedgerTest.AdmissionSubject<never> = {
   ledger: (settings, admissions) => MemoryLedger.layer(settings, admissions),
 };
 
-LedgerTest.admissions("memory", admitted, { runs: 300, timeout: 60_000 });
+LedgerTest.admissions("memory", admitted, { runs: { fast: 15, full: 300 }, timeout: 60_000 });
 
-LedgerTest.admissionSpans("memory", admitted, { runs: 300, timeout: 60_000 });
+LedgerTest.admissionSpans("memory", admitted, { runs: { fast: 15, full: 300 }, timeout: 60_000 });
 
 // M4. Plant: place the entry twice when the list is not empty, so A1 fails; read the clock again for the second place, so T2 fails (an arrival the model
 // does not give).
@@ -93,10 +93,13 @@ const lettingAll: LedgerTest.Subject<never> = {
   ledger: (settings) => MemoryLedger.layer(settings, [LetsAll]).pipe(Layer.provide(letsAllLayer)),
 };
 
-LedgerTest.suite("memory with one admission that lets everything in", lettingAll, { runs: 100, timeout: 60_000 });
+LedgerTest.suite("memory with one admission that lets everything in", lettingAll, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
 LedgerTest.transactions("memory with one admission that lets everything in", lettingAll, {
-  runs: 100,
+  runs: { fast: 5, full: 100 },
   timeout: 60_000,
 });
 

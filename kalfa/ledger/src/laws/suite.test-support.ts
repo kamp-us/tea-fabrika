@@ -32,7 +32,7 @@ import {
   readTexture,
   refusedStreams,
   reusable,
-  SEED,
+  draw,
   said,
   scribble,
   secretTexture,
@@ -95,7 +95,7 @@ const NO_TEXT_STREAMS: ReadonlyArray<unknown> = [
 ];
 
 export const suite = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
   const fresh = onFreshRemote(subject);
 
   describe(`${name}: the shared laws of a Ledger`, () => {

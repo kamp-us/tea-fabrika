@@ -34,7 +34,7 @@ const throughHalves: LedgerTest.RemoteSubject<unknown> = {
       }),
     ),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("F1 the two halves over a connection", throughHalves, suiteOptions);
 LedgerTest.waits("F1 the two halves over a connection", throughHalves, suiteOptions);
@@ -42,7 +42,10 @@ LedgerTest.streams("F1 the two halves over a connection", throughHalves, suiteOp
 
 // U1 to U6 through the two halves (3224). Plant: serve a Follow as a read that ends (its clean Ended fails the follow BadRow: U1 is red); keep
 // one `last` for every follow of the command's half (U6's later follows drop what an earlier one gave: the law's timeout fires).
-LedgerTest.follows("F1 the two halves over a connection", throughHalves, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("F1 the two halves over a connection", throughHalves, {
+  runs: { fast: 3, full: 50 },
+  timeout: 120_000,
+});
 
 // ---- F2: admissions through the halves
 

@@ -60,7 +60,7 @@ import {
   defectText,
   settingsWithLimit,
   answered,
-  SEED,
+  draw,
   type Setting,
   type Service,
   send,
@@ -220,7 +220,7 @@ const admissionRefusal = (exit: Exit.Exit<unknown, unknown>): readonly [string, 
 const isPlainError = (value: unknown): boolean => value instanceof Error && !Schema.is(Errors.Refusal)(value);
 
 export const admissions = <E>(name: string, subject: AdmissionSubject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
 
   /** The subject's ledger under a list of admissions, with their layers. */
   const under = (rules: ReadonlyArray<Rule | Given>, seen: Recorder, bytes: number = ROOMY): Layer.Layer<Ledger, E> => {
@@ -873,7 +873,7 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             expect(ran.value.log, `${label}: and nothing is kept`).toEqual([]);
           }
         }),
-      { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round((options.runs * 2) / 3)) } },
+      { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round((run.arbitrary.runs * 2) / 3)) } },
     );
 
     // Plant: hand every admission one parsed incoming entry (k); keep the entry from the incoming entry (k).

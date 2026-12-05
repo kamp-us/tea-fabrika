@@ -121,7 +121,7 @@ const NO_OBJECT: LedgerObject.Calls = { append: noObject, read: noObject, wait: 
 const throughStub: LedgerTest.RemoteSubject<StorageFailed> = {
   ledger: (settings) => Layer.unwrap(Effect.map(objectChannel(settings), (wire) => stubOver(wire))),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("S1 the stub over an object call", throughStub, suiteOptions);
 LedgerTest.waits(
@@ -132,7 +132,7 @@ LedgerTest.waits(
 LedgerTest.streams("S1 the stub over an object call", throughStub, suiteOptions);
 
 // U1 to U6 through the stub (3224). Plant: give the stub's `follow` over its read alone, with no wait (a follow ends at the head).
-LedgerTest.follows("S1 the stub over an object call", throughStub, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("S1 the stub over an object call", throughStub, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
 
 // ---- S2: every answer the wire can carry
 

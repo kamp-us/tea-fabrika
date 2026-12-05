@@ -82,13 +82,13 @@ const wrapped: LedgerTest.Subject<StorageFailed> = {
 const admitted: LedgerTest.AdmissionSubject<StorageFailed> = {
   ledger: (settings, admissions) => onStandIn(settings, admissions),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("O1 the Ledger object", object, suiteOptions);
 LedgerTest.transactions("O1 the Ledger object", object, suiteOptions);
 LedgerTest.spans("O1 the Ledger object", object, suiteOptions);
 LedgerTest.waits("O1 the Ledger object", object, suiteOptions);
-LedgerTest.follows("O1 the Ledger object", object, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("O1 the Ledger object", object, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
 LedgerTest.streams("O1 the Ledger object", object, suiteOptions);
 LedgerTest.stamps("O1 the Ledger object", object, suiteOptions);
 LedgerTest.admissions("O1 and O3 the Ledger object", admitted, suiteOptions);
