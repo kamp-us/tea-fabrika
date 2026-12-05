@@ -21,7 +21,11 @@ const TEA = /^@demlik\/tea(\/|$)/;
 /** Where the copy of tea goes in the output: one plain folder, not its pnpm store path under `node_modules/`. */
 const TEA_OUT = "vendor/@demlik/tea/";
 
-/** The characters a file name may not hold: Rolldown's own rule, which a custom `sanitizeFileName` replaces. */
+/**
+ * The characters our file names turn into `_`: control characters and the ones some file systems, URLs or shells refuse.
+ * A custom `sanitizeFileName` replaces Rolldown's default, which also replaces `+` and `=`; this keeps them, since no
+ * file of ours or of the renamed tea holds either.
+ */
 // oxlint-disable-next-line no-control-regex -- control characters are what this must match: a file name cannot hold them.
 const UNSAFE = /[\0-\x1F"#$%&*:<>?[\]^`{|}\x7F]/g;
 
