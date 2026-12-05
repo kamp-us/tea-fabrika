@@ -148,32 +148,47 @@ interface Row {
   readonly state: "open" | "closed";
   readonly labels: ReadonlyArray<string>;
   readonly milestone: number | undefined;
-  readonly json: Record<string, unknown>;
+  /** The row as GitHub's JSON text, written once. */
+  readonly text: string;
 }
 
+const issueRowOf = (each: Issue.Issue): Row => ({
+  number: each.id.number,
+  at: secondsOf(each.updatedAt),
+  created: secondsOf(each.createdAt),
+  state: each._tag === "Open" ? "open" : "closed",
+  labels: each.labels,
+  milestone: Option.getOrUndefined(Option.map(each.milestone, (one) => one.number)),
+  text: JSON.stringify(issueRow(each)),
+});
+
+const pullRowOf = (each: Pull): Row => ({
+  number: each.number,
+  at: each.at,
+  created: each.at - 10,
+  state: "open",
+  labels: [],
+  milestone: undefined,
+  text: JSON.stringify(pullRow(each)),
+});
+
+/**
+ * Each issue's and pull request's row, made once. Both are values never changed in place: an edit makes a new issue (`change`), so the
+ * row made for a value is the row every request gives for it.
+ */
+const made = new WeakMap<Issue.Issue | Pull, Row>();
+
+const rowOf = <A extends Issue.Issue | Pull>(each: A, make: (each: A) => Row): Row => {
+  const found = made.get(each);
+  if (found !== undefined) return found;
+  const row = make(each);
+  made.set(each, row);
+  return row;
+};
+
 const rowsOf = (held: Held, repository: string): ReadonlyArray<Row> => [
-  ...held.issues
-    .filter((each) => each.id.repository === repository)
-    .map((each) => ({
-      number: each.id.number,
-      at: secondsOf(each.updatedAt),
-      created: secondsOf(each.createdAt),
-      state: each._tag === "Open" ? ("open" as const) : ("closed" as const),
-      labels: each.labels,
-      milestone: Option.getOrUndefined(Option.map(each.milestone, (one) => one.number)),
-      json: issueRow(each),
-    })),
-  ...held.pulls
-    .filter((each) => each.repository === repository)
-    .map((each) => ({
-      number: each.number,
-      at: each.at,
-      created: each.at - 10,
-      state: "open" as const,
-      labels: [],
-      milestone: undefined,
-      json: pullRow(each),
-    })),
+  ...held.issues.filter((each) => each.id.repository === repository).map((each) => rowOf(each, issueRowOf)),
+  ...held.pulls.filter((each) => each.repository === repository).map((each) => rowOf(each, pullRowOf)),
 ];
 
 const text = (value: GitHub.QueryValue | undefined): string | undefined =>
@@ -206,7 +221,11 @@ const listed = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
       const key = byUpdate ? a.at - b.at : a.created - b.created;
       return (ascending ? key : -key) || (reversed ? b.number - a.number : a.number - b.number);
     });
-  const body = rows.slice((page - 1) * perPage, page * perPage).map((row) => row.json);
+  // The page text, byte for byte what `JSON.stringify` of the rows would write.
+  const body = `[${rows
+    .slice((page - 1) * perPage, page * perPage)
+    .map((row) => row.text)
+    .join(",")}]`;
   const next = new URLSearchParams({
     ...Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)])),
     page: String(page + 1),
@@ -214,16 +233,14 @@ const listed = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   const headers: Record<string, string> =
     page * perPage < rows.length ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` } : {};
 
-  return raw(LIST, 200, JSON.stringify(body), headers);
+  return raw(LIST, 200, body, headers);
 };
 
 const one = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   const number = Number(request.params["issue_number"]);
   const row = rowsOf(held, asked(request)).find((each) => each.number === number);
 
-  return row === undefined
-    ? raw(ONE, 404, JSON.stringify({ message: "Not Found" }))
-    : raw(ONE, 200, JSON.stringify(row.json));
+  return row === undefined ? raw(ONE, 404, JSON.stringify({ message: "Not Found" })) : raw(ONE, 200, row.text);
 };
 
 /** The reply GitHub gives for a read the subject was made to fail with this error. */
