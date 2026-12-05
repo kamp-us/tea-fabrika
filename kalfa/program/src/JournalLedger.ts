@@ -14,8 +14,7 @@
  */
 import { BadRow, type Failure, RemoteLedger, RevisionConflict, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Effect, Layer, Schema } from "effect";
-import { openOn } from "./internal/journal.ts";
-import { guardOf, runnerOf, streamOf, textOn } from "./internal/ledger.ts";
+import { openLedgerJournal } from "./internal/ledger.ts";
 import { Journal } from "./Journal.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -70,20 +69,6 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Journal, never
       const { conflicts } = yield* Schema.decodeUnknownEffect(Settings)(settings).pipe(Effect.orDie);
       const ledger = yield* RemoteLedger;
 
-      return Journal.of({
-        open: (name) =>
-          Effect.gen(function* () {
-            const stream = streamOf(name);
-            const failures = new WeakMap();
-            const run = runnerOf(yield* Effect.context(), ledger);
-
-            return yield* openOn(
-              textOn(stream, run, failures),
-              stream,
-              name,
-              guardOf(conflicts, failures, unavailable),
-            );
-          }),
-      });
+      return Journal.of({ open: (name) => openLedgerJournal(ledger, name, undefined, conflicts, unavailable) });
     }),
   );

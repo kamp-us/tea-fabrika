@@ -31,6 +31,8 @@ export interface Encoded {
   readonly id: string;
   readonly metadata: Readonly<Record<string, Schema.Json>>;
   readonly link: Link | undefined;
+  /** The inbox revision it came from, when a host that sleeps reads the inbox itself: the journal keeps it with the message. */
+  readonly inbox: number | undefined;
 }
 
 /** An encoded delivery of `json`. */
@@ -40,6 +42,7 @@ export const deliverEncoded = (
     readonly id: string;
     readonly metadata: Readonly<Record<string, Schema.Json>>;
     readonly link?: Link | undefined;
+    readonly inbox?: number | undefined;
   },
 ): Encoded => ({
   [EncodedTypeId]: EncodedTypeId,
@@ -47,6 +50,7 @@ export const deliverEncoded = (
   id: options.id,
   metadata: options.metadata,
   link: options.link,
+  inbox: options.inbox,
 });
 
 /** Whether a value from the input stream is an encoded delivery. */

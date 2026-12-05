@@ -19,7 +19,7 @@ import { deliver as wrapped } from "../Step.ts";
 import { classifyExit } from "./exit.ts";
 import { type Facts, noFacts } from "./facts.ts";
 import { Monitors, noproc } from "./monitors.ts";
-import { runnableOf } from "./parts.ts";
+import { hasArgs, runnableOf } from "./parts.ts";
 import { runProcess } from "./process.ts";
 import {
   classOf,
@@ -246,7 +246,7 @@ const readsDown = (input: Schema.Top | undefined): boolean =>
 const mintRef: Effect.Effect<Ref> = Effect.sync(() => Ref.make(SecureRandom.uuidV4Unsafe()));
 
 /** Why a start did not happen, from how the child's run ended before it was ready: a defect, a typed error, or an interrupt. */
-const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
+export const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
   if (Exit.isSuccess(exit)) {
     return { _tag: "defect", class: "Ended" };
   }
@@ -538,7 +538,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
             Effect.andThen(Deferred.succeed(entry.ended, undefined)),
           );
 
-        const given = { args: child.args, hasArgs: parts.hasArgs };
+        const given = { args: child.args, hasArgs: hasArgs(parts) };
         const input = inputs(child.name, mailbox, Deferred.await(since));
         const run =
           policy === undefined

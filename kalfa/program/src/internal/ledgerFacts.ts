@@ -8,6 +8,7 @@ import {
   type Refusal,
   type RemoteLedger,
   Revision,
+  RevisionConflict,
 } from "@kalfa/ledger";
 import { Effect, Option, Result, Schema, Stream } from "effect";
 import { ProgramUnavailable } from "../JournalLedger.ts";
@@ -84,3 +85,64 @@ export const readFacts = (ledger: RemoteLedger["Service"], process: Name, stream
       }),
     ),
   );
+
+/** What a start's one `started` fact came to: kept at a log position, or not kept, since the name is another pid's (its fate). */
+export type Claimed =
+  | { readonly _tag: "kept"; readonly position: number }
+  | { readonly _tag: "taken"; readonly fate: Exclude<facts.Fate, { readonly _tag: "gone" }> };
+
+const isConflict = Schema.is(RevisionConflict);
+
+/**
+ * Keeps a start's `started` fact once, by deciding on what was read (decision 0090): it reads the name's facts; the fact kept already, by a
+ * start cut after its append, answers where it sits; a name another pid holds, live, down or owed, answers that it is taken; else the fact is
+ * appended with the head read as its expected revision, so two places that read one head never both keep one. A conflict reads again and
+ * decides again, up to `conflicts` times, then fails `ProgramUnavailable` with the last conflict. A Ledger failure fails `ProgramUnavailable`.
+ */
+export const startOnce = (
+  ledger: RemoteLedger["Service"],
+  fact: facts.Started,
+  conflicts: number,
+): Effect.Effect<Claimed, ProgramUnavailable> =>
+  Effect.gen(function* () {
+    const stream = processesOf(fact.process);
+
+    for (let seen = 1; ; seen += 1) {
+      const entries = yield* unavailable(Stream.runCollect(ledger.read(stream, Revision.make(0), { types: TYPES })));
+      const read = yield* Result.match(factsIn(entries, fact.process, stream), {
+        onFailure: (reason) => Effect.die(new Error(reason)),
+        onSuccess: Effect.succeed,
+      });
+      const mine = read.findIndex((one) => one._tag === "started" && one.pid === fact.pid);
+      const kept = mine === -1 ? undefined : entries[mine];
+
+      if (kept !== undefined) {
+        return { _tag: "kept", position: kept.position };
+      }
+
+      const fate = facts.fateOf(read);
+
+      if (fate._tag !== "gone") {
+        return { _tag: "taken", fate };
+      }
+
+      const head = entries.at(-1)?.revision ?? Revision.make(0);
+      const appended = yield* Effect.result(
+        ledger.append(stream, idOf(fact), { type: fact._tag, body: encodeFact(fact) }, { expectedRevision: head }),
+      );
+
+      if (Result.isSuccess(appended)) {
+        return { _tag: "kept", position: appended.success.position };
+      }
+
+      const error = appended.failure;
+
+      if (!isConflict(error)) {
+        return yield* unavailable(Effect.fail(error));
+      }
+
+      if (seen >= conflicts) {
+        return yield* Effect.fail(new ProgramUnavailable({ reason: error }));
+      }
+    }
+  });

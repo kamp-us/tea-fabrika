@@ -35,18 +35,26 @@ export const Answered = Schema.TaggedStruct("answered", {
 
 export type Answered = typeof Answered.Type;
 
+/** An inbox revision on the Ledger: a whole number from 1. */
+const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
 /**
- * What a process keeps: its states, the tool answers of the steps that may still run again, by delivery id, and its timers, in start order.
- * A step's answers stay until a later step answers: a step answered but not yet confirmed runs again and needs them. A process with no timer
- * has no `timers` key, so a log written before timers reads as none.
+ * What a process keeps: its states, the tool answers of the steps that may still run again, by delivery id, its timers, in start order, and
+ * the last inbox revision it took. A step's answers stay until a later step answers: a step answered but not yet confirmed runs again and
+ * needs them. A process with no timer has no `timers` key, so a log written before timers reads as none; a process that never took a message
+ * from an inbox has no `inbox` key, so a log written before it reads as none too.
  */
 const Model = Schema.Struct({
   states: States,
   answers: Schema.Record(Schema.String, Schema.Array(Answered)),
   timers: Schema.optionalKey(Schema.Array(Timer)),
+  inbox: Schema.optionalKey(Revision),
 });
 
 export type Model = typeof Model.Type;
+
+/** The last inbox revision a Model took: 0 when it took none. */
+export const cursorOf = (model: Model): number => model.inbox ?? 0;
 
 /**
  * A message arrived from the input stream, in its JSON form, with its delivery id and metadata. They ride with the message, so a step run
@@ -58,6 +66,11 @@ const Input = Schema.TaggedStruct("input", {
   metadata: Slots,
   /** The writer's span, from the entry's trace slot: the step links to it, in this life or a later one. */
   link: Schema.optionalKey(Link),
+  /**
+   * The inbox revision the message came from, when a host that sleeps took it from its inbox: kept in the same record as the message, so a
+   * host cut after the record was kept knows the entry was taken, and one cut before it takes the entry again.
+   */
+  inbox: Schema.optionalKey(Revision),
 });
 
 /**
@@ -143,8 +156,9 @@ export const machine = Machine.make({
   types: { ctx: bootShape },
   init: (loaded, boot) => [loaded ?? { states: {}, answers: {} }, loaded === null && boot.hasInit ? [Init({})] : []],
   update: {
+    // The inbox cursor moves with the record of the message it took, never back: a resend of an older revision leaves it where it is.
     input: (model, m) => [
-      model,
+      m.inbox === undefined ? model : { ...model, inbox: Math.max(model.inbox ?? 0, m.inbox) },
       [
         Step({
           message: m.message,
@@ -200,7 +214,14 @@ const isSlots = Schema.is(Slots);
  * Both are checked here, against the machine's own schemas, since a caller from JavaScript can pass anything: an id that is no delivery id,
  * or metadata that is no record of JSON values, is a defect of the process that names which one was wrong.
  */
-export const arrival = (program: string, message: Schema.Json, id: unknown, metadata: unknown, link?: Link) => {
+export const arrival = (
+  program: string,
+  message: Schema.Json,
+  id: unknown,
+  metadata: unknown,
+  link?: Link,
+  inbox?: number,
+) => {
   if (!isId(id)) {
     return Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`));
   }
@@ -209,7 +230,15 @@ export const arrival = (program: string, message: Schema.Json, id: unknown, meta
     return Effect.die(new Error(`program ${program}: a delivery's metadata must be a record of JSON values`));
   }
 
-  return Effect.succeed(Input.make({ message, id, metadata, ...(link === undefined ? {} : { link }) }));
+  return Effect.succeed(
+    Input.make({
+      message,
+      id,
+      metadata,
+      ...(link === undefined ? {} : { link }),
+      ...(inbox === undefined ? {} : { inbox }),
+    }),
+  );
 };
 
 /** The answer a typed error leaves on the log. */

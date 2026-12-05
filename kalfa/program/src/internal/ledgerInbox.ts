@@ -169,6 +169,18 @@ const linkOf = (entry: Entry): Link | undefined => {
 };
 
 /**
+ * An inbox entry as the encoded delivery a life takes: its body, under its entry id, with its metadata whole and the writer's span. A host that
+ * reads the inbox itself, a runner that sleeps, asks for the entry's revision too, which the journal keeps with the message.
+ */
+export const deliveryOf = (entry: Entry, options?: { readonly inbox: true }) =>
+  deliverEncoded(entry.body, {
+    id: entry.id,
+    metadata: entry.metadata,
+    link: linkOf(entry),
+    ...(options === undefined ? {} : { inbox: entry.revision }),
+  });
+
+/**
  * The input of a process on the Ledger: one pull-only stream of the place's own messages in its mailbox, first, and the entries of its inbox
  * stream, in order, each handed in as an encoded delivery under its entry id with its metadata whole. It reads the inbox only when asked: it
  * reads the next entry past its cursor, keeping only those placed after this start's first `started` fact, else waits for the stream to grow,
@@ -267,7 +279,7 @@ export const readerOn =
           found = undefined;
           cursor = entry.revision;
 
-          return [deliverEncoded(entry.body, { id: entry.id, metadata: entry.metadata, link: linkOf(entry) })] as const;
+          return [deliveryOf(entry)] as const;
         }
       }
     });

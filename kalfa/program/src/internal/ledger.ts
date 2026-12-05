@@ -25,7 +25,8 @@ import {
 } from "@kalfa/ledger";
 import { Cause, type Context, Effect, Exit, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
-import type { Guard } from "./journal.ts";
+import type { Opened } from "../Journal.ts";
+import { type Guard, openOn } from "./journal.ts";
 
 /** The Ledger stream that holds the journal of the process named `name`: the kind first, then the name whole. */
 export const streamOf = (name: string): string => `journal/${name}`;
@@ -250,3 +251,23 @@ export const guardOf =
       }
     }
   };
+
+/**
+ * Opens the journal under `key` on the Ledger, the stream `journal/<key>`, with the context of the call that opens it, so its calls' spans reach
+ * the app's tracer. With no `id` the open is new; with the id of an open the log holds, it is that open again and nothing is appended. A Ledger
+ * failure, or `conflicts` conflicts in a row, is `unavailable` of it. `JournalLedger.layer` and the Cloudflare runner open with this one call.
+ */
+export const openLedgerJournal = (
+  ledger: RemoteLedger["Service"],
+  key: string,
+  id: string | undefined,
+  conflicts: number,
+  unavailable: (reason: Failure | RevisionConflict) => Error,
+): Effect.Effect<Opened> =>
+  Effect.gen(function* () {
+    const stream = streamOf(key);
+    const failures: Failures = new WeakMap();
+    const run = runnerOf(yield* Effect.context(), ledger);
+
+    return yield* openOn(textOn(stream, run, failures), stream, key, guardOf(conflicts, failures, unavailable), id);
+  });

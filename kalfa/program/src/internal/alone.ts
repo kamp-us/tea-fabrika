@@ -1,7 +1,7 @@
 import { Effect, Exit, Schema } from "effect";
 import type * as State from "../State.ts";
 import { mint } from "./delivery.ts";
-import { type Args, given, messagesOf, type Parts } from "./parts.ts";
+import { type Args, given, hasArgs, messagesOf, type Parts } from "./parts.ts";
 import { mintPid } from "./process.ts";
 import { Names, runStep } from "./step.ts";
 import { Uses } from "./tool.ts";
@@ -57,7 +57,7 @@ export const runAlone = (
       const stepped = yield* runStep(
         names,
         parts.step,
-        given(options.args, parts.hasArgs),
+        given(options.args, hasArgs(parts)),
         { message: json, states: model, delivery: { id, metadata: {} }, uses, self },
         messages.read,
         { span: "program.step", recovered: false },

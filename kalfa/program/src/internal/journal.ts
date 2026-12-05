@@ -53,16 +53,22 @@ interface Parts {
 
 /**
  * Opens the log of `stream`, under the journal key `name`, in a fenced text journal: counts the open on the log, inside the guard, and gives
- * the place. A journal's open makes its places with this. A failure the guard ends the call with is a defect.
+ * the place. A journal's open makes its places with this. With no `id` the open is new, under a random id; with one, an open of that id the
+ * log holds already is this place again, and nothing is appended, so a host that sleeps reopens its own open every time it wakes. A failure
+ * the guard ends the call with is a defect.
  */
-export const openOn = (journal: FencedJournal, stream: string, name: string, guard: Guard): Effect.Effect<Opened> =>
-  Effect.flatMap(
-    Effect.sync(() => SecureRandom.uuidV4Unsafe()),
-    (id) =>
-      Effect.map(
-        Effect.promise(() => claim(journal, stream, id, guard)),
-        (open) => new Log({ journal, key: stream, name, guard, open }),
-      ),
+export const openOn = (
+  journal: FencedJournal,
+  stream: string,
+  name: string,
+  guard: Guard,
+  id?: string,
+): Effect.Effect<Opened> =>
+  Effect.flatMap(id === undefined ? Effect.sync(() => SecureRandom.uuidV4Unsafe()) : Effect.succeed(id), (chosen) =>
+    Effect.map(
+      Effect.promise(() => claim(journal, stream, chosen, guard)),
+      (open) => new Log({ journal, key: stream, name, guard, open }),
+    ),
   );
 
 /** The text journal and the key an opened place holds. A place made by anything else is a defect. */
