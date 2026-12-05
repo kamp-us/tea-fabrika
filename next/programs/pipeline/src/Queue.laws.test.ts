@@ -373,7 +373,9 @@ const step = (walk: Walk, input: Msg) => {
     next();
   }
 
-  const [model, commands] = applyCell<Model, Msg, Command>(p.machine, before, input);
+  // tea 0.40.0's CellTable carries the machine's `identity`, typed by the machine's own Msg. This law steps it with Msgs it builds by
+  // hand, and the machine keys none by identity, so the step reads only the update table.
+  const [model, commands] = applyCell<Model, Msg, Command>({ update: p.machine.update }, before, input);
   expect(commands).toEqual(expected);
   expect(model._tag).toBe(m.state);
   expect(model.attempt).toBe(m.attempt);

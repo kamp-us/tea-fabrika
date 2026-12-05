@@ -110,7 +110,9 @@ type Sent = { readonly _tag: string } & Readonly<Record<string, unknown>>;
 
 type Out = Cmd & Readonly<Record<string, unknown>>;
 
-const step = (s: Model, m: Sent) => applyCell<Model, Sent, Out>(handsMachine, s, m);
+// tea 0.40.0's CellTable carries the machine's `identity`, typed by the machine's own Msg. This law steps it with Msgs it builds by
+// hand, and the machine keys none by identity, so the step reads only the update table.
+const step = (s: Model, m: Sent) => applyCell<Model, Sent, Out>({ update: handsMachine.update }, s, m);
 
 const boot = (): readonly [Model, ReadonlyArray<Out>] => handsMachine.init(null, {});
 
