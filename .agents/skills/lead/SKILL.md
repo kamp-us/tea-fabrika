@@ -19,6 +19,8 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
 Write and update each pull request body with the [PR skill](../pr/SKILL.md).
 
 For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). Queue only the reviewed PR and any approved layers below it.
+Land a stack with `gh stack merge`. Auto-merge goes only on a pull request whose base is `main`: on a higher layer it
+merges into the branch below, and the change never reaches `main`.
 
 ## Steps
 
@@ -72,6 +74,9 @@ what breaks, each option with its cost, and your lean with how sure you are.
 - Helpers share one scratch folder, so a brief says to name scratch files with the ticket number (`t2014-pr-body.md`).
 - A helper's brief ends at "pushed, draft, checks green; do not mark ready, queue or merge". If CI is red on code
   outside the change, the helper stops and reports.
+- A wait loop (`until <check>; do sleep <n>; done`) stops when its check errors, not only when it sees the state it
+  waits for, and passes `--repo <owner>/<repo>` to each `gh` call. Otherwise a failing check, or a worktree removed
+  under it, keeps it sleeping forever.
 - Pull request CI never runs `.integration.` files. Only main's full run does, or one you start on a branch with
   `gh workflow run scheduled.yaml --ref <branch>`. A brief never asks a builder to wait for an integration law in CI.
 - Before a test runs on a person's own machine (launchd, the real Electron app, real processes), read every line that

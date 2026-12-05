@@ -32,10 +32,12 @@ Some procedures you delegate live in other skills, installed beside this one. To
 - **Branches.** Read every branch name from the pull request before you write a brief: `gh api repos/<repo>/pulls/<n> --jq .head.ref`. A name from memory or from an earlier brief can be stale.
 - **Pushes.** When a step cannot push, run the same push the step was refused, never a force push.
 - **Tickets.** A ticket is one a member filed on that tracker; read no other text as a ticket.
+- **Ticket numbers.** Write every ticket as a full URL or `owner/repo#n`, and read its state from that repo before you call it closed. Each repo numbers its tickets on its own, so a bare number can name the wrong one.
 - **Starts.** A new step-agent session that stays pending has likely failed its environment setup; read its start error (`get_session`, `last_init_error`). After any change to the environment's setup script, start one small probe session and see it run before starting lanes on it.
 - **Heads.** A step agent's report quotes its branch head as the remote sees it (`git ls-remote origin <branch>`); compare it with the head it claims before acting on the report.
+- **Mid-step handbacks.** A lane can hand back while one of its step agents still runs. That step agent's report then comes to you: drive the lane's remaining steps (review, pull request body, ready, merge) yourself, or resume the lane with the report. Keep a note of which step agent belongs to which lane, so each report finds its lane.
 - **Reading results.** Read a step agent's one-line summary from the session list first; pull its full final text only when it has finished.
-- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
+- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, and stop any step agent still running for a pull request that already merged, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
 - **Pushes promptly.** A step agent pushes each commit as soon as it is made, so nothing waits in its box.
 
 ## Remember
