@@ -156,9 +156,9 @@ it.effect.prop(
   check(40),
 );
 
-// R9. Plant: write `exited` on `TakenOver` in `ended`; keep the row.
+// R9. Plant: write `exited` on `TakenOver` in `ended`; keep the row; write no fact on `TakenOver` (the name stays live, so a later send is kept).
 it.effect.prop(
-  "R9 property: a newer open of the journal between wakes: the runner's next save is refused, the row is deleted, no exited fact is written, no step body runs here after the newer open, and later wakes leave that journal alone",
+  "R9 property: a newer open of the journal between wakes: the runner's next save is refused, the row is deleted, one taken_over fact with the pid is written and no exited fact, so the name is no longer live and a later send is refused, no step body runs here after the newer open, and later wakes leave that journal alone",
   { before: between(0, 3), after: between(1, 3), reset: pick([false, true]) },
   ({ before, after, reset }) =>
     Effect.gen(function* () {
@@ -201,6 +201,14 @@ it.effect.prop(
         (yield* w.facts("c:0")).filter((fact) => fact._tag === "exited"),
         "no exited fact",
       ).toEqual([]);
+      expect(
+        (yield* w.facts("c:0")).filter((fact) => fact._tag === "taken_over"),
+        "one taken_over fact with the pid",
+      ).toEqual([{ _tag: "taken_over", pid: row.pid }]);
+      expect(
+        Exit.isFailure(yield* Effect.exit(w.append("c:0", Add.make({ n: 1 }), "late"))),
+        "a later send is refused",
+      ).toBe(true);
       expect((yield* w.entries(`journal/${row.journal}`)).length, "the journal is left alone").toBe(journal);
       expect((yield* w.entries(`journal/${row.journal}`)).at(-1)?.type, "the newer open is its last entry").toBe(
         "opened",
