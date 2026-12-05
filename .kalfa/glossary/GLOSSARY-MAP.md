@@ -281,6 +281,8 @@ words are ours. The client names no operation: each entry point declares the Git
   Permissions.
 - **Quota vs admission:** a quota is Program's. It reaches the Ledger as one admission, and the Ledger knows only the
   admission.
+- **Step** means two things: in Program, handling one message; in the Ledger, the plain function a transaction runs. A
+  pipeline's step is neither, and its word waits until real pipelines have run.
 - **Recovery** means two things: in Program, a process getting back its saved state; in Identity, a
   human getting back in after losing every device.
 - **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
