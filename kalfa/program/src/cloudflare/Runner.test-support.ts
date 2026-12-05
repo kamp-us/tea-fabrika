@@ -16,7 +16,6 @@ import {
   ErrorReporter,
   Layer,
   Option,
-  Redacted,
   Schema,
   Stream,
 } from "effect";
@@ -32,7 +31,7 @@ import { makeRunner, type Runner, type StartCall } from "./internal/runner.ts";
 import { defaults, Settings } from "./internal/settings.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
-export const SEED = 214601;
+const SEED = 214601;
 
 /** A property's options: its runs at the shared seed. */
 export const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
@@ -57,12 +56,12 @@ export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A>
 
 export const nameOf = (text: string) => Process.Name.make(text);
 
-export const placeOf = (text: string) => Process.Place.make(text);
+const placeOf = (text: string) => Process.Place.make(text);
 
 // ---- the lab
 
 /** What the programs did, kept outside every journal: each body's runs by delivery id, in order, and what the bodies read and answered. */
-export class Lab extends Context.Service<
+class Lab extends Context.Service<
   Lab,
   {
     /** Each run of a body, by delivery id, in the order they ran. */
@@ -78,7 +77,7 @@ export class Lab extends Context.Service<
   }
 >()("@kalfa/program/cloudflare/Runner.test-support/Lab") {}
 
-export const makeLab = Effect.sync(() => Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [] }));
+const makeLab = Effect.sync(() => Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [] }));
 
 /** How often the body of delivery `id` ran. */
 export const runsOf = (lab: Lab["Service"], id: string): number => lab.runs.filter((one) => one === id).length;
@@ -91,13 +90,13 @@ export const Add = Schema.TaggedStruct("add", { n: Schema.Int });
 export const Arm = Schema.TaggedStruct("arm", { after: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) });
 
 /** A typed error: the step folds nothing and the process goes on. */
-export const Fail = Schema.TaggedStruct("fail", {});
+const Fail = Schema.TaggedStruct("fail", {});
 
 /** A defect: the process ends. */
 export const Boom = Schema.TaggedStruct("boom", {});
 
 /** Waits for ever on its first run, after telling the lab; any later run of it ends well. */
-export const Hold = Schema.TaggedStruct("hold", {});
+const Hold = Schema.TaggedStruct("hold", {});
 
 /** Sends `{ _tag: "add", n }` to the process `to`. */
 export const SendTo = Schema.TaggedStruct("sendTo", { to: Schema.String, n: Schema.Int });
@@ -112,9 +111,9 @@ export const Call = Schema.TaggedStruct("call", { which: Schema.Literals(CALLS) 
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
 
-export const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
+const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
 
-export const FiredCount = State.make("fired", { schema: Schema.Int, defaultValue: () => 0 });
+const FiredCount = State.make("fired", { schema: Schema.Int, defaultValue: () => 0 });
 
 const CounterInput = Schema.Union([Add, Arm, Fail, Boom, Hold, SendTo, Where, Call, Process.Timeout]);
 
@@ -205,15 +204,15 @@ const counterStep = (message: CounterInput) =>
   });
 
 /** The counter: no args. It adds, sets timers, counts its timeouts, fails, dies, holds, sends, and asks where. */
-export const counter = Program.make("counter").pipe(Program.inputs(CounterInput, counterStep));
+const counter = Program.make("counter").pipe(Program.inputs(CounterInput, counterStep));
 
 /** The keeper's args: a label and a time, whose JSON form is text, so the encoded and decoded forms differ (e). */
-export const KeeperArgs = Schema.Struct({ label: Schema.String, since: Schema.DateTimeUtcFromString });
+const KeeperArgs = Schema.Struct({ label: Schema.String, since: Schema.DateTimeUtcFromString });
 
-export type KeeperArgs = typeof KeeperArgs.Type;
+type KeeperArgs = typeof KeeperArgs.Type;
 
 /** The keeper: args, an init that sets a timer at `since`, and the counter's body; each body notes the args it read. */
-export const keeper = Program.make("keeper", { args: KeeperArgs }).pipe(
+const keeper = Program.make("keeper", { args: KeeperArgs }).pipe(
   Program.inputs(CounterInput, (message, { args }) =>
     Effect.gen(function* () {
       const lab = yield* Lab;
@@ -239,7 +238,7 @@ export const refuser = Program.make("refuser").pipe(
   Program.init(() => Effect.fail(new Refused())),
 );
 
-export const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser];
+const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser];
 
 // ---- the world
 
@@ -253,7 +252,7 @@ export type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
  * The one trouble a place's Ledger makes, counting the calls of its runner from when it was armed: the call at `at` fails with `failure`, or
  * the journal appends from `at` on are answered `RevisionConflict`, `times` of them, none kept.
  */
-export type Trouble =
+type Trouble =
   | { readonly _tag: "Fails"; readonly at: number; readonly failure: FailureTag }
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number };
 
@@ -278,7 +277,7 @@ interface PlaceState {
 }
 
 /** What one world is made with: the settings every runner reads. */
-export interface WorldOptions {
+interface WorldOptions {
   readonly settings?: Partial<typeof Settings.Encoded>;
 }
 
@@ -701,9 +700,3 @@ export const keeperCall = (name: string, args: KeeperArgs): StartCall => ({
   program: "keeper",
   args: Schema.encodeSync(Schema.toCodecJson(KeeperArgs))(args),
 });
-
-/** A failure the place's Ledger gives, made here so a law names it. */
-export const failure = (tag: FailureTag) => failureOf(tag);
-
-/** A redacted cause, as the Ledger's failures carry. */
-export const hidden = Redacted.make("the law's cause");
