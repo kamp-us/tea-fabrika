@@ -435,33 +435,36 @@ it.effect.prop(
   check(60),
 );
 
-// O3. Plant: treat `IdReused` on an output append as a defect (red: an exited fact).
+// O3. Plant: treat `IdReused` on an output append as a defect (red: an exited fact). The row's cursor is put after each step's ends, so a gap
+// is one step: the same body resent gets the first answer, and a body that differs, the step's `shown` again after a timer moved the Model,
+// gets IdReused.
 it.effect.prop(
-  "O3 scenario: an output append kept and its answer lost as Unreachable: the next wake's catch-up gets the first answer, when its body is the same, or IdReused, when it lists more presses; the process stays live and the stream holds one entry under that id",
+  "O3 scenario: an output append kept and its answer lost as Unreachable: the next wake's catch-up gets the first answer when it resends the same body, or IdReused when the Model moved since; the process stays live and the stream holds one entry under each id",
   { reused: pick([false, true]) },
   ({ reused }) =>
-    // scenario: the id rule has two cases, one fixed run each: one press alone (the same body), three presses in one wake (a longer list).
+    // scenario: the id rule has two cases, one fixed run each: an add's own shown lost (the same body), and an `arm 0` whose timer's shown is
+    // lost after the arm's own was kept (the catch-up's shown of the arm holds the fired timer).
     Effect.gen(function* () {
       const w = yield* world({ settings: SETTINGS });
       const name = "p:0";
-      const presses = reused ? ["a", "b", "c"] : ["a"];
-      const lost = presses.at(-1) ?? "a";
 
       yield* w.start(PLACE, showerCall(name));
-      yield* w.arm(PLACE, { _tag: "Outputs", at: presses.length - 1, how: "lose" });
-
-      for (const [index, id] of presses.entries()) {
-        yield* Effect.orDie(w.append(name, Add.make({ n: index + 1 }), id));
-      }
-
-      yield* w.deliver((index) => index > 0);
+      yield* w.arm(PLACE, { _tag: "Outputs", at: reused ? 1 : 0, how: "lose" });
+      yield* Effect.orDie(w.append(name, reused ? Arm.make({ after: 0 }) : Add.make({ n: 1 }), "press"));
+      yield* w.deliver();
       yield* drain(w);
 
       const entries = yield* w.entries(streamOf(name));
-      const answers = w.outputs.filter((one) => one.id === idOf("shown", lost)).map((one) => one.answer);
+      const answers = (id: string) => w.outputs.filter((one) => one.id === id).map((one) => one.answer);
 
-      expect(answers, "lost, then caught up").toEqual(["lost", reused ? "IdReused" : "Placed"]);
-      expect(entries.filter((entry) => entry.id === idOf("shown", lost)).length, "one entry under that id").toBe(1);
+      expect(answers(idOf("shown", "press")), "the press, lost or kept, then caught up").toEqual(
+        reused ? ["Placed", "IdReused"] : ["lost", "Placed"],
+      );
+      expect(
+        entries.map((entry) => entry.id).filter((id) => id === idOf("shown", "press")),
+        "one entry under the press's id",
+      ).toHaveLength(1);
+      expect(entries.length, "one entry per step").toBe(reused ? 2 : 1);
       expect(
         (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
         "still live",
