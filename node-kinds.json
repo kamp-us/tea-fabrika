@@ -21,6 +21,10 @@
         "LedgerLawSpinner"
       ]
     },
+    "workerd-binds-runner-law-objects-by-export-name": {
+      "files": "src/cloudflare/runner-worker.test-support.ts",
+      "exports": ["LedgerHost", "TestRunner", "ThrowingRunner", "Callers"]
+    },
     "vitest-aliases-cloudflare-workers-to-this-stand-in": {
       "files": "{src/cloudflare/workers,src/workers}.test-support.ts",
       "exports": ["DurableObject"]

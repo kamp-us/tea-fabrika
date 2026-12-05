@@ -1,0 +1,117 @@
+# The Cloudflare entry point
+
+```ts
+import { defaults, RunnerObject, Settings, start } from "@kalfa/program/cloudflare";
+```
+
+The runner: a Durable Object that hosts processes, one place per object, and sleeps between wakes. For the steps, see
+[How to run programs on Cloudflare](../how-to/run-programs-on-cloudflare.md); for why it works this way, see
+[About the Cloudflare runner](../explanation/about-the-cloudflare-runner.md).
+
+The entry imports `effect`, `@kalfa/ledger`, `@kalfa/ledger/cloudflare` and the platform's module `cloudflare:workers`.
+
+## `RunnerObject(options)`
+
+Gives the class an app extends, exports and binds as a SQLite Durable Object.
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `programs` | a list of programs | The programs this runner hosts, by name. A supervised program is a type error. |
+| `ledger` | `(env, place) => { namespace, name }` | The Ledger object this place keeps its processes on: the namespace of the app's Ledger class and the object's name. |
+| `settings` | `Partial<Settings>` | Left out: [`defaults`](#settings). |
+| `services` | `(env) => Layer` | Required exactly when the programs need services beyond `Process`. |
+
+The constructor builds the stub of the Ledger, the object's reader and the app's services, for the object's life. It
+throws, and the object refuses to start, writing nothing, for:
+
+- an object name that is no place;
+- two programs of one name;
+- a supervised program that got past the types, naming [#3343](https://github.com/kamp-us/tea-fabrika/issues/3343);
+- settings that do not read.
+
+An object of the class has three public calls, `start`, `woken` and `alarm`, and no other public member.
+
+| Call | Who calls it | Answers |
+| --- | --- | --- |
+| `start(call)` | The app, through [`start`](#startrunner-spec) | An encoded `StartAnswer`. Rejects when the Ledger could not be reached. |
+| `woken(call)` | The Ledger's Waker | Nothing. It hands the call to the object's reader first, then wakes. It never rejects. |
+| `alarm()` | The platform | Nothing. Rejects only when the alarm could not be set, so the platform calls it again. |
+
+## `start(runner, spec)`
+
+```ts
+start(runner, { name, program, args }): Effect<StartAnswer, Unreachable | BadRow>
+```
+
+Encodes `args` with the program's own schema, calls the object's `start` and reads its answer. `args` is there only and
+exactly when the program declares args.
+
+| Answer | When |
+| --- | --- |
+| `started` with the pid | The init ended well, and one `started` fact names this place and the journal key. |
+| `already_started` with the pid | The name is live, here or at another place. Two places that start one name at once keep one `started` fact; the other answers the winner's pid. |
+| `already_present` | The name is held with no live pid: a start still running here, or a supervised name owed a restart. |
+| `not_started` with the class | The init failed. No fact and no row are kept. |
+
+A start of a program the runner does not host, args for a program with none, or args that do not fit, dies naming it.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `recheck` | `"5 minutes"` | The longest a runner sleeps with no wake before it looks at every inbox again. |
+| `retry` | `"10 seconds"` | How soon a wake that failed on the Ledger tries again; also the guard alarm each wake sets first. |
+| `batch` | `100` | The most inbox entries one process takes in one wake. With more waiting, the alarm is set to now. |
+| `answer` | `"10 seconds"` | How long `Process.send` waits on a name that is down. |
+| `conflicts` | `5` | The journal's bound of conflicts in a row before a save fails. |
+
+`Settings` is the schema; durations are Effect's duration text, counts whole numbers from 1. `defaults` is the encoded
+default.
+
+## A wake
+
+Every call is one wake, under one lock:
+
+1. Set the alarm to now plus `retry`, so a wake the platform cuts is run again.
+2. Read the hosted rows from the object's storage.
+3. Serve each row: ask the Ledger whether its inbox has new entries, and with entries, a due timer or a step a cut wake
+   left, open its journal with the row's own open id, run the left step and the due timers, then take up to `batch`
+   inbox entries past the Model's cursor, firing the due timers after each.
+4. Set the alarm to the earliest of every row's earliest timer, now plus `recheck`, now when a process had more than
+   `batch` entries, and now plus `retry` after a Ledger failure. With no row left, clear it.
+
+Nothing a later wake reads is kept in memory.
+
+## How a process ends
+
+| What happened | The runner |
+| --- | --- |
+| A step died, or the Ledger answered `BadRow` | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`. |
+| The init died or failed | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
+| A newer open took the journal over | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`. |
+| The Ledger failed (`Unreachable`, `StorageFailed`, or conflicts past the bound) | Reports it to Effect's `ErrorReporter`, keeps the row, and sets the alarm at most `retry` ahead. |
+| The platform cut the wake | Nothing: the guard alarm runs it again, and the cut step runs once more. |
+
+## Inside a step
+
+The runner gives the step a `Process` with these calls:
+
+| Call | On the runner |
+| --- | --- |
+| `send` | Appends one entry to the target's inbox; a step run again appends nothing more. |
+| `whereis` | Answers from the name's facts. |
+| `startTimer`, `cancelTimer` | Kept in the journal; the alarm wakes the runner for the earliest. |
+| `terminateChild` | Dies naming [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344). |
+| `startChild`, `link`, `unlink`, `exit`, `monitor`, `demonitor` | Die naming [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345). |
+
+## Storage
+
+| Key | Holds |
+| --- | --- |
+| `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. |
+
+The object has one alarm. The journal and the inbox are on the Ledger: see [Streams](./streams.md).
+
+## Spans
+
+Each wake is one `program.cloudflare.wake` span: see [Spans](./spans.md#the-cloudflare-runner).

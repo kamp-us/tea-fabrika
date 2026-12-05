@@ -5,7 +5,8 @@ import type { Policy } from "./supervise.ts";
 /** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
 export interface Parts {
   readonly name: string;
-  readonly hasArgs: boolean;
+  /** The schema of the args a process is started with, kept so a host that sleeps saves them in their JSON form. A program with none has none. */
+  readonly args: Schema.Top | undefined;
   /** The schema of the messages, kept so a message is saved in its JSON form. A program with no inputs has none. */
   readonly input: Schema.Top | undefined;
   readonly init: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
@@ -54,8 +55,11 @@ export const registerSupervised = <P extends object>(program: P, parts: Parts, p
 export const runnableOf = (program: object): Runnable =>
   supervisedRegistry.get(program) ?? { parts: partsOf(program), policy: undefined };
 
-/** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
+/** The values a process was started with. The program's types say what they are; the args schema in `Parts` saves and reads them. */
 export type Args = unknown;
+
+/** Whether a program declares args. */
+export const hasArgs = (parts: Parts): boolean => parts.args !== undefined;
 
 export const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
 

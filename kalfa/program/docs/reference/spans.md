@@ -52,3 +52,11 @@ Each process call is one span. Inside a step, the tool's span is the call's and 
 
 The journal's reads and appends are the Ledger's own `ledger.read` and `ledger.append` spans, to the tracer of the code
 that opened the process. No span is ever an entry on a journal stream.
+
+## The Cloudflare runner
+
+| Span | When | Attributes |
+| --- | --- | --- |
+| `program.cloudflare.wake` | Each wake of a [runner object](./cloudflare.md#a-wake), a wake with nothing to do among them. Every `program.run` and `program.step` of the wake is under it. | `kalfa.program.cloudflare.cause` (`start`, `ledger` or `alarm`), `kalfa.program.place`, `kalfa.program.cloudflare.hosted` (the rows it read), `kalfa.program.cloudflare.taken` (the inbox entries it handled) |
+
+A wake the platform cuts ends its span with no counts.

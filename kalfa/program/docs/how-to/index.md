@@ -37,9 +37,7 @@ Each guide gets one job done, for someone who has run a program before. If you h
 
 - [How to test a program](./test-a-program.md): run it on a stream, fake its services, and move time.
 
-## Not on main yet
+## On Cloudflare
 
-These tickets add a guide when they land:
-
-- [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner: how to run programs in a Durable
-  Object, under a new "On Cloudflare" heading.
+- [How to run programs on Cloudflare](./run-programs-on-cloudflare.md): a runner object per place, the Ledger's Waker,
+  starts, and how often it wakes.

@@ -14,6 +14,7 @@
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "files": [
@@ -25,6 +26,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./ledger": "./src/ledger.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./view": "./src/view.ts",
@@ -34,6 +36,7 @@
     "access": "public",
     "exports": {
       ".": "./dist/index.js",
+      "./cloudflare": "./dist/cloudflare.js",
       "./ledger": "./dist/ledger.js",
       "./memory": "./dist/memory.js",
       "./view": "./dist/view.js",
@@ -45,13 +48,23 @@
     "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:peers",
     "effect": "catalog:peers"
   },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@arethetypeswrong/core": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:",
     "publint": "catalog:",
     "tsdown": "catalog:",

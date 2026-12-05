@@ -25,16 +25,17 @@ import {
 } from "@kalfa/ledger";
 import { Cause, type Context, Effect, Exit, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
-import type { Guard } from "./journal.ts";
+import type { Opened } from "../Journal.ts";
+import { type Guard, openOn } from "./journal.ts";
 
 /** The Ledger stream that holds the journal of the process named `name`: the kind first, then the name whole. */
-export const streamOf = (name: string): string => `journal/${name}`;
+const streamOf = (name: string): string => `journal/${name}`;
 
 /** What runs one Ledger call from the journal's Promise world: with the context the place was opened in, so its spans reach the app's tracer. */
 type Runner = <A, E>(effect: Effect.Effect<A, E, RemoteLedger>) => Promise<Exit.Exit<A, E>>;
 
 /** A runner over the context an open captured, with the ledger the layer was built on. */
-export const runnerOf =
+const runnerOf =
   (context: Context.Context<never>, ledger: RemoteLedger["Service"]): Runner =>
   (effect) =>
     Effect.runPromiseExitWith(context)(Effect.provideService(effect, RemoteLedger, ledger));
@@ -114,7 +115,7 @@ const isFailure = (error: Refusal | Failure): error is Failure =>
  * One Ledger stream as the engine's fenced text journal, for a log kept under the key `stream`. A read is a Ledger read of the stream; a write is
  * one record, one entry, appended with the expected revision the engine names.
  */
-export const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal => {
+const textOn = (stream: string, run: Runner, failures: Failures): FencedJournal => {
   const log = JSON.stringify([stream, "log"]);
   const checkpoint = JSON.stringify([stream, "checkpoint"]);
 
@@ -215,7 +216,7 @@ export const textOn = (stream: string, run: Runner, failures: Failures): FencedJ
  * tried again; a conflict calls again, since the engine reads the stream before it decides again, until `conflicts` came in a row, which ends the
  * call with `unavailable` of the last one. Anything else is thrown as it came.
  */
-export const guardOf =
+const guardOf =
   (conflicts: number, failures: Failures, unavailable: (reason: Failure | RevisionConflict) => Error): Guard =>
   async (call) => {
     let seen = 0;
@@ -250,3 +251,23 @@ export const guardOf =
       }
     }
   };
+
+/**
+ * Opens the journal under `key` on the Ledger, the stream `journal/<key>`, with the context of the call that opens it, so its calls' spans reach
+ * the app's tracer. With no `id` the open is new; with the id of an open the log holds, it is that open again and nothing is appended. A Ledger
+ * failure, or `conflicts` conflicts in a row, is `unavailable` of it. `JournalLedger.layer` and the Cloudflare runner open with this one call.
+ */
+export const openLedgerJournal = (
+  ledger: RemoteLedger["Service"],
+  key: string,
+  id: string | undefined,
+  conflicts: number,
+  unavailable: (reason: Failure | RevisionConflict) => Error,
+): Effect.Effect<Opened> =>
+  Effect.gen(function* () {
+    const stream = streamOf(key);
+    const failures: Failures = new WeakMap();
+    const run = runnerOf(yield* Effect.context(), ledger);
+
+    return yield* openOn(textOn(stream, run, failures), stream, key, guardOf(conflicts, failures, unavailable), id);
+  });

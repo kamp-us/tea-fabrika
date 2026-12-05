@@ -19,7 +19,7 @@
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
 import { type Cause, Effect, Function, Pipeable, Result, type Schedule, type Schema, Stream, type Types } from "effect";
-import { type Args, type Parts, partsOf, register, registerSupervised } from "./internal/parts.ts";
+import { type Args, hasArgs, type Parts, partsOf, register, registerSupervised } from "./internal/parts.ts";
 import { type InitError, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import { type Policy, runSupervised } from "./internal/supervise.ts";
@@ -64,7 +64,14 @@ export interface Listed<out A> {
  *
  * @category models
  */
-export type Any = { readonly [ProgramTypeId]: unknown } | { readonly [SupervisedTypeId]: unknown };
+export type Any = Plain | { readonly [SupervisedTypeId]: unknown };
+
+/**
+ * Any program that is not supervised, whatever its types: what a host with no supervisor takes.
+ *
+ * @category models
+ */
+export type Plain = { readonly [ProgramTypeId]: unknown };
 
 /**
  * The init slot of a program that has none.
@@ -154,7 +161,7 @@ const build = (made: Parts): any =>
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          shownOnly(runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input)),
+          shownOnly(runProcess(made, { args: args[0], hasArgs: hasArgs(made) }, input)),
       Pipeable.Prototype,
     ),
     made,
@@ -174,7 +181,7 @@ export const make: {
 } = (name: string, options?: { readonly args: Schema.Top }) =>
   build({
     name,
-    hasArgs: options !== undefined,
+    args: options?.args,
     input: undefined,
     init: undefined,
     step: undefined,
@@ -331,7 +338,7 @@ export const supervise: {
     Object.assign(
       (...args: ReadonlyArray<Args>) =>
         (input: Stream.Stream<Message, unknown, unknown>) =>
-          shownOnly(runSupervised(made, { args: args[0], hasArgs: made.hasArgs }, input, options.restart)),
+          shownOnly(runSupervised(made, { args: args[0], hasArgs: hasArgs(made) }, input, options.restart)),
       Pipeable.Prototype,
     ),
     made,

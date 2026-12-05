@@ -26,6 +26,7 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 | `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger, and [Takeover](./ledger.md#takeover). |
 | `@kalfa/program/memory` | [The memory entry point](./memory.md) | `SupervisorMemory`: the Supervisor's records in memory. |
 | `@kalfa/program/view` | [The view entry point](./view.md) | A view, a page's loop, the output entries and the inbox admission. |
+| `@kalfa/program/cloudflare` | [The Cloudflare entry point](./cloudflare.md) | `RunnerObject`, `start`, `Settings` and `defaults`: the runner, a Durable Object that hosts processes and sleeps between wakes. |
 
 ## The rules every entry point shares
 
@@ -37,14 +38,6 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 
 `internal/` and the test files are private: they are not entry points. `@kalfa/program/package.json` is exported for
 tools that read the manifest.
-
-## Not on main yet
-
-These tickets add to the reference when they land. Each adds the page or section named here.
-
-| Ticket | Adds |
-| --- | --- |
-| [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner | A new page, `cloudflare.md`, for its entry point, and a row in the table above. |
 
 ## Words
 
