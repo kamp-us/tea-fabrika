@@ -1,5 +1,7 @@
 # Agents talk by tell and ask, and a subagent is a summoned child
 
+_Words since 2026-12-05: tell and ask are Program's send and call, and Agents' down is closed. The decision stands._
+
 The Agent Client Protocol has nothing for one agent reaching another, so that part is ours. An agent acts only through
 tools, and every agent already takes prompts as messages to its process, so two agents talk through two lent tools:
 `tell` sends a prompt and returns, and `ask` sends one and waits for the other agent's answer. A subagent is a summon

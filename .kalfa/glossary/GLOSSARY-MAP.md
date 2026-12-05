@@ -91,7 +91,7 @@ moves the line here if it does.
   package did: traces made of spans, the trace stamp and build stamp on ledger entries, and where spans are kept.
 - **Agents** ([`kalfa/agents/GLOSSARY.md`](../../kalfa/agents/GLOSSARY.md)): starting a coding harness and talking to
   it, in the Agent Client Protocol's words: session, prompt, turn, update, stop reason. Also the words of a summoned
-  agent: summon, dismiss, down, tell, ask and subagent.
+  agent: summon, dismiss, closed and subagent.
 
 GitHub is not a context. `@kalfa/github` is an Effect client for GitHub's API in GitHub's own words, and it
 implements no context's interface. Each context that reaches GitHub translates in its own entry point
@@ -252,8 +252,9 @@ words are ours. The client names no operation: each entry point declares the Git
   opened inputs.
 - **Permission request vs permission:** a permission request (Agents) is a harness asking before one tool call, a
   courtesy; a permission (Permissions) is what a subject may do. Whether an agent may summon is a permission.
-- **Ask** in Agents is one agent sending a prompt to another and waiting. An ask in Tracker is a question put to a
-  person.
+- **Agents talk with Program's send and call:** one agent reaches another with a send (no wait) or a call (it waits
+  for the answer), with a prompt as the message. Tell and ask were Agents' names for these. An ask in Tracker is a
+  question put to a person, not a call.
 - **Subagent vs child:** a subagent (Agents) is an agent another agent summoned, and its process is a child (Program)
   linked to its parent.
 - **Agents' updates are not spans.** The core makes a span per turn and per tool call with no text in it; the text is
