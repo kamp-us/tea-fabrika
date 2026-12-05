@@ -4,17 +4,22 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { createVitest, type Vitest } from "vitest/node";
 
 // The integration split (ticket 3275). An integration law starts a real thing (workerd, a process, a port), so it runs
-// only in CI's scheduled integration leg. A package that has a `test:integration` script is one whose integration laws
-// run there. IS1: no Vitest project of such a package collects an integration file, on a bare run from the repo root or
-// from the package and on a run given a folder that holds one, which is how agents started workerd on the laptop.
-// IS2: the package's `test:integration` script runs its integration config, and that config collects exactly the
-// package's `*.integration.test.*` files, so the scheduled leg runs what it ran before. No property: the input is the
-// repo's own configs, and a draw over made-up configs would test Vitest, not them. Only files are listed; no test runs.
-// Plants are in the commit body.
+// only through a package's integration config. The packages checked are every package of the root config that holds
+// an integration file on disk, so a new one is checked the day it gets one. IS1: no Vitest project of such a package
+// collects an integration file, on a bare run from the repo root or from the package and on a run given a folder that
+// holds one, which is how agents started workerd on the laptop. IS2: its integration config collects exactly the
+// package's `*.integration.test.*` files, and its `test:integration` script runs that config, so the scheduled leg runs
+// them all. The exceptions are named below. No property: the input is the repo's own configs, and a draw over made-up
+// configs would test Vitest, not them. Only files are listed; no test runs. Plants are in the commit bodies.
 
 const repo = join(import.meta.dirname, "..", "..");
 const INTEGRATION = /\.integration\.test\.[cm]?[jt]sx?$/;
 const SCRIPT = "vitest run --config vitest.integration.config.ts";
+
+/** Runs its one integration law, config.mjs as a Node process on temp files, in its plain run on every pull request. */
+const PLAIN = new Set([".github/ci"]);
+/** Holds only the owner's GitHub App try, which a person runs by hand with the App's key: no `test:integration`. */
+const BY_HAND = new Set(["kalfa/codehost"]);
 
 const scripts = (folder: string): Readonly<Record<string, string>> => {
   const manifest: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
@@ -45,13 +50,13 @@ beforeAll(async () => {
 });
 afterAll(() => root.close());
 
-/** Each project of the root config whose package has a `test:integration` script, with that package's folder. */
+/** Each project of the root config whose package holds an integration file, with that package's folder. */
 const split = () =>
   root.projects
     .map((project) => ({ project, folder: project.config.root }))
-    .filter(({ folder }) => "test:integration" in scripts(folder));
+    .filter(({ folder }) => folder !== repo && !PLAIN.has(relative(repo, folder)) && onDisk(folder).length > 0);
 
-it("IS1: no project of a package with a test:integration script collects an integration file, run bare or given a folder that holds one", async () => {
+it("IS1: no project of a package that holds an integration file collects an integration file, run bare or given a folder that holds one", async () => {
   const checked = split();
   expect(checked.length).toBeGreaterThan(10);
   const collected: Array<string> = [];
@@ -70,13 +75,12 @@ it("IS1: no project of a package with a test:integration script collects an inte
   expect([...new Set(collected)]).toEqual([]);
 });
 
-it("IS2: a package's test:integration script runs its integration config, which collects exactly the package's integration files", async () => {
+it("IS2: a package that holds an integration file has an integration config that collects exactly them, and a test:integration script that runs it unless it is run by hand", async () => {
   const folders = [...new Set(split().map(({ folder }) => folder))];
+  expect(folders.length).toBeGreaterThan(10);
   for (const folder of folders) {
     const name = relative(repo, folder);
-    expect(scripts(folder)["test:integration"], name).toBe(SCRIPT);
-    const files = onDisk(folder);
-    expect(files.length, name).toBeGreaterThan(0);
-    expect(await listed(folder, "vitest.integration.config.ts"), name).toEqual(files);
+    expect(scripts(folder)["test:integration"], name).toBe(BY_HAND.has(name) ? undefined : SCRIPT);
+    expect(await listed(folder, "vitest.integration.config.ts"), name).toEqual(onDisk(folder));
   }
 });
