@@ -243,6 +243,11 @@ const Row = Schema.Union([
 ]);
 ```
 
+**Build note: `busy` was dropped.** The build has no `busy` field. The row's `cursor` is written only after a whole
+life, so the entry of a step a cut wake left is always past it, and the next wake's `wait` answers `Ready` for it with
+no mark. With the mark in, deleting its check left every law green; the review found it dead state, and the build
+removed it. The pseudocode, the trace and R2 below still say `busy`: read them without it.
+
 A row that does not decode is a defect of the runner, never read as "no row" (pattern `durable-objects-sleep.md`:
 bad bytes fail as `BadRow`, never an empty fallback).
 
@@ -313,7 +318,7 @@ serve(row):
   loop:
     waited = ParkedWaits.wait(place, inbox/<name>, max(row.cursor, row.floor))   // one call: asks and parks
     due    = row.earliest !== null && row.earliest <= now
-    if waited is Parked and not due and not row.busy: return                      // nothing to do; parked
+    if waited is Parked and not due and not row.busy: return                      // nothing to do; parked (`busy` dropped: see the build note)
     kv.put(row with busy)
     scoped:
       opened = openLedgerJournal(ledger, row.journal, row.open, conflicts)     // no new entry
@@ -375,7 +380,8 @@ a step run again gets its first `send`'s answer.
 5. A second press, `n: 3`, revision 2. The wake reaches a new instance. Its constructor builds the stub, Reader and
    lock. The wake reads the row (cursor 1), the journal (`total` 2, `inbox` 1), takes revision 2: `total` is 5.
 6. Had the object been reset between the `input` record for revision 2 and its `step_ok`, the guard alarm fires 10
-   seconds later. The row is busy, so the wake opens the journal although `wait(..., 1)` might say `Parked`; boot finds
+   seconds later. (Built without `busy`, see the build note: the cut step's entry is past the row's cursor, so `wait`
+   answers `Ready`.) The row is busy, so the wake opens the journal although `wait(..., 1)` might say `Parked`; boot finds
    the step with no end and runs it once more (`kalfa.program.recovered` on its span); `inbox` is 2, so revision 2 is
    not taken again.
 
@@ -387,7 +393,8 @@ a step run again gets its first `send`'s answer.
   instance, build a new one over the same storage and Ledger). Seeds fixed, as the package's laws are.
 - **(r) resets**: a reset after any move, from none to after every move.
 - **(k) cut inside step k**: the step body blocks on a latch; the law interrupts the wake's fiber there and resets.
-  Reaches the journal's unconfirmed-step path and the row's `busy` check, past every earlier check.
+  Reaches the journal's unconfirmed-step path and the row's `busy` check (dropped: see the build note), past every
+  earlier check.
 - **(t) timers**: timers set by init and steps at drawn offsets from 0 to 3 recheck lengths, some canceled, across
   processes; clock moves that land before, at and after each.
 - **(l) lost wakes**: appends whose Ledger wake is dropped (a Waker stand-in that drops by a drawn mask).
@@ -418,7 +425,7 @@ laptop; each is proved on the Node stand-ins first, and says why the stand-in is
 | M1 | test | A log written before the `inbox` key reads with no cursor; a plain-stream run never writes it; an inbox run's Model holds the largest revision taken. | (a) | fold `inbox` as the last message's value from a `fired` too (a timeout clears it); write `inbox: 0` on plain runs |
 | JO1 | test | `openLedgerJournal` with an id the log holds appends nothing and owns; with a new id it appends `opened:<n+1>`; a newer open of another id takes the first over at its next save. | (o) | mint a fresh id on every open (the journal grows by one `opened` per wake, and the older wake is taken over) |
 | R1 | test | Model law: for any script with resets anywhere, after a final wake each process's states equal the plain fold of its inbox messages and its timeouts, each step body ran once per delivery id, and the journals equal those of a run with one instance throughout. | (a)(r)(l)(t) | keep the cursor in an instance field; read the inbox from the row's hint and not the Model |
-| R2 | test | A wake cut inside step k: the next wake of any cause, an alarm with no new entry included, runs step k's body exactly once more and no earlier body; the guard alarm was set at most `retry` ahead before the journal was opened. | (k)(r) | drop the `busy` mark (the cut step waits for new mail); set the guard alarm after the work |
+| R2 | test | A wake cut inside step k: the next wake of any cause, an alarm with no new entry included, runs step k's body exactly once more and no earlier body; the guard alarm was set at most `retry` ahead before the journal was opened. | (k)(r) | drop the `busy` mark (the cut step waits for new mail; built without it, see the build note); set the guard alarm after the work |
 | R3 | test | The alarm after a wake is the minimum of every hosted process's earliest timer, now plus `recheck`, and now when work was left; with no hosted process there is no alarm. | (t)(b) | take the last served row's timer, not the minimum; leave out `recheck` |
 | R4 | test | A timer that fell due while the object slept is handled once, late, its timeout carrying the time it was set for; a wake before that time fires nothing and leaves the alarm at it. | (t)(r) | fire timers due within a slack of now; fire from the row's `earliest` hint (a cut step fires twice) |
 | R5 | test | No sleep and no fiber outlive a wake: under a counting `Clock`, a wake that leaves timers starts no `sleep`; after the wake's Effect ends, no fiber it forked is alive. | (t) | drive the wake with `runLife`'s `arm` |
