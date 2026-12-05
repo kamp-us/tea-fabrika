@@ -144,7 +144,7 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   its own keeps the base's, since `mergeConfig` joins the lists. A config's own setup file that makes a home of its
   own reads the run folder with `provided(inject("runFolder"))` from the root, and makes the home inside it. A law
   never sets the seed or its own time limit.
-- **The integration split.** The base leaves out every `*.integration.test.*` file (`INTEGRATION_GLOB`), so a bare
+- **The integration split.** The base leaves out every `*.integration.test.*` file, so a bare
   `vitest run`, a folder path or a file path never starts the real thing an integration law starts. A package with
   integration laws adds `vitest.integration.config.ts`, `export default integration(config)` over its own config, which
   collects only those files, and its `test:integration` script runs `vitest run --config vitest.integration.config.ts`.

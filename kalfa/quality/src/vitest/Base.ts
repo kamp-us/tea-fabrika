@@ -11,10 +11,8 @@ import { configDefaults, defineConfig, type ViteUserConfig } from "vitest/config
 /**
  * An integration law's file name: it starts a real thing (a process, a port, workerd, the network) or writes to disk,
  * so it runs in CI's scheduled integration leg and never in a plain run.
- *
- * @category config
  */
-export const INTEGRATION_GLOB = "**/*.integration.test.?(c|m)[jt]s?(x)";
+const INTEGRATION_GLOB = "**/*.integration.test.?(c|m)[jt]s?(x)";
 
 /**
  * The shared settings. The setup paths are absolute, so a config whose root is its own folder reaches the same files.
