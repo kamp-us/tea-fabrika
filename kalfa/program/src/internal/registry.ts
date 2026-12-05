@@ -396,18 +396,25 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
           facts.decided(child.name, fact).pipe(Effect.catchCause(ErrorReporter.report));
 
         /**
-         * Tells the port that `pid` was taken over, when its `started` was sent, so the name no longer reads live. It is no `exited`: the
-         * process lives on where its journal was opened again. A failure is reported and changes nothing.
+         * Tells the port that the name was taken over, so it no longer reads live. The fact is for `pid` when its `started` was sent; a restart
+         * taken over before it sent one leaves the name owed for its last pid, so the fact is for that pid. It is no `exited`: the process
+         * lives on where its journal was opened again. A failure is reported and changes nothing.
          */
         const tellTakenOver = (pid: Pid | undefined): Effect.Effect<void> =>
           Effect.suspend(() => {
-            if (pid === undefined || entry.sent !== pid) {
+            const life = entry.life;
+            const last =
+              pid !== undefined && entry.sent === pid ? pid : life._tag === "restarting" ? life.last : undefined;
+
+            if (last === undefined) {
               return Effect.void;
             }
 
             entry.sent = undefined;
 
-            return facts.decided(child.name, { _tag: "taken_over", pid }).pipe(Effect.catchCause(ErrorReporter.report));
+            return facts
+              .decided(child.name, { _tag: "taken_over", pid: last })
+              .pipe(Effect.catchCause(ErrorReporter.report));
           });
 
         const hooks: Hooks = {
