@@ -6,6 +6,7 @@
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
@@ -14,6 +15,7 @@
     "./memory": "./src/SupervisorMemory.ts",
     "./ledger": "./src/ledger.ts",
     "./view": "./src/view.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -34,9 +36,13 @@
     }
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

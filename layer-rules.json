@@ -499,6 +499,12 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-program-cloudflare",
+      "layer": 3,
+      "paths": ["kalfa/program/src/cloudflare"],
+      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-program-view",
       "layer": 3,
       "paths": ["kalfa/program/src/view.ts", "kalfa/program/src/View*.ts"],

@@ -1,0 +1,94 @@
+/**
+ * What a runner object keeps of its own: one row per hosted process in the object's sync KV storage, under `hosted/<process name>`, and the one
+ * platform alarm. The journal on the Ledger stays the truth; a row holds what a wake needs to find the journal again, and two hints.
+ */
+import { Effect, Option, Schema } from "effect";
+import { Name, Pid } from "../../internal/schemas.ts";
+
+/** An inbox revision a row counts from: 0 before the first entry. */
+const Cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** What every row holds: the process, its program's name, its args' JSON form, its pid, its journal key and this place's open of it. */
+const Common = {
+  process: Name,
+  program: Schema.String,
+  /** The args in their JSON form, by the program's own schema; none for a program with none. */
+  args: Schema.optionalKey(Schema.Json),
+  /** Minted once, at the start: the same in every wake. */
+  pid: Pid,
+  /** The journal key, `<process name>#<start id>`. */
+  journal: Schema.String,
+  /** This place's open id on that journal: every wake opens it again and appends nothing. */
+  open: Schema.String,
+};
+
+/**
+ * One hosted process. `starting`: the start is under way, its init may have run, and no `started` fact is known to be kept. `live`: its
+ * `started` fact is kept; `floor` is the last inbox revision placed before it, so older mail is not this start's; `cursor` and `earliest` are
+ * hints from the last wake (the inbox revision it reached, and its earliest timer in epoch millis), and `busy` is set before a wake opens the
+ * journal and cleared after, so a wake cut in between is found by the next one.
+ */
+export const Row = Schema.Union([
+  Schema.TaggedStruct("starting", Common),
+  Schema.TaggedStruct("live", {
+    ...Common,
+    floor: Cursor,
+    cursor: Cursor,
+    earliest: Schema.NullOr(Schema.Finite),
+    busy: Schema.Boolean,
+  }),
+]);
+
+export type Row = typeof Row.Type;
+
+export type Live = Extract<Row, { readonly _tag: "live" }>;
+
+/** The object's sync KV storage, as the platform's `ctx.storage.kv` gives it. */
+export interface Kv {
+  readonly get: (key: string) => unknown;
+  readonly put: (key: string, value: unknown) => void;
+  readonly delete: (key: string) => boolean;
+  readonly list: (options: { readonly prefix: string }) => Iterable<[string, unknown]>;
+}
+
+/** The object's one platform alarm: set it to a point in epoch millis, read it, or clear it. */
+export interface Alarm {
+  readonly set: (at: number) => Effect.Effect<void>;
+  readonly get: Effect.Effect<Option.Option<number>>;
+  readonly clear: Effect.Effect<void>;
+}
+
+const PREFIX = "hosted/";
+
+const keyOf = (name: Name): string => `${PREFIX}${name}`;
+
+const codec = Schema.toCodecJson(Row);
+
+const encodeRow = Schema.encodeSync(codec);
+
+const decodeRow = Schema.decodeUnknownOption(codec);
+
+/** A stored value as a row, or a defect that names its key: bad bytes are never read as no row. */
+const read = (key: string, value: unknown): Effect.Effect<Row> =>
+  Option.match(decodeRow(value), {
+    onNone: () => Effect.die(new Error(`the runner's row ${key} does not read as a hosted process`)),
+    onSome: Effect.succeed,
+  });
+
+/** The rows of the KV storage `kv`, by name. */
+export const rowsOn = (kv: Kv) => ({
+  /** Every row, in name order. */
+  all: Effect.suspend(() => Effect.forEach([...kv.list({ prefix: PREFIX })], ([key, value]) => read(key, value))),
+  /** The row of one name, or none. */
+  of: (name: Name): Effect.Effect<Option.Option<Row>> =>
+    Effect.suspend(() => {
+      const key = keyOf(name);
+      const value = kv.get(key);
+
+      return value === undefined ? Effect.succeedNone : Effect.asSome(read(key, value));
+    }),
+  put: (row: Row): Effect.Effect<void> => Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
+  delete: (name: Name): Effect.Effect<void> => Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
+});
+
+export type Rows = ReturnType<typeof rowsOn>;
