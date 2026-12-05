@@ -72,6 +72,13 @@ const whole = (draw: Parameters<typeof before>[0]): ReadonlyArray<Move> => [
 const ranOf = (world: Parameters<typeof runsOf>[0], messages: ReadonlyArray<Move>) =>
   messages.filter((message) => runsOf(world, "counting", message.id) > 0);
 
+/**
+ * The kinds of Ledger calls, with each run of reads in a row as one `read`. How many reads the engine makes before it writes again is the
+ * engine's own (tea 0.40.0 probes the log with several), so a law holds the order, a read before the next append, not the count.
+ */
+const squeezed = (kinds: ReadonlyArray<string | undefined>): ReadonlyArray<string | undefined> =>
+  kinds.filter((kind, index) => kind !== "read" || kinds[index - 1] !== "read");
+
 /** The defect a life ended with, as `ProgramUnavailable`, when it is one. */
 const unavailableOf = (exit: Exit.Exit<unknown, unknown>) => unavailable(defectOf(exit));
 
@@ -228,8 +235,8 @@ it.effect.prop(
           const k = stand.calls.flatMap((call, index) => (call.kind === "append" ? [index] : []))[at] ?? -1;
 
           expect(
-            [stand.calls[k + 1]?.kind, stand.calls[k + 2]?.kind],
-            "after the answer from elsewhere, one read, then the append again",
+            squeezed(stand.calls.slice(k + 1).map((call) => call.kind)).slice(0, 2),
+            "after the answer from elsewhere, reads, then the append again",
           ).toEqual(["read", "append"]);
         }
       }),
@@ -275,7 +282,7 @@ it.effect.prop(
 // L7. Plant: retry without reading again (resend the same bytes), and it is red on the read; no bound, and it is red, the life never fails; stop at
 // the bound minus one, and it is red; report the conflict to the `ErrorReporter`, and it is red.
 it.effect.prop(
-  "L7 property: a conflict is read again, decided again and bounded: with c conflicts in a row at append k, when c is under the bound every body ran once, the reporter heard only the typed errors, the outputs and values equal a plain fold, and after each conflict the journal read the stream once before it appended again; when c reaches the bound the life ends with the defect ProgramUnavailable whose reason is a RevisionConflict, nothing of that save is kept, and a life on a rebuilt layer recovers",
+  "L7 property: a conflict is read again, decided again and bounded: with c conflicts in a row at append k, when c is under the bound every body ran once, the reporter heard only the typed errors, the outputs and values equal a plain fold, and after each conflict the journal read the stream before it appended again; when c reaches the bound the life ends with the defect ProgramUnavailable whose reason is a RevisionConflict, nothing of that save is kept, and a life on a rebuilt layer recovers",
   { draw: draws, spot: spots, drawn: conflicts },
   ({ draw, spot, drawn }) =>
     Effect.scoped(
@@ -306,9 +313,11 @@ it.effect.prop(
           expect(yield* kept(yield* placeOf(ledger, "counting")), "and the values kept").toEqual(after(messages));
           expect(
             answers.flatMap((answer, index) =>
-              answer === "RevisionConflict" ? [[stand.calls[index + 1]?.kind, stand.calls[index + 2]?.kind]] : [],
+              answer === "RevisionConflict"
+                ? [squeezed(stand.calls.slice(index + 1).map((call) => call.kind)).slice(0, 2)]
+                : [],
             ),
-            "after each conflict, one read, then the append again",
+            "after each conflict, reads, then the append again",
           ).toEqual(answers.filter((answer) => answer === "RevisionConflict").map(() => ["read", "append"]));
         } else {
           const reason = Option.map(unavailableOf(one.exit), (error) => error.reason._tag);
@@ -600,7 +609,7 @@ it.effect.prop(
           ["RevisionConflict", "Placed", "IdReused"].includes(answer ?? ""),
           `its append is refused by the newer open's records: ${answer}`,
         ).toBe(true);
-        expect(rest, "it reads once more, and calls nothing after").toEqual(["read"]);
+        expect(squeezed(rest), "it reads once more, and calls nothing after").toEqual(["read"]);
         expect(
           shapeOf(yield* entriesOf(ledger, "journal/counting")),
           "the stream is as the newer open left it",
