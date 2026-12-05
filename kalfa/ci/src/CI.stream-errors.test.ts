@@ -19,6 +19,7 @@ import {
   watchOf,
   endingsOf,
   caughtUp,
+  withMicrotasks,
 } from "./CI.world.test-support.ts";
 import { toEntry } from "./Fact.ts";
 import { Read } from "./Read.ts";
@@ -93,45 +94,47 @@ it.effect.prop(
   "W2 watch's errors: a watch of Read.build of a build not on record fails NoSuchBuild first; each failure of read or wait, before the first answer or after some, ends the watch as CiUnavailable with that failure as its reason; a foreign Canceled CI cannot decode ends it as CiUnavailable with BadRow; no other error comes out",
   { drawn: repeatTexture },
   ({ drawn }) =>
-    Effect.gen(function* () {
-      const raw = repeatSettings(drawn);
-      const values = yield* startedValues(raw);
-      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
-      const id = `${drawn.pool.slice(0, 30)}.watched`;
+    withMicrotasks(
+      Effect.gen(function* () {
+        const raw = repeatSettings(drawn);
+        const values = yield* startedValues(raw);
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+        const id = `${drawn.pool.slice(0, 30)}.watched`;
 
-      const stranger = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const reader = yield* follow(watchOf(Read.build(asBuildId(buildText(`${id}.stranger`)))));
-          yield* settled(() => false, 20);
+        const stranger = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const reader = yield* follow(watchOf(Read.build(asBuildId(buildText(`${id}.stranger`)))));
+            yield* settled(() => false, 20);
 
-          return endedWith(yield* reader.ended).said;
-        }),
-      ).pipe(Effect.provide(world(values, [commit])));
+            return endedWith(yield* reader.ended).said;
+          }),
+        ).pipe(Effect.provide(world(values, [commit])));
 
-      expect(stranger, "a watch of a build not on record").toBe("NoSuchBuild");
+        expect(stranger, "a watch of a build not on record").toBe("NoSuchBuild");
 
-      for (const trouble of troubles()) {
-        for (const read of [Read.build(asBuildId(buildText(id))), Read.slots] as const) {
-          const seen = yield* troubled(watchOf<Build | Slots, unknown>(read), trouble, values, commit, id).pipe(
-            Effect.provide(world(values, [commit])),
-          );
+        for (const trouble of troubles()) {
+          for (const read of [Read.build(asBuildId(buildText(id))), Read.slots] as const) {
+            const seen = yield* troubled(watchOf<Build | Slots, unknown>(read), trouble, values, commit, id).pipe(
+              Effect.provide(world(values, [commit])),
+            );
 
-          const ended = endedWith(seen.ended);
+            const ended = endedWith(seen.ended);
 
-          expect(ended.said, `${trouble.label}: the watch ends`).toBe(
-            trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
-          );
+            expect(ended.said, `${trouble.label}: the watch ends`).toBe(
+              trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+            );
 
-          if (trouble.failure !== undefined) {
-            expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+            if (trouble.failure !== undefined) {
+              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+            }
+
+            expect(seen.items > 0, `${trouble.label}: an answer came first exactly when the first read worked`).toBe(
+              !("read" in trouble.before),
+            );
           }
-
-          expect(seen.items > 0, `${trouble.label}: an answer came first exactly when the first read worked`).toBe(
-            !("read" in trouble.before),
-          );
         }
-      }
-    }),
+      }),
+    ),
   RUNS,
 );
 
@@ -140,29 +143,31 @@ it.effect.prop(
   "N3 endings' errors: each failure of read or wait, before the first item or after some, ends endings as CiUnavailable with that failure as its reason; a foreign Canceled CI cannot decode ends it with BadRow; no other error comes out",
   { drawn: repeatTexture },
   ({ drawn }) =>
-    Effect.gen(function* () {
-      const raw = repeatSettings(drawn);
-      const values = yield* startedValues(raw);
-      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
-      const id = `${drawn.pool.slice(0, 30)}.endings`;
+    withMicrotasks(
+      Effect.gen(function* () {
+        const raw = repeatSettings(drawn);
+        const values = yield* startedValues(raw);
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+        const id = `${drawn.pool.slice(0, 30)}.endings`;
 
-      for (const trouble of troubles()) {
-        for (const after of [0, 1]) {
-          const seen = yield* troubled(endingsOf(after), trouble, values, commit, id).pipe(
-            Effect.provide(world(values, [commit])),
-          );
+        for (const trouble of troubles()) {
+          for (const after of [0, 1]) {
+            const seen = yield* troubled(endingsOf(after), trouble, values, commit, id).pipe(
+              Effect.provide(world(values, [commit])),
+            );
 
-          const ended = endedWith(seen.ended);
+            const ended = endedWith(seen.ended);
 
-          expect(ended.said, `${trouble.label}, after ${after}: endings end`).toBe(
-            trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
-          );
+            expect(ended.said, `${trouble.label}, after ${after}: endings end`).toBe(
+              trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+            );
 
-          if (trouble.failure !== undefined) {
-            expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+            if (trouble.failure !== undefined) {
+              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+            }
           }
         }
-      }
-    }),
+      }),
+    ),
   RUNS,
 );
