@@ -36,8 +36,8 @@ moves the line here if it does.
   work, and the GitHub App identity it acts as. An app, not a kalfa package.
 - **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
   uses with one meaning, such as stream, platform and replica. A small shared kernel.
-- **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts and the
-  coordination built on it.
+- **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts, and the
+  waits and transactions built on it.
 - **Program** ([`kalfa/program/GLOSSARY.md`](../../kalfa/program/GLOSSARY.md)): what a program is,
   how it runs as processes, and what happens when one fails.
 - **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
@@ -279,6 +279,8 @@ words are ours. The client names no operation: each entry point declares the Git
   someone may do. Permissions never says capability.
 - **A limit is a wall, not a permission:** spend, quota and CPU caps belong to Program, never to
   Permissions.
+- **Quota vs admission:** a quota is Program's. It reaches the Ledger as one admission, and the Ledger knows only the
+  admission.
 - **Recovery** means two things: in Program, a process getting back its saved state; in Identity, a
   human getting back in after losing every device.
 - **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
