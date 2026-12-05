@@ -1,6 +1,7 @@
-// What the catch-up laws share (`CI.catchup.test.ts`, and S3 in `CI.spans.test.ts`): the plan's classes (au) to (ay), (bb), (bc) and (bd) as
-// scenes, a host that gives every time in whole seconds, the world every layer of a scene shares (`CI.copies.test-support.ts` builds on it too), and the
-// runs that play each scene through real CI layers over one memory ledger and one memory host. A run answers what it saw; each law checks it.
+// What the catch-up laws share (`CI.catchup.test.ts`, `CI.catchup-failures.test.ts`, and S3 in `CI.spans-catchup.test.ts`): the plan's classes (au) to
+// (ay), (bb), (bc) and (bd) as scenes, a host that gives every time in whole seconds, the world every layer of a scene shares (`CI.copies.test-support.ts`
+// builds on it too), and the runs that play each scene through real CI layers over one memory ledger and one memory host. A run answers what it saw; each
+// law checks it.
 import type { CommitId } from "@kalfa/git/CommitId";
 import { type Entry, type RemoteLedger } from "@kalfa/ledger";
 import {
