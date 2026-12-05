@@ -102,7 +102,7 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
-- **next/ speaks kalfa's words where it shares a name** (decision 0110): a libfabrika folder whose subject a kalfa
+- **next/ speaks kalfa's words where it shares a name** (decision 0111): a libfabrika folder whose subject a kalfa
   context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
   in the kalfa glossary until renamed.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
