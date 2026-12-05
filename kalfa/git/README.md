@@ -61,4 +61,4 @@ The laws every adapter passes are not published. `internal/` and test files are 
 - [Explanation](docs/explanation/index.md): why one service with two adapters, how the git adapter pins git, and how
   rebase and squash differ from `git rebase`.
 
-The words the package uses are in [GLOSSARY.md](GLOSSARY.md).
+The words the package uses are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/git/GLOSSARY.md).

@@ -69,4 +69,4 @@ The archive holds the built JavaScript, its types, and the source its maps point
 - [Explanation](./docs/explanation/index.md): the log and its ids, read-decide-append, parked waits, stamps against
   admissions, and the one core every provider shares.
 
-The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).
+The words the package uses are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/GLOSSARY.md).

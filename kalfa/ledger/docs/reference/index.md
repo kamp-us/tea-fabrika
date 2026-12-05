@@ -40,4 +40,4 @@ that read the manifest.
 ## Words
 
 The words the package uses, such as stream, revision, position, head, stamp and admission, are in
-[GLOSSARY.md](../../GLOSSARY.md).
+[the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/GLOSSARY.md).

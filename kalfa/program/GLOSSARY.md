@@ -100,7 +100,7 @@ The rhythm a process is started on, or sent a message on, given with `Program.sc
 What happens when a start is still going (overlap) and when starts were missed while nothing ran are its options. Not a
 timer: a timer is one message at a set time, which a schedule is built on. Designed, not built yet: there is no
 `Program.schedule` today.
-_Avoid_: Cron job, trigger, alarm, timer; scheduled job, `ScheduledJob` (older names)
+_Avoid_: Cron job, trigger, alarm, timer; scheduled job, `ScheduledJob` (next/'s today's names)
 
 **Restart log**:
 The service that records each restart, each stop and each takeover of a supervised process. It does not decide them;
@@ -153,7 +153,7 @@ _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 A tool whose answer comes later, as a message to the program, such as a build's verdict. Until the
 answer arrives, the hand-off is sent again on each wake. A hand-off failure the tool lists as an
 error is the answer; any other failure is tried again. The work may be done anywhere, on another computer too.
-_Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (older names for one call and its
+_Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (next/'s today's names for one call and its
 record)
 
 **Opened input**:
@@ -182,14 +182,14 @@ _Avoid_: Address, handle, key; registered name (OTP's: an OTP name is registered
 **Pid**:
 The id of one life of a process, from its start to its exit. A restart under the same process name
 is a new pid.
-_Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (older names)
+_Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (next/'s today's names)
 
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
 answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
 `taken_over` reaches no link and no monitor.
-_Avoid_: Exit code, status, cause; `crashed` and `kill` (older names for `defect` and `killed`)
+_Avoid_: Exit code, status, cause; `crashed` and `kill` (next/'s today's names for `defect` and `killed`)
 
 **Exit signal**:
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
@@ -263,12 +263,12 @@ _Avoid_: Pending restart, backoff
 Handing one message to the process started under a process name. It arrives after every earlier
 message from the same sender. A name with no live process keeps it only while a restart is owed;
 any other fails with no process. OTP's `send`.
-_Avoid_: Tell (an older name), post, cast, mail; `ProgramMail`, letter (older names)
+_Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (next/'s today's names)
 
 **Call**:
 A send that waits for the answer, up to a time limit. A step never blocks, so the answer, matched by its reply link,
 comes back as a later message. OTP's `call`. Designed, not built yet.
-_Avoid_: Ask (an older name), request, RPC
+_Avoid_: Ask (Agents' today's name), request, RPC
 
 **No process** (`NoProcess`):
 What a send fails with when its name has no live process and no restart is owed: the name never
@@ -278,7 +278,7 @@ _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 **Registry**:
 The list of live processes: each process name with its pid, its place and its program, folded from
 the facts streams.
-_Avoid_: Directory, process table, lookup; `ProcessManager` (an older name)
+_Avoid_: Directory, process table, lookup; `ProcessManager` (next/'s today's name)
 
 **Place**:
 Where a process runs, such as one browser tab or one server. The app names its places; a program
@@ -372,7 +372,7 @@ may append; an entry is kept only while the name has a live process or is owed a
 process reads it in order as its input, and a new process under the name starts after the entries
 sent before it.
 _Avoid_: Mailbox (OTP's is in memory and dies with its pid; this one is kept, per name), queue, topic; inbox alone for
-a process's feed; `Mailbox`, inbox (older names)
+a process's feed; `Mailbox`, inbox (next/'s today's names)
 
 **Feed**:
 Inside one process, the one-message queue its lives take from in turn: its input, pulled only when a

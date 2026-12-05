@@ -29,4 +29,4 @@ The package has no other entry point. `@kalfa/transport/package.json` is exporte
 
 ## Words
 
-The words the package uses, such as connection, note, gateway and hello, are in [GLOSSARY.md](../../GLOSSARY.md).
+The words the package uses, such as connection, note, gateway and hello, are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/transport/GLOSSARY.md).

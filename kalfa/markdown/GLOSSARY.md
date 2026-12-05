@@ -1,7 +1,7 @@
 # Markdown
 
-A Markdown file as a thing code can read and write: its frontmatter, its body, and the body as a Document. This package
-knows nothing about what a file means: your schema says that.
+A Markdown file as a thing code can read and write: its frontmatter, its body, and the body as a Document. This context
+knows nothing about what a file means. What a record is stays Records'.
 
 ## Language
 

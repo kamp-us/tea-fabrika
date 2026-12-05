@@ -11,4 +11,4 @@
 ---
 
 The docs read right for someone who installs from npm: install lines and peers match each entry point, every link
-stays inside the package, code samples compile, and the glossary ships beside the docs.
+stays inside the package or goes to a public page, and code samples compile.

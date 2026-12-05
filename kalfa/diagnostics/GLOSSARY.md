@@ -1,7 +1,7 @@
 # Diagnostics
 
 What a kalfa package reports about a place, written first for an agent to act on. This context says what a
-diagnostic is. Printing one, and the exit code, belong to the command that runs the code.
+diagnostic is. Printing one, and the exit code, are CLI's.
 
 ## Language
 
@@ -19,7 +19,7 @@ _Avoid_: attached diagnostic, error diagnostic, embedded diagnostic, payload
 **Code**:
 A diagnostic's stable name, such as `config/unknown-setting`, that starts with its subcommand's root name and stays the
 same when the message's words change. A package declares each code once, with its long text, and reports only
-through a declared code. A command can print the long text on request.
+through a declared code. `kalfa explain` gives the long text.
 _Avoid_: rule id, error number, kind
 
 **Message**:

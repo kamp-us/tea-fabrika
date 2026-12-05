@@ -133,13 +133,13 @@ entry, `id_reused` and `too_big` keep their meaning, `quota` is an admission's r
 **Database**:
 A synchronous SQLite as the SQLite ledger reaches it: one call that runs a statement and answers its rows at once, and
 one that runs a body as one transaction. The app owns it and its file; the ledger never opens or closes one.
-_Avoid_: Sql (an older name), connection, driver, store, port
+_Avoid_: Sql (today's name), connection, driver, store, port
 
 **Ledger object**:
 The Durable Object the Ledger runs in on Cloudflare, apart from every program: it keeps the log in its own SQLite, runs
 every transaction and admission, and answers other objects only with data. The package gives its class, `LedgerObject`,
 which an app extends, exports and binds.
-_Avoid_: Referee (an older name), project object, store object, ledger class (say Ledger object; the class is
+_Avoid_: Referee (today's name), project object, store object, ledger class (say Ledger object; the class is
 `LedgerObject`'s)
 
 **Log name**:
@@ -167,11 +167,11 @@ _Avoid_: Proxy, client, handle, connection (Transport's)
 A wait the Ledger object keeps as one row, with nothing running, until its stream grows past `after`. The other form is
 **ready**: the stream is already past, and the wait answers at once. Both are Cloudflare's words; a caller of `wait` sees
 neither.
-_Avoid_: Ring (an older name), subscription, waiter, long poll, pending wait
+_Avoid_: Ring (today's name), subscription, waiter, long poll, pending wait
 
 **Reader**:
 The object a parked wait's wake goes to, named by its object name.
-_Avoid_: To (an older column name), subscriber, listener, waiter, client
+_Avoid_: To (today's column), subscriber, listener, waiter, client
 
 **Wake**:
 The hint the Ledger object sends a reader once, after an entry past its parked wait is kept. It promises nothing: the
@@ -181,7 +181,7 @@ _Avoid_: Ring, notification, signal, event, message (Program's)
 
 **Waker**:
 What the app gives the Ledger object to send a wake to a reader's object.
-_Avoid_: Doorbell (an older name), notifier, bell, dispatcher
+_Avoid_: Doorbell (today's name), notifier, bell, dispatcher
 
 **Connection's reader**:
 The reader a connection's far waits park under, `@kalfa/ledger/connection/<id>`, one for each connection the Ledger

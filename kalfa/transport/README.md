@@ -61,4 +61,4 @@ private.
 - [Explanation](./docs/explanation/index.md): why a socket is one more stage in a stream, why the gateway keeps nothing
   in memory, and why no frame is ever shown.
 
-The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).
+The words the package uses are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/transport/GLOSSARY.md).
