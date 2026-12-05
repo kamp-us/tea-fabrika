@@ -1,9 +1,10 @@
 // The root's Vitest config. Each workspace package runs its own tests with its own config (its `test` script, turbo's
 // `test` task); the root lists them as projects, so `vitest run <path>` from here runs any test with its package's
 // settings. Two projects are the root's own: `repo`, the tests that read the whole repository (`*.repo.test.ts`,
-// wherever they live), which `pnpm check` (turbo's uncached `//#check`) runs; and `today`, today's frozen version, which
-// has no package configs and runs only on the laptop. Stryker reads this config without its projects (the mutation
-// skill's run.sh), with the test files it names.
+// wherever they live), which `pnpm check` runs as turbo's `//#check`, replayed from the cache unless one of its
+// `inputs` in turbo.json changes; and `today`, today's frozen version, which has no package configs and runs only on
+// the laptop. Stryker reads this config without its projects (the mutation skill's run.sh), with the test files it
+// names.
 import { join } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import { base } from "./kalfa/quality/src/vitest/index.ts";
