@@ -2,7 +2,8 @@
 // request and get as Effects, what an exit said, the play loop that checks CI against the model after each call, and the readers of watch and endings. A
 // law that waits for CI's fiber reads again after `Effect.yieldNow`, at most 100 times; the clock is the test's own. Moved from `CI.test.ts` (ticket 2810).
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Schema, Stream } from "effect";
+import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Scheduler, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { type Build, BuildRequest, EndingNumber, JobName } from "./Build.ts";
 import { asBuildId, buildText, toCommit } from "./BuildHost.test-support.ts";
 import { BuildHost, HostRunning } from "./BuildHost.ts";
@@ -24,6 +25,19 @@ import type * as Settings from "./Settings.ts";
 import { toClass, toRequest } from "./Slots.test-support.ts";
 
 export const RUNS = { arbitrary: { runs: 100 }, timeout: 60_000 };
+
+/**
+ * Runs one case of a law on microtasks: each `Effect.yieldNow` and each fiber hop is a microtask, not a turn of Node's
+ * event loop. It is Effect's own `MixedScheduler("sync")` under a fresh TestClock, built inside it so the clock's
+ * tracking scheduler wraps it and `TestClock.adjust` still waits for the fibers it wakes. Both modes run tasks by
+ * priority, first in first out, so a law sees the same order of work; only a turn's cost changes. Sync mode never
+ * yields to the event loop, so a fiber that spins forever also starves Vitest's time limit.
+ */
+export const withMicrotasks = <A, E, R>(law: Effect.Effect<A, E, R>) =>
+  law.pipe(
+    Effect.provide(TestClock.layer()),
+    Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync")),
+  );
 
 export const REPOSITORY = toRepository("kamp-us/tea-fabrika");
 

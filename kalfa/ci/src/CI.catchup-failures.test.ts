@@ -25,7 +25,7 @@ import {
 } from "./CI.catchup.test-support.ts";
 import { answered, hold, startupScene, storageFailure, STUCK, stuckRun } from "./CI.startup.test-support.ts";
 import { entriesIn, foldEntries, recording, Watched } from "./CI.test-support.ts";
-import { ask, get, request, RUNS, STREAM } from "./CI.world.test-support.ts";
+import { ask, get, request, RUNS, STREAM, withMicrotasks } from "./CI.world.test-support.ts";
 import { HostError } from "./Errors.ts";
 import { Ended, Seated, toEntry } from "./Fact.ts";
 import { MemoryBuildHost } from "./MemoryBuildHost.ts";
@@ -39,62 +39,64 @@ it.effect.prop(
   "C14 a seat with no build is started at restart: each build on record as running that the host does not have is asked start once by the new layer, with its jobs, and then runs on the host once; when start still fails then, the pass runs again after the wait and starts it once start answers; a running build list gave is never asked start; a waiting build is never started out of turn",
   { drawn: catchUpTexture },
   ({ drawn }) =>
-    Effect.gen(function* () {
-      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+    withMicrotasks(
+      Effect.gen(function* () {
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
 
-      for (const scene of healScenes(drawn)) {
-        const values = yield* startedValues(scene.raw);
-        const seen = yield* healRun(scene, values, commit);
-        const problems: Array<string> = [];
-        const starts = seen.calls.filter((each) => each.call === "start");
-        const startsOf = (build: string) => starts.filter((each) => each.about === build);
-        const jobs = JSON.stringify(jobsOf(scene.raw));
-        const slots = foldEntries(seen.after, values);
+        for (const scene of healScenes(drawn)) {
+          const values = yield* startedValues(scene.raw);
+          const seen = yield* healRun(scene, values, commit);
+          const problems: Array<string> = [];
+          const starts = seen.calls.filter((each) => each.call === "start");
+          const startsOf = (build: string) => starts.filter((each) => each.about === build);
+          const jobs = JSON.stringify(jobsOf(scene.raw));
+          const slots = foldEntries(seen.after, values);
 
-        if (seen.missing.length !== scene.failed) {
-          problems.push(`the scene holds ${seen.missing.length} seats with no host build, not ${scene.failed}`);
-        }
-
-        for (const build of seen.missing) {
-          const asked = startsOf(build);
-          const onHost = seen.hostAfter.filter((each) => each.build === build).map((each) => each._tag);
-
-          if (asked.length !== 1 || asked.some((each) => "jobs" in each && JSON.stringify(each.jobs) !== jobs)) {
-            problems.push(`${build}: asked start ${asked.length} times, not once with its jobs`);
+          if (seen.missing.length !== scene.failed) {
+            problems.push(`the scene holds ${seen.missing.length} seats with no host build, not ${scene.failed}`);
           }
 
-          if (JSON.stringify(onHost) !== JSON.stringify(["HostRunning"])) {
-            problems.push(`${build}: the host holds it as ${onHost.join(",")}`);
+          for (const build of seen.missing) {
+            const asked = startsOf(build);
+            const onHost = seen.hostAfter.filter((each) => each.build === build).map((each) => each._tag);
+
+            if (asked.length !== 1 || asked.some((each) => "jobs" in each && JSON.stringify(each.jobs) !== jobs)) {
+              problems.push(`${build}: asked start ${asked.length} times, not once with its jobs`);
+            }
+
+            if (JSON.stringify(onHost) !== JSON.stringify(["HostRunning"])) {
+              problems.push(`${build}: the host holds it as ${onHost.join(",")}`);
+            }
           }
-        }
 
-        for (const build of [...seen.onHost, seen.stranger]) {
-          if (seen.everyCall.some((each) => each.call === "start" && each.about === build)) {
-            problems.push(`${build}: the host ran it, and the new layer asked start again`);
+          for (const build of [...seen.onHost, seen.stranger]) {
+            if (seen.everyCall.some((each) => each.call === "start" && each.about === build)) {
+              problems.push(`${build}: the host ran it, and the new layer asked start again`);
+            }
           }
-        }
 
-        if (startsOf(seen.behind).length !== 1) {
-          problems.push(
-            `${seen.behind}: seated after the missed ending, asked start ${startsOf(seen.behind).length} times`,
-          );
-        }
-
-        for (const each of starts) {
-          const now = slots.build(asBuildId(each.about));
-
-          if (Option.isNone(now) || now.value._tag === "Waiting") {
-            problems.push(`${each.about}: started while CI holds it ${Option.isNone(now) ? "nowhere" : "waiting"}`);
+          if (startsOf(seen.behind).length !== 1) {
+            problems.push(
+              `${seen.behind}: seated after the missed ending, asked start ${startsOf(seen.behind).length} times`,
+            );
           }
-        }
 
-        if (!endingsIn(seen.after).some((each) => each.build === seen.missed)) {
-          problems.push(`${seen.missed}: its ending, given while no layer ran, is not kept`);
-        }
+          for (const each of starts) {
+            const now = slots.build(asBuildId(each.about));
 
-        expect(problems.join("\n"), scene.label).toBe("");
-      }
-    }),
+            if (Option.isNone(now) || now.value._tag === "Waiting") {
+              problems.push(`${each.about}: started while CI holds it ${Option.isNone(now) ? "nowhere" : "waiting"}`);
+            }
+          }
+
+          if (!endingsIn(seen.after).some((each) => each.build === seen.missed)) {
+            problems.push(`${seen.missed}: its ending, given while no layer ran, is not kept`);
+          }
+
+          expect(problems.join("\n"), scene.label).toBe("");
+        }
+      }),
+    ),
   RUNS,
 );
 
@@ -104,51 +106,53 @@ it.effect.prop(
   "C15 a failed changes is read again: when changes fails, each failed pass logs one warning, no pass starts before the retry's wait has passed on the clock, a pass after the host answers again keeps each ending made while it failed exactly once, and endings after that come through changes; a failing list fails the pass the same way; request and get work throughout",
   { drawn: catchUpTexture },
   ({ drawn }) =>
-    Effect.gen(function* () {
-      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+    withMicrotasks(
+      Effect.gen(function* () {
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
 
-      for (const scene of failScenes(drawn)) {
-        const values = yield* startedValues(scene.raw);
-        const seen = yield* failRun(scene, values, commit);
-        const problems: Array<string> = [];
-        const ended = endingsIn(seen.after);
-        const keptOf = (build: string) => ended.filter((each) => each.build === build).map((each) => each.said);
+        for (const scene of failScenes(drawn)) {
+          const values = yield* startedValues(scene.raw);
+          const seen = yield* failRun(scene, values, commit);
+          const problems: Array<string> = [];
+          const ended = endingsIn(seen.after);
+          const keptOf = (build: string) => ended.filter((each) => each.build === build).map((each) => each.said);
 
-        if (seen.firstWarnings !== 1 || seen.firstChanges !== 1) {
-          problems.push(
-            `before the clock moved: ${seen.firstWarnings} warnings and ${seen.firstChanges} joins of changes, not 1 and 1`,
-          );
-        }
-
-        if (seen.warnings !== seen.changes - 1) {
-          problems.push(`${seen.warnings} warnings for ${seen.changes - 1} failed passes`);
-        }
-
-        if (scene.steps > 0 && seen.changes < 2 + scene.steps) {
-          problems.push(`${seen.changes} joins of changes after ${scene.steps} failing steps`);
-        }
-
-        for (const build of [...seen.gapEnded, seen.lastEnded]) {
-          if (JSON.stringify(keptOf(build)) !== JSON.stringify([JSON.stringify(reportOf(scene.raw, build))])) {
-            problems.push(`${build}: kept ${JSON.stringify(keptOf(build))}, not its report once`);
+          if (seen.firstWarnings !== 1 || seen.firstChanges !== 1) {
+            problems.push(
+              `before the clock moved: ${seen.firstWarnings} warnings and ${seen.firstChanges} joins of changes, not 1 and 1`,
+            );
           }
-        }
 
-        if (seen.gapEnded.length !== scene.gap) {
-          problems.push(`${seen.gapEnded.length} endings in the gap, not ${scene.gap}`);
-        }
+          if (seen.warnings !== seen.changes - 1) {
+            problems.push(`${seen.warnings} warnings for ${seen.changes - 1} failed passes`);
+          }
 
-        if (!seen.lastKept) {
-          problems.push(`${seen.lastEnded}: the ending after the host answered again is not kept from changes`);
-        }
+          if (scene.steps > 0 && seen.changes < 2 + scene.steps) {
+            problems.push(`${seen.changes} joins of changes after ${scene.steps} failing steps`);
+          }
 
-        if (seen.askedMeanwhile !== "answered" || !["Running", "Waiting"].includes(seen.readMeanwhile)) {
-          problems.push(`while it failed: request ${seen.askedMeanwhile}, get ${seen.readMeanwhile}`);
-        }
+          for (const build of [...seen.gapEnded, seen.lastEnded]) {
+            if (JSON.stringify(keptOf(build)) !== JSON.stringify([JSON.stringify(reportOf(scene.raw, build))])) {
+              problems.push(`${build}: kept ${JSON.stringify(keptOf(build))}, not its report once`);
+            }
+          }
 
-        expect(problems.join("\n"), scene.label).toBe("");
-      }
-    }),
+          if (seen.gapEnded.length !== scene.gap) {
+            problems.push(`${seen.gapEnded.length} endings in the gap, not ${scene.gap}`);
+          }
+
+          if (!seen.lastKept) {
+            problems.push(`${seen.lastEnded}: the ending after the host answered again is not kept from changes`);
+          }
+
+          if (seen.askedMeanwhile !== "answered" || !["Running", "Waiting"].includes(seen.readMeanwhile)) {
+            problems.push(`while it failed: request ${seen.askedMeanwhile}, get ${seen.readMeanwhile}`);
+          }
+
+          expect(problems.join("\n"), scene.label).toBe("");
+        }
+      }),
+    ),
   RUNS,
 );
 
@@ -158,28 +162,30 @@ it.effect.prop(
   "C16 a stuck first catch-up never blocks the layer: a new layer started over a running build while the host's list fails, while it never answers, or while the Ledger's read fails, is built, and once the Ledger reads again it answers a request with its build and a get of it",
   { drawn: catchUpTexture },
   ({ drawn }) =>
-    Effect.gen(function* () {
-      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
-      const raw = { ...catchUpSettings(drawn), slots: Math.min(2, catchUpSettings(drawn).slots) };
-      const values = yield* startedValues(raw);
-      const problems: Array<string> = [];
+    withMicrotasks(
+      Effect.gen(function* () {
+        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+        const raw = { ...catchUpSettings(drawn), slots: Math.min(2, catchUpSettings(drawn).slots) };
+        const values = yield* startedValues(raw);
+        const problems: Array<string> = [];
 
-      for (const [index, stuck] of STUCK.entries()) {
-        const seen = yield* stuckRun(stuck, raw, values, commit, `${drawn.pool.slice(0, 12)}.stuck${index}`);
+        for (const [index, stuck] of STUCK.entries()) {
+          const seen = yield* stuckRun(stuck, raw, values, commit, `${drawn.pool.slice(0, 12)}.stuck${index}`);
 
-        if (!seen.built || seen.requested !== seen.asked || !["Running", "Waiting"].includes(seen.read)) {
-          problems.push(`${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`);
+          if (!seen.built || seen.requested !== seen.asked || !["Running", "Waiting"].includes(seen.read)) {
+            problems.push(`${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`);
+          }
+
+          if (!seen.reached || seen.warned !== (stuck === "list hangs" ? 0 : 1) || seen.passes !== 1) {
+            problems.push(
+              `${stuck}: reached ${seen.reached}, ${seen.warned} warnings, ${seen.passes} passes before retry`,
+            );
+          }
         }
 
-        if (!seen.reached || seen.warned !== (stuck === "list hangs" ? 0 : 1) || seen.passes !== 1) {
-          problems.push(
-            `${stuck}: reached ${seen.reached}, ${seen.warned} warnings, ${seen.passes} passes before retry`,
-          );
-        }
-      }
-
-      expect(problems.join("\n")).toBe("");
-    }),
+        expect(problems.join("\n")).toBe("");
+      }),
+    ),
   RUNS,
 );
 
@@ -434,64 +440,66 @@ it.effect.prop(
   "C15 a failed list-origin ending append waits for the next pass instead of resending live",
   { drawn: catchUpTexture },
   ({ drawn }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
-        const raw = { ...catchUpSettings(drawn), slots: 1 };
-        const values = yield* startedValues(raw);
-        const shared = yield* sharedWorld(values, [commit]);
-        const controls = Context.get(shared, MemoryBuildHost);
-        const watched = Context.get(shared, Watched);
-        const logs = recording();
-        const id = `${drawn.pool.slice(0, 12)}.missed`;
-        const now = drawn.second * 1000 + drawn.millis;
-        const since = DateTime.formatIso(DateTime.makeUnsafe(drawn.second * 1000));
-        yield* TestClock.setTime(now);
-        const ci = yield* copyOf(values, shared).pipe(Effect.provide(logs.layer));
-        const build = yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id).pipe(Effect.provide(ci));
-        const read = get(build).pipe(Effect.provide(ci));
-        const calls = Effect.map(controls.calls, (all) => all.filter(({ call }) => call !== "holds"));
-        const attempts = Effect.map(watched.log, (all) =>
-          all.filter((each) => each.kind === "append" && each.id === `ended:${build}`).map((each) => each.outcome),
-        );
-        const warnings = () => logs.lines.filter(({ level }) => level === "Warn").length;
+    withMicrotasks(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+          const raw = { ...catchUpSettings(drawn), slots: 1 };
+          const values = yield* startedValues(raw);
+          const shared = yield* sharedWorld(values, [commit]);
+          const controls = Context.get(shared, MemoryBuildHost);
+          const watched = Context.get(shared, Watched);
+          const logs = recording();
+          const id = `${drawn.pool.slice(0, 12)}.missed`;
+          const now = drawn.second * 1000 + drawn.millis;
+          const since = DateTime.formatIso(DateTime.makeUnsafe(drawn.second * 1000));
+          yield* TestClock.setTime(now);
+          const ci = yield* copyOf(values, shared).pipe(Effect.provide(logs.layer));
+          const build = yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id).pipe(Effect.provide(ci));
+          const read = get(build).pipe(Effect.provide(ci));
+          const calls = Effect.map(controls.calls, (all) => all.filter(({ call }) => call !== "holds"));
+          const attempts = Effect.map(watched.log, (all) =>
+            all.filter((each) => each.kind === "append" && each.id === `ended:${build}`).map((each) => each.outcome),
+          );
+          const warnings = () => logs.lines.filter(({ level }) => level === "Warn").length;
 
-        yield* controls.fail("changes", Option.some(new HostError({})));
-        yield* quiet(Effect.sync(() => warnings() === 1));
-        yield* controls.end(build, reportOf(raw, build));
-        yield* controls.fail("changes", Option.none());
-        yield* watched.trouble({
-          append: { type: "Ended", error: new StorageFailed({ cause: Redacted.make("test fault") }) },
-        });
-        yield* TestClock.adjust("1201 millis");
-        yield* quiet(Effect.sync(() => warnings() >= 2));
-        expect(warnings()).toBe(2);
-        expect(yield* attempts).toEqual(["StorageFailed"]);
-        expect((yield* read)._tag).toBe("Running");
-        yield* watched.trouble({});
-        yield* TestClock.adjust("250 millis");
-        expect(yield* attempts).toEqual(["StorageFailed"]);
-        expect(yield* calls).toEqual([
-          { call: "changes", about: "" },
-          { call: "start", about: build, jobs: jobsOf(raw) },
-          { call: "changes", about: "" },
-          { call: "list", about: since },
-        ]);
+          yield* controls.fail("changes", Option.some(new HostError({})));
+          yield* quiet(Effect.sync(() => warnings() === 1));
+          yield* controls.end(build, reportOf(raw, build));
+          yield* controls.fail("changes", Option.none());
+          yield* watched.trouble({
+            append: { type: "Ended", error: new StorageFailed({ cause: Redacted.make("test fault") }) },
+          });
+          yield* TestClock.adjust("1201 millis");
+          yield* quiet(Effect.sync(() => warnings() >= 2));
+          expect(warnings()).toBe(2);
+          expect(yield* attempts).toEqual(["StorageFailed"]);
+          expect((yield* read)._tag).toBe("Running");
+          yield* watched.trouble({});
+          yield* TestClock.adjust("250 millis");
+          expect(yield* attempts).toEqual(["StorageFailed"]);
+          expect(yield* calls).toEqual([
+            { call: "changes", about: "" },
+            { call: "start", about: build, jobs: jobsOf(raw) },
+            { call: "changes", about: "" },
+            { call: "list", about: since },
+          ]);
 
-        yield* TestClock.adjust("3 seconds");
-        yield* quiet(Effect.map(read, (now) => now._tag !== "Running"));
-        expect(yield* attempts).toEqual(["StorageFailed", "kept"]);
-        expect(yield* entriesIn(watched.inner, STREAM).pipe(Effect.map(endingsIn))).toEqual([
-          { build, said: JSON.stringify(reportOf(raw, build)) },
-        ]);
-        expect((yield* read)._tag).toMatch(/^(Passed|Failed)$/u);
-        expect((yield* calls).slice(-2)).toEqual([
-          { call: "changes", about: "" },
-          { call: "list", about: since },
-        ]);
-        expect(yield* calls).toHaveLength(6);
-        expect(warnings()).toBe(2);
-      }),
+          yield* TestClock.adjust("3 seconds");
+          yield* quiet(Effect.map(read, (now) => now._tag !== "Running"));
+          expect(yield* attempts).toEqual(["StorageFailed", "kept"]);
+          expect(yield* entriesIn(watched.inner, STREAM).pipe(Effect.map(endingsIn))).toEqual([
+            { build, said: JSON.stringify(reportOf(raw, build)) },
+          ]);
+          expect((yield* read)._tag).toMatch(/^(Passed|Failed)$/u);
+          expect((yield* calls).slice(-2)).toEqual([
+            { call: "changes", about: "" },
+            { call: "list", about: since },
+          ]);
+          expect(yield* calls).toHaveLength(6);
+          expect(warnings()).toBe(2);
+        }),
+      ),
     ),
   RUNS,
 );
