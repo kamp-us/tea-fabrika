@@ -12,7 +12,7 @@ import { openLedgerJournal } from "./internal/ledger.ts";
 import { bootLife, labelled } from "./internal/process.ts";
 import { entriesOf, journalOn, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProgramUnavailable } from "./JournalLedger.ts";
-import { between, pick } from "./laws/support.ts";
+import { between, pick } from "./laws/support.test-support.ts";
 
 const SEED = 214602;
 

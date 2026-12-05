@@ -11,7 +11,7 @@ import { logOf } from "../internal/journal.ts";
 import type { Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
 import * as Tool from "../Tool.ts";
-import { between, Count, cut, live, pick, type Tracing, When } from "./support.ts";
+import { between, Count, cut, live, pick, type Tracing, When } from "./support.test-support.ts";
 
 /** The date at `time` milliseconds. */
 const dateAt = (time: number): Date => new Date(time);

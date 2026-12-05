@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Predicate, Schema, Tracer } from "effect";
-import { upTo } from "../laws/common.ts";
+import { upTo } from "../laws/common.test-support.ts";
 import { defectText, NAME_CHARS, SEED, take, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";

@@ -37,7 +37,7 @@ import {
 } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
-import * as LedgerTest from "../LedgerTest.ts";
+import * as LedgerTest from "../LedgerTest.test-support.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults } from "../Settings.ts";
 import { channel, readers } from "./Channel.test-support.ts";

@@ -47,8 +47,8 @@ import {
   starting,
   subject,
   draws,
-} from "./support.ts";
-import { Act, DAY, keptOn, life as timerLife, makeLab as timerLab, timers } from "./timers.ts";
+} from "./support.test-support.ts";
+import { Act, DAY, keptOn, life as timerLife, makeLab as timerLab, timers } from "./timers.test-support.ts";
 
 /** A kind of journal, as the takeover laws reach it: a fresh, empty journal for each run. */
 interface Made<E> {

@@ -17,9 +17,9 @@ import { partsOf } from "../internal/parts.ts";
 import { bootLife } from "../internal/process.ts";
 import { journalOn, standIn } from "../JournalLedger.test-support.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
-import { counting, live, makeWorld, Move, runsOf } from "../laws/support.ts";
+import { counting, live, makeWorld, Move, runsOf } from "../laws/support.test-support.ts";
 import { JournalLedger } from "../ledger.ts";
-import { suite } from "../ProgramTest.ts";
+import { suite } from "../ProgramTest.test-support.ts";
 import { Deployed, deployed } from "./deploy.test-support.ts";
 import { httpNamespace } from "./http-calls.test-support.ts";
 

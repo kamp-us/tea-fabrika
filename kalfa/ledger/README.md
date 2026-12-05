@@ -27,28 +27,22 @@ const program = Effect.gen(function* () {
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. Its one
-runtime dependency of its own repository is `@kalfa/diagnostics`. `better-sqlite3` is an optional peer, needed only for
-`fromBetterSqlite3`: the SQLite ledger also runs on Node's own `node:sqlite`. The `/cloudflare` half runs in a Worker,
-and reads the platform's types from `@cloudflare/workers-types`. `@kalfa/transport` is an optional peer that
-`/transport` and `/cloudflare` load, so an app on either installs it.
-
 ```sh
-npm install @kalfa/ledger effect@4.1.3
+npm install @kalfa/ledger effect
 ```
 
-It is not on npm yet. Until its first release, pack it with `@kalfa/diagnostics` from a checkout of its source
-repository, and install both archives:
+The package needs `effect` as a peer, 4.2 or newer. Its one runtime dependency of its own repository is
+`@kalfa/diagnostics`. It imports no Node module, and its build checks that.
 
-```sh
-pnpm install
-pnpm --filter @kalfa/ledger pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-ledger-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-```
+- `@kalfa/ledger/sqlite` runs on a synchronous SQLite your app owns: it loads no driver. Its adapters are typed by the
+  calls they make, so Node's own `node:sqlite` and `better-sqlite3` both fit.
+- `@kalfa/ledger/cloudflare` runs in a Worker and imports the platform's own `cloudflare:workers`. Its types read
+  `@cloudflare/workers-types`, an optional peer, any 5.x from 5.20260703.1: install it beside the package to use this entry
+  point.
+- `@kalfa/transport` is an optional peer that `/transport` and `/cloudflare` load: install it beside the package to use
+  either entry point.
 
-The ledger archive holds the package's TypeScript source today. Node does not run TypeScript inside `node_modules`, so
-run your program through a tool that compiles it, such as `tsx`, or a bundler such as Wrangler's.
+The archive holds the built JavaScript, its types, and the source its maps point into.
 
 ## Entry points meant for outside use
 
@@ -60,9 +54,7 @@ run your program through a tool that compiles it, such as `tsx`, or a bundler su
 | `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
 | `@kalfa/ledger/transport` | The remote ledger over a connection: `layer`, the command's half, `serve`, the app's half, and `SignIn`. |
 
-`@kalfa/ledger/test` holds the laws every provider passes, and is not meant for outside use: it leaves the published
-entry points with [#3205](https://github.com/kamp-us/tea-fabrika/issues/3205). `@kalfa/ledger/package.json` is exported
-for tools that read the manifest. `internal/` and the test files are private.
+`@kalfa/ledger/package.json` is exported for tools that read the manifest. `internal/` and the test files are private.
 
 ## Documentation
 

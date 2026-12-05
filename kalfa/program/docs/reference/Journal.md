@@ -65,4 +65,4 @@ A process started again on its journal goes on from what it holds:
 - A recovered step reads the delivery id and metadata its first run read, and its span carries
   `kalfa.program.recovered: true`.
 
-The laws every journal passes are in [The test entry point](./test.md#suite).
+The laws every journal passes live in the package's own tests; they are not shipped.

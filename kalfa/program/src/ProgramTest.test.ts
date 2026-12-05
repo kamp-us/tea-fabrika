@@ -1,12 +1,12 @@
-// A1 and A2: one step of a program run alone, through `step` of `@kalfa/program/test`. They run in memory on every pull request, with no
+// A1 and A2: one step of a program run alone, through `step` of ProgramTest.test-support.ts. They run in memory on every pull request, with no
 // journal and no stream; the client in A2 is a stand-in that answers every request the same way.
 import { expect, it } from "@effect/vitest";
 import { Cause, Console, Effect, Exit, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Program, State } from "./index.ts";
-import { Count, counting, defectFor, fold, makeWorld, Refused, SEED, Text, When } from "./laws/support.ts";
-import { aloneMove, alones, givens, givenValues } from "./ProgramTest.test-support.ts";
-import { step } from "./ProgramTest.ts";
+import { Count, counting, defectFor, fold, makeWorld, Refused, SEED, Text, When } from "./laws/support.test-support.ts";
+import { aloneMove, alones, givens, givenValues } from "./ProgramTest.draws.test-support.ts";
+import { step } from "./ProgramTest.test-support.ts";
 
 // A1. Plant: ignore the given values and start from first values, and (i) is red; keep a failed step's writes, and (i) is red; read a given
 // date without the JSON codec, and (e) is red.

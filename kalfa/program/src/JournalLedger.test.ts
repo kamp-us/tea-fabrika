@@ -53,9 +53,9 @@ import {
   subject,
   tracing,
   typed,
-} from "./laws/support.ts";
+} from "./laws/support.test-support.ts";
 import { JournalLedger } from "./ledger.ts";
-import { suite } from "./ProgramTest.ts";
+import { suite } from "./ProgramTest.test-support.ts";
 
 /** An open's entry body, read as far as its id. */
 const OpenBody = Schema.Struct({ record: Schema.Struct({ id: Schema.String }) });

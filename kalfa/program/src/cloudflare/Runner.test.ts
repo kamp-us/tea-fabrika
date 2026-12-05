@@ -7,7 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Arbitrary, Clock, DateTime, Effect, type Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { tracing } from "../laws/support.ts";
+import { tracing } from "../laws/support.test-support.ts";
 import {
   Add,
   Arm,

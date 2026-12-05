@@ -43,9 +43,9 @@ import {
   tracing,
   typed,
   untouched,
-} from "./support.ts";
-import { takeoverLaws } from "./takeover.ts";
-import { timerLaws } from "./timers.ts";
+} from "./support.test-support.ts";
+import { takeoverLaws } from "./takeover.test-support.ts";
+import { timerLaws } from "./timers.test-support.ts";
 import {
   answeredLines,
   countAfter,
@@ -57,7 +57,7 @@ import {
   keyAt,
   toolDraws,
   toolLives,
-} from "./tools.ts";
+} from "./tools.test-support.ts";
 
 /** A kind of journal, as the laws reach it: a fresh, empty journal for each run of each law. */
 export interface Subject<E = never> {
