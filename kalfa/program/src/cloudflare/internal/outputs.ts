@@ -18,10 +18,9 @@ import type { Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
 import { classOf, type Name } from "../../internal/schemas.ts";
 import { outputStream } from "../../internal/streams.ts";
-import { showCodec } from "../../internal/view.ts";
+import { OutputEntry, showCodec } from "../../internal/view.ts";
 import { ProgramUnavailable } from "../../JournalLedger.ts";
 import { DeliveryId } from "../../Step.ts";
-import { OutputEntry } from "../../ViewEntry.ts";
 
 /**
  * The tag a `refused` entry names: the first typed failure's `_tag` when it is a string, else an `Error`'s `name`, else its `typeof`, as
