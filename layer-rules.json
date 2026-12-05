@@ -500,9 +500,9 @@
     },
     {
       "name": "kalfa-program-cloudflare",
-      "layer": 3,
+      "layer": 5,
       "paths": ["kalfa/program/src/cloudflare"],
-      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger"]
+      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger", "kalfa-ledger-cloudflare"]
     },
     {
       "name": "kalfa-program-view",
