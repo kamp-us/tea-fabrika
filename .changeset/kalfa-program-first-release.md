@@ -11,3 +11,6 @@ records in memory (`/memory`); a page's view of a process with the inbox admissi
 processes in Cloudflare Durable Objects that sleep between wakes, woken by a start, the Ledger's Waker and one alarm,
 keeping nothing in memory, where a step's `send`, `whereis` and timers run; supervised programs and the other Process
 calls do not run there yet (`/cloudflare`).
+
+The engine, `@demlik/tea`, is bundled inside the package, with its license, until tea ships
+https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
