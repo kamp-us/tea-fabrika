@@ -168,11 +168,12 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
   ).toEqual(["DeliveryId", "Metadata", "Step", "deliver", "init", "inputs", "make", "outputs", "supervise"]);
   expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
   expect(Object.keys(Program.Tool).toSorted(), "Tool has Key and make").toEqual(["Key", "make"]);
-  expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
-    "layerMemory",
-  );
+  expect(
+    Object.keys(Program.Journal),
+    "Journal has its memory layer, its TakenOver error and the service's own members",
+  ).toEqual(expect.arrayContaining(["layerMemory", "TakenOver"]));
   expect(Object.keys(Program.Supervisor), "Supervisor carries its record schemas").toEqual(
-    expect.arrayContaining(["Defect", "Entry", "Restart", "Stop"]),
+    expect.arrayContaining(["Defect", "Entry", "Restart", "Stop", "TakenOver"]),
   );
   expect(Object.keys(Program.Process), "Process carries its schemas, its in-step calls and its memory layer").toEqual(
     expect.arrayContaining([

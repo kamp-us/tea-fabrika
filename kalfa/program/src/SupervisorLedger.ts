@@ -1,9 +1,11 @@
 /**
- * The Supervisor on the Ledger: each restart and each stop of a supervised process kept on the stream `supervisor/<process name>`.
+ * The Supervisor on the Ledger: each restart, each stop and each takeover of a supervised process kept on the stream
+ * `supervisor/<process name>`.
  *
  * **Details**
  *
- * A record's id is its tag, then the pid of the life that died and its count, as `restart:<pid>.2`, so a record sent twice is kept once. A raw
+ * A record's id is its tag, then the pid of the life that died and its count, as `restart:<pid>.2`, or the pid alone for a takeover, as
+ * `taken_over:<pid>`, so a record sent twice is kept once. A raw
  * run's records go under its program's name, since it has no process name. A Ledger failure is reported to Effect's `ErrorReporter` as
  * `ProgramUnavailable`, with the failure as its `reason`, and the restart goes on: a lost record never costs a restart.
  */
@@ -19,9 +21,16 @@ import { Entry, Supervisor } from "./Supervisor.ts";
  */
 export const streamOf = (process: string): string => `supervisor/${process}`;
 
-/** A record's id: its tag, then its pid and its count, as `restart:<pid>.3`. */
-const idOf = (entry: Entry): EntryId =>
-  child(EntryName.make(entry._tag), EntryId.make(`${entry.pid}.${entry.restarts}`));
+/** A record's id: its tag, then its pid and its count, as `restart:<pid>.3`; a takeover's, its pid alone: one life is taken over once. */
+const idOf = (entry: Entry): EntryId => {
+  switch (entry._tag) {
+    case "restart":
+    case "stop":
+      return child(EntryName.make(entry._tag), EntryId.make(`${entry.pid}.${entry.restarts}`));
+    case "taken_over":
+      return child(EntryName.make(entry._tag), EntryId.make(entry.pid));
+  }
+};
 
 const isFailure = Schema.is(Failure);
 

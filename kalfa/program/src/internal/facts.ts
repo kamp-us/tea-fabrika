@@ -40,8 +40,16 @@ export const EndedFact = Schema.TaggedStruct("ended", { pid: Pid });
 
 export type EndedFact = typeof EndedFact.Type;
 
+/**
+ * The pid's journal was opened again elsewhere, and its next save was refused: the name is no longer live here. It is no `exited`, since the
+ * process did not end, so no link, monitor or port hears it.
+ */
+export const TakenOverFact = Schema.TaggedStruct("taken_over", { pid: Pid });
+
+export type TakenOverFact = typeof TakenOverFact.Type;
+
 /** One fact about one pid. Time and sender are never fields: the entry that holds a fact says them. */
-export const Fact = Schema.Union([Started, Exited, Owed, EndedFact]);
+export const Fact = Schema.Union([Started, Exited, Owed, EndedFact, TakenOverFact]);
 
 export type Fact = typeof Fact.Type;
 
@@ -51,8 +59,11 @@ export interface Facts {
   readonly started: (fact: Started) => Effect.Effect<Option.Option<number>>;
   /** A life of the process `process` ended. A failure is reported and changes nothing. */
   readonly exited: (process: Name, fact: Exited) => Effect.Effect<void, unknown>;
-  /** The policy's answer for a down name, or a stop while it was down or owed. A failure is reported and changes nothing. */
-  readonly decided: (process: Name, fact: Owed | EndedFact) => Effect.Effect<void, unknown>;
+  /**
+   * What became of a name with no `exited` now: its down pid's policy answer, a stop while it was down or owed, or its pid taken over. A
+   * failure is reported and changes nothing.
+   */
+  readonly decided: (process: Name, fact: Owed | EndedFact | TakenOverFact) => Effect.Effect<void, unknown>;
 }
 
 /** The facts of a layer that keeps none. */
@@ -73,7 +84,8 @@ const GONE: Fate = { _tag: "gone" };
 
 /**
  * The fate of one name, from its facts in stream order: the newest `started` owns the name, since a newer start hides an older one with no
- * `exited`; then the last fact about its pid after it moves it on: `exited` with `down` is down, `owed` is owed, any other end is gone.
+ * `exited`; then the last fact about its pid after it moves it on: `exited` with `down` is down, `owed` is owed, any other end, `taken_over`
+ * among them, is gone.
  */
 export const fateOf = (facts: Iterable<Fact>): Fate => {
   let fate: Fate = GONE;

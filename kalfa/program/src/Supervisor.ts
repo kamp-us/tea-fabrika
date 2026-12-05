@@ -1,5 +1,5 @@
 /**
- * The Supervisor: the service that records each restart and each stop of a supervised process.
+ * The Supervisor: the service that records each restart, each stop and each takeover of a supervised process.
  *
  * **Details**
  *
@@ -59,11 +59,28 @@ export const Stop = Schema.TaggedStruct("stop", {
 });
 
 /**
- * Schema for one record of the Supervisor: a restart or a stop.
+ * Schema for a takeover: another place opened the process's journal, so it stopped here without a restart. The pid is not ended: the process
+ * goes on in the newer open.
  *
  * @category models
  */
-export const Entry = Schema.Union([Restart, Stop]);
+export const TakenOver = Schema.TaggedStruct("taken_over", {
+  /** The program's name. */
+  program: Schema.String,
+  /** The process name, or the program's name for a raw run call. */
+  process: Schema.String,
+  /** The pid of the life that stopped here. */
+  pid: Pid,
+  /** When it stopped here, by the app's clock. Never used to decide anything. */
+  at: Schema.DateTimeUtc,
+});
+
+/**
+ * Schema for one record of the Supervisor: a restart, a stop or a takeover.
+ *
+ * @category models
+ */
+export const Entry = Schema.Union([Restart, Stop, TakenOver]);
 
 /**
  * One record of the Supervisor, the type of {@link Entry}.
@@ -73,7 +90,8 @@ export const Entry = Schema.Union([Restart, Stop]);
 export type Entry = typeof Entry.Type;
 
 /**
- * Service that records each restart and each stop of a supervised process. It decides nothing, and has no default: the app picks it.
+ * Service that records each restart, each stop and each takeover of a supervised process. It decides nothing, and has no default: the app
+ * picks it.
  *
  * @category services
  */
@@ -90,6 +108,8 @@ export class Supervisor extends Context.Service<
   static readonly Restart = Restart;
   /** Schema for a stop record. */
   static readonly Stop = Stop;
-  /** Schema for one record: a restart or a stop. */
+  /** Schema for a takeover record. */
+  static readonly TakenOver = TakenOver;
+  /** Schema for one record: a restart, a stop or a takeover. */
   static readonly Entry = Entry;
 }

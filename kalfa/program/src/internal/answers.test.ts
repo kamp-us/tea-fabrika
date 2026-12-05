@@ -1,26 +1,35 @@
 import { answerOf, Cmd, Machine, run } from "@demlik/tea/effect";
-import { eventSourcedStore, type Journal as TextJournal } from "@demlik/tea/persistence";
+import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
 // U13 and U15: where a tool's answer lives on the log. U13: the Model keeps the answers of the last answered step only. U15: the patched engine
 // keeps an answer before the cell goes on. Both run in memory on every pull request, on a stand-in text journal that notes what is appended.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
 import { Program } from "../index.ts";
-import { between, live, pick, SEED } from "../laws/support.ts";
+import { between, live, pick, placeIn, SEED } from "../laws/support.ts";
 import { Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.ts";
-import { fromJournal, memoryText } from "./journal.ts";
+import { memoryText } from "./journal.ts";
 
 /** A text journal in memory that hands each record it appends, parsed, to `note`. */
-const noting = (note: (record: unknown) => void): TextJournal => {
+const noting = (note: (record: unknown) => void): FencedJournal => {
   const memory = memoryText();
+  const noted = (records: ReadonlyArray<string>) => {
+    for (const text of records) {
+      note(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(text));
+    }
+  };
 
   return {
+    fenced: true,
     read: (stream, after) => memory.read(stream, after),
     append: (stream, records) => {
-      for (const text of records) {
-        note(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(text));
-      }
+      noted(records);
 
       return memory.append(stream, records);
+    },
+    appendFenced: (stream, records, expected) => {
+      noted(records);
+
+      return memory.appendFenced(stream, records, expected);
     },
     close: () => memory.close(),
   };
@@ -86,7 +95,7 @@ it.effect.prop(
 
       const life = yield* live(
         runOf(desk, far),
-        fromJournal(journal, "journal/answers"),
+        yield* placeIn(journal, "journal/answers"),
         jobs.map((job) => Program.deliver(job, { id: jobId(job.id) })),
       );
 

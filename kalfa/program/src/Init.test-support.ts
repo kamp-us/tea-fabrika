@@ -2,7 +2,8 @@
 // that carry one, the messages that come after it, and a tracer that keeps the order spans start and end in. The plain model is the steps' own
 // `expected`: an init that ends well is folded as the first message, and its output dropped, since no output follows an init.
 import { Arbitrary, Effect, Exit, Option, Predicate, Schema, Stream, Tracer } from "effect";
-import { Program } from "./index.ts";
+import { Process, Program } from "./index.ts";
+import { nameOf, send } from "./Process.test-support.ts";
 import {
   effectProgram,
   Go,
@@ -186,6 +187,35 @@ const seededProgram = (record: InitRecord, reads: Array<Array<number>>) =>
     }),
     Program.outputs(Totals, totals),
   );
+
+/**
+ * Starts one process of the seeded program as a child under `name`, puts `messages` in its mailbox, and ends it gently, which waits until it
+ * ran every one.
+ */
+export const childSeeded = (
+  name: string,
+  record: InitRecord,
+  reads: Array<Array<number>>,
+  args: Seed,
+  messages: ReadonlyArray<Go>,
+) =>
+  Effect.gen(function* () {
+    const process = yield* Process;
+    const answer = yield* process.startChild(
+      { name: nameOf(name), program: seededProgram(record, reads), args },
+      { id: `start:${name}` },
+    );
+
+    if (answer._tag !== "started") {
+      return yield* Effect.die(new Error(`${name} did not start: ${answer._tag}`));
+    }
+
+    for (const message of messages) {
+      yield* send(nameOf(name), message);
+    }
+
+    yield* process.terminateChild(nameOf(name), { id: `end:${name}` }).pipe(Effect.orDie);
+  });
 
 /** Runs one process of the seeded program on `messages`, and collects its outputs. */
 export const collectSeeded = (

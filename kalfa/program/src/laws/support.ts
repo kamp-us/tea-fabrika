@@ -1,3 +1,4 @@
+import type { FencedJournal } from "@demlik/tea/persistence";
 // What the journal laws share: three states (a plain number, a number kept as text, a date), the program built on them that counts each run
 // of each step's body, a plain fold of the same steps with no engine and no Effect, the generators, and the ways a law runs one life of a
 // process on a place it opened: to its end, or cut from outside. The package names no app's words, so every state here is made up.
@@ -20,7 +21,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import { type Saved, storeFor } from "../internal/journal.ts";
+import { openOn, type Saved, storeFor } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
 import * as State from "../State.ts";
@@ -76,10 +77,11 @@ type Op = typeof Op.Type;
 
 /**
  * How a step ends: well; with a typed error every time (`fail`) or on its first run only (`failOnce`); with a defect every time (`die`) or on
- * its first run only (`dieOnce`); or, on its first run, by telling the law it waits and waiting for a stop from outside, and on any later run
- * well (`wait`) or with a typed error (`waitFail`).
+ * its first run only (`dieOnce`); on its first run, by telling the law it waits and waiting for a stop from outside, and on any later run
+ * well (`wait`) or with a typed error (`waitFail`); or, on its first run, by telling the law it waits and waiting until the law lets it go,
+ * then well, and well at once on any later run (`hold`).
  */
-const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait", "waitFail"]);
+const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait", "waitFail", "hold"]);
 
 type Ending = typeof Ending.Type;
 
@@ -122,13 +124,14 @@ interface World {
   readonly ran: Array<Ran>;
   /** Told by a waiting step on its first run, so the law knows when to cut. */
   readonly entered: Deferred.Deferred<void>;
+  /** Opened by the law to let a held step (`hold`) go on. */
+  readonly release: Deferred.Deferred<void>;
 }
 
-export const makeWorld: Effect.Effect<World> = Effect.map(Deferred.make<void>(), (entered) => ({
-  runs: new Map(),
-  ran: [],
-  entered,
-}));
+export const makeWorld: Effect.Effect<World> = Effect.map(
+  Effect.all([Deferred.make<void>(), Deferred.make<void>()]),
+  ([entered, release]) => ({ runs: new Map(), ran: [], entered, release }),
+);
 
 /** The key a body run is counted under: the program's name and the message's id. */
 const keyOf = (program: string, id: number): string => `${program}/${id}`;
@@ -159,6 +162,10 @@ const end = (world: World, message: Move, run: number): Effect.Effect<void, Refu
       return run === 1
         ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never))
         : Effect.fail(new Refused({ id: message.id }));
+    case "hold":
+      return run === 1
+        ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Deferred.await(world.release)))
+        : Effect.void;
   }
 };
 
@@ -300,7 +307,9 @@ export const fold = (
 
 /** Whether a run of a message's body ends well. */
 const endsWell = (ending: Ending, run: number): boolean =>
-  ending === "ok" || ((ending === "failOnce" || ending === "dieOnce" || ending === "wait") && run > 1);
+  ending === "ok" ||
+  ending === "hold" ||
+  ((ending === "failOnce" || ending === "dieOnce" || ending === "wait") && run > 1);
 
 /** The values after a list of messages, each folded at the run that counts for it (its first, unless `runOf` says), from `from`. */
 export const after = (
@@ -484,8 +493,15 @@ type Run<M = Sent> = (input: Stream.Stream<M>) => Stream.Stream<unknown, unknown
 type Sent = Move | Delivery<Move>;
 
 /** The journal a second life gets: one whose open hands back the place the first life opened, whatever the name. */
-const on = (opened: Opened): Layer.Layer<Journal> =>
+export const on = (opened: Opened): Layer.Layer<Journal> =>
   Layer.succeed(Journal, Journal.of({ open: (_name) => Effect.succeed(opened) }));
+
+/**
+ * A place a law opens on a stand-in text journal of its own, the log under `stream`: the open is counted on that log, and each store call runs
+ * with no guard around it, so what the stand-in answers reaches the engine as it is.
+ */
+export const placeIn = (journal: FencedJournal, stream: string): Effect.Effect<Opened> =>
+  openOn(journal, stream, stream, (call) => call());
 
 /** Where a law runs a life: a place it opened, or a journal the life opens its own place in, under the program's name. */
 type Where = Opened | Layer.Layer<Journal>;

@@ -191,6 +191,8 @@ export const runLife = (
       const handed = new Map<DeliveryId, Metadata>();
       let initFailure: Cause.Cause<unknown> | undefined;
       let booting = true;
+      // Set when the run reports a failure of its own, a save that failed among them, and not a step's.
+      let runFailed = false;
       let recovered = 0;
 
       const keep = (cause: Cause.Cause<unknown>) => {
@@ -335,6 +337,7 @@ export const runLife = (
           } else {
             // The run's own failure, a save that failed after its step ended among them: the step's end was not kept, so it ends the life.
             ended = { _tag: "died", cause: Cause.die(error) };
+            runFailed = true;
           }
         },
         interpret: { step, init },
@@ -349,8 +352,16 @@ export const runLife = (
         return Stream.fromEffect(stopStart(parts.name, initFailure));
       }
 
-      // A good init's answer, or a step run again at boot, is folded once the run is quiet, before the first message: the life is ready.
+      // A good init's answer, or a step run again at boot, is folded once the run is quiet, before the first message: the life is ready. A save
+      // the run failed at boot, a takeover among them, ends the life before it is ready, so no pid is handed out.
       yield* live.idle();
+
+      const bootEnd = ended;
+
+      if (bootEnd?._tag === "died" && runFailed) {
+        return Stream.fromEffect(classify(parts.name, bootEnd.cause));
+      }
+
       yield* lived.ready;
 
       const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> => {

@@ -66,7 +66,10 @@ A hard stop during an init interrupts it, as it would a step. A started process 
 | `a timer's length must be finite and not negative` | `startTimer` with a negative, infinite or `NaN` length. |
 | `a timer was set outside a step or an init` | `startTimer` or `cancelTimer` anywhere else. |
 | `program <program>: a timer fired, and the program does not take Process.Timeout` | A program built past the types without `Process.Timeout` among its inputs. |
-| `the journal stream <stream> is open already in this layer` | A second open of a journal key still open in the same `JournalLedger` layer. |
+| `the journal <key> was opened again: open <open> is not the newest, <newest>` | [`Journal.TakenOver`](./Journal.md#journaltakenover): a save of an open that is no longer the newest. |
+| `the journal <stream> holds an open that does not fit, at <seq>` | An `opened` record on the journal that is no open's shape. |
+| `the journal <stream> holds open <count> after open <count>, at <seq>` | An open whose count is not one more than the open before it. |
+| `the journal <stream> conflicted twice in a row with no newer open` | The memory journal met a second conflict in a row on one save: a bug under the package. |
 | `ProgramUnavailable` | The journal on the Ledger could not keep a step. See [`JournalLedger`](./ledger.md#programunavailable). |
 
 The view entry point's own throws and the facts stream's defects are on [The view entry point](./view.md) and
