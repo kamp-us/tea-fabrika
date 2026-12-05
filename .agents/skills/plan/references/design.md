@@ -115,7 +115,9 @@ checked on every pull
 Before any question to the owner, design question, recommendation
 or plan, search `.kalfa/decisions/`, each context's `GLOSSARY.md`, `experiments/` and the plan for the
 topic. Start with `rg -il "<words>"` over those folders (and `.kalfa/patterns/`, `.kalfa/runbooks/`),
-in two or three wordings, then read every hit and look for what a word search cannot see: the plan, long note bodies, and other wordings. That holds for a question an agent's plan raises and for a pull request you walk: compare its
+in two or three wordings, then read every hit and look for what a word search cannot see: the plan, long note bodies, and other wordings. For a name read off code, search the name and a plain wording of what it does, in every glossary,
+not only the one its folder suggests; when a hit says a thing was dropped or moved and names a ticket, read that ticket
+for the reason. That holds for a question an agent's plan raises and for a pull request you walk: compare its
 shape with the note it says it builds, and name any place it walks a decision back. A claim about
 how a piece runs comes from reading that piece's note now, never from a summary. A settled note is
 evidence, not a tiebreaker: nothing from before experiment 107 (the first run on a repo other than
