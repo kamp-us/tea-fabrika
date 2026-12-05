@@ -182,13 +182,17 @@ export const world = (
 
 const entryPaths = ["Project", "Process", "Connection", "HTTP", "RecordPart"] as const;
 
-/** A kind of damage T753 L3 does to a start's settings: the snapshot itself, or one origin. */
-type Corruption = "snapshot" | (typeof StartsTest.originKinds)[number];
+/** Every kind of damage T753 L3 does to a start's settings: the snapshot itself, and each origin StartsTest knows. */
+const kinds = ["snapshot", ...StartsTest.originKinds] as const;
 
-/** Registers T753 L3 for each kind given, over every entry path: one law per kind and path, its title,
- *  recipe, choices and seed fixed here. The two readers law files together give each kind once. */
-export const corruptions = (kinds: ReadonlyArray<Corruption>): void => {
-  for (const corruption of kinds) {
+/** The kinds `readers.laws.test.ts` runs. `readers.origins.laws.test.ts` runs every other kind, so a kind added to
+ *  `StartsTest.originKinds` runs there by itself, and one dropped from it no longer compiles here. */
+const inReaders = ["snapshot", "flag"] as const satisfies ReadonlyArray<(typeof kinds)[number]>;
+
+/** Registers T753 L3 over every entry path for one file's share of `kinds`: one law per kind and path, its title,
+ *  recipe, choices and seed fixed here. The two shares split `kinds`, so each kind runs in exactly one file. */
+export const corruptions = (file: "readers" | "origins"): void => {
+  for (const corruption of kinds.filter((kind) => inReaders.some((k) => k === kind) === (file === "readers"))) {
     for (const path of entryPaths) {
       StartsTest.law(
         `T753 L3 ${path} rejects corrupt ${corruption} before consumer construction`,

@@ -1,7 +1,7 @@
 // P12, next/. Saved and wire values enter the real services over in-memory platform handles.
 // The settings entry flows (L10, L16) are in entry-flows.laws.test.ts, split out unchanged so each
 // file stays under about 60 s on a CI leg. T753 L3 runs here for the snapshot and flag kinds, and in
-// readers.origins.laws.test.ts for env and file; the world and fixtures are in readers.test-support.ts.
+// readers.origins.laws.test.ts for every other kind; the world and fixtures are in readers.test-support.ts.
 import { Recorder, runsFor, Stub } from "@kampus/vitest";
 import { Cause, Effect, Exit, Layer, Redacted, Schema } from "effect";
 
@@ -36,7 +36,7 @@ const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78
 
 const malformed = (schema: Schema.Top) => fc.jsonValue().filter((value) => !Schema.is(schema)(value));
 
-corruptions(["snapshot", "flag"]);
+corruptions("readers");
 
 // Keep parser checks independent of the bearer migration. The separate [secrets] type and
 // flow laws require Redacted; this fixture also reaches HEAD's parser using its old signature.
