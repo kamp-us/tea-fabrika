@@ -3,7 +3,7 @@
   "futureFlags": { "affectedUsingTaskInputs": true },
   "globalDependencies": ["tsconfig.base.json", ".oxfmtrc.json"],
   "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
-  "globalPassThroughEnv": ["CI", "VITEST_MAX_WORKERS", "PNPM_CONFIG_CONCURRENCY_GROUPS"],
+  "globalPassThroughEnv": ["CI", "VITEST_MAX_WORKERS", "PNPM_CONFIG_CONCURRENCY_GROUPS", "TURBO_SCM_BASE"],
   "tasks": {
     "transit": { "dependsOn": ["^transit"] },
     "typecheck": { "dependsOn": ["transit"], "outputs": [] },

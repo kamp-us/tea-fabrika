@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "oxlint": "catalog:",
