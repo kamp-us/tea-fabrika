@@ -52,7 +52,13 @@ export type Model = typeof Model.Type;
  * A message arrived from the input stream, in its JSON form, with its delivery id and metadata. They ride with the message, so a step run
  * again reads the ones its first run read. The machine reads neither.
  */
-const Input = Schema.TaggedStruct("input", { message: Schema.Json, id: Id, metadata: Slots });
+const Input = Schema.TaggedStruct("input", {
+  message: Schema.Json,
+  id: Id,
+  metadata: Slots,
+  /** The writer's span, from the entry's trace slot: the step links to it, in this life or a later one. */
+  link: Schema.optionalKey(Link),
+});
 
 /**
  * A due timer, handed in by the life: its ref, its `Timeout` in its JSON form, and the delivery id of the step that handles it. The machine
@@ -137,7 +143,18 @@ export const machine = Machine.make({
   types: { ctx: bootShape },
   init: (loaded, boot) => [loaded ?? { states: {}, answers: {} }, loaded === null && boot.hasInit ? [Init({})] : []],
   update: {
-    input: (model, m) => [model, [Step({ message: m.message, id: m.id, metadata: m.metadata, states: model.states })]],
+    input: (model, m) => [
+      model,
+      [
+        Step({
+          message: m.message,
+          id: m.id,
+          metadata: m.metadata,
+          states: model.states,
+          ...(m.link === undefined ? {} : { link: m.link }),
+        }),
+      ],
+    ],
     // A use sent again folds to the same value: it replaces the one with its number.
     answered: (model, m) => [
       {
@@ -183,7 +200,7 @@ const isSlots = Schema.is(Slots);
  * Both are checked here, against the machine's own schemas, since a caller from JavaScript can pass anything: an id that is no delivery id,
  * or metadata that is no record of JSON values, is a defect of the process that names which one was wrong.
  */
-export const arrival = (program: string, message: Schema.Json, id: unknown, metadata: unknown) => {
+export const arrival = (program: string, message: Schema.Json, id: unknown, metadata: unknown, link?: Link) => {
   if (!isId(id)) {
     return Effect.die(new Error(`program ${program}: a delivery id must be 1 to 255 letters, digits, -, _, . or :`));
   }
@@ -192,7 +209,7 @@ export const arrival = (program: string, message: Schema.Json, id: unknown, meta
     return Effect.die(new Error(`program ${program}: a delivery's metadata must be a record of JSON values`));
   }
 
-  return Effect.succeed(Input.make({ message, id, metadata }));
+  return Effect.succeed(Input.make({ message, id, metadata, ...(link === undefined ? {} : { link }) }));
 };
 
 /** The answer a typed error leaves on the log. */

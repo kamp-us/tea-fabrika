@@ -23,7 +23,7 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 
 | Import | Page | Holds |
 | --- | --- | --- |
-| `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the journal, the processes and the records on the Ledger. |
+| `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
 | `@kalfa/program/memory` | [The memory entry point](./memory.md) | `SupervisorMemory`: the Supervisor's records in memory. |
 | `@kalfa/program/view` | [The view entry point](./view.md) | A view, a page's loop, the output entries and the inbox admission. |
 
@@ -49,7 +49,6 @@ These tickets add to the reference when they land. Each adds the page or section
 | Ticket | Adds |
 | --- | --- |
 | [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142), takeover | A `## Takeover` section on [The ledger entry point](./ledger.md), and the `taken_over` record in [`Supervisor`](./Supervisor.md). |
-| [#2143](https://github.com/kamp-us/tea-fabrika/issues/2143), the inbox on the ledger | The reader of `inbox/<process name>` on [The ledger entry point](./ledger.md), and its row in [Streams](./streams.md). |
 | [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner | A new page, `cloudflare.md`, for its entry point, and a row in the table above. |
 
 ## Words

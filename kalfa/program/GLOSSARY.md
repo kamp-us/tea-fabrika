@@ -77,7 +77,8 @@ _Avoid_: Envelope, letter, record, Delivery (the context that lands changes)
 
 **Metadata**:
 What came with a message beside its body, in slots that other packages own, such as who sent it. The program carries it
-to the step and reads none of it. A plain stream's message has none.
+to the step and reads none of it. A plain stream's message has none. On the Ledger, it is the inbox entry's metadata,
+whole.
 _Avoid_: Headers, envelope, context, notes
 
 **Restart policy**:
@@ -133,7 +134,8 @@ _Avoid_: Result, response, reply, outcome
 
 **Key** (a tool's):
 The id a tool use hands its outside work, built from the step's delivery id and the use's number, so
-it is the same each time that use runs, and a Ledger entry id as it is.
+it is the same each time that use runs. It is unique within one process only: a send on the Ledger
+builds its inbox entry id from the sender's process name and the key, never the key alone.
 _Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
@@ -229,7 +231,8 @@ _Avoid_: Grace period, timeout, deadline
 **Down**:
 A supervised process name between a life's death on a defect and its restart policy's answer. It
 has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
-name.
+name. On the Ledger, its `exited` fact says so with `down`, and an `owed` or `ended` fact gives the
+answer.
 _Avoid_: Dying, crashed. Not the **Down message**, `Process.Down`, that a monitor delivers when a
 pid ends, and not the agents glossary's **Down**.
 
@@ -261,9 +264,11 @@ never reads one. Each `started` fact says its place.
 _Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
 
 **Process fact**:
-One of the two entries written about one pid on its facts stream: `started` when the life is ready
-(its pid, process name, program name, parent, place and journal key) and `exited` when it ends (its
-pid and exit reason). Time and sender come from the entry, never from a field.
+One of the entries written about one pid on its facts stream: `started` when the life is ready (its
+pid, process name, program name, parent, place and journal key); `exited` when it ends (its pid, exit
+reason, and `down` when its name waits for its restart policy); `owed` when the policy said yes; and
+`ended` when the name ended with no live pid after it. Time and sender come from the entry, never
+from a field.
 _Avoid_: Lifecycle event, history entry, record (the Supervisor's)
 
 **Facts stream**:
@@ -332,3 +337,36 @@ _Avoid_: Gateway, validator, door, guard
 **Key row**:
 The keys a view binds to one of its inputs that carry no data.
 _Avoid_: Shortcut, binding, hotkey
+
+**Inbox stream**:
+The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. Anyone
+may append; an entry is kept only while the name has a live process or is owed a restart. The
+process reads it in order as its input, and a new process under the name starts after the entries
+sent before it.
+_Avoid_: Mailbox, queue, topic; inbox alone for a process's feed
+
+**Feed**:
+Inside one process, the one-message queue its lives take from in turn: its input, pulled only when a
+life asks, and a nudge when a timer may be due.
+_Avoid_: Inbox (the Ledger stream), mailbox, buffer
+
+**Live-name admission**:
+Program's rule in the Ledger, `InboxLedger.LiveNameAdmission`, that keeps an inbox entry only while its name
+is live or owed a restart, checked inside the append, so a send to a process that ended keeps
+nothing. It reads only the name's facts, never the entry's body.
+_Avoid_: Inbox admission (the view's check of the body), inbox guard, send check
+
+**Recheck**:
+How long a process's inbox reader goes with no wake before it reads its inbox again. A setting of
+`ProcessLedger.layer`, ten seconds unless the app says. The Ledger's word, used the same way.
+_Avoid_: Poll interval, heartbeat, timeout, re-read length
+
+**Reply link**:
+On an entry a step writes, the process that wrote it and the delivery id of the step, in Program's
+slot, so a reply can be matched to what it answers.
+_Avoid_: Parent, reply-to, in-reply-to, correlation id
+
+**Writer's clock**:
+On an entry a step writes, the time on the writer's own clock when it wrote it, in Program's slot,
+beside the Ledger's own time.
+_Avoid_: SentAt, timestamp, created at

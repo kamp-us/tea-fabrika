@@ -8,13 +8,21 @@
  * start lists nothing, each with nothing sent. The texts and the order are the stub's (`cloudflare/Stub.ts`), which keeps its own copy until it moves onto
  * this file. No transport is named here: each function takes the send it guards.
  */
-import { Cause, Effect, Exit, Option, Redacted, Result, Stream } from "effect";
+import { Cause, type Duration, Effect, Exit, Option, Redacted, Result, Stream } from "effect";
 import type { Entry, NewEntry, Placed, Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import { BadRow, EmptyTypes, type Failure, type Refusal } from "../Errors.ts";
 import type { AppendOptions, ReadOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
 import * as Checks from "./checks.ts";
+
+/**
+ * How long a far wait goes with no wake before it asks again, when its remote ledger is told nothing: as long polling's own bound (SQS's `WaitTimeSeconds` is
+ * at most 20 seconds). A wake is a hint, so a lost one costs one recheck, never a hung wait.
+ *
+ * @category constants
+ */
+export const RECHECK: Duration.Input = "20 seconds";
 
 /** The checks of an append on the caller's side: every step but the size, which is the far Ledger's. */
 const NO_LIMIT: Settings = { limits: { bytes: Number.POSITIVE_INFINITY } };

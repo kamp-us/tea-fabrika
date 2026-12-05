@@ -1,20 +1,41 @@
-// C2 to C10, the Ledger object's laws on real workerd (tickets 2088, 2089 and 3221), through Alchemy's local dev, with the plain module Worker of
+// C2 to C14, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221 and 2091), through Alchemy's local dev, with the plain module Worker of
 // `ledger-worker.test-support.ts`, its classes bound in `env`. Since 2089 a wait runs whole inside a caller object, parked as that object's reader, and only
 // a wake that crossed two real object calls ends it. The Node side holds `stub` itself, handed a namespace that posts the wire to a caller object of the
 // Worker (`http-calls.test-support.ts`), which answers over its own stub of a Ledger object: so every call crosses a real object call inside workerd, and
-// the shared suites run unchanged. Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
+// the shared suites run unchanged. Since 2091 the class also takes a real WebSocket from Node, signs it in and serves the remote ledger's wire on it
+// (C11 to C14). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { NodeSocket } from "@effect/platform-node";
 import { afterAll, expect, it } from "@effect/vitest";
-import { Array as Arr, Clock, Console, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect";
+import { Transport } from "@kalfa/transport";
+import {
+  Array as Arr,
+  Clock,
+  Console,
+  type Duration,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  ManagedRuntime,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
 import { answerKind, answered, between, said, SEED } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
+import { layer as commandLayer } from "../transport/Remote.ts";
+import { wired } from "../transport/Wire.test-support.ts";
 import { Deployed, deployed } from "./deploy.test-support.ts";
 import { httpNamespace } from "./http-calls.test-support.ts";
 import { Waited } from "./internal/wire.ts";
@@ -38,6 +59,7 @@ const world = ManagedRuntime.make(
             LEDGERS: Cloudflare.DurableObject("LedgerLaws"),
             FACTORY: Cloudflare.DurableObject("LedgerFactoryLaws"),
             OVERLIMIT: Cloudflare.DurableObject("LedgerOverLimit"),
+            CONNECTIONS: Cloudflare.DurableObject("LedgerConnections"),
             CALLERS: Cloudflare.DurableObject("LedgerLawCallers"),
             JUNK: Cloudflare.DurableObject("LedgerLawJunk"),
             THROWER: Cloudflare.DurableObject("LedgerLawThrower"),
@@ -385,5 +407,149 @@ it.live(
         "a class above the row limit refuses to start",
       ).toBe("Unreachable");
     }),
+  180_000,
+);
+
+// ---- C11 to C14: the class's own connections
+
+/** What the Worker's test sign-in reads and answers. */
+const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
+const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+
+/** The command's half over a real WebSocket to the LedgerConnections object `object`, signed in with the test sign-in, for the scope. */
+const connection = (
+  object: string,
+  recheck: Duration.Input = "20 seconds",
+): Effect.Effect<RemoteLedger["Service"], never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const { origin } = yield* Effect.orDie(inWorld(Effect.service(Deployed)));
+    const url = `${origin.replace(/^http/u, "ws")}/connect/${encodeURIComponent(object)}`;
+    const socket = yield* Effect.provide(Socket.Socket, NodeSocket.layerWebSocket(url));
+    const hello = yield* Transport.connect({
+      versions: [1],
+      features: [],
+      challenge: Schema.String,
+      hello: { schema: Proof, make: (challenge: string) => Effect.succeed({ name: "node", echo: challenge }) },
+      answer: Said,
+    }).pipe(Effect.provide(wired(socket)));
+
+    expect(hello.answer, "the sign-in let the client in").toEqual({ _tag: "In", name: "node" });
+
+    return Context.get(
+      yield* Layer.build(commandLayer("app", { recheck }).pipe(Layer.provide(wired(hello.socket)))),
+      RemoteLedger,
+    );
+  }).pipe(
+    // A connection that would not open is a fault of the set-up, not an answer of the Ledger.
+    Effect.orDie,
+  );
+
+// C11. Plant: forget to forward `webSocketMessage` to the gateway (no frame is ever read: the hello times out). The waits suite ends a parked far wait
+// through the pushed Wake, since the suite's clock never reaches a recheck.
+//
+// The suites run on the test clock, and many laws move it far at once (`play` sets it to 1,000 seconds before its first append). The connection is
+// built on the live clock, so the socket's keepalive pings in real time: on the test clock a jump fires the pinger's ticks back to back, the second
+// before the far end's pong can arrive, and the client closes the connection as stalled. The calls a law makes still run on the test clock.
+const throughConnection: LedgerTest.RemoteSubject<Failure> = {
+  ledger: (settings) => Layer.effect(RemoteLedger, TestClock.withLive(connection(fresh(settings.limits.bytes, "c11")))),
+};
+
+LedgerTest.suite("C11 the class through a real WebSocket", throughConnection, suiteOptions);
+LedgerTest.waits("C11 the class through a real WebSocket", throughConnection, suiteOptions);
+LedgerTest.streams("C11 the class through a real WebSocket", throughConnection, suiteOptions);
+
+// C12. Plant: build a program class's layer in the Ledger class's constructor (a Thrower's object would stop it starting: every call fails Unreachable).
+it.live(
+  "C12 scenario: on workerd, while a Thrower has thrown, a Hanger holds a call and a Spinner spins in the same Worker, a far append, a far read and a far wait through the class's connection all answer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: issue 1876's three failing classes at once, as C7 holds them; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c12");
+        const ledger = yield* connection(object);
+        const hanging = yield* Effect.forkChild(post(`/hang/h12-${randomUUID()}`, {}));
+        const spinning = yield* Effect.forkChild(post(`/spin/s12-${randomUUID()}`, { loops: ROUND, rounds: 3 }));
+        const thrown = yield* Effect.exit(
+          (yield* remote(`thrower-${randomUUID()}`, "c12", "thrower")).append("t", EntryId.make("t"), {
+            type: "T",
+            body: {},
+          }),
+        );
+
+        expect(answerKind(thrown), "the Thrower's object refuses to start").toBe("Unreachable");
+        expect(
+          answerKind(yield* Effect.exit(ledger.append("c12/s", EntryId.make("a"), { type: "T", body: {} }))),
+          "a far append",
+        ).toBe("placed");
+        expect(
+          Arr.fromIterable(yield* Stream.runCollect(ledger.read("c12/s", Revision.make(0)))).map((entry) => entry.id),
+          "a far read",
+        ).toEqual(["a"]);
+        expect(yield* ledger.wait("c12/s", Revision.make(0)), "a far wait that is ready").toBe(1);
+        yield* Fiber.join(spinning);
+        yield* Fiber.interrupt(hanging);
+      }),
+    ),
+  180_000,
+);
+
+// C13. Plant: as S6's, run the call against a ledger built without the admissions (a refused entry is placed).
+it.live.prop(
+  "C13 on workerd, a far append through the class's connection passes the Worker's Quota admission: an admitted entry is placed and charged into quota/<stream>, and one under refused/ fails AdmissionRefused with its key and keeps no charge",
+  { id: between(0, 1_000) },
+  ({ id }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* connection(fresh(ROW_LIMIT, "admit-c13"));
+        const entry = { type: "T", body: { id } };
+
+        expect(answerKind(yield* Effect.exit(ledger.append("c13/s", EntryId.make(`a-${id}`), entry))), "admitted").toBe(
+          "placed",
+        );
+        expect(
+          Arr.fromIterable(yield* Stream.runCollect(ledger.read("quota/c13/s", Revision.make(0)))).map(
+            (each) => each.type,
+          ),
+          "the charge is kept",
+        ).toEqual(["Charged"]);
+        expect(
+          answered(yield* Effect.exit(ledger.append("refused/c13", EntryId.make(`r-${id}`), entry))),
+          "refused",
+        ).toBe(answered(Exit.fail(new AdmissionRefused({ admission: QUOTA, reason: "this stream takes no entry" }))));
+        expect(
+          Arr.fromIterable(yield* Stream.runCollect(ledger.read("quota/refused/c13", Revision.make(0)))),
+          "no charge kept for the refused entry",
+        ).toEqual([]);
+      }),
+    ),
+  run(3),
+);
+
+// C14. Plant: keep a connection's waits in a Map in memory in place of parked rows (the object sleeps and forgets it: no Wake, and the recheck is an hour
+// away, so the wait hangs).
+it.live(
+  "C14 scenario: on workerd, a far wait parks on the class's connection, the object is left 12 seconds so it sleeps, another connection appends past it, and the wait answers through the pushed Wake, with a recheck of an hour",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: one sleep on real workerd; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c14");
+        const waiter = yield* connection(object, "1 hour");
+        const waiting = yield* Effect.forkChild(waiter.wait("c14/s", Revision.make(0)));
+
+        yield* Effect.sleep("12 seconds");
+
+        const writer = yield* connection(object);
+
+        expect(
+          answerKind(yield* Effect.exit(writer.append("c14/s", EntryId.make("past"), { type: "T", body: {} }))),
+          "the append",
+        ).toBe("placed");
+        expect(
+          yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds"), Effect.orDie),
+          "the wait answers through the pushed Wake",
+        ).toBe(1);
+      }),
+    ),
   180_000,
 );

@@ -84,7 +84,7 @@ it.live.prop(
           const answer = yield* nextAnswer(client);
 
           expect(
-            Option.map(answer, (each) => [each._tag, each.ref]),
+            Option.map(answer, (each) => [each._tag, "ref" in each ? each.ref : undefined]),
             `${id}: answered`,
           ).toEqual(Option.some(["Appended", at]));
         });
@@ -134,7 +134,7 @@ it.live.prop(
             });
 
             expect(
-              Option.map(answer, (each) => [each._tag, each.ref]),
+              Option.map(answer, (each) => [each._tag, "ref" in each ? each.ref : undefined]),
               `a bad ${tag}: its answer is the kind its call gets, and names its ref`,
             ).toEqual(Option.some([kind, ref + 2]));
             expect(

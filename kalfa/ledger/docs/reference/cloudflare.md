@@ -13,9 +13,9 @@ import { LedgerObject, ParkedWaits, Reader, stub, Waker } from "@kalfa/ledger/cl
 ### `LedgerObject(settings, options)`
 
 ```ts
-LedgerObject<const List extends ReadonlyArray<AnyAdmission> = readonly [], Env = unknown>(
+LedgerObject<const List extends ReadonlyArray<AnyAdmission> = readonly [], Env = unknown, C, P, A>(
   settings: Settings,
-  options: ObjectOptions<List, Env>,
+  options: ObjectOptions<List, Env, C, P, A>,
 ): LedgerClass<Env>
 ```
 
@@ -23,17 +23,18 @@ The class an app extends, exports from its Worker and binds as a SQLite Durable 
 
 - Each object builds the Ledger on its own storage in its constructor, for its life, with these settings and
   admissions and the `Waker` made from its env.
-- Its objects answer four prototype methods, the [`Calls`](#calls), and have no other public member, so no step and no
-  `transaction` cross.
+- Its objects answer four prototype methods, the [`Calls`](#calls), and the platform's four socket slots, the
+  [`Sockets`](#sockets), and have no other public member, so no step and no `transaction` cross.
 - Settings that do not hold, a `limits.bytes` above `ROW_LIMIT` included, and a list holding a tag twice throw from the
   constructor, so the object refuses to start and no table is made.
 
-### `ObjectOptions<List, Env>`
+### `ObjectOptions<List, Env, C, P, A>`
 
 | Field | Type | |
 | --- | --- | --- |
 | `admissions` | `Admissions<List>`, optional | The app's admissions and the layer that gives them. Left out, no admission. |
 | `waker` | `(env: Env) => Layer<Waker>` | Required. Makes the app's `Waker` from the Worker's env. An app whose objects never wait passes `() => Waker.layer(() => Effect.void)`. |
+| `signIn` | `SignIn<C, P, A>`, optional | The app's sign-in check, from `@kalfa/ledger/transport`. With it the class takes WebSockets; see [Connections](#connections). Left out, `fetch` answers 404. |
 
 ### `Admissions<List>`
 
@@ -43,7 +44,53 @@ fewer tags than the list, does not compile. The layer takes nothing and cannot f
 
 ### `LedgerClass<Env>`
 
-`new (ctx: DurableObjectState, env: Env) => DurableObject<Env> & Calls`: the type of the class `LedgerObject` gives.
+`new (ctx: DurableObjectState, env: Env) => DurableObject<Env> & Calls & Sockets`: the type of the class `LedgerObject`
+gives.
+
+### `Sockets`
+
+The platform's four socket slots: `fetch(request)`, `webSocketMessage(ws, message)`, `webSocketClose(ws, code, reason,
+wasClean)` and `webSocketError(ws, error)`. Each is handed to the class's gateway. A class with no `signIn` takes no
+socket: `fetch` answers 404, and the other three do nothing.
+
+### Connections
+
+```ts
+import { LedgerObject } from "@kalfa/ledger/cloudflare";
+import * as MembershipLedger from "@kalfa/identity/ledger";
+
+// The app's Worker routes a WebSocket upgrade to the object's own fetch: `env.LEDGER.getByName(name).fetch(request)`.
+export class WorkspaceLedger extends LedgerObject(settings, {
+  admissions: { list: [MembershipLedger.Admission], layer: MembershipLedger.admission },
+  waker: (env: Env) => wakerOf(env),
+  signIn: MembershipLedger.signIn,
+}) {}
+```
+
+With `signIn`, the class serves the app's half of [the remote ledger over a connection](./transport.md) itself, on the
+platform's own sockets, through Transport's gateway (`@kalfa/transport/cloudflare`), over the same Ledger as its four
+calls.
+
+- **The sign-in check.** A connection gets a challenge from `signIn.issue`. Its hello is checked by `signIn.check`
+  against the Ledger the object runs beside, through the `RemoteLedger` only, so a check cannot run a transaction. A
+  refused hello gets the app's refusal answer, then a close with 1000. A hello that does not fit closes with 4000 and
+  the error's name. A check that dies closes with 1011. The challenge and the opened log live in the socket's note, so
+  they outlive a sleep. A request with no `Upgrade: websocket` gets 426. `@kalfa/identity/ledger`'s `signIn` refuses
+  `hands` (decisions 0076 and 0079).
+- **Only the app's log.** The class serves `"app"`. An `Open` of the span log ends the connection with a
+  `ledger.serve.refused` event.
+- **A far wait holds nothing.** One that is not ready parks a row under the connection's own reader,
+  `@kalfa/ledger/connection/<id>`, and the frame ends, so nothing waits in the object and it can sleep. A write past
+  it pushes `Wake { stream, revision }` to that connection alone, by its id; the command's half asks again and gets the
+  answer. A lost push costs one recheck. The connection's rows go when it ends, however it ends.
+- **The reserved reader.** No program may take the prefix: `Reader.layer` and a stub's wait call naming it die. A wake
+  for a connection's reader never reaches the app's `Waker`. A class with no `signIn`, and an app's own class from
+  `layer`, hold no connection and drop such a wake.
+- **Spans.** Each frame runs in Transport's `transport.serve` span, and a call's `ledger.<call>` span is its child, in
+  the command's trace. A push runs in Transport's `transport.push` span.
+
+The connection laws run in Node on Transport's stand-in object (`Connections.test.ts`, and Identity's
+`LedgerObject.test.ts` with its real sign-in check); C11 to C14 run them on workerd through a real WebSocket.
 
 ### `ROW_LIMIT`
 
