@@ -26,7 +26,7 @@ import { Read, type Name } from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import * as Review from "./Review.ts";
 import { check, plainChecks, plainReviews, reviewCheckScene } from "./ReviewCheck.test-support.ts";
-import type { ReviewCheckSeed } from "./ReviewCheckTest.ts";
+import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
 /** The reads and host changes the watch laws use, without depending on a particular adapter. */

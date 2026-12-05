@@ -1,7 +1,7 @@
 // The values and generators the issue comment laws share: a scene drawn from the core's own scene, the world of issues, change requests
 // and comments it makes (classes (a) to (h) of the plan's Generators section), the issue filters, the model of what a read must give,
-// written here by its rule and not by `Filter.matches` or `Since.admits`, and the edits a person makes. `IssueCommentTest.ts` (part of
-// the `/test` entry point) and this package's own laws both read them, so a host adapter passes the same laws as `/memory` does.
+// written here by its rule and not by `Filter.matches` or `Since.admits`, and the edits a person makes. `IssueCommentTest.test-support.ts`
+// and this package's own laws both read them, so a host adapter passes the same laws as `/memory` does.
 //
 // Times are whole seconds from a small window, so comments of one second are common. Comment ids are drawn in an order that is not the
 // time order, so a host that sorts by id and one that sorts by time give two different lists. `reachedIssueComments` names the classes,
@@ -23,18 +23,18 @@ export { second, secondsOf } from "./Issue.test-support.ts";
 // Pieces
 // ---------------------------------------------------------------------------------------------------------
 
-export const commentId = (value: number): Comment.CommentId => Schema.decodeUnknownSync(Comment.CommentId)(value);
+const commentId = (value: number): Comment.CommentId => Schema.decodeUnknownSync(Comment.CommentId)(value);
 
 export const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
 /** A comment's link as GitHub writes it: on the issue's or the pull request's page, with the id. */
-export const linkFor = (on: Comment.Target, id: number): Comment.Link =>
+const linkFor = (on: Comment.Target, id: number): Comment.Link =>
   Schema.decodeSync(Comment.Link)(
     `https://github.com/${on.id.repository}/${on._tag === "OnIssue" ? "issues" : "pull"}/${on.id.number}#issuecomment-${id}`,
   );
 
 /** Everything a comment is made of, as plain parts. */
-export interface CommentSpec {
+interface CommentSpec {
   readonly id: number;
   readonly on: Comment.Target;
   readonly author: Author.Author;
@@ -108,7 +108,7 @@ export const byUpdate = (a: Comment.Comment, b: Comment.Comment): number =>
 const extra = Arbitrary.all({ offset: between(0, 8), target: between(0, 3), edited: between(0, 1) });
 
 /** Everything an issue comment world is made of, as plain drawn values. */
-export const issueCommentScene = Arbitrary.all({
+const issueCommentScene = Arbitrary.all({
   base: scene,
   start: between(1_600_000_000, 1_900_000_000),
   first: between(1, 4000),
@@ -118,7 +118,7 @@ export const issueCommentScene = Arbitrary.all({
   extras: Arbitrary.array(extra, { minLength: 0, maxLength: 6 }),
 });
 
-export type IssueCommentScene = typeof issueCommentScene extends Arbitrary.Arbitrary<infer A> ? A : never;
+type IssueCommentScene = typeof issueCommentScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** What a host holds for the issue comment laws: issues, change requests (numbers never shared with an issue), and comments on both. */
 export interface IssueCommentHeld {
@@ -162,7 +162,7 @@ const textsOf = (marker: string, word: string): ReadonlyArray<Comment.Text> => [
  * one alone, a run of `most + 2` (c, inside), then two, one, one, and the drawn ones. A change request comment sits in the first, a tie,
  * and the last second (d); the other repository's comments in the same seconds (b).
  */
-export const issueCommentWorld = (drawn: IssueCommentScene): IssueCommentWorld => {
+const issueCommentWorld = (drawn: IssueCommentScene): IssueCommentWorld => {
   const base = worldFrom(drawn.base);
   const { repository, other, empty, marker } = base;
   const { start, most, first } = drawn;

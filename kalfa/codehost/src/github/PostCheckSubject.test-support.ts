@@ -2,7 +2,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import * as Check from "../Check.ts";
-import type { PostCheckSubject } from "../CodeHostTest.ts";
+import type { PostCheckSubject } from "../CodeHostTest.test-support.ts";
 import { asked, NEVER_WAIT, POLL, raw } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import { CombinedStatus, CreateCheckRun, ListNamedCheckRuns, UpdateCheckRun } from "./Routes.ts";

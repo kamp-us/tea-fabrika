@@ -6,7 +6,7 @@ import { DateTime, Effect, Option, Result } from "effect";
 import * as Author from "./Author.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import { ISSUE_COMMENT_LAWS, type IssueCommentSubject, issueComments, lawsRun } from "./CodeHostTest.ts";
+import { ISSUE_COMMENT_LAWS, type IssueCommentSubject, issueComments, lawsRun } from "./CodeHostTest.test-support.ts";
 import { commentText, onChangeRequest, onIssue } from "./Comment.test-support.ts";
 import * as Comment from "./Comment.ts";
 import {

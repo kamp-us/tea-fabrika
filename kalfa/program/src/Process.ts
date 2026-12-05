@@ -281,12 +281,13 @@ export class Process extends Context.Service<
 }
 
 /**
- * The process service over a registry: its calls, each with its span, and `whereis` the table's, or the one handed in. Every layer of the
- * service builds it here, so they differ only in their registry's facts and in where `whereis` reads.
+ * The process service over a registry: its calls, each with its span, and `whereis` and `send` the table's, or the ones handed in. Every
+ * layer of the service builds it here, so they differ only in their registry's facts and inputs, where `whereis` reads and where `send` writes.
  */
 export const serviceOver = (
   registry: Registry,
   whereis: (name: Name) => Effect.Effect<Option.Option<Where>> = registry.whereis,
+  send: Registry["send"] = registry.send,
 ): Process["Service"] =>
   remember(
     Process.of({
@@ -305,7 +306,7 @@ export const serviceOver = (
           .exit(pid, signal, call)
           .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
       send: (name, message, call) =>
-        registry.send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
+        send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
       monitor: (name, call) =>
         registry.monitor(name, call).pipe(
           Effect.tap((ref) => Effect.annotateCurrentSpan("kalfa.program.ref", ref)),

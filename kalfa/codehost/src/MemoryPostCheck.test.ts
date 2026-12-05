@@ -3,7 +3,7 @@ import { NoSuchCommit } from "@kalfa/git/Repository";
 import { Effect, HashMap, Option, Redacted, Result } from "effect";
 import * as Check from "./Check.ts";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, POST_CHECK_LAWS, postChecks, type PostCheckSubject } from "./CodeHostTest.ts";
+import { lawsRun, POST_CHECK_LAWS, postChecks, type PostCheckSubject } from "./CodeHostTest.test-support.ts";
 import { HostRefused, HostUnavailable, HostUnreadable } from "./Errors.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { postCheckScene, row } from "./PostCheck.test-support.ts";

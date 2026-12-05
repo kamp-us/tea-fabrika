@@ -1,11 +1,11 @@
-// The issue read laws every code host adapter passes, I1 to I8, run through `issueReads` of the `/test` entry point. A runner gives an
+// The issue read laws every code host adapter passes, I1 to I8, run through `issueReads` of `CodeHostTest.test-support.ts`. A runner gives an
 // `IssueSubject`: how to make a host that holds some issues, how a person edits one, and how one of the two issue reads is made to
 // fail. Each law draws a world (`Issue.test-support.ts`), puts it in a new host for each run and asks the service, so a host that
 // passes reads issues as every other one does.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, type Tracer } from "effect";
 import { failureWord, forms, hostErrors, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
-import type { SuiteOptions } from "./CodeHostTest.ts";
+import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
 import { CodeHost, type Errors, Issue, Read, type RepositoryPath, type Settings } from "./index.ts";
 import {
   admitted,

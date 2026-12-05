@@ -62,7 +62,10 @@ tracker in tab-1
 
 - `whereis` reads the name's facts stream, `processes/tracker:1`, on every call.
 - `readRegistry` lists every live process on the ledger, sorted by process name.
-- Each life writes a `started` fact when it is ready and an `exited` fact when it ends. A fact sent twice is kept once.
+- Each life writes a `started` fact when it is ready and an `exited` fact when it ends. A supervised life that dies on a
+  defect writes `exited` with `down`, then `owed` or `ended` by its restart policy's answer. A fact sent twice is kept
+  once.
+- Each process reads its inbox as its input: see [How to feed a process from its inbox](./feed-a-process-from-its-inbox.md).
 
 ## Know what fails
 

@@ -54,9 +54,9 @@ commit. A comment has no such lease, so the package never retries one for you.
 
 ## One suite of laws
 
-What makes two adapters the same is not their code but the laws. `@kalfa/codehost/test` holds suites that draw many
-hosts and check every read and write of an adapter against what the answer should be. The memory host and the GitHub
-host both pass them. That is why a program tested on the memory host can run on GitHub with confidence, and why a
+What makes two adapters the same is not their code but the laws. The package's own tests hold suites that draw many
+hosts and check every read and write of an adapter against what the answer should be, and they run them on the memory
+host and on the GitHub host. That is why a program tested on the memory host can run on GitHub with confidence, and why a
 third host has a bar to meet.
 
 ## What it keeps out

@@ -15,7 +15,7 @@ import { Arbitrary, Context, DateTime, Duration, Effect, Hash, Layer, Match, Opt
 import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { between, changeId, scene, type World, worldFrom } from "../CodeHost.test-support.ts";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
 import type * as Read from "../Read.ts";

@@ -6,7 +6,7 @@ import { changeScene, changeWorld } from "../ChangeRequest.test-support.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, path, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import type * as CodeHost from "../CodeHost.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import { ChangeRequests } from "../index.ts";
 import { changeRequestSubject } from "./ChangeRequestSubject.test-support.ts";

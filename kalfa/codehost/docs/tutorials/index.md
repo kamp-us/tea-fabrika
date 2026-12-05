@@ -9,7 +9,7 @@ around. There is one so far.
 host in memory. You run it three times. First it reads one change request. Then it lists the open ones with a filter.
 Last it asks for a number the host does not have, and gets none back instead of a failure.
 
-It takes about ten minutes, and needs Node 26 or newer and pnpm. It talks to no real host.
+It takes about ten minutes, and needs Node 26 or newer and npm. It talks to no real host.
 
 ## After the tutorial
 
