@@ -4,6 +4,7 @@
  */
 import { Context, Effect, Layer, PubSub, Schema, type Scope } from "effect";
 import * as Checks from "../internal/checks.ts";
+import { isConnectionReader, reserved } from "./internal/readers.ts";
 import { WakeCall } from "./Waker.ts";
 
 /**
@@ -29,7 +30,8 @@ const decodeCall = Schema.decodeUnknownEffect(WakeCall);
 
 /**
  * The reader named `name`, usually the object's own name (`ctx.id.name`), which the app's Waker reaches. A name an append would refuse as a stream's name
- * (empty, a lone surrogate, no text) dies naming `reader` when the layer is built.
+ * (empty, a lone surrogate, no text) dies naming `reader` when the layer is built, and so does a name under the prefix only the Ledger object's connections
+ * take, naming the name.
  *
  * @category layers
  */
@@ -39,6 +41,10 @@ export const layer = (name: string): Layer.Layer<Reader> =>
     Effect.gen(function* () {
       if (!Checks.isName(name)) {
         return yield* Effect.die(new Error(NO_NAME));
+      }
+
+      if (isConnectionReader(name)) {
+        return yield* Effect.die(reserved(name));
       }
 
       const wakes = yield* PubSub.unbounded<string>();

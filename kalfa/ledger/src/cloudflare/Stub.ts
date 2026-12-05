@@ -35,6 +35,7 @@ import { HttpTraceContext } from "effect/http";
 import type { Entry, Revision } from "../Entry.ts";
 import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
+import { RECHECK } from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
@@ -143,13 +144,15 @@ const linesOf = <A, E>(
 ): Stream.Stream<A, E | Failure> =>
   Stream.mapEffect(lines, (line) => Effect.flatMap(decode(line), (exit): Effect.Effect<A, E> => exit));
 
-/**
- * How long a wait goes with no wake before it asks the Ledger object again, when `stub` is told nothing: as long polling's own bound (SQS's
- * `WaitTimeSeconds` is at most 20 seconds).
- *
- * @category constants
- */
-export const RECHECK: Duration.Input = "20 seconds";
+export {
+  /**
+   * How long a wait goes with no wake before it asks the Ledger object again, when `stub` is told nothing: as long polling's own bound (SQS's
+   * `WaitTimeSeconds` is at most 20 seconds).
+   *
+   * @category constants
+   */
+  RECHECK,
+} from "../internal/remote.ts";
 
 /**
  * The RemoteLedger and the parked waits of the Ledger object named `name` in `namespace`, over the object call: `namespace.getByName(name)` on each call.

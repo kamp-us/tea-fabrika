@@ -39,8 +39,8 @@ The package needs `effect` as a peer, 4.2 or newer. Its one runtime dependency o
 - `@kalfa/ledger/cloudflare` runs in a Worker and imports the platform's own `cloudflare:workers`. Its types read
   `@cloudflare/workers-types`, an optional peer, any 5.x from 5.20260703.1: install it beside the package to use this entry
   point.
-- `@kalfa/ledger/transport` needs `@kalfa/transport`, an optional peer: install it beside the package to use this entry
-  point.
+- `@kalfa/transport` is an optional peer that `/transport` and `/cloudflare` load: install it beside the package to use
+  either entry point.
 
 The archive holds the built JavaScript, its types, and the source its maps point into.
 
@@ -52,7 +52,7 @@ The archive holds the built JavaScript, its types, and the source its maps point
 | `@kalfa/ledger/memory` | `layer`: a new, empty ledger kept in the process, for tests and small tools. |
 | `@kalfa/ledger/sqlite` | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`. |
 | `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
-| `@kalfa/ledger/transport` | `layer(log)`, the Ledger for a command away from the app over its signed-in connection, and `serve`, the app's half that answers it. |
+| `@kalfa/ledger/transport` | The remote ledger over a connection: `layer`, the command's half, `serve`, the app's half, and `SignIn`. |
 
 `@kalfa/ledger/package.json` is exported for tools that read the manifest. `internal/` and the test files are private.
 

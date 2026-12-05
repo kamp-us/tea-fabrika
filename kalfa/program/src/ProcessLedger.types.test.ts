@@ -2,10 +2,10 @@
 // and the file also runs under vitest by path; each line that must not compile sits in a thunk the helper never calls, with its
 // `@ts-expect-error` above it, so a refusal that stops being a compile error fails `tsc` as an unused directive.
 import { expectTypeOf, it } from "@effect/vitest";
-import type { RemoteLedger } from "@kalfa/ledger";
-import type { Effect, Layer } from "effect";
+import type { LedgerAdmission, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
+import { Duration, type Effect, type Layer } from "effect";
 import { Process, type Supervisor } from "./index.ts";
-import { type JournalLedger, ProcessLedger, SupervisorLedger } from "./ledger.ts";
+import { InboxLedger, type JournalLedger, ProcessLedger, SupervisorLedger } from "./ledger.ts";
 
 // F13. Plant: ask for `Ledger` in `ProcessLedger.layer`, and the requirement line is red; make `place` optional, and the refusal compiles.
 const asks = () => {
@@ -31,4 +31,26 @@ const asks = () => {
 it("F13 type: `ProcessLedger.layer` needs `{ place }` and gives `Process` over the `RemoteLedger`; `SupervisorLedger.layer` gives the `Supervisor` over it; `readRegistry` answers the live processes or fails `ProgramUnavailable`; `layer({})` does not compile", () => {
   // type: what the compiler takes is the law; the helper runs so it is not dead code.
   asks();
+});
+
+// T5. Plant: make the layer need `Ledger`, and the requirement line is red; type `recheck` as a `Duration`, and the refusal compiles.
+const inbox = () => {
+  expectTypeOf<InboxLedger.LiveNameAdmission["Service"]>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
+  expectTypeOf(InboxLedger.Stamp.slot).toEqualTypeOf<"program">();
+  expectTypeOf<InboxLedger.Stamp["Service"]>().toEqualTypeOf<LedgerMiddleware.LedgerMiddleware>();
+  expectTypeOf(
+    ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: "50 millis", answer: "1 second" }),
+  ).toEqualTypeOf<Layer.Layer<Process, never, RemoteLedger>>();
+
+  return () => {
+    // @ts-expect-error -- a setting is duration text, not a Duration
+    const typed = ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: Duration.seconds(1) });
+
+    return [typed];
+  };
+};
+
+it("T5 type: `InboxLedger.LiveNameAdmission` is a `LedgerAdmission` tag; `InboxLedger.Stamp` is a `LedgerMiddleware` tag of slot `program`; `ProcessLedger.layer` with its duration-text settings still needs only the `RemoteLedger`", () => {
+  // type: what the compiler takes is the law; the helper runs so it is not dead code.
+  inbox();
 });

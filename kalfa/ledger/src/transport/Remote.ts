@@ -2,26 +2,29 @@
  * The command's half of the remote ledger over a connection: the RemoteLedger over a socket the app's gateway has already signed in.
  */
 import { Format, Transport, type Traced } from "@kalfa/transport";
+import type { Scope } from "effect";
 import {
   Cause,
   Deferred,
+  type Duration,
   Effect,
   Exit,
   Layer,
   Option,
   Predicate,
+  PubSub,
   Queue,
   Redacted,
   References,
   Result,
   Schema,
-  type Scope,
   Stream,
   Tracer,
 } from "effect";
 import type { Socket } from "effect/socket";
 import type { Entry } from "../Entry.ts";
-import { BadRow, type EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
+import type { EmptyTypes } from "../Errors.ts";
+import { BadRow, type Failure, Unreachable } from "../Errors.ts";
 import * as Remote from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
@@ -36,12 +39,15 @@ type Line = Extract<Answer, { readonly _tag: "Line" }>;
 type Name = Extract<Answer, { readonly _tag: "Name" }>;
 type Ended = Extract<Answer, { readonly _tag: "Ended" }>;
 
+/** An answer to one call: every answer but a `Wake`, which names no call. */
+type CallAnswer = Exclude<Answer, { readonly _tag: "Wake" }>;
+
 /**
  * A call waiting for its answers. `deliver` takes one answer for its `ref`: `more` when the call waits for more, `last` when the call has all it waits for,
  * and `misfit` for an answer no call of its kind gets. `fail` ends the call with a failure.
  */
 interface Pending {
-  readonly deliver: (answer: Answer) => "more" | "last" | "misfit";
+  readonly deliver: (answer: CallAnswer) => "more" | "last" | "misfit";
   readonly fail: (failure: Failure) => void;
 }
 
@@ -77,12 +83,19 @@ const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.g
  * waiting fails `Unreachable`, and so does every later call, at once. Interrupting a call, or stopping a read early, tells the app to stop it.
  *
  * Each call ends one span of kind `client`, `ledger.<call>`, with `rpc.system.name` `kalfa_transport`, `rpc.method` `Ledger/<call>`, and `error.type` the
- * error's tag (`_OTHER` for a defect) when it failed. A read's and a list's span lasts their stream's life. Its trace rides the call's frame, so the app's
- * spans join it. No stream, id, type, body or metadata goes on it. On the span log (decision 0079) it makes no span at all and sends no trace.
+ * error's tag (`_OTHER` for a defect) when it failed. A read's and a list's span lasts their stream's life, and a wait's covers every time it asked. Its
+ * trace rides the call's frame, so the app's spans join it. No stream, id, type, body or metadata goes on it. On the span log (decision 0079) it makes no
+ * span at all and sends no trace.
+ *
+ * A wait the far end parked asks again, with the same `ref`, at each `Wake` of its stream, and after `recheck` (`RECHECK` when left out) with none: a wake
+ * is a hint, so a lost one costs one recheck, never a hung wait. A `Wake` for a stream no wait holds is dropped.
  *
  * @category layers
  */
-export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.Socket | Format> =>
+export const layer = (
+  log: Log,
+  options?: { readonly recheck?: Duration.Input },
+): Layer.Layer<RemoteLedger, Unreachable, Socket.Socket | Format> =>
   Layer.effect(
     RemoteLedger,
     Effect.gen(function* () {
@@ -93,6 +106,9 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
       const pending = new Map<number, Pending>();
       const opened = yield* Deferred.make<void>();
       const ended = yield* Deferred.make<void>();
+      /** The stream of each `Wake`, for the waits that hold one. */
+      const wakes = yield* PubSub.unbounded<string>();
+      const recheck = options?.recheck ?? Remote.RECHECK;
       let next = 0;
       /** Set once the connection is gone: every later call fails at once. */
       let gone = false;
@@ -109,31 +125,33 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
           Deferred.succeed(ended, undefined),
         );
 
-      /** One answer to its call. An answer for a `ref` nobody waits on is late, for a call already stopped, and is dropped. */
+      /** One answer to its call, or a wake to the waits on its stream. An answer for a `ref` nobody waits on is late, for a call already stopped, and is dropped. */
       const route = (answer: Answer) =>
-        Effect.sync(() => {
-          const call = pending.get(answer.ref);
+        answer._tag === "Wake"
+          ? Effect.asVoid(PubSub.publish(wakes, answer.stream))
+          : Effect.sync(() => {
+              const call = pending.get(answer.ref);
 
-          if (call === undefined) {
-            return;
-          }
+              if (call === undefined) {
+                return;
+              }
 
-          // Out of `pending` before the call hears its answer: hearing it can end the call's scope at once, and the release must then find the call
-          // answered, or it tells the app to stop a call that is already done.
-          pending.delete(answer.ref);
+              // Out of `pending` before the call hears its answer: hearing it can end the call's scope at once, and the release must then find the call
+              // answered, or it tells the app to stop a call that is already done.
+              pending.delete(answer.ref);
 
-          const taken = call.deliver(answer);
+              const taken = call.deliver(answer);
 
-          if (taken === "more") {
-            pending.set(answer.ref, call);
+              if (taken === "more") {
+                pending.set(answer.ref, call);
 
-            return;
-          }
+                return;
+              }
 
-          if (taken === "misfit") {
-            call.fail(badRow(answer));
-          }
-        });
+              if (taken === "misfit") {
+                call.fail(badRow(answer));
+              }
+            });
 
       /** One frame's value: an answer, a value tied to a call by its `ref` that is no answer (that call fails `BadRow`), or neither, which ends it all. */
       const received = (value: Schema.Json): Effect.Effect<void, BadRow> => {
@@ -199,7 +217,7 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
        * Sends the call of a new `ref` and waits for its answers in `pending`, for the scope: a call made once the connection is gone fails `Unreachable`
        * at once and sends nothing. When the scope closes on a call still waiting (an interrupt, or a read stopped early), the app is told to stop it.
        */
-      const ask = (call: (ref: number) => Call, waiting: Pending): Effect.Effect<void, Unreachable, Scope.Scope> =>
+      const ask = (call: (ref: number) => Call, waiting: Pending): Effect.Effect<number, Unreachable, Scope.Scope> =>
         Effect.flatMap(currentTrace, (trace) =>
           Effect.acquireRelease(
             Effect.suspend(() => {
@@ -223,14 +241,14 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
                 return send({ _tag: "Interrupt", ref }, Option.none());
               }),
           ),
-        ).pipe(Effect.asVoid);
+        );
 
       /** A call answered once, with one answer of `tag`, its exit found possible. */
       const once = <A extends Appended | Waited>(tag: A["_tag"], call: (ref: number) => Call) =>
         Effect.scoped(
           Effect.gen(function* () {
             const answered = yield* Deferred.make<A, Failure>();
-            const isIt = (answer: Answer): answer is A => answer._tag === tag;
+            const isIt = (answer: CallAnswer): answer is A => answer._tag === tag;
 
             yield* ask(call, {
               deliver: (answer) =>
@@ -242,12 +260,55 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
           }),
         );
 
+      /**
+       * A wait, answered once: it asks, then, until the answer comes, asks again under the same `ref` at each wake of its stream and at each recheck. The
+       * wakes are listened for before the first ask, so a wake that comes before the far end's answer is not lost.
+       */
+      const waited = (stream: string, after: number) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const answered = yield* Deferred.make<Waited, Failure>();
+            const subscription = yield* PubSub.subscribe(wakes);
+            const woken = Effect.gen(function* () {
+              for (;;) {
+                if ((yield* PubSub.take(subscription)) === stream) {
+                  return;
+                }
+              }
+            });
+            const call = (ref: number): Call => ({ _tag: "Wait", ref, stream, after });
+            const waiting: Pending = {
+              deliver: (answer) =>
+                answer._tag === "Waited" && Deferred.doneUnsafe(answered, Effect.succeed(answer)) ? "last" : "misfit",
+              fail: (failure) => Deferred.doneUnsafe(answered, Effect.fail(failure)),
+            };
+            const ref = yield* ask(call, waiting);
+            const trace = yield* currentTrace;
+
+            for (;;) {
+              const answer = yield* Effect.raceFirst(
+                Effect.asSome(Deferred.await(answered)),
+                Effect.as(Effect.timeoutOption(woken, recheck), Option.none<Waited>()),
+              );
+
+              if (Option.isSome(answer)) {
+                return answer.value;
+              }
+
+              // Asked again only while the call still waits on this `ref`: once the connection is gone, the answer is the failure it left.
+              if (!gone && pending.get(ref) === waiting) {
+                yield* send(call(ref), trace);
+              }
+            }
+          }),
+        );
+
       /** A call answered by lines of `tag`, then `Ended`. */
       const lines = <A extends Line | Name>(tag: A["_tag"], call: (ref: number) => Call) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const inbox = yield* Queue.unbounded<A | Ended, Failure>();
-            const isLine = (answer: Answer): answer is A => answer._tag === tag;
+            const isLine = (answer: CallAnswer): answer is A => answer._tag === tag;
 
             yield* ask(call, {
               deliver: (answer) =>
@@ -325,10 +386,7 @@ export const layer = (log: Log): Layer.Layer<RemoteLedger, Unreachable, Socket.S
         wait: (stream, after) =>
           traced("wait")(
             Remote.wait(stream, after, (name, from) =>
-              Effect.flatMap(
-                once<Waited>("Waited", (ref) => ({ _tag: "Wait", ref, stream: name, after: from })),
-                (answer) => Effect.flatten(Remote.possible(answer.exit, answer)),
-              ),
+              Effect.flatMap(waited(name, from), (answer) => Effect.flatten(Remote.possible(answer.exit, answer))),
             ),
           ),
         streams: (prefix) =>

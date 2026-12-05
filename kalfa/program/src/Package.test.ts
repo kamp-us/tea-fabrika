@@ -283,12 +283,13 @@ const ledgerFiles = (): ReadonlyArray<string> => {
 };
 
 // The ledger entry. Plant: export `JournalLedger`'s members at the top of the entry, and it is red; leave `SupervisorLedger` out, and it is red.
-it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports exactly `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
+it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports exactly `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
   // scenario: the entry point's source at head, read as text, since the core's laws import none of the ledger entry point.
   const text = readFileSync(join(root, "src", "ledger.ts"), "utf8");
   const exported = [...text.matchAll(/^export\s+(.+?)\s+from\s+"([^"]+)";$/gms)].map((found) => [found[1], found[2]]);
 
-  expect(exported, "its three namespaces, each a module whole").toEqual([
+  expect(exported, "its four namespaces, each a module whole").toEqual([
+    ["* as InboxLedger", "./InboxLedger.ts"],
     ["* as JournalLedger", "./JournalLedger.ts"],
     ["* as ProcessLedger", "./ProcessLedger.ts"],
     ["* as SupervisorLedger", "./SupervisorLedger.ts"],
@@ -298,15 +299,18 @@ it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports ex
 
 // L15. Plant: import `@kalfa/ledger/memory` in `JournalLedger.ts`, and it is red; import it in `internal/ledger.ts`, and it is red; import it in
 // `ProcessLedger.ts`, and it is red.
-it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and JournalLedger.ts, ProcessLedger.ts and SupervisorLedger.ts import only effect, the Ledger's root and files of this package", () => {
+it("L15 scenario: the ledger entry point names no Ledger layer: no product file of the kalfa-program-ledger rule imports a subpath of the Ledger, and InboxLedger.ts, JournalLedger.ts, ProcessLedger.ts and SupervisorLedger.ts import only effect, the Ledger's root and files of this package", () => {
   // scenario: the entry point's sources at head; no generated input says what a file imports.
   const files = ledgerFiles();
 
   expect(files.toSorted(), "the rule's product files").toEqual([
+    "kalfa/program/src/InboxLedger.ts",
     "kalfa/program/src/JournalLedger.ts",
     "kalfa/program/src/ProcessLedger.ts",
     "kalfa/program/src/SupervisorLedger.ts",
     "kalfa/program/src/internal/ledger.ts",
+    "kalfa/program/src/internal/ledgerFacts.ts",
+    "kalfa/program/src/internal/ledgerInbox.ts",
     "kalfa/program/src/ledger.ts",
   ]);
 
@@ -320,7 +324,7 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     ).toEqual([]);
   }
 
-  for (const file of ["JournalLedger.ts", "ProcessLedger.ts", "SupervisorLedger.ts"]) {
+  for (const file of ["InboxLedger.ts", "JournalLedger.ts", "ProcessLedger.ts", "SupervisorLedger.ts"]) {
     const entry = importsOf(readFileSync(join(root, "src", file), "utf8"));
 
     expect(
