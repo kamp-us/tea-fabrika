@@ -4,7 +4,7 @@
 // a second open of the child's journal key on the same journal, which notes the key of every open. Nothing sends a real signal. The package names
 // no app's words, so every program here is made up.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Fiber, Layer, Option, type Scope } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Fiber, Layer, Option, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, type Opened } from "./Journal.ts";
 import { exitsOf, LinkTo, startNode } from "./Links.test-support.ts";
@@ -133,7 +133,7 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
   // O8. Plant: send `taken_over` through `exited`, and it is red, a partner ends; classify `TakenOver` as `defect`, and it is red, a watcher gets
   // a down message and supervise restarts; restart on it, and it is red, a `restart` record.
   it.effect.prop(
-    `O8 property, ${kind} journal: the pid stays in the old place: for every child's ties, watched or not, linked to a partner that traps or not, supervised or not, owing a restart or not, a second open of its journal ends it here at its next save with the exit reason taken_over: no watcher gets a down message, no partner gets an exit signal or ends, a supervised child's Supervisor holds one taken_over record with its program, name and pid and no restart or stop after it, the pid is gone from this place's pid table, whereis answers none, and a later start of the name is a fresh start`,
+    `O8 property, ${kind} journal: the pid stays in the old place: for every child's ties, watched or not, linked to a partner that traps or not, supervised or not, owing a restart or not, a second open of its journal ends it here at its next save with the exit reason taken_over: no watcher gets a down message, no partner gets an exit signal or ends, a supervised child's Supervisor holds one taken_over record with its program, name and pid and no restart or stop after it, the pid is gone from this place's pid table, whereis answers none, a send fails NoProcess, and a later start of the name is a fresh start`,
     { drawn: ties },
     ({ drawn }) => {
       const { lab, journal, layer } = servicesOn(inner());
@@ -190,6 +190,15 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
           Option.isNone(yield* Effect.flatMap(Process, (process) => process.whereis(name))),
           "whereis answers none",
         ).toBe(true);
+
+        const sent = yield* Effect.exit(
+          Effect.flatMap(Process, (process) => process.send(name, Poke.make({ label: "late" }), { id: "late" })),
+        );
+
+        expect(
+          Exit.isFailure(sent) ? Cause.findErrorOption(sent.cause) : Option.none(),
+          "a send to the name fails NoProcess",
+        ).toEqual(Option.some(new Process.NoProcess({ process: name })));
 
         if (watched) {
           yield* drain(lab.bench, nameOf("w"), "w", "mark");
