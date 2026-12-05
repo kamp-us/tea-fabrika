@@ -125,7 +125,13 @@ const moveClock = (clock: ClockMove) => {
 
 // ---- a life a law feeds one message at a time
 
-/** Yields until `check` holds, then goes on; never holding dies, naming `what`. */
+/** The turns `until` looks in before it waits real time between looks. */
+const TURNS = 200;
+
+/**
+ * Yields until `check` holds, then goes on; never holding dies, naming `what`. A journal in memory answers within a few turns; one over a
+ * network answers in real time, which turns alone never reach, so past the first turns each look waits a real moment between.
+ */
 const until = (check: () => boolean, what: string, limit = 5_000) =>
   Effect.gen(function* () {
     for (let tick = 0; tick < limit; tick += 1) {
@@ -133,7 +139,7 @@ const until = (check: () => boolean, what: string, limit = 5_000) =>
         return;
       }
 
-      yield* Effect.yieldNow;
+      yield* tick < TURNS ? Effect.yieldNow : TestClock.withLive(Effect.sleep(Duration.millis(2)));
     }
 
     return yield* Effect.die(new Error(`never happened: ${what}`));
