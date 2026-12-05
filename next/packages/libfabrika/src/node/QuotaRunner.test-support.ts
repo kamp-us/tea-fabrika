@@ -1,5 +1,5 @@
 // P34c, next/. Only the Node runner imports the driver; all policy and recovery are real code.
-// The laws run in four group files, `QuotaRunner.<group>.test.ts`, each through `run` below.
+// The laws run in five group files, `QuotaRunner.<group>.test.ts`, each through `run` below.
 import * as Path from "node:path";
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
