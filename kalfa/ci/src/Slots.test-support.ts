@@ -619,7 +619,7 @@ const isSeated = Schema.is(Seated);
 
 const isEnded = Schema.is(Ended);
 
-const isCanceled = Schema.is(Canceled);
+export const isCanceled = Schema.is(Canceled);
 
 /** Why a history is not of the class its name says, or none. A law asserts it is none, so a class that is never reached fails loudly. */
 export const missed = (history: History): string | undefined => {
