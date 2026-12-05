@@ -3,66 +3,37 @@
 In this tutorial we will write a small program that adds up numbers, run it on a stream of messages, and see what it
 shows. Then we will keep its steps on a ledger, run it a second time, and see it pick up where it left off.
 
-You need Node 26 or newer, pnpm, a terminal, and a checkout of the package's source repository.
+You need Node 26 or newer, npm, and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so first we pack it from the checkout, together with
-`@kalfa/ledger` and `@kalfa/diagnostics`, the two packages of that repository it needs. In the checkout, run:
+Make an empty folder for our program, and in it run:
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install @kalfa/program effect
+npm install --save-dev tsx
+```
+
+Our files are TypeScript, so we run them with `tsx`.
+
+Until the package's first release, `npm install @kalfa/program` finds nothing on npm. Then we pack it from a checkout
+of its source repository, with pnpm, together with `@kalfa/ledger` and `@kalfa/diagnostics`, the two packages of that
+repository it needs. In the checkout, run:
 
 ```sh
 pnpm install
 pnpm --filter @kalfa/program pack --pack-destination ~/kalfa-packs
 pnpm --filter @kalfa/ledger pack --pack-destination ~/kalfa-packs
 pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-mkdir -p ~/kalfa-packs/patches
-cp patches/@demlik__tea@0.31.0.patch ~/kalfa-packs/patches/
 ```
 
-The last two lines copy a patch. The package runs on `@demlik/tea` 0.31.0 with one fix that is not released yet, and
-pnpm applies it for us when it installs.
-
-Now make an empty folder for our program, and in it a file named `package.json` with this text:
-
-```json
-{
-  "name": "program-demo",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@kalfa/program": "file:../kalfa-packs/kalfa-program-0.0.0.tgz",
-    "@kalfa/ledger": "file:../kalfa-packs/kalfa-ledger-0.0.0.tgz",
-    "effect": "4.2.0"
-  },
-  "devDependencies": {
-    "tsx": "^4.20.0"
-  }
-}
-```
-
-Next to it, make a file named `pnpm-workspace.yaml`:
-
-```yaml
-overrides:
-  "@kalfa/ledger": file:../kalfa-packs/kalfa-ledger-0.0.0.tgz
-  "@kalfa/diagnostics": file:../kalfa-packs/kalfa-diagnostics-0.0.0.tgz
-
-patchedDependencies:
-  "@demlik/tea@0.31.0": ../kalfa-packs/patches/@demlik__tea@0.31.0.patch
-
-peerDependencyRules:
-  allowedVersions:
-    "@demlik/tea>effect": ^4.2.0
-```
-
-The paths assume the folder sits in your home folder, next to `kalfa-packs`. Install:
+and in our folder, in place of the third line above:
 
 ```sh
-pnpm install
+npm install effect@4.2.0 ~/kalfa-packs/kalfa-program-0.0.0.tgz ~/kalfa-packs/kalfa-ledger-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz
 ```
-
-The archives hold the package's TypeScript source, and Node does not run TypeScript inside `node_modules`, so we run
-the program with `tsx`.
 
 ## Write a program and run it
 
@@ -98,7 +69,7 @@ Effect.runPromise(run);
 Run it:
 
 ```sh
-pnpm exec tsx counter.ts
+npx tsx counter.ts
 ```
 
 ```text
@@ -153,7 +124,7 @@ Effect.runPromise(run);
 Run it:
 
 ```sh
-pnpm exec tsx again.ts
+npx tsx again.ts
 ```
 
 ```text
