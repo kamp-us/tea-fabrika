@@ -72,7 +72,7 @@ _Avoid_: thinking level, reasoning effort, thought level
 **Lent tool**:
 A tool a session's harness may call, given to the session when it opens. A tool (Program) is outside work a program's
 step uses; a lent tool is one the harness uses.
-_Avoid_: capability, plugin, a bare "tool"
+_Avoid_: capability, plugin, a bare "tool"; `Tool` (next/'s `mcp` today's name)
 
 ### A summoned agent
 
@@ -87,26 +87,18 @@ _Avoid_: kill, stop, remove, delete
 
 **Agent state**:
 What a summoned agent is doing: `opening`, `idle`, `turn`, `asking` (a permission request waits for an answer) or
-`down`.
+`closed`.
 _Avoid_: status, phase, mode
 
-**Down**:
+**Closed**:
 A summoned agent whose harness would not open, or ended. It keeps its name and its session and can be opened again;
 only a dismiss ends it.
-_Avoid_: dead, crashed, offline, stopped
+_Avoid_: down (today's name; "down" is only Program's monitor message), dead, crashed, offline, stopped
 
 **Opened input**:
 An input (Program) of a program that a session's harness may send as a lent tool, named by the program when the
 session opens. An input only a human may send is never opened.
 _Avoid_: exposed input, tool input, door
-
-**Tell**:
-One agent sending a prompt to another and not waiting for what comes back.
-_Avoid_: cast, notify, post
-
-**Ask**:
-One agent sending a prompt to another and waiting for that agent's answer, up to a time limit.
-_Avoid_: call, request, delegate
 
 **Subagent**:
 An agent another agent summoned: its child (Program), linked to it, named under it and acting for the same human. A
