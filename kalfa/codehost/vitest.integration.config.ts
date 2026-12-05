@@ -1,5 +1,6 @@
 // The integration laws alone: the package's own config with only `*.integration.test.*` included. The default config
-// leaves them out, so only `test:integration` (CI's scheduled integration leg) runs them (ticket 3275).
+// leaves them out. This package's one integration law is the owner's GitHub App try, run by hand with this config; it
+// has no `test:integration` script, so CI never runs it (ticket 3275).
 import { integration } from "@kalfa/quality/vitest";
 import config from "./vitest.config.ts";
 
