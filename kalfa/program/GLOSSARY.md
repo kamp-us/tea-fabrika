@@ -94,6 +94,13 @@ program's process again after a defect, as the policy says. It takes no more com
 difference: a kalfa supervisor watches one program, not a list of children.
 _Avoid_: Supervised program, managed program, guarded program, watchdog
 
+**Schedule**:
+The rhythm a process is started on, or sent a message on, given with `Program.schedule` as an Effect `Schedule`, such as
+`Schedule.spaced("1 hour")`. Like a supervisor, it wraps one program, and the program does not know it is scheduled.
+What happens when a start is still going (overlap) and when starts were missed while nothing ran are its options. Not a
+timer: a timer is one message at a set time, which a schedule is built on.
+_Avoid_: Cron job, trigger, alarm, timer; scheduled job, `ScheduledJob` (next/'s today's names)
+
 **Restart log**:
 The service that records each restart, each stop and each takeover of a supervised process. It does not decide them;
 the restart policy does, and a takeover is never restarted. It records the restart number, the defect's class, the
