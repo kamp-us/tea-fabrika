@@ -13,7 +13,7 @@
  * A life ends three ways: taken over (another place opened its journal) writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
  * among them, writes one `exited` fact and leaves the row; any other Ledger failure is reported and kept, and a later wake tries again.
  */
-import { type Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
+import { Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
 import type { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
 import {
   Cause,
@@ -24,7 +24,6 @@ import {
   ErrorReporter,
   Exit,
   Option,
-  Predicate,
   Schema,
   Semaphore,
   Stream,
@@ -86,10 +85,7 @@ type Fault =
 
 const isUnavailable = Schema.is(ProgramUnavailable);
 
-const isFailure = (value: unknown): value is Failure =>
-  Predicate.isTagged(value, "Unreachable") ||
-  Predicate.isTagged(value, "StorageFailed") ||
-  Predicate.isTagged(value, "BadRow");
+const isFailure = Schema.is(Failure);
 
 /** A Ledger failure in a thrown value, or the `ProgramUnavailable` it was wrapped in, looked for along its causes. */
 const unavailableIn = (thrown: unknown): ProgramUnavailable | undefined => {
@@ -272,8 +268,8 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
     }).pipe(Effect.orDie);
 
   /**
-   * One live row: it asks the Ledger once whether its inbox has work, and with work, a due timer or a cut wake behind it, marks the row busy,
-   * runs one life and writes what it reached. It asks again until the Ledger says `Parked`; when it says `Ready` with the batch used up, work is
+   * One live row: it asks the Ledger once whether its inbox has work, and with work or a due timer runs one life and writes what it reached. A
+   * wake cut inside a step left that step's entry past the row's cursor, so the next wake finds it as work. It asks again until the Ledger says `Parked`; when it says `Ready` with the batch used up, work is
    * left, and it asks for a wake now.
    */
   const serveLive = (start: Live, counts: Counts): Erased<ReadonlyArray<number>> =>
@@ -286,7 +282,7 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
         const now = yield* Clock.currentTimeMillis;
         const due = row.earliest !== null && row.earliest <= now;
 
-        if (waited._tag === "Parked" && !due && !row.busy) {
+        if (waited._tag === "Parked" && !due) {
           return pointsOf(row);
         }
 
@@ -294,14 +290,11 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           return [now];
         }
 
-        row = { ...row, busy: true };
-        yield* rows.put(row);
-
         const ran = yield* lifeOnce(row, budget, row.floor);
 
         counts.taken += ran.taken;
         budget -= ran.taken;
-        row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null, busy: false };
+        row = { ...row, cursor: Math.max(ran.cursor, row.floor), earliest: ran.earliest ?? null };
         yield* rows.put(row);
 
         // A `Ready` that brought nothing is no reason to ask again in this wake: the recheck asks.
@@ -368,7 +361,7 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
 
         yield* rows.delete(row.process);
 
-        return { answer: { _tag: "not_started", reason: notStarted(booted) } } as const;
+        return { answer: { _tag: "not_started", reason: notStarted(booted) }, failed: booted.cause } as const;
       }
 
       const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts);
@@ -391,7 +384,6 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
         floor,
         cursor: floor,
         earliest: booted.value,
-        busy: false,
       };
 
       yield* rows.put(live);
@@ -404,7 +396,12 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
     row._tag === "live"
       ? serveLive(row, counts)
       : finish(row).pipe(
-          Effect.flatMap((done) => (done.live === undefined ? Effect.succeed([]) : serveLive(done.live, counts))),
+          Effect.flatMap((done) =>
+            done.live !== undefined
+              ? serveLive(done.live, counts)
+              : // No caller waits on a start finished by a later wake, so a failed init is reported here.
+                Effect.as(done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed), []),
+          ),
           Effect.catchCause((cause) =>
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
               faultOf(cause)._tag === "cut" ? Effect.interrupt : Effect.as(ErrorReporter.report(cause), [now + retry]),

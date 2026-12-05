@@ -25,8 +25,8 @@ const Common = {
 /**
  * One hosted process. `starting`: the start is under way, its init may have run, and no `started` fact is known to be kept. `live`: its
  * `started` fact is kept; `floor` is the last inbox revision placed before it, so older mail is not this start's; `cursor` and `earliest` are
- * hints from the last wake (the inbox revision it reached, and its earliest timer in epoch millis), and `busy` is set before a wake opens the
- * journal and cleared after, so a wake cut in between is found by the next one.
+ * hints from the last wake (the inbox revision it reached, and its earliest timer in epoch millis). A wake cut inside a step writes no hint, so
+ * the next wake finds that step's entry past the cursor.
  */
 export const Row = Schema.Union([
   Schema.TaggedStruct("starting", Common),
@@ -35,7 +35,6 @@ export const Row = Schema.Union([
     floor: Cursor,
     cursor: Cursor,
     earliest: Schema.NullOr(Schema.Finite),
-    busy: Schema.Boolean,
   }),
 ]);
 

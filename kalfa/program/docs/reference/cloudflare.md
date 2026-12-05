@@ -86,7 +86,8 @@ Nothing a later wake reads is kept in memory.
 
 | What happened | The runner |
 | --- | --- |
-| A step or the init died, or the Ledger answered `BadRow` | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`. |
+| A step died, or the Ledger answered `BadRow` | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`. |
+| The init died or failed | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
 | A newer open took the journal over | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`. |
 | The Ledger failed (`Unreachable`, `StorageFailed`, or conflicts past the bound) | Reports it to Effect's `ErrorReporter`, keeps the row, and sets the alarm at most `retry` ahead. |
 | The platform cut the wake | Nothing: the guard alarm runs it again, and the cut step runs once more. |
@@ -107,7 +108,7 @@ The runner gives the step a `Process` with these calls:
 
 | Key | Holds |
 | --- | --- |
-| `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, its earliest timer, and whether a step is in flight. The revision and the timer are hints for asking the Ledger; the journal is the truth. |
+| `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. |
 
 The object has one alarm. The journal and the inbox are on the Ledger: see [Streams](./streams.md).
 
