@@ -28,6 +28,17 @@ The whole idea.
   Every suite kit and every file-local law in the package reads it. No law leaves any ledger.
 ```
 
+## Amendment (lead, before the build): L1 and L2 are cut
+
+- **L1 and L2 are not written.** No `Draw.test.ts`, no `Ledger.types.test.ts` addition. The owner's rule is no tests
+  that check wiring. The type checker already refuses a bare count once `SuiteOptions.runs` is `Runs`, and `runsFor`
+  has its own laws in `kalfa/quality/src/vitest/Depth.test.ts`.
+- **The laws are the existing shared laws, unchanged.** No law is loosened or dropped from any ledger. L3 (review) and
+  L4 (today's laws pass at fast and at full) stay.
+- **Everything else stays:** `SuiteOptions.runs` is `Runs`, `draw(runs, timeout)` beside `SEED`, full is today's
+  count, fast is `max(3, round(full / 20))`, every fixed count in `kalfa/ledger/src` moves to `Runs`, and
+  `Following.test.ts` keeps its live clock.
+
 ## The answer
 
 - `SuiteOptions.runs` becomes `Runs` from `@kalfa/quality/vitest`. A bare number no longer type-checks, so no file
@@ -193,12 +204,12 @@ The depth is the setting (`KALFA_QUALITY_VITEST_DEPTH`, with its default), as `D
 
 | Id | Law | Kind | Inputs | Plant (wrong rule that turns it red) |
 | --- | --- | --- | --- | --- |
-| L1 | `SuiteOptions["runs"]` is exactly `Runs`, so a suite refuses a bare count | type (`expectTypeOf` in `Ledger.types.test.ts`) | none: a type | widen `runs` to `number \| Runs` in `common.test-support.ts` |
-| L2 | `draw(runs, timeout)` gives `runsAt(depth, runs)` as its count, `SEED` as its seed, and the timeout exactly when one is given | test, property (`Draw.test.ts`) | generated: classes (a) to (d) | answer `runs.full` (red at fast, which is every pull request) (b); drop the seed or use another (a); drop the timeout, or put `timeout: undefined` in when none is given (d); compute the count with `Math.max(3, …)` of its own in place of `runsFor` (c) |
+| L1 | **Cut (see Amendment).** `SuiteOptions["runs"]` is exactly `Runs`, so a suite refuses a bare count | type (`expectTypeOf` in `Ledger.types.test.ts`) | none: a type | widen `runs` to `number \| Runs` in `common.test-support.ts` |
+| L2 | **Cut (see Amendment).** `draw(runs, timeout)` gives `runsAt(depth, runs)` as its count, `SEED` as its seed, and the timeout exactly when one is given | test, property (`Draw.test.ts`) | generated: classes (a) to (d) | answer `runs.full` (red at fast, which is every pull request) (b); drop the seed or use another (a); drop the timeout, or put `timeout: undefined` in when none is given (d); compute the count with `Math.max(3, …)` of its own in place of `runsFor` (c) |
 | L3 | Every shared law still runs against every ledger it runs against today | review, not a test | the diff | a suite call removed or its subject changed; the reviewer checks each changed caller line changes only its options |
 | L4 | Today's laws still pass at fast depth and at full | the package's own tests | the laws as they are | any law this change breaks; the builder runs the package once with `KALFA_QUALITY_VITEST_DEPTH=full` too (see Size) |
 
-- L1 and L2 are the only new laws. L2 is the one place the depth is read in the package, so it covers every call
+- (Cut, see Amendment.) L1 and L2 are the only new laws. L2 is the one place the depth is read in the package, so it covers every call
   site that uses `draw`.
 - No test checks imports, a list of files or cache inputs (the brief rules them out). A file that keeps a bare count
   outside the suites is caught by review now and by https://github.com/kamp-us/tea-fabrika/issues/3372's lint later.
@@ -207,7 +218,7 @@ The depth is the setting (`KALFA_QUALITY_VITEST_DEPTH`, with its default), as `D
 
 ## Generators
 
-For L2, in `Draw.test.ts`:
+For L2, in `Draw.test.ts` (cut, see Amendment; kept for the record):
 
 - **(a)** `full` from 3 to 1,000 and `fast` from 3 to `full`, fast below full: the plain case.
 - **(b)** `fast` equal to `full`: the count is the same at both depths. With (a), a draw that answers `full` is told
@@ -228,8 +239,8 @@ Each run builds one value of each class, as the package's laws do.
 | `kalfa/ledger/src/laws/{pages,name-pages}.test-support.ts` | drop `runOf` for `draw` | 0 (about 4 each) |
 | `kalfa/ledger/src/MemoryLedger.test.ts`, `Sqlite.test-support.ts`, `cloudflare/{Object,Stub,Class,Connections}.test.ts`, `transport/Halves.test.ts`, `cloudflare/Laws.integration.test.ts` | suite options take `Runs`; own laws take `draw` | 0 (about 70) |
 | `kalfa/ledger/src/cloudflare/{Following,Parked,StubWait,http-calls}.test.ts`, `transport/{Wake,Spans,Follow,Serve,Drops,Answers,Step}.test.ts`, `SqliteLedger.test.ts`, `SqliteLedger.failures.test.ts`, `Errors.test.ts`, `EntryId.test.ts`, `Entry.test.ts`, `internal/pages.test.ts` | own laws take `draw` | 0 (about 60) |
-| `kalfa/ledger/src/Ledger.types.test.ts` | L1 | 0 (about 3) |
-| `kalfa/ledger/src/Draw.test.ts` | new: L2 | 0 (about 45) |
+| `kalfa/ledger/src/Ledger.types.test.ts` | L1 (cut, see Amendment) | 0 (none) |
+| `kalfa/ledger/src/Draw.test.ts` | L2 (cut, see Amendment) | 0 (none) |
 | `kalfa/ledger/boundary-rules.json` | `imports` gains `kalfa-quality` | 0 (1 config line) |
 
 No product file changes. Headers that name a count in words (for example "The first runs are 100 for every suite" in
