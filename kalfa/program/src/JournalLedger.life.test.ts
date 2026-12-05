@@ -1,4 +1,5 @@
-// LB2, M1 and JO1: what the Cloudflare runner stands on in the core (ticket 2146). `labelled` runs every program with its args; a life's journal
+// LB2, M1 and JO1: what the Cloudflare runner stands on in the core and on the Ledger (ticket 2146). The file sits with the journal on the
+// Ledger, since M1 and JO1 run on it. `labelled` runs every program with its args; a life's journal
 // keeps the inbox revision each message came from, folded into its Model; and a journal on the Ledger opened again with an open id it holds is
 // that open again and appends nothing. Every law runs in memory on every pull request: the memory journal, or the journal on the memory Ledger.
 import { expect, it } from "@effect/vitest";
