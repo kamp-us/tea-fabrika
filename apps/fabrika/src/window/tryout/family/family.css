@@ -1,0 +1,627 @@
+/*
+ * Round 3, `tracker | ticket | trace` and `who | trace`: layout and color only. Every size and
+ * weight comes from a text style on Manti's Text and Heading; every color is a token of the design
+ * package. No box inside a box: the tile draws the edge, a picked row is a full-row fill, and
+ * sections part by space alone. The accent is the ask's alone, inside the ticket's card.
+ */
+
+.fl-list-view,
+.fl-ticket,
+.fl-trace {
+  overflow: auto;
+  color: var(--text-primary);
+}
+
+.fl-list-view > *,
+.fl-ticket > *,
+.fl-trace > * {
+  flex: none;
+}
+
+.fl-ticket:focus,
+.fl-trace:focus {
+  outline: none;
+}
+
+.fl-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.fl-code,
+.fl-cmd {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  color: var(--text-primary);
+}
+
+/* Who: a person a filled circle, an agent a filled square, a program a square ring, a connector
+   a round ring. Shape and fill, not color, tell the kinds apart; the letters tell signers apart. */
+.fl-who {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--r);
+  background: var(--agent-bg);
+  color: var(--text-primary);
+  font: 600 var(--fs-small) / 1 var(--font);
+}
+
+.fl-who.person {
+  border-radius: 50%;
+  background: var(--person-bg);
+}
+
+.fl-who.program {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.fl-who.connector {
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.fl-who[data-wide] {
+  letter-spacing: -0.04em;
+}
+
+.fl-who.sm {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-micro);
+}
+
+.fl-who.sm[data-wide] {
+  inline-size: 20px;
+  letter-spacing: -0.06em;
+}
+
+.fl-who.sm.person,
+.fl-who.sm.connector {
+  border-radius: 50%;
+}
+
+.fl-who.sm.program,
+.fl-who.sm.connector {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.fl-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* A state's mark: its icon color, beside its word or the line that says it. */
+.fl-mark {
+  flex: none;
+  display: inline-block;
+  inline-size: 14px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.fl-mark[data-state="done"] {
+  color: var(--done-icon);
+}
+
+.fl-mark[data-state="running"] {
+  color: var(--running-icon);
+}
+
+.fl-mark[data-state="refused"] {
+  color: var(--stuck-icon);
+}
+
+.fl-mark[data-state="turn"],
+.fl-mark[data-state="waiting"],
+.fl-mark[data-state="started"],
+.fl-mark[data-state="unknown"] {
+  color: var(--text-primary);
+}
+
+/* "Not known" is a mark of its own: a question mark in a dashed ring, never a check or a cross. */
+.fl-mark[data-state="unknown"] > [aria-hidden] {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  outline: 1px dashed var(--text-faint);
+  outline-offset: -1px;
+  line-height: 1;
+}
+
+/* The two lists: the tracker and who. A count on top, rows under it. */
+.fl-list-view {
+  --fl-sum-h: 36px;
+  container-type: inline-size;
+  padding-block: 0 var(--s-4);
+}
+
+.fl-sum {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  block-size: var(--fl-sum-h);
+  margin: 0;
+  padding: var(--s-3) var(--s-4) 0;
+  background: var(--surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.view .fl-list:focus-visible {
+  outline: none;
+}
+
+.fl-group + .fl-group {
+  margin-top: var(--s-2);
+}
+
+.fl-group-name {
+  position: sticky;
+  top: var(--fl-sum-h);
+  z-index: 1;
+  padding: var(--s-2) var(--s-4) var(--s-1);
+  background: var(--surface);
+}
+
+.fl-row {
+  display: grid;
+  column-gap: var(--s-3);
+  row-gap: 1px;
+  padding: 7px var(--s-4) 8px;
+  cursor: default;
+}
+
+.fl-wrow {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "who top when"
+    ". line line";
+}
+
+.fl-trow {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "num title when"
+    ". line line";
+  align-items: baseline;
+}
+
+@container (min-width: 620px) {
+  .fl-wrow {
+    grid-template-columns: 24px minmax(120px, 200px) minmax(0, 1fr) auto;
+    grid-template-areas: "who top line when";
+    align-items: center;
+    padding-block: 6px;
+  }
+}
+
+.fl-wrow > .fl-who {
+  grid-area: who;
+}
+
+@media (hover: hover) {
+  .fl-row:hover {
+    background: var(--surface-hover);
+  }
+}
+
+/* The picked row: the selected fill and a bar at its start edge, so the pick is not told by
+   color alone (1.4.1). */
+.fl-row[aria-selected="true"] {
+  background: var(--surface-selected);
+  box-shadow: inset 3px 0 0 var(--text-primary);
+}
+
+.fl-list:focus-visible .fl-row[aria-selected="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.fl-num {
+  grid-area: num;
+  font-family: var(--mono);
+  min-inline-size: 4ch;
+}
+
+.fl-title {
+  grid-area: title;
+  min-width: 0;
+}
+
+.fl-top {
+  grid-area: top;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
+  line-height: 24px;
+}
+
+.fl-name {
+  flex: none;
+}
+
+.fl-when {
+  grid-area: when;
+  align-self: center;
+  white-space: nowrap;
+}
+
+.fl-line {
+  grid-area: line;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The ticket: Linear's issue page. One column with the properties inline when narrow; a quiet
+   properties column beside it when wide. */
+.fl-ticket {
+  container-type: inline-size;
+}
+
+.fl-tk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fl-tk-main {
+  display: grid;
+  align-content: start;
+  gap: var(--s-5);
+  padding: var(--s-5) var(--s-6) var(--s-8);
+  min-width: 0;
+}
+
+.fl-tk-side {
+  display: none;
+}
+
+@container (min-width: 760px) {
+  .fl-tk {
+    grid-template-columns: minmax(0, 1fr) 232px;
+  }
+
+  .fl-tk-side {
+    display: grid;
+    align-content: start;
+    gap: var(--s-5);
+    padding: var(--s-5) var(--s-5) var(--s-8);
+    border-inline-start: 1px solid var(--border-faint);
+  }
+
+  .fl-props-inline {
+    display: none;
+  }
+
+  .fl-tk-side .fl-prop {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+}
+
+.fl-tk-head {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.fl-idl,
+.fl-tk-head p {
+  margin: 0;
+}
+
+.fl-tk-title {
+  margin: 0;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+/* The card: whose turn. No box: a rule above and below sets it apart from the body. */
+.fl-card {
+  display: grid;
+  gap: var(--s-1);
+  padding-block: var(--s-3);
+  border-block: 1px solid var(--border-faint);
+}
+
+.fl-card p {
+  margin: 0;
+}
+
+.fl-card-ask .ask-view {
+  padding-block: 0;
+}
+
+.fl-asked {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.fl-now {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+}
+
+.fl-heard {
+  padding-inline-start: 20px;
+}
+
+.fl-props {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.fl-props-inline {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  column-gap: var(--s-4);
+}
+
+.fl-prop {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: var(--s-3);
+  padding-block: 3px;
+}
+
+.fl-prop dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fl-made {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.fl-made p {
+  margin: 0;
+}
+
+.fl-desc {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.fl-desc p {
+  margin: 0;
+  max-inline-size: 72ch;
+}
+
+.fl-sec {
+  margin: 0 0 var(--s-2);
+}
+
+.fl-activity ol {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fl-fact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s-2);
+  row-gap: 2px;
+  align-items: baseline;
+}
+
+.fl-fact-text {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-inline-start: 22px;
+}
+
+.fl-at {
+  white-space: nowrap;
+}
+
+/* The trace: a header, then each lane on its own time line, a row per step. Read-only. */
+.fl-trace {
+  container-type: inline-size;
+  padding: var(--s-5) 0 var(--s-6);
+  gap: var(--s-4);
+}
+
+.fl-tr-head {
+  display: grid;
+  gap: var(--s-2);
+  padding-inline: var(--s-6);
+}
+
+.fl-tr-head p {
+  margin: 0;
+}
+
+.view .fl-tree:focus-visible {
+  outline: none;
+}
+
+.fl-tree {
+  --fl-name: minmax(0, 52%);
+  display: grid;
+  gap: var(--s-3);
+}
+
+@container (min-width: 640px) {
+  .fl-tree {
+    --fl-name: minmax(0, 40%);
+  }
+}
+
+.fl-lane-head {
+  padding: var(--s-1) var(--s-6);
+  cursor: default;
+}
+
+.fl-lane-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-2);
+}
+
+.fl-lane-end {
+  display: inline-flex;
+  gap: 4px;
+  inline-size: 100%;
+  padding-inline-start: 20px;
+}
+
+.fl-chev {
+  display: inline-block;
+  inline-size: 12px;
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+}
+
+.fl-ruler,
+.fl-span {
+  display: grid;
+  grid-template-columns: var(--fl-name) minmax(0, 1fr);
+  column-gap: var(--s-3);
+  padding-inline: var(--s-6);
+}
+
+.fl-ruler {
+  block-size: 20px;
+  border-block-end: 1px solid var(--border-faint);
+}
+
+.fl-track {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.fl-tick {
+  position: absolute;
+  top: 2px;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.fl-ruler .fl-track {
+  margin-inline: 24px;
+}
+
+.fl-span {
+  align-items: center;
+  min-block-size: 28px;
+}
+
+.fl-span[aria-selected="true"],
+.fl-lane-head[aria-selected="true"] {
+  background: var(--surface-selected);
+  box-shadow: inset 3px 0 0 var(--text-primary);
+}
+
+.fl-span-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.fl-span[data-level="3"] .fl-span-name {
+  padding-inline-start: 18px;
+}
+
+.fl-step {
+  flex: none;
+}
+
+.fl-span-text {
+  min-width: 0;
+}
+
+.fl-span .fl-track {
+  block-size: 20px;
+  margin-inline: 24px;
+}
+
+/* A bar is quiet when its step is done (dark means fine). A running bar takes the running icon
+   color and an open end; a refused one the stuck color; a cancelled one is hatched; one whose
+   result is not known is a dashed outline, never a fill that reads as done. */
+.fl-bar {
+  position: absolute;
+  top: 6px;
+  block-size: 8px;
+  min-inline-size: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.fl-bar[data-state="running"] {
+  background: var(--running-icon);
+}
+
+.fl-bar[data-state="refused"] {
+  background: var(--stuck-icon);
+}
+
+.fl-bar[data-state="cancelled"] {
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 4px);
+}
+
+.fl-bar[data-state="unknown"] {
+  background: none;
+  outline: 1px dashed var(--text-primary);
+  outline-offset: -1px;
+}
+
+.fl-bar[data-state="turn"],
+.fl-bar[data-state="waiting"] {
+  background: none;
+  outline: 1.5px solid var(--text-primary);
+  outline-offset: -1.5px;
+}
+
+.fl-bar[data-open-end] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.fl-took {
+  position: absolute;
+  top: 1px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.fl-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin: 0;
+  padding-inline: var(--s-6);
+}
+
+.fl-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

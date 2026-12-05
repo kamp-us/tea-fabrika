@@ -19,9 +19,9 @@
       "scope": "."
     },
     {
-      "id": "apps/fabrika/src/window/tryout/crew/registry.tsx:constant:WINDOWS",
+      "id": "apps/fabrika/src/window/tryout/family/registry.tsx:constant:WINDOWS",
       "kind": "unused-export",
-      "reason": "Right (2026-12-01): crew-shots.ts swaps it in for the app's window list through an esbuild alias, which the graph cannot see. A design tryout on a throwaway branch.",
+      "reason": "Right (2026-12-04): family-shots.ts swaps it in for the app's window list through an esbuild alias, which the graph cannot see. A design tryout on a throwaway branch.",
       "scope": "."
     }
   ]
