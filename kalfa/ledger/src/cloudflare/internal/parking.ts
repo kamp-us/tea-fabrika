@@ -60,14 +60,6 @@ const readDue = Schema.decodeUnknownSync(DueRow);
 
 const readKey = Schema.decodeUnknownSync(KeyRow);
 
-/** `body` as one transaction: what the database threw is `StorageFailed`, and a row that did not read back `BadRow`, each with its hidden cause. */
-const atomically = <A>(database: Database, body: () => A): Effect.Effect<A, Failure> =>
-  Effect.suspend(() => {
-    const ran = Result.try(() => database.transaction(body));
-
-    return Result.isSuccess(ran) ? Effect.succeed(ran.success) : Effect.fail(Rows.failureOf(ran.failure));
-  });
-
 /**
  * The parked waits of one Ledger object: its `wait`, `leave`, which takes a reader's rows out, and `wrap`, which gives the Ledger whose `append` and
  * `transaction` hand out the wakes they caused.
@@ -131,7 +123,7 @@ export const make = (
 
       yield* Effect.annotateCurrentSpan(Spans.Attribute.destination, stream);
 
-      const answer = yield* atomically(database, (): Waited => {
+      const answer = yield* Rows.atomically(database, (): Waited => {
         const [row] = Rows.rowsOf(database, HEAD, [stream]);
         const head = Rows.decoded(() => readHead(row ?? { revision: null })).revision ?? Revision.make(0);
 
@@ -160,7 +152,7 @@ export const make = (
      * Every due row, taken out in one transaction, each read as its wake on its own: a row that does not read back is taken out too, and stops no other
      * row's wake.
      */
-    const sweep = atomically(database, (): ReadonlyArray<Result.Result<Wake, BadRow>> =>
+    const sweep = Rows.atomically(database, (): ReadonlyArray<Result.Result<Wake, BadRow>> =>
       Rows.rowsOf(database, DUE, []).map((row) => {
         Rows.rowsOf(database, TAKE, [Rows.decoded(() => readKey(row).key)]);
 
@@ -217,7 +209,8 @@ export const make = (
       transaction: (step) => Effect.tap(ledger.transaction(step), () => woke),
     });
 
-    const leave = (reader: string) => Effect.asVoid(atomically(database, () => Rows.rowsOf(database, LEAVE, [reader])));
+    const leave = (reader: string) =>
+      Effect.asVoid(Rows.atomically(database, () => Rows.rowsOf(database, LEAVE, [reader])));
 
     return { wait, leave, wrap };
   });

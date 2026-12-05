@@ -14,7 +14,7 @@ import { type Ledger, type ReadOptions, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import type { SignIn } from "../transport/SignIn.ts";
-import { gateway, type Plain, pushWake } from "./internal/connections.ts";
+import { gateway, type Plain, pushAnswer } from "./internal/connections.ts";
 import { NO_PUSHES, objectLayer, Pushes } from "./internal/ledger.ts";
 import { byteLines } from "./internal/lines.ts";
 import { objectClass } from "./internal/object.ts";
@@ -309,8 +309,8 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
   Effect.runSync(
     Effect.gen(function* () {
       const scope = Scope.makeUnsafe();
-      // The gateway is built over the Ledger, and the Ledger's Waker pushes through the gateway: a wake only follows a write, and a write only follows
-      // this build, so the gateway is always there when a push awaits it.
+      // The gateway is built over the Ledger, and the Ledger's Waker and follows push through the gateway: a push only follows a write or a frame, and
+      // each only follows this build, so the gateway is always there when a push awaits it.
       const opened = yield* Deferred.make<Gateway["Service"]>();
       const pushes =
         signIn === undefined
@@ -318,7 +318,7 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
           : Layer.succeed(
               Pushes,
               Pushes.of({
-                push: (id, wake) => Effect.flatMap(Deferred.await(opened), (held) => pushWake(held, id, wake)),
+                push: (id, answer) => Effect.flatMap(Deferred.await(opened), (held) => pushAnswer(held, id, answer)),
               }),
             );
       const built = yield* Layer.buildWithScope(

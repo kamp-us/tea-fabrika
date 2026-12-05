@@ -6,8 +6,9 @@
  * **Details**
  *
  * A call runs inside its frame's handler, one frame at a time per connection, so the shared step's rules are kept here as Node's `serve` keeps them. Only a
- * wait does not: one that is not ready parks a row for the connection's reader and sends nothing, so nothing waits in the object and it can sleep. Closing a
- * connection takes its reader's rows out.
+ * wait and a follow do not: a wait that is not ready parks a row for the connection's reader and sends nothing, and a follow saves a row whose entries are
+ * pushed after each write, so nothing waits in the object and it can sleep. An `Interrupt` of a follow takes its row out. Closing a connection takes its
+ * reader's rows out.
  */
 import { Format, type FormatError, Transport } from "@kalfa/transport";
 import {
@@ -29,16 +30,16 @@ import { decide, event, type Readers } from "../../transport/internal/step.ts";
 import { Answer, type Call, Log, Refd, Sent } from "../../transport/internal/wire.ts";
 import { PING, type SignIn, VERSIONS } from "../../transport/SignIn.ts";
 import { ParkedWaits } from "../Parked.ts";
+import { Follows } from "./following.ts";
 import { Leaving } from "./parking.ts";
 import { readerOf } from "./readers.ts";
 
-/** Pushes one `Wake` to the connection of this id, as a value frame: a connection that is gone gets nothing, and the push still succeeds. */
-export const pushWake = (
-  gateway: Gateway["Service"],
-  id: string,
-  wake: { readonly stream: string; readonly revision: Revision },
-): Effect.Effect<void, FormatError> =>
-  gateway.push(Target.cases.connection.make({ id: ConnectionId.make(id) }), Answer, { _tag: "Wake", ...wake });
+/**
+ * Pushes one answer, a `Wake` or a follow's `Line`, to the connection of this id, as a value frame: a connection that is gone gets nothing, and the push still
+ * succeeds. It goes by the connection's id, never by a tag: a page follows more streams than the tags a connection may carry.
+ */
+export const pushAnswer = (gateway: Gateway["Service"], id: string, answer: Answer): Effect.Effect<void, FormatError> =>
+  gateway.push(Target.cases.connection.make({ id: ConnectionId.make(id) }), Answer, answer);
 
 /** A schema that needs no service to read or write: what the note and the hello's values are. */
 export type Plain = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
@@ -67,11 +68,11 @@ const DONE = CloseCode.make(1000);
 /**
  * The gateway of the Ledger object's connections, signed in by `signIn`: on `open` a fresh challenge, kept in the note; on the first frame the hello,
  * checked against the object's own Ledger; on every frame after it, the remote ledger's wire, by the shared step. It needs the platform's sockets, the
- * object's Ledger, its parked waits and how a reader leaves them.
+ * object's Ledger, its parked waits, its follows and how a reader leaves them.
  */
 export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
   signIn: SignIn<C, P, A>,
-): Layer.Layer<Gateway, never, Hibernation | RemoteLedger | ParkedWaits | Leaving> =>
+): Layer.Layer<Gateway, never, Hibernation | RemoteLedger | ParkedWaits | Follows | Leaving> =>
   Layer.unwrap(
     Effect.gen(function* () {
       const format = yield* Format;
@@ -91,13 +92,19 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
       /** A call against the object's Ledger, its answers sent inside this frame. A wait that is not ready parks the connection's reader and sends nothing. */
       const run = (connection: Held, call: Call) =>
         Effect.gen(function* () {
-          // Not yet: a follow would hold this frame's handler for its whole life.
+          // A follow is a saved row: what it is behind on is pushed now and after each write, so nothing waits in the object for it.
           if (call._tag === "Follow") {
-            return yield* reply(connection)({
-              _tag: "Ended",
-              ref: call.ref,
-              exit: Exit.die(new Error("follow: not served here yet")),
-            });
+            const follows = yield* Follows;
+            const followed = yield* Effect.exit(
+              // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the follow's own check
+              follows.follow(readerOf(connection.id), call.ref, call.stream, call.after as Revision),
+            );
+
+            if (Exit.isFailure(followed)) {
+              return yield* reply(connection)({ _tag: "Ended", ref: call.ref, exit: Exit.failCause(followed.cause) });
+            }
+
+            return;
           }
 
           if (call._tag !== "Wait") {
@@ -179,14 +186,19 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
               return yield* reply(connection)(step.answer);
             case "Drop":
               return yield* event("ledger.serve.dropped");
-            // A read already ended in its own frame, and a parked wait's row is the reader's: a wake for a wait the client let go is the client's to drop.
+            // A read already ended in its own frame, and a parked wait's row is the reader's: a wake for a wait the client let go is the client's to drop. A
+            // follow's row is the follow's own, so it is taken out; an Interrupt for no follow takes nothing, and a failure to take one is dropped, as the
+            // stopped call has no answer.
             case "Stop":
+              return yield* Effect.flatMap(Follows, (follows) => follows.stop(readerOf(connection.id), step.ref)).pipe(
+                Effect.ignore,
+              );
             case "Nothing":
               return;
           }
         });
 
-      return serve<typeof Note, NoteError | FormatError, Format | RemoteLedger | ParkedWaits | Leaving>({
+      return serve<typeof Note, NoteError | FormatError, Format | RemoteLedger | ParkedWaits | Follows | Leaving>({
         note: Note,
         open: (connection) =>
           Effect.gen(function* () {

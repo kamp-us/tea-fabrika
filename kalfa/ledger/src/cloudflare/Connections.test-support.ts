@@ -30,7 +30,7 @@ import { layer as commandLayer } from "../transport/Remote.ts";
 import type { SignIn } from "../transport/SignIn.ts";
 import { wired } from "../transport/Wire.test-support.ts";
 import { readers } from "./Channel.test-support.ts";
-import { gateway, type Plain, pushWake } from "./internal/connections.ts";
+import { gateway, type Plain, pushAnswer } from "./internal/connections.ts";
 import { objectLayer, Pushes } from "./internal/ledger.ts";
 import { type Admissions, type Calls, serve } from "./LedgerObject.ts";
 import type { StandIn } from "./Storage.test-support.ts";
@@ -124,15 +124,15 @@ export const connected = <
     const world = readers();
     const settings = options.settings ?? defaults;
     const admissions = options.admissions;
-    // As the class joins its Waker: a wake for a connection's reader is pushed through the gateway, once it is there, in the wake of the write.
+    // As the class joins its Waker and its follows: a wake or a line for a connection is pushed through the gateway, once it is there.
     const held = yield* Deferred.make<MemoryGateway>();
     const pushes = Layer.succeed(
       Pushes,
       Pushes.of({
-        push: (id, wake) =>
+        push: (id, answer) =>
           options.pushFails?.() === true
             ? Effect.fail(new Errors.Unreachable({ cause: Redacted.make("a push the stand-in could not send") }))
-            : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushWake(built, id, wake))),
+            : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushAnswer(built, id, answer))),
       }),
     );
     const services = Layer.merge(world.waker, pushes);
