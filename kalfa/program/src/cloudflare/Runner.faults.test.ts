@@ -1,4 +1,4 @@
-// R7 to R12, R16 and R19: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
+// R7 to R12, R16 and R19 to R21: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
 // program has args, and what a step's `Process` gives on the runner (ticket 2146). Every law runs the runner's core in Node over the world of
 // `Runner.test-support.ts`, with Effect's TestClock: no workerd.
 import { expect, it } from "@effect/vitest";
@@ -55,7 +55,8 @@ const drain = (w: World, place: string) =>
     yield* w.ring(place, 6);
   });
 
-// R7. Plant: treat every `ProgramUnavailable` as a defect in `faultOf` (one `Unreachable` ends the process).
+// R7. Plants: treat every `ProgramUnavailable` as a defect in `faultOf` (one `Unreachable` ends the process); treat `BadRow` like `Unreachable`
+// in `faultOf` (BadRow is retried, and no exited fact is written).
 it.effect.prop(
   "R7 property: a Ledger failure at any call of a wake: the wake ends without failing, the alarm is at most `retry` ahead, the failure reached the ErrorReporter, the other process is served, and a later wake ends with the fold; BadRow ends the process as a defect with one exited fact",
   {
@@ -105,7 +106,7 @@ it.effect.prop(
       const facts = yield* w.facts("c:0");
       const exited = facts.filter((fact) => fact._tag === "exited");
 
-      if (fired && failure === "BadRow" && exited.length > 0) {
+      if (fired && failure === "BadRow") {
         expect(exited.length, "BadRow: one exited fact").toBe(1);
         expect(exited[0]?._tag === "exited" ? exited[0].reason._tag : "", "as a defect").toBe("defect");
         expect(
@@ -454,4 +455,76 @@ it.effect(
       expect(heard, "the wake ended: the send heard the facts").toBe("heard");
       expect((yield* w.entries("inbox/d:0")).length, "and appended to the owed name's inbox").toBe(1);
     }).pipe(Effect.scoped),
+);
+
+// R20. Plants: drop the start's check that a program with no args was given none (the start answers started); drop the start's decode of the
+// args (the start answers not_started).
+it.effect.prop(
+  "R20 property: a start whose args do not fit its program, args for a program that takes none, none for a program that takes some, or args its schema refuses, dies at the door, and leaves no row and no fact",
+  {
+    kind: pick(["extra", "missing", "misfit"] as const),
+    json: Arbitrary.schema(Schema.Json),
+    n: between(-1_000, 1_000),
+  },
+  ({ kind, json, n }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const call =
+        kind === "extra"
+          ? { ...counterCall("c:0"), args: json }
+          : kind === "missing"
+            ? { process: counterCall("c:0").process, program: "keeper" }
+            : { process: counterCall("c:0").process, program: "keeper", args: { label: n, since: n } };
+      const exit = yield* Effect.exit(w.start(PLACE, call));
+
+      expect(Exit.isFailure(exit) && exit.cause.reasons.some(Cause.isDieReason), "the start died").toBe(true);
+      expect(yield* w.rows(PLACE), "no row").toEqual([]);
+      expect(yield* w.facts("c:0"), "no fact").toEqual([]);
+    }).pipe(Effect.scoped),
+  check(30),
+);
+
+// R21. Plant: skip the branch of `startOnce` that finds its own `started` fact already kept: the next wake reads that fact as another pid's,
+// drops the row, and the name reads live with no host.
+it.effect.prop(
+  "R21 property: a start the Ledger fails at any call ends, once the alarm has rung, either hosted here as live under the one started fact's pid, or with no row and the name not live; never a live name with no row here",
+  {
+    at: between(0, 12),
+    failure: pick<FailureTag>(["Unreachable", "StorageFailed", "BadRow"]),
+  },
+  ({ at, failure }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* w.arm(PLACE, { _tag: "Fails", at, failure });
+
+      const answer = yield* Effect.exit(w.start(PLACE, counterCall("c:0")));
+
+      yield* drain(w, PLACE);
+
+      const rows = yield* w.rows(PLACE);
+      const facts = yield* w.facts("c:0");
+      const started = facts.flatMap((fact) => (fact._tag === "started" ? [fact] : []));
+      const ended = facts.filter((fact) => fact._tag !== "started");
+
+      expect(started.length, "at most one started fact").toBeLessThanOrEqual(1);
+
+      if (rows.length === 0) {
+        expect(ended.length, "no row: every started fact is ended, so the name is not live").toBe(started.length);
+      } else {
+        expect(
+          rows.map((row) => [row._tag, row.pid]),
+          "hosted here, live, under the started fact's pid",
+        ).toEqual([["live", started[0]?.pid]]);
+        expect(ended, "and not ended").toEqual([]);
+      }
+
+      if (failure !== "BadRow" && Exit.isSuccess(answer) && answer.value._tag === "started") {
+        expect(
+          rows.map((row) => row.pid),
+          "a start that answered started stays hosted",
+        ).toEqual([answer.value.pid]);
+      }
+    }).pipe(Effect.scoped),
+  check(60),
 );

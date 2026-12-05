@@ -203,8 +203,8 @@ it.effect.prop(
   check(40),
 );
 
-// R2. Plant: drop the `busy` mark (the cut step waits for new mail and an alarm with no new entry runs nothing); set the guard alarm after the
-// work, not before (the cut wake set no alarm).
+// R2. Plant: set the guard alarm after the work, not before (the cut wake set no alarm). The cut step's entry is always past the row's cursor
+// hint, written only after a whole life, so the next wake finds it as new mail with no mark of its own.
 it.effect.prop(
   "R2 property: a wake cut inside a step: the guard alarm was set at most `retry` ahead before the journal was opened, and the next wake of any cause, an alarm with no new entry among them, after a reset or not, runs that step's body exactly once more and no earlier body",
   { before: between(0, 3), reset: pick([false, true]), cause: pick(["alarm", "stream", "start"] as const) },
