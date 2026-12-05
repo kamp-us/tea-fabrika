@@ -147,7 +147,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
         run: node next/apps/fabrika/src/exam/ratchet.ts --base "$BASE"
       # The `fast-times` label also measures the whole repo once: every non-frozen package's typecheck and tests, forced,
-      # and the root's `repo` project.
+      # and the root's `repo` project. Its test run compares against the repo's first commit, so every file counts as
+      # changed and the shared Vitest default runs every test file, not only the ones the pull request reaches.
       - name: whole-repo times
         if: contains(github.event.pull_request.labels.*.name, 'fast-times')
         continue-on-error: true
@@ -157,7 +158,7 @@ jobs:
           VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}
