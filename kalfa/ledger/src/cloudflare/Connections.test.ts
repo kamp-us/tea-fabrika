@@ -270,6 +270,10 @@ LedgerTest.suite("S5 the class through a signed-in connection", throughClass, su
 LedgerTest.waits("S5 the class through a signed-in connection", throughClass, suiteOptions);
 LedgerTest.streams("S5 the class through a signed-in connection", throughClass, suiteOptions);
 
+// U1 to U6 through the class (3224). Plant: take a follow's row out on its first delivery (U1, U2 and U6 never get the later entries: the law's timeout
+// fires). A delivery that pushes one page only stays green here, since each later append carries the rest; S16 holds that one.
+LedgerTest.follows("S5 the class through a signed-in connection", throughClass, { runs: 30, timeout: 300_000 });
+
 // ---- S6: admissions
 
 /** A test admission that refuses every entry of a stream under `refused/`. */

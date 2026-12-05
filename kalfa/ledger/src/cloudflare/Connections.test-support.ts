@@ -113,7 +113,12 @@ export const connected = <
 >(
   standIn: StandIn,
   signIn: SignIn<C, P, A>,
-  options: { readonly settings?: Settings; readonly admissions?: Admissions<List> } = {},
+  options: {
+    readonly settings?: Settings;
+    readonly admissions?: Admissions<List>;
+    /** Whether the next push fails, asked once per push: a law's switch for a push the platform could not send. */
+    readonly pushFails?: () => boolean;
+  } = {},
 ): Effect.Effect<Connected, never, Scope.Scope> =>
   Effect.gen(function* () {
     const world = readers();
@@ -125,7 +130,9 @@ export const connected = <
       Pushes,
       Pushes.of({
         push: (id, wake) =>
-          Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushWake(built, id, wake))),
+          options.pushFails?.() === true
+            ? Effect.fail(new Errors.Unreachable({ cause: Redacted.make("a push the stand-in could not send") }))
+            : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushWake(built, id, wake))),
       }),
     );
     const services = Layer.merge(world.waker, pushes);
