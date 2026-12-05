@@ -65,15 +65,18 @@ the states.
 
 A takeover is not a death. The process lives on in its new place, so the old place restarts nothing, tells no watcher
 and no linked pid, and writes no `exited` fact: each of those would say the process ended, and it did not. The old place
-only lets go: its pid leaves the table, and its name is free.
+only lets go: its pid leaves the table, and on the ledger it writes a `taken_over` fact, so no place reads the name as
+live. A send to it then fails `NoProcess`, which is honest: a send answered ok that nobody will ever read would be
+worse.
 
 Two process names never take each other over, because each start of a name opens its own journal key. Takeover is
 about one journal, opened twice.
 
 ## Not yet
 
-- **The new place keeping the old pid, and sweeping a dead place's processes.** A taken-over pid writes no `exited`, so
-  the ledger lists the old place's pid until the name is started again. Two places that start one name still both run it,
+- **The new place keeping the old pid, and sweeping a dead place's processes.** A taken-over name reads as not live
+  until the new place keeps it, and the messages its inbox held unread, with the one whose save was refused, wait for a
+  reader that knows where the old one stopped. Two places that start one name still both run it,
   each start on its own journal key, and a place that stops without ending its processes leaves them live on the ledger.
   Both are [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305).
 - **Links and monitors across places**, [#2145](https://github.com/kamp-us/tea-fabrika/issues/2145).

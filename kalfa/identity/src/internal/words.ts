@@ -1,5 +1,6 @@
 /**
- * The one file that holds the word list and HKDF: 12 words to 16 bytes and back, and 16 bytes to a seed under a label (decision 0024).
+ * The one file that holds the word list, HKDF and random bytes: 12 words to 16 bytes and back, 16 bytes to a seed under a label (decision 0024), and the
+ * random bytes of a sheet and of a sign-in's challenge.
  *
  * **Details**
  *
@@ -50,5 +51,5 @@ export const words = (bytes: Uint8Array): string => entropyToMnemonic(bytes, wor
 export const seed = (bytes: Uint8Array, label: string): Uint8Array =>
   hkdf(sha256, bytes, new Uint8Array(0), encoder.encode(label), 32);
 
-/** 16 random bytes. */
-export const draw = (): Uint8Array => randomBytes(16);
+/** 16 random bytes, or 32 for a sign-in's challenge. */
+export const draw = (length: 16 | 32 = 16): Uint8Array => randomBytes(length);

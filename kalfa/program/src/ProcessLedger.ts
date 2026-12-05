@@ -59,7 +59,15 @@ export const Owed = facts.Owed;
 export const Ended = facts.EndedFact;
 
 /**
- * Schema for one fact on a facts stream: `started`, `exited`, `owed` or `ended`.
+ * Schema for a `taken_over` fact: the pid's journal was opened again elsewhere, so the name is no longer live here. It is no `exited`: no
+ * link, monitor or port hears it.
+ *
+ * @category models
+ */
+export const TakenOver = facts.TakenOverFact;
+
+/**
+ * Schema for one fact on a facts stream: `started`, `exited`, `owed`, `ended` or `taken_over`.
  *
  * @category models
  */

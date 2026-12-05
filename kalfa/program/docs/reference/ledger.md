@@ -82,7 +82,8 @@ journal; an older open's next save is refused.
 | `Exited` | Schema | `exited { pid, reason, down? }`, `reason` being `normal`, `shutdown`, `killed` or `defect { class }`; `down: true` only beside a defect, when the name waits for its restart policy. |
 | `Owed` | Schema | `owed { pid }`: the policy said yes, and a restart is owed. |
 | `Ended` | Schema | `ended { pid }`: the name ended with no live pid, after a no or a stop while down or owed. |
-| `Fact` | Schema | `Started \| Exited \| Owed \| Ended` |
+| `TakenOver` | Schema | `taken_over { pid }`: the pid's journal was opened again elsewhere, so the name is no longer live here. No `exited`. |
+| `Fact` | Schema | `Started \| Exited \| Owed \| Ended \| TakenOver` |
 | `Settings` | Schema | `{ recheck, answer }`, each duration text: how long the inbox reader goes with no wake before it reads again, and how long a send to a down name waits. |
 | `defaults` | `Settings` encoded | `{ recheck: "10 seconds", answer: "10 seconds" }`. |
 | `Registered` | Schema and type | `{ process, pid, place, program }` |
@@ -90,13 +91,17 @@ journal; an older open's next save is refused.
 - **Facts per life.** When a life is ready, its stream gets a `started` fact. `parent` is the process that started
   it, by name and pid, left out when the app did. `journal` is the key its journal is opened under. When the life ends,
   the stream gets an `exited` fact. A supervised life that dies on a defect gets `exited` with `down: true`, then `owed`
-  when its restart policy says yes, or `ended` when it says no or the name is stopped while down or owed.
+  when its restart policy says yes, or `ended` when it says no or the name is stopped while down or owed. A life taken over
+  gets `taken_over`, never `exited`: the process did not end, so no link, monitor or port hears it, but the name is no
+  longer live, so `whereis` answers none, a send fails `NoProcess`, and the inbox admission refuses new entries.
+  A restart taken over before it sent its `started` gets no fact of its own: the `taken_over` is for the pid the name
+  was owed a restart for, so the name stops reading owed.
 - Time and sender are never fields: the entry says them. Args stay in the journal.
 - **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
 - **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live
   pid, unless a later fact about its pid ended it. `readRegistry` lists every stream under `processes/` and folds each.
-- **Every sent `started` gets its `exited`.** A life that ends while its `started` append is still out, or after one that
-  failed but was kept, still gets its `exited`. An `exited` whose `started` was never kept stands alone, and the fold
+- **Every sent `started` gets its `exited`, or its `taken_over`.** A life that ends while its `started` append is still
+  out, or after one that failed but was kept, still gets its `exited`. An `exited` whose `started` was never kept stands alone, and the fold
   ignores it.
 - **A failed Ledger is `ProgramUnavailable`,** never tried again. A `started` that fails ends that life, so a plain child
   answers `not_started` and a supervised one restarts. An `exited` that fails is reported to Effect's `ErrorReporter`,

@@ -18,7 +18,7 @@ npm pkg set type=module
 npm install @kalfa/markdown effect
 ```
 
-Until the package is on npm, install the archive instead, as the [README](../../README.md#install) shows. Node 26 runs a TypeScript file as it is, so we need no build step.
+Node 26 runs a TypeScript file as it is, so we need no build step.
 
 ## Cut the note in two
 

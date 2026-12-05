@@ -74,14 +74,15 @@ const takenOver = (exit: Exit.Exit<unknown, unknown>) =>
 
 - A supervised program is never restarted on it. Its Supervisor writes one `taken_over` record.
 - A started child ends its pid with the exit reason `taken_over`. Its watchers get no down message and its linked pids
-  no exit signal, since the process did not end. Its name is free in the old app.
+  no exit signal, since the process did not end. On the ledger its place writes a `taken_over` fact, so no place reads
+  the name as live: `whereis` answers none and a send fails `NoProcess`.
 
 ## Know what does not move yet
 
 - A started child's journal key is its process name, `#` and its start, so a new start of the name opens a new journal,
   not the old one. Carrying a started child to a new place with its pid is
   [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305).
-- A taken-over pid writes no `exited` fact, so the ledger lists the old pid until the name is started again.
+- Messages the old copy's inbox held unread, and the one whose save was refused, are not read by the new place yet.
 
 ## See also
 
