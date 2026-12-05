@@ -292,6 +292,13 @@ words are ours. The client names no operation: each entry point declares the Git
   kind `tag` that holds a Transport tag. Read the case name as the kind and the field as the Transport tag.
 - **Push** means two things: in Source control, changing one ref on a remote; in Transport, the gateway sending one
   value to the open connections a tag or an id picks. Neither context says it for the other's act.
+- **Rate limit vs quota:** a rate limit is Transport's: how many calls one key may make through the gateway in a time
+  window, to guard the gateway. A quota is Program's: a cap on what a process may spend. They are different things,
+  never two names for one.
+- **Stalled vs reconnect:** Transport never opens a stalled connection again. Reconnect is the client opening a new
+  connection after one ended, and it is Clients and Frame's word, as OTP leaves reconnecting to a socket's owner.
+- **Answer** means two things: in Transport, the gateway's reply to a hello; in Program, what one tool use ended
+  with, and what a call waits for. next/'s route `Answer` is a call's answer.
 
 ## Open clashes
 
