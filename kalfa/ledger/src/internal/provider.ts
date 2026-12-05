@@ -30,6 +30,7 @@ import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { Settings } from "../Settings.ts";
 import * as Admissions from "./admissions.ts";
 import * as Checks from "./checks.ts";
+import { followByWaiting } from "./follow.ts";
 import * as Pages from "./pages.ts";
 import * as Spans from "./spans.ts";
 
@@ -935,6 +936,7 @@ export const make = (
     transaction,
     read,
     wait,
+    follow: followByWaiting({ read, wait }),
     streams: list,
   });
 

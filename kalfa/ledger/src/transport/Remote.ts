@@ -25,6 +25,7 @@ import type { Socket } from "effect/socket";
 import type { Entry } from "../Entry.ts";
 import type { EmptyTypes } from "../Errors.ts";
 import { BadRow, type Failure, Unreachable } from "../Errors.ts";
+import { followByWaiting } from "../internal/follow.ts";
 import * as Remote from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
@@ -345,7 +346,7 @@ export const layer = (
       const quietStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
         log === "spans" ? Stream.provideService(stream, References.TracerEnabled, false) : stream;
 
-      return RemoteLedger.of({
+      const calls = {
         append: (stream, id, entry, options) =>
           traced("append")(
             Remote.append(stream, id, entry, options, (sent) =>
@@ -403,6 +404,11 @@ export const layer = (
               ),
             ),
           ),
+      } satisfies Omit<RemoteLedger["Service"], "follow">;
+
+      return RemoteLedger.of({
+        ...calls,
+        follow: (stream, after) => Remote.follow(stream, after, followByWaiting(calls)),
       });
     }),
   );
