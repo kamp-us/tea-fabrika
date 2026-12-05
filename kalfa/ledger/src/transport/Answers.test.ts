@@ -3,10 +3,11 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Cause, Effect, Exit, Fiber, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
-import { answerKind, defectText, draw } from "../Ledger.test-support.ts";
+import { answerKind, defectText } from "../Ledger.test-support.ts";
 import type { RemoteLedger } from "../Ledger.ts";
 import type { Answer } from "./internal/wire.ts";
 import {

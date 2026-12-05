@@ -15,6 +15,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { draw } from "./Draw.test-support.ts";
 import * as Errors from "./Errors.ts";
 import {
   type AnyError,
@@ -28,7 +29,6 @@ import {
   READ_TAGS,
   REFUSAL_TAGS,
   reachable,
-  draw,
   secretTexture,
   shape,
   showsAny,

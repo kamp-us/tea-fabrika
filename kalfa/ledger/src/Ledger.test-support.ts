@@ -2,7 +2,6 @@
 // Each law applies, to each value it draws, one made from it for every class the plan names, so every class is reached in every run and no
 // run can pass on less. The package may not import another kalfa package, so the helpers here are this package's own copy of the shape
 // `@kalfa/secrets`'s test support has (the plan's finding 2).
-import { type Runs, runsFor } from "@kalfa/quality/vitest";
 import {
   Arbitrary,
   Array as Arr,
@@ -29,18 +28,6 @@ import * as Errors from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import type * as Settings from "./Settings.ts";
-
-/** The shared seed: a fixed seed makes a red run repeat. */
-export const SEED = 119120;
-
-/**
- * The options a drawn law runs under: this run's count of `runs` (`fast` on a pull request and the merge queue, `full` on
- * main's scheduled run), the one seed, and the law's timeout when it gives one.
- */
-export const draw = (runs: Runs, timeout?: number) => ({
-  arbitrary: { runs: runsFor(runs), seed: SEED },
-  ...(timeout === undefined ? {} : { timeout }),
-});
 
 // ---- the small tools the generators are built from
 

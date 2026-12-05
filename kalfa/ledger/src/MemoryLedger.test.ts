@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { LetsAll, letsAllLayer } from "./Admissions.test-support.ts";
+import { draw } from "./Draw.test-support.ts";
 import {
   asRevision,
   countBytes,
@@ -15,7 +16,6 @@ import {
   answered,
   said,
   send,
-  draw,
   take,
   answerKind,
 } from "./Ledger.test-support.ts";

@@ -2,6 +2,7 @@
 // carries L1 and L2, `spans` carries L3 and `transactions` carries L4, so every runner of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Result, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry } from "../Entry.ts";
 import { PAGE_MOST, pageSize } from "../internal/pages.ts";
 import {
@@ -10,7 +11,6 @@ import {
   between,
   failedWith,
   ledgerAttributes,
-  draw,
   send,
   settingsWithLimit,
   take,

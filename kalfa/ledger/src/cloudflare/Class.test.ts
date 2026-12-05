@@ -4,9 +4,10 @@
 // runs the same class in `Laws.integration.test.ts` (C10).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
-import { answered, between, NAME_CHARS, draw, send, textBetween } from "../Ledger.test-support.ts";
+import { answered, between, NAME_CHARS, send, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";

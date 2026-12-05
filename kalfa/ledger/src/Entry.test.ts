@@ -2,9 +2,10 @@
 // It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
+import { draw } from "./Draw.test-support.ts";
 import * as Entry from "./Entry.ts";
 import * as Errors from "./Errors.ts";
-import { COUNT_CLASSES, counts, numberTexture, draw } from "./Ledger.test-support.ts";
+import { COUNT_CLASSES, counts, numberTexture } from "./Ledger.test-support.ts";
 
 // V1. Plant: let `Revision` or `Position` take -1 (the "minus one" and "below 0" classes pass); take only whole numbers up to 100 (the large classes fail);
 // take fractions (`Schema.Number` with the minimum); take `NaN` or infinity; drop the minimum from `RevisionConflict`'s fields (a conflict made from -1 is

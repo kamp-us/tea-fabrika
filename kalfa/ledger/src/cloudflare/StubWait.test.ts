@@ -4,9 +4,10 @@
 import { expect, it } from "@effect/vitest";
 import { Context, type Duration, Effect, Exit, Fiber, Inspectable, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { answerKind, between, defectText, NAME_CHARS, draw, textBetween } from "../Ledger.test-support.ts";
+import { answerKind, between, defectText, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { answerTexture, junkAppends } from "./Answers.test-support.ts";
 import { channel, readers } from "./Channel.test-support.ts";

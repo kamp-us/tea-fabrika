@@ -22,19 +22,11 @@ import {
 } from "effect";
 import { Socket } from "effect/socket";
 import { RuleOne } from "../Admissions.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { Failure } from "../Errors.ts";
-import {
-  answered,
-  between,
-  defectText,
-  NAME_CHARS,
-  draw,
-  send,
-  textBetween,
-  watching,
-} from "../Ledger.test-support.ts";
+import { answered, between, defectText, NAME_CHARS, send, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";

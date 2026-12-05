@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Inspectable, Option, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { EmptyTypes } from "../Errors.ts";
 import {
   sprung,
@@ -32,7 +33,6 @@ import {
   readTexture,
   refusedStreams,
   reusable,
-  draw,
   said,
   scribble,
   secretTexture,

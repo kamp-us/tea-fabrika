@@ -17,6 +17,7 @@ import {
   Stream,
   type Tracer,
 } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { followRaw, gather, gatherUntil, startsWithin } from "../Follow.test-support.ts";
@@ -27,7 +28,6 @@ import {
   bodyTexture,
   NAME_CHARS,
   refusedStreams,
-  draw,
   send,
   shapeTexture,
   textBetween,

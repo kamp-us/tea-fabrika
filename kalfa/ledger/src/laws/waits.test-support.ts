@@ -1,13 +1,13 @@
 // The wait laws (W1 to W5), through the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Inspectable, Scheduler } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import {
   BAD_AFTERS,
   countBytes,
   defectText,
   answered,
   refusedStreams,
-  draw,
   said,
   answerKind,
 } from "../Ledger.test-support.ts";

@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "./Draw.test-support.ts";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { pageSize } from "./internal/pages.ts";
@@ -17,7 +18,6 @@ import {
 } from "./laws/name-pages.test-support.ts";
 import { lengthsOf, pageTexture } from "./laws/pages.test-support.ts";
 import {
-  draw,
   answered,
   answerKind,
   asRevision,

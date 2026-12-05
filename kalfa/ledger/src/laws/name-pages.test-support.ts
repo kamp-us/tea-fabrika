@@ -2,16 +2,9 @@
 // page, each once, under one span. `streams` carries N4 and N5 and `spans` carries S6, so every runner of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { pageSize } from "../internal/pages.ts";
-import {
-  between,
-  failedWith,
-  ledgerAttributes,
-  draw,
-  send,
-  settingsWithLimit,
-  watching,
-} from "../Ledger.test-support.ts";
+import { between, failedWith, ledgerAttributes, send, settingsWithLimit, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { listRaw, sorted, startingWith } from "../Streams.test-support.ts";
 import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";

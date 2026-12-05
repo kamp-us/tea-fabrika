@@ -20,6 +20,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
@@ -32,7 +33,6 @@ import {
   defectText,
   said,
   NAME_CHARS,
-  draw,
   sendRaw,
   shapes,
   shapeTexture,

@@ -13,6 +13,7 @@ import {
   References,
   Schema,
 } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { EmptyTypes } from "../Errors.ts";
 import {
   outcomeStep,
@@ -37,7 +38,6 @@ import {
   readTexture,
   refusedStreams,
   recording,
-  draw,
   said,
   secretTexture,
   type Service,

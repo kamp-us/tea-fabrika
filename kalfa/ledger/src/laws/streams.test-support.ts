@@ -1,7 +1,8 @@
 // The listing laws (N1 to N3, and N4 and N5 from `name-pages.test-support.ts`), through the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Inspectable } from "effect";
-import { countBytes, defectText, answered, draw, said, answerKind } from "../Ledger.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
+import { countBytes, defectText, answered, said, answerKind } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import {
   BAD_PREFIXES,

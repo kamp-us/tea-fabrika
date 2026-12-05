@@ -4,10 +4,11 @@ import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { upTo } from "../laws/common.test-support.ts";
-import { answerKind, between, NAME_CHARS, draw, textBetween } from "../Ledger.test-support.ts";
+import { answerKind, between, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import {

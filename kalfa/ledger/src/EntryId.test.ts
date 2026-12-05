@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
+import { draw } from "./Draw.test-support.ts";
 import * as EntryId from "./EntryId.ts";
 import {
   ACCEPTED_ID_CLASSES,
@@ -21,7 +22,6 @@ import {
   pairs,
   refusedIds,
   refusedNames,
-  draw,
 } from "./Ledger.test-support.ts";
 
 const takes = <A, I>(schema: Schema.Codec<A, I>, candidate: string): boolean =>

@@ -2,7 +2,8 @@
 // whatever order their HTTP responses reach Node in. Each response here is made in the process and handed back when the law says, so nothing starts.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect } from "effect";
-import { between, draw } from "../Ledger.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
+import { between } from "../Ledger.test-support.ts";
 import { httpNamespace } from "./http-calls.test-support.ts";
 
 /** How one answer comes back: a JSON value, a byte body, a call that threw in the caller object (a 500 with a place), or one refused before it (no place). */

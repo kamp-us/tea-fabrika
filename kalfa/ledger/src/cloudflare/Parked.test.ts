@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Exit, Fiber, Inspectable, Layer, Scheduler, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import {
@@ -17,7 +18,6 @@ import {
   quoting,
   recording,
   secretTexture,
-  draw,
   showsAny,
   spanText,
   textBetween,

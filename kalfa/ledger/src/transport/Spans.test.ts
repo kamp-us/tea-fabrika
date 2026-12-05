@@ -3,10 +3,11 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Effect, Exit, Fiber, Layer, Option, Schema, Stream, Tracer } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { errorTypeOf } from "../internal/spans.ts";
-import { NAME_CHARS, draw, spanText, textBetween, watching } from "../Ledger.test-support.ts";
+import { NAME_CHARS, spanText, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";

@@ -47,6 +47,7 @@ import {
   type StepSeen,
   STOP_TYPE,
 } from "../Admissions.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry } from "../Entry.ts";
 import * as Errors from "../Errors.ts";
 import {
@@ -60,7 +61,6 @@ import {
   defectText,
   settingsWithLimit,
   answered,
-  draw,
   type Setting,
   type Service,
   send,

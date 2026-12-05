@@ -1,6 +1,7 @@
 // The stamp laws (H3 to H9). The laws wrap the subject's ledger themselves, so every provider runs them unchanged.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit, Layer, Option, References, Result, type Tracer } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry, NewEntry } from "../Entry.ts";
 import type * as Errors from "../Errors.ts";
 import {
@@ -23,7 +24,6 @@ import {
   answered,
   recording,
   reusable,
-  draw,
   said,
   type Service,
   type Sample,

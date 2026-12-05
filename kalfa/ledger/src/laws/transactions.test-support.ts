@@ -1,6 +1,7 @@
 // The transaction laws (T2 to T7, T10, T12, and L4 from `pages.test-support.ts`) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Option, Redacted, Result, Schema } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry, Placed } from "../Entry.ts";
 import * as Errors from "../Errors.ts";
 import {
@@ -47,7 +48,6 @@ import {
   defectText,
   ledgerAttributes,
   answered,
-  draw,
   said,
   type Service,
   send,

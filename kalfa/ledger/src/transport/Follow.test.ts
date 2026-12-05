@@ -17,6 +17,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
@@ -28,7 +29,6 @@ import {
   between,
   NAME_CHARS,
   refusedStreams,
-  draw,
   shapeTexture,
   textBetween,
 } from "../Ledger.test-support.ts";

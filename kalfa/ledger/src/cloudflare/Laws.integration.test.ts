@@ -28,10 +28,11 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
-import { answerKind, answered, between, said, draw } from "../Ledger.test-support.ts";
+import { answerKind, answered, between, said } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
 import { layer as commandLayer } from "../transport/Remote.ts";

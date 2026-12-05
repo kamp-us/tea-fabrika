@@ -2,7 +2,8 @@
 // every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { between, draw, settingsWithLimit } from "../Ledger.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
+import { between, settingsWithLimit } from "../Ledger.test-support.ts";
 import { PAGE_BYTES, PAGE_MOST, pageSize } from "./pages.ts";
 
 /** (e) The limits around the page's bounds, each class once: 1, the most that still fills PAGE_MOST and one above it, the default, PAGE_BYTES and one above it, the largest. */
