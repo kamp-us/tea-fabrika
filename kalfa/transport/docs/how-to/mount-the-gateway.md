@@ -3,7 +3,7 @@
 The gateway is not a class you extend. It is four calls your own Durable Object class makes from its own methods, so
 the class stays yours: its other routes, its storage and its other sockets work as before.
 
-You need a Worker project with `@cloudflare/workers-types` (a peer of this package, so npm installs it) and a
+You need a Worker project with `@cloudflare/workers-types` (an optional peer of this package, so add it yourself) and a
 compatibility date of 2026-04-07 or later. On an older date the platform does not answer a client's close for the
 gateway, and the client sees 1006.
 

@@ -51,6 +51,11 @@
     "@cloudflare/workers-types": "catalog:peers",
     "effect": "catalog:peers"
   },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@arethetypeswrong/core": "catalog:",
