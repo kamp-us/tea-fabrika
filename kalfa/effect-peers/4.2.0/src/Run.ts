@@ -93,7 +93,7 @@ const projects = (packages: ReadonlyArray<string>) => [
 export const run = (packages: ReadonlyArray<string>) => ({ projects: projects(packages) });
 
 /** One low-end task: one listed package's unit tests on this folder's effect, hashed on that package alone. */
-export interface LowEndTask {
+interface LowEndTask {
   /** The listed package, `@kalfa/ledger`. */
   readonly name: string;
   /** The turbo task and package.json script, `low-end:ledger`. */
