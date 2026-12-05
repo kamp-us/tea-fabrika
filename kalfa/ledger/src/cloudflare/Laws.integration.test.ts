@@ -556,15 +556,18 @@ it.live(
   180_000,
 );
 
-/** Runs a follow in its own fiber until it gave `count` entries, and answers what it gave, within 10 seconds. */
+/** Runs a follow in its own fiber until it gave `count` entries; `gave` joins it. No clock runs on the fiber, so a law may wait before it appends. */
 const followed = (ledger: RemoteLedger["Service"], stream: string, after: number, count: number) =>
   Effect.forkChild(
     Stream.runCollect(Stream.take(ledger.follow(stream, Revision.make(after)), count)).pipe(
       Effect.map((entries) => Arr.fromIterable(entries).map((entry) => entry.id)),
-      Effect.timeout("10 seconds"),
       Effect.orDie,
     ),
   );
+
+/** What a follow gave, once it gave all it must: joined within 10 seconds of the last append, which a law calls this after. */
+const gave = (fiber: Fiber.Fiber<ReadonlyArray<string>>) =>
+  Fiber.join(fiber).pipe(Effect.timeout("10 seconds"), Effect.orDie);
 
 // C15. Plant: push each Line by a tag to every socket in place of by the connection's id (a follower gets the line twice, or one of another follow).
 it.live(
@@ -589,14 +592,15 @@ it.live(
         ).toBe("placed");
 
         for (const [at, read] of reads.entries()) {
-          expect(yield* Fiber.join(read), `follower ${at + 1} reads the entry once`).toEqual(["once"]);
+          expect(yield* gave(read), `follower ${at + 1} reads the entry once`).toEqual(["once"]);
         }
       }),
     ),
   180_000,
 );
 
-// C16. Plant: keep a connection's follows in a Map in memory in place of rows (the object sleeps and forgets it: no Line comes).
+// C16. Plant: keep a connection's follows in a Map in memory in place of rows (the object sleeps and forgets it: no Line comes); the new instance believes no
+// follow is saved (`return false` in place of the read at build: no Line comes). The follow's 10 seconds start after the sleep and the append.
 it.live(
   "C16 scenario: on workerd, a follow is held on the class's connection, the object is left 12 seconds so it sleeps, another connection appends, and the follower gets the entry",
   () =>
@@ -615,7 +619,7 @@ it.live(
           answerKind(yield* Effect.exit(writer.append("c16/s", EntryId.make("past"), { type: "T", body: {} }))),
           "the append",
         ).toBe("placed");
-        expect(yield* Fiber.join(read), "the follower gets the entry after the sleep").toEqual(["past"]);
+        expect(yield* gave(read), "the follower gets the entry after the sleep").toEqual(["past"]);
       }),
     ),
   180_000,
@@ -640,7 +644,7 @@ it.live(
           Effect.gen(function* () {
             const follower = yield* connection(object, "1 hour");
 
-            return yield* Fiber.join(yield* followed(follower, "c17/s", 0, 1));
+            return yield* gave(yield* followed(follower, "c17/s", 0, 1));
           }),
         );
 
@@ -653,7 +657,7 @@ it.live(
 
         yield* Effect.sleep("1 second");
         yield* Effect.orDie(put("new"));
-        expect(yield* Fiber.join(resumed), "the missed entries, then the new one, none twice").toEqual([
+        expect(yield* gave(resumed), "the missed entries, then the new one, none twice").toEqual([
           "missed-1",
           "missed-2",
           "new",

@@ -56,21 +56,28 @@ const word = textBetween(NAME_CHARS, 1, 10);
 /** How long a law waits for a follow that must give: one that never gives runs past it and fails the law. */
 const NO_HANG = "2 seconds";
 
-/** A new object over a new stand-in, with the test sign-in and a switch that fails the next `failing` pushes, for the scope. */
+/** Whether a switch is on for this push: on for the next `n` pushes, counted down as each one asks. */
+const countDown = (switches: { failing: number; dropping: number }, key: "failing" | "dropping") => () => {
+  if (switches[key] === 0) {
+    return false;
+  }
+
+  switches[key] -= 1;
+
+  return true;
+};
+
+/**
+ * A new object over a new stand-in, with the test sign-in and two switches, for the scope: `failing` fails the next pushes, and `dropping` drops them,
+ * sending nothing and succeeding, as the real gateway drops a send the platform threw on.
+ */
 const fresh = Effect.gen(function* () {
   const standIn = yield* standInScoped();
   const made = testSignIn();
-  const switches = { failing: 0 };
+  const switches = { failing: 0, dropping: 0 };
   const object = yield* connected(standIn, made.signIn, {
-    pushFails: () => {
-      if (switches.failing === 0) {
-        return false;
-      }
-
-      switches.failing -= 1;
-
-      return true;
-    },
+    pushFails: countDown(switches, "failing"),
+    pushDrops: countDown(switches, "dropping"),
   });
 
   return { standIn, switches, ...made, ...object };
@@ -593,6 +600,108 @@ it.live.prop(
         expect(linesOf(follower, 3), "after a failed read and a failed push: every entry, in order, each once").toEqual(
           past(4),
         );
+      }),
+    ),
+  run(50),
+);
+
+// ---- S24: a push the platform dropped
+
+/** What S24 draws: the head the follow starts at, how many appends follow, and which of their pushes is dropped. */
+const dropTexture = Arbitrary.all({ head: between(0, 3), appends: between(1, 4), drop: between(0, 1_000) });
+
+// S24. The real gateway drops a send the platform threw on and answers success, so the row's after moves past a Line the page never read; only the command's
+// half, seeing the gap, asks again under the same ref, and the class must start the row again from there. Plant: the saved follow keeps its after when it is
+// asked again (`ON CONFLICT (reader, ref) DO NOTHING`: the re-ask pushes nothing and the follow stalls).
+it.live.prop(
+  "S24 when the gateway drops the push of a Line, sending nothing and answering success, a page following through the command's half still gets every entry once and in order: the next Line shows it the gap, it asks again from the last revision it got, and the class pushes from there",
+  { texture: dropTexture },
+  ({ texture }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { object, standIn, switches } = yield* fresh;
+        const appender = yield* signedIn(object, "appender");
+        const follower = yield* signedIn(object, "follower");
+        const stream = "d/dropped";
+        const dropAt = texture.drop % texture.appends;
+
+        for (let at = 1; at <= texture.head; at += 1) {
+          yield* send(appender.ledger, stream, `h-${at}`, { type: "T", body: {} });
+        }
+
+        const following = yield* gather(
+          "the follow",
+          stream,
+          texture.head,
+          followRaw(follower.ledger, stream, texture.head),
+          texture.appends + 1,
+        );
+
+        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(true);
+
+        for (let at = 0; at < texture.appends; at += 1) {
+          if (at === dropAt) {
+            switches.dropping = 1;
+          }
+
+          yield* send(appender.ledger, stream, `a-${at}`, { type: "T", body: {} });
+          yield* settle;
+        }
+
+        expect(switches.dropping, "the push was dropped").toBe(0);
+        // The entry past the dropped one shows the gap, if no later append of the drawn ones did.
+        yield* send(appender.ledger, stream, "last", { type: "T", body: {} });
+        yield* gaveAsRead(follower.ledger, following, "after a dropped push");
+      }),
+    ),
+  run(50),
+);
+
+// ---- S25: a follow through an eviction
+
+/** What S25 draws: the head the follow starts at, and for each later append how often the object is evicted before it. */
+const evictTexture = Arbitrary.all({
+  head: between(0, 3),
+  evictions: Arbitrary.array(between(0, 2), { minLength: 1, maxLength: 3 }),
+});
+
+// S25. An eviction drops the object's memory: the new instance reads its follows from storage. Plant: the new layer believes no follow is saved
+// (`return false` in place of the read at build: no append after the eviction is pushed, and the follow stalls).
+it.live.prop(
+  "S25 a follow saved before the object is evicted, its layer built again over the same storage while the page's socket stays, still gets each later append as a pushed Line, once and in order, through 0 to 2 evictions before each append",
+  { texture: evictTexture },
+  ({ texture }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { object, standIn, evict } = yield* fresh;
+        const appender = yield* signedIn(object, "appender");
+        const follower = yield* signedIn(object, "follower");
+        const stream = "e/evicted";
+
+        for (let at = 1; at <= texture.head; at += 1) {
+          yield* send(appender.ledger, stream, `h-${at}`, { type: "T", body: {} });
+        }
+
+        const following = yield* gather(
+          "the follow",
+          stream,
+          texture.head,
+          followRaw(follower.ledger, stream, texture.head),
+          texture.evictions.length,
+        );
+
+        expect(yield* soon(() => followRows(standIn).length === 1), "the follow is saved").toBe(true);
+
+        for (const [at, times] of texture.evictions.entries()) {
+          // At least one eviction before the first append, so every run starts the layer again with the follow saved.
+          for (let n = 0; n < Math.max(times, at === 0 ? 1 : 0); n += 1) {
+            yield* evict;
+          }
+
+          yield* send(appender.ledger, stream, `a-${at}`, { type: "T", body: {} });
+        }
+
+        yield* gaveAsRead(follower.ledger, following, "through evictions");
       }),
     ),
   run(50),

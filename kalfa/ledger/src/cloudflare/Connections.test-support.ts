@@ -18,7 +18,7 @@ import {
   Redacted,
   Result,
   Schema,
-  type Scope,
+  Scope,
   Stream,
 } from "effect";
 import { Socket } from "effect/socket";
@@ -99,6 +99,11 @@ interface Connected {
   readonly world: ReturnType<typeof readers>;
   /** The four calls the class answers over the platform's call, over the same Ledger. */
   readonly calls: Calls;
+  /**
+   * The object is evicted and starts again: its Ledger's layer is built again over the same storage, as a new instance of the class builds it, and the
+   * gateway sleeps, so its next event is served by the new layer. Sockets and their attachments stay, as the platform keeps them.
+   */
+  readonly evict: Effect.Effect<void>;
 }
 
 /**
@@ -118,6 +123,8 @@ export const connected = <
     readonly admissions?: Admissions<List>;
     /** Whether the next push fails, asked once per push: a law's switch for a push the platform could not send. */
     readonly pushFails?: () => boolean;
+    /** Whether the next push is dropped, asked once per push: it sends nothing and succeeds, as the gateway drops a send the platform threw on. */
+    readonly pushDrops?: () => boolean;
   } = {},
 ): Effect.Effect<Connected, never, Scope.Scope> =>
   Effect.gen(function* () {
@@ -132,24 +139,43 @@ export const connected = <
         push: (id, answer) =>
           options.pushFails?.() === true
             ? Effect.fail(new Errors.Unreachable({ cause: Redacted.make("a push the stand-in could not send") }))
-            : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushAnswer(built, id, answer))),
+            : options.pushDrops?.() === true
+              ? Effect.void
+              : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushAnswer(built, id, answer))),
       }),
     );
     const services = Layer.merge(world.waker, pushes);
-    const context = yield* Layer.build(
+    const built = Layer.build(
       admissions === undefined
         ? objectLayer(standIn.state, settings).pipe(Layer.provide(services))
         : objectLayer(standIn.state, settings, admissions.list).pipe(
             Layer.provide(Layer.merge(admissions.layer, services)),
           ),
     ).pipe(Effect.orDie);
-    const object = yield* Gateways.make(gateway(signIn).pipe(Layer.provide(Layer.succeedContext(context))));
+    const context = yield* built;
+    // The layer the gateway is built over at its next wake: the first build, until an eviction builds another.
+    let current = context;
+    const object = yield* Gateways.make(
+      gateway(signIn).pipe(Layer.provide(Layer.suspend(() => Layer.succeedContext(current)))),
+    );
 
     yield* Deferred.succeed(held, object);
 
     const calls = yield* serve.pipe(Effect.provideContext(context));
+    const scope = yield* Effect.scope;
+    const evict = Effect.gen(function* () {
+      current = yield* Scope.provide(built, scope);
+      yield* object.sleep;
+    });
 
-    return { object, ledger: Context.get(context, Ledger), remote: Context.get(context, RemoteLedger), world, calls };
+    return {
+      object,
+      ledger: Context.get(context, Ledger),
+      remote: Context.get(context, RemoteLedger),
+      world,
+      calls,
+      evict,
+    };
   });
 
 // ---- a client signed in through the command's half
