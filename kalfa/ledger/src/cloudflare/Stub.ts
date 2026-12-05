@@ -10,7 +10,7 @@
  * does not decode, a read or a list whose answer is no stream, or a line that is no JSON, fails `BadRow`; a call that never reached the object (its promise
  * rejected), and a read or a list whose body broke, fail `Unreachable`, each with what went wrong as a hidden cause. A body is read whatever its chunk edges.
  * A wait that the Ledger object parked waits for this object's `Reader` to be woken for its stream, or for its recheck, and then asks again: a wake is a
- * hint, and the answer is always the Ledger object's own.
+ * hint, and the answer is always the Ledger object's own. A follow reads, waits and reads again, so its spans are its reads' and its waits'.
  *
  * Each call ends one span of kind `client`, `ledger.<call>`, with `rpc.system.name` `workers_rpc`, `rpc.method` `Ledger/<call>` and `server.address` the
  * object's name, and `error.type` the error's tag (`_OTHER` for a defect) when it failed. A read's and a list's span lasts their stream's life, and a wait's
@@ -35,6 +35,7 @@ import { HttpTraceContext } from "effect/http";
 import type { Entry, Revision } from "../Entry.ts";
 import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
+import { followByWaiting } from "../internal/follow.ts";
 import { RECHECK } from "../internal/remote.ts";
 import * as Spans from "../internal/spans.ts";
 import { RemoteLedger } from "../Ledger.ts";
@@ -183,7 +184,7 @@ export const stub = (
           return yield* yield* decodeWaited(sent);
         });
 
-      const remote = RemoteLedger.of({
+      const remote = {
         append: (stream, id, entry, options) =>
           traced(
             "append",
@@ -335,7 +336,7 @@ export const stub = (
               }),
             ),
           ),
-      });
+      } satisfies Omit<RemoteLedger["Service"], "follow">;
 
       const parked = ParkedWaits.of({
         wait: (asker, stream, after) =>
@@ -355,6 +356,9 @@ export const stub = (
           ),
       });
 
-      return Context.make(RemoteLedger, remote).pipe(Context.add(ParkedWaits, parked));
+      // A follow reads, then waits as this object's reader, then reads again: the Waker's wake ends each wait.
+      const following = RemoteLedger.of({ ...remote, follow: followByWaiting(remote) });
+
+      return Context.make(RemoteLedger, following).pipe(Context.add(ParkedWaits, parked));
     }),
   );

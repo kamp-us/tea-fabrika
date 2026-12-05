@@ -74,6 +74,7 @@ const suiteOptions = { runs: 100, timeout: 120_000 };
 LedgerTest.suite("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.waits("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.streams("F1 the class through the stub", throughClass, suiteOptions);
+LedgerTest.follows("F1 the class through the stub", throughClass, { runs: 50, timeout: 120_000 });
 
 /** A test admission that refuses every entry of a stream under `refused/`, with a reason. */
 class Refuses extends Context.Service<Refuses, LedgerAdmission>()("@kalfa/ledger/cloudflare/Class.test/Refuses") {}

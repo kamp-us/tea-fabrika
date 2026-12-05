@@ -10,6 +10,8 @@ Each guide gets one job done, for someone who has used the Ledger before. If you
 - [How to read a stream](./read-a-stream.md): read after a revision, keep some types, and pick up where you left off.
 - [How to wait for a stream to grow](./wait-for-a-stream-to-grow.md): wait, read what came, follow a stream, and bound a
   wait.
+- [How to follow a stream](./follow-a-stream.md): show a stream's entries and each new one as it is kept, and resume
+  after a lost connection.
 - [How to bind the Ledger object in a Wrangler app](./bind-the-ledger-object-in-a-wrangler-app.md): bind the class as a
   SQLite Durable Object, make each reading object a `Reader`, and reach the Ledger through `stub`.
 

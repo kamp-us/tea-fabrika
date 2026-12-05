@@ -51,6 +51,38 @@ interface Pending {
   readonly fail: (failure: Failure) => void;
 }
 
+/**
+ * An `Ended` for a follow, which ends only when it fails: a failure of the follow's own (a `Failure`) or a defect ends it with that, and is its last answer;
+ * anything else, an `Ended` with success or `EmptyTypes` included, is no answer a follow gets.
+ */
+const endFollow = (inbox: Queue.Queue<Entry, Failure>, answer: Ended): "last" | "misfit" => {
+  const exit = answer.exit;
+
+  if (Exit.isSuccess(exit)) {
+    return "misfit";
+  }
+
+  const [reason, ...more] = exit.cause.reasons;
+
+  if (reason === undefined || more.length > 0) {
+    return "misfit";
+  }
+
+  if (Cause.isDieReason(reason)) {
+    Queue.failCauseUnsafe(inbox, Cause.die(reason.defect));
+
+    return "last";
+  }
+
+  if (Cause.isFailReason(reason) && !Predicate.isTagged(reason.error, "EmptyTypes")) {
+    Queue.failCauseUnsafe(inbox, Cause.fail(reason.error));
+
+    return "last";
+  }
+
+  return "misfit";
+};
+
 /** A failure that holds what went wrong as its hidden cause. */
 const unreachable = (cause: unknown) => new Unreachable({ cause: Redacted.make(cause) });
 
@@ -324,6 +356,63 @@ export const layer = (
           }),
         );
 
+      /**
+       * A follow: its `Line`s, each given once and in order, for the scope. A line at or below the last revision given is dropped; one past the next asks
+       * again, under the same `ref`, from the last revision given, once for each such revision, and is dropped: the far end answers at least once, and the
+       * follow gives each entry exactly once. A follow is answered by nothing else: an `Ended` is its failure or defect, and any other answer, an `Ended`
+       * with success, `EmptyTypes` or a line of another stream fails it `BadRow`. Nothing is asked while it is idle: the far end holds the follow.
+       */
+      const followed = (stream: string, after: number) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const inbox = yield* Queue.unbounded<Entry, Failure>();
+            const trace = yield* currentTrace;
+            const call = (ref: number, from: number): Call => ({ _tag: "Follow", ref, stream, after: from });
+            /** The follow's `ref`, once `ask` made it: every re-ask goes under it. */
+            let ref = 0;
+            /** The revision of the last entry given. */
+            let last = after;
+            /** The last revision a gap was asked again from, so a gap is asked once while its answer is on the way. */
+            let asked = Option.none<number>();
+
+            yield* traced("follow")(
+              ask(
+                (made) => {
+                  ref = made;
+
+                  return call(made, after);
+                },
+                {
+                  deliver: (answer) => {
+                    if (answer._tag === "Ended") {
+                      return endFollow(inbox, answer);
+                    }
+
+                    if (answer._tag !== "Line" || answer.entry.stream !== stream) {
+                      return "misfit";
+                    }
+
+                    const revision = answer.entry.revision;
+
+                    if (revision === last + 1) {
+                      last = revision;
+                      Queue.offerUnsafe(inbox, answer.entry);
+                    } else if (revision > last + 1 && !Option.contains(asked, last)) {
+                      asked = Option.some(last);
+                      Queue.offerUnsafe(outbox, { value: call(ref, last), trace });
+                    }
+
+                    return "more";
+                  },
+                  fail: (failure) => Queue.failCauseUnsafe(inbox, Cause.fail(failure)),
+                },
+              ),
+            );
+
+            return Stream.fromQueue(inbox);
+          }),
+        );
+
       /** An `Ended` as the end of a stream: nothing more, or its failure or defect, once found possible. */
       const endOf = (answer: Ended) =>
         Stream.unwrap(
@@ -345,7 +434,7 @@ export const layer = (
       const quietStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
         log === "spans" ? Stream.provideService(stream, References.TracerEnabled, false) : stream;
 
-      return RemoteLedger.of({
+      const calls = {
         append: (stream, id, entry, options) =>
           traced("append")(
             Remote.append(stream, id, entry, options, (sent) =>
@@ -403,6 +492,11 @@ export const layer = (
               ),
             ),
           ),
+      } satisfies Omit<RemoteLedger["Service"], "follow">;
+
+      return RemoteLedger.of({
+        ...calls,
+        follow: (stream, after) => quietStream(Remote.follow(stream, after, followed)),
       });
     }),
   );

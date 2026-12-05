@@ -6,7 +6,7 @@
  * The first value on a connection is `Open`, naming the log the connection reads and appends to. Each call after it carries a `ref` its sender made, and every
  * answer names the `ref` of its call, so calls run at the same time and answers come back in any order; a `Wake`, which names a stream and no `ref`, is the
  * one answer that is no call's. A read gives `Line`s then `Ended`, a list `Name`s then
- * `Ended`. `Interrupt` stops a call. Ids, revisions and types cross as plain values, unbranded: the far Ledger checks them again. A failure's cause is hidden:
+ * `Ended`, and a follow `Line`s that never end, and `Ended` only when it fails; a `Follow` sent again under its `ref` asks again from its `after`. `Interrupt` stops a call. Ids, revisions and types cross as plain values, unbranded: the far Ledger checks them again. A failure's cause is hidden:
  * it writes `<redacted>` and reads back empty, so no storage error's text leaves the app.
  */
 import { Schema } from "effect";
@@ -47,16 +47,19 @@ const Wait = Schema.TaggedStruct("Wait", { ref: Ref, stream: Schema.String, afte
 
 const Streams = Schema.TaggedStruct("Streams", { ref: Ref, prefix: Schema.String });
 
+/** Every entry of the stream past `after`, then each new one, answered by `Line`s that never end, and by `Ended` only when it fails. */
+const Follow = Schema.TaggedStruct("Follow", { ref: Ref, stream: Schema.String, after: Schema.Int });
+
 /** Stops the call of this `ref`. A `ref` that runs no call is ignored. */
 const Interrupt = Schema.TaggedStruct("Interrupt", { ref: Ref });
 
-/** One of the four calls. */
-const Call = Schema.Union([Append, Read, Wait, Streams]);
+/** One of the five calls. */
+const Call = Schema.Union([Append, Read, Wait, Streams, Follow]);
 
 export type Call = typeof Call.Type;
 
 /** Everything the command's half sends. */
-export const Sent = Schema.Union([Open, Append, Read, Wait, Streams, Interrupt]);
+export const Sent = Schema.Union([Open, Append, Read, Wait, Streams, Follow, Interrupt]);
 
 export type Sent = typeof Sent.Type;
 

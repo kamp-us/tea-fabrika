@@ -21,7 +21,7 @@ type Texture = typeof texture extends Arbitrary.Arbitrary<infer A> ? A : never;
 /** What a value is, by its class: the step it must give is read from this, never from the wire. */
 type Kind =
   | { readonly _: "open"; readonly log: string }
-  | { readonly _: "call"; readonly tag: "Append" | "Read" | "Wait" | "Streams"; readonly ref: number }
+  | { readonly _: "call"; readonly tag: "Append" | "Read" | "Wait" | "Streams" | "Follow"; readonly ref: number }
   | { readonly _: "interrupt"; readonly ref: number }
   | { readonly _: "misshapen"; readonly ref: number; readonly tag: string | undefined }
   | { readonly _: "noise" };
@@ -77,8 +77,13 @@ const valuesOf = (t: Texture): ReadonlyArray<Drawn> => {
       value: { _tag: "Streams", ref: t.ref, prefix: t.word },
       kind: { _: "call", tag: "Streams", ref: t.ref },
     },
+    {
+      label: "Follow",
+      value: { _tag: "Follow", ref: t.ref, stream, after: t.after },
+      kind: { _: "call", tag: "Follow", ref: t.ref },
+    },
     { label: "Interrupt", value: { _tag: "Interrupt", ref: t.ref }, kind: { _: "interrupt", ref: t.ref } },
-    ...(["Append", "Wait", "Read", "Streams"] as const).map((tag) => ({
+    ...(["Append", "Wait", "Read", "Streams", "Follow"] as const).map((tag) => ({
       label: `a bad ${tag}`,
       value: { _tag: tag, ref: t.ref, stream: 7, after: "no", prefix: 9 },
       kind: { _: "misshapen", ref: t.ref, tag } as const,
@@ -161,6 +166,8 @@ const seen = (step: Step): unknown => {
 
 // S1. Plant: take an `Open` for a log not in `served` (the class serves the span log: the spans Open on { app } is red); run a call before an `Open` (a
 // call with no Open is red); answer a value with no ref (noise is red).
+// J4 (3224), S1 amended with the Follow class: a Follow runs, and a bad Follow gets one Ended defect whose text starts `follow:`. Plant: answer a misshapen
+// Follow with Waited (the bad Follow is red).
 it.effect.prop(
   "S1 decide gives the step its table says for every class of value of (b), each opened state and each served set of (g): before an Open only an Open of a served log is taken and anything else ends; after it a call runs on the opened log, an Interrupt stops its ref, a second Open changes nothing, a value with a ref that is no call gets one defect answer of its call's kind, and anything else is dropped",
   { texture },

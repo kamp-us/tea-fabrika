@@ -1,6 +1,6 @@
 /**
- * One call to its answers, from a RemoteLedger, with no socket: an append and a wait answer once, a read gives a `Line` per entry then `Ended`, and a list a
- * `Name` per stream then `Ended`. A refusal, a failure and a defect are answers too, so the stream never fails.
+ * One call to its answers, from a RemoteLedger, with no socket: an append and a wait answer once, a read gives a `Line` per entry then `Ended`, a list a
+ * `Name` per stream then `Ended`, and a follow a `Line` per entry for as long as it runs. A refusal, a failure and a defect are answers too, so the stream never fails.
  */
 import { Effect, Exit, Stream } from "effect";
 import type { Revision } from "../../Entry.ts";
@@ -67,6 +67,14 @@ export const answer = (ledger: RemoteLedger["Service"], call: Call): Stream.Stre
         (exit) => ({ _tag: "Ended", ref: call.ref, exit }),
       );
     }
+    case "Follow":
+      // A follow never ends cleanly: its stream ends only when it fails, or when the call is stopped.
+      return ending(
+        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
+        ledger.follow(call.stream, call.after as Revision),
+        (entry) => ({ _tag: "Line", ref: call.ref, entry }),
+        (exit) => ({ _tag: "Ended", ref: call.ref, exit }),
+      );
     case "Streams":
       return ending(
         ledger.streams(call.prefix),
