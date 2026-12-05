@@ -8,6 +8,7 @@
  * tests at the low end, hashed on that package's dependencies and the test tools' alone. So a change reruns only the
  * packages it reaches, and turbo replays the rest from its cache. One task over all of them had one hash, so any change
  * to any listed package reran all of them.
+ * _Avoid_: shard, lane, sub-run, job (a job is GitHub's).
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
