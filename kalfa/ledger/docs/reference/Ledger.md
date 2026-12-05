@@ -150,4 +150,4 @@ answer type is `never`. A helper that takes a step and hands it on to `transacti
 `follow` of any ledger that can read and wait, for a provider written outside the package. It reads the stream past the
 last revision it gave (`after` at first), waits until the stream grows past it, then reads again, until its caller stops
 it. It sends a read no types, so it never fails `EmptyTypes`. Every provider in the package and `stub` follow with it;
-only a connection to the Ledger object has its follows pushed.
+only a connection through `@kalfa/ledger/transport`, to the Ledger object or to `serve`, has its follows pushed.

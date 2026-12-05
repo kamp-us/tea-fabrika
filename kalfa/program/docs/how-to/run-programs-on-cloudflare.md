@@ -77,7 +77,8 @@ const started = (env: Env) =>
 
 - `start` takes `args` only and exactly when the program declares them, and encodes them with the program's schema.
 - It answers `started`, `already_started` with the pid when the name is live here or at another place,
-  `already_present` when a start of the name is still running, or `not_started` with the class of the init's failure.
+  `already_present` when the name is held with no live pid (a start still running here, or a supervised name owed a
+  restart), or `not_started` with the class of the init's failure.
 - It fails `Unreachable` when the call did not get through, and `BadRow` when the answer does not read.
 
 Send a message by appending to the process's inbox, `inbox/<process name>`, as a page does. The append wakes the

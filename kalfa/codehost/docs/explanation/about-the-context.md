@@ -32,5 +32,5 @@ host got whatever a program does to the write after. `Write` and every writer a 
 program re-points a constructor or a writer for the code after it. The memory host's service value holds nothing a
 program can call.
 
-The memory host's law F8 pins both halves: what a write to the map can do, and what it cannot. If an Effect release
-closes the map, F8 fails at its first check, and this page needs a new look.
+The package's own tests pin both halves: what a write to the map can do, and what it cannot. If an Effect release
+closes the map, those tests fail, and this page needs a new look.

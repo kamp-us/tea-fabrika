@@ -1,6 +1,6 @@
 # How to mount the gateway in your own Durable Object class
 
-The gateway is not a class you extend. It is four calls your own Durable Object class makes from its own methods, so
+The gateway is not a class you extend. It is five calls your own Durable Object class makes from its own methods, so
 the class stays yours: its other routes, its storage and its other sockets work as before.
 
 You need a Worker project with `@cloudflare/workers-types` (a peer of this package, so npm installs it) and a

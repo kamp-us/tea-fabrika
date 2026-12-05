@@ -22,10 +22,10 @@ always a new one. A gateway that put sockets in a `Map` would work in a quick te
 So the gateway never keys on a socket's identity, and the stand-in for tests hands out a new socket object for every
 event, to make that mistake fail early.
 
-## Four calls, not a base class
+## Five calls, not a base class
 
-The gateway is a service of four calls, one for each thing the platform calls on the class, and `push` for the class's
-own methods. The class is the app's: a plain `DurableObject` that holds one `ManagedRuntime` and passes its own
+The gateway is a service of five calls: one for each of the four things the platform calls on the class, and `push`
+for the class's own methods. The class is the app's: a plain `DurableObject` that holds one `ManagedRuntime` and passes its own
 arguments straight to the slots. Nothing in the package names the class, extends it or wraps it.
 
 This keeps the class free to do other things: serve other routes, accept sockets of its own, use its storage. It also
