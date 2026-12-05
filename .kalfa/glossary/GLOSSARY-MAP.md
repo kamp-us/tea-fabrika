@@ -40,6 +40,8 @@ moves the line here if it does.
   coordination built on it.
 - **Program** ([`kalfa/program/GLOSSARY.md`](../../kalfa/program/GLOSSARY.md)): what a program is,
   how it runs as processes, and what happens when one fails.
+- **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
+  they have, and each task's states.
 - **Pipeline** (`next/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
   merged.
 - **Tracker** (`next/programs/inbox/GLOSSARY.md`): tickets, plans and asks as a person sees them.
@@ -107,6 +109,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
 - **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
   either place settles it, and only a clear pick answers: other chat text is talk.
+- **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
+  work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
 - **Each context's `/github` entry point is its anticorruption layer.** `@kalfa/codehost/github` translates
   GitHub's words (pull request, check run, ruleset) into Code hosting's. Each such entry point uses `@kalfa/github`
