@@ -10,7 +10,7 @@
  * whose journal record carries the entry's revision. Then the alarm is the earliest of every process's earliest timer, now plus `recheck`, now
  * when a process had more than `batch` entries waiting, and now plus `retry` after a Ledger failure; with no hosted process, there is none.
  *
- * A life ends three ways: taken over (another place opened its journal) leaves the row and writes no fact; a defect, `BadRow` from the Ledger
+ * A life ends three ways: taken over (another place opened its journal) writes one `taken_over` fact and leaves the row; a defect, `BadRow` from the Ledger
  * among them, writes one `exited` fact and leaves the row; any other Ledger failure is reported and kept, and a later wake tries again.
  */
 import { type Failure, type RemoteLedger, Revision } from "@kalfa/ledger";
@@ -31,7 +31,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { isTakenOver } from "../../internal/exit.ts";
-import { fateOf, type Started } from "../../internal/facts.ts";
+import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
 import { openLedgerJournal } from "../../internal/ledger.ts";
 import { appendFact, inboxOf, readFacts, startOnce, unavailable as unavailableOf } from "../../internal/ledgerFacts.ts";
 import { deliveryOf } from "../../internal/ledgerInbox.ts";
@@ -232,7 +232,7 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
   const pointsOf = (row: Live): ReadonlyArray<number> => (row.earliest === null ? [] : [row.earliest]);
 
   /**
-   * A life that ended badly, by its fault: cut goes on being cut; taken over leaves the row and writes nothing; a Ledger failure is reported
+   * A life that ended badly, by its fault: cut goes on being cut; taken over writes the pid's `taken_over` fact, then leaves the row; a Ledger failure is reported
    * and the row kept, for a wake `retry` from now; a defect writes the pid's `exited` fact, then leaves the row. A fact that could not be
    * kept is reported, and the row stays for a later wake to end it again.
    */
@@ -241,25 +241,10 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
       const fault = faultOf(cause);
       const now = yield* Clock.currentTimeMillis;
 
-      switch (fault._tag) {
-        case "cut":
-          return yield* Effect.interrupt;
-        case "taken_over":
-          yield* rows.delete(row.process);
-
-          return [];
-        case "unavailable":
-          yield* ErrorReporter.report(Cause.fail(fault.error));
-
-          return [now + retry];
-        case "defect": {
-          const kept = yield* Effect.exit(
-            appendFact(ledger, row.process, {
-              _tag: "exited",
-              pid: row.pid,
-              reason: { _tag: "defect", class: fault.class },
-            }),
-          );
+      /** Keeps the pid's last fact, then drops the row; a fact the Ledger could not keep is reported, and the row waits `retry`. */
+      const endWith = (fact: Exited | TakenOverFact) =>
+        Effect.gen(function* () {
+          const kept = yield* Effect.exit(appendFact(ledger, row.process, fact));
 
           if (Exit.isFailure(kept) && faultOf(kept.cause)._tag === "unavailable") {
             yield* ErrorReporter.report(kept.cause);
@@ -270,7 +255,19 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           yield* rows.delete(row.process);
 
           return [];
-        }
+        });
+
+      switch (fault._tag) {
+        case "cut":
+          return yield* Effect.interrupt;
+        case "taken_over":
+          return yield* endWith({ _tag: "taken_over", pid: row.pid });
+        case "unavailable":
+          yield* ErrorReporter.report(Cause.fail(fault.error));
+
+          return [now + retry];
+        case "defect":
+          return yield* endWith({ _tag: "exited", pid: row.pid, reason: { _tag: "defect", class: fault.class } });
       }
     }).pipe(Effect.orDie);
 

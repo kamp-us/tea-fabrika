@@ -87,7 +87,7 @@ Nothing a later wake reads is kept in memory.
 | What happened | The runner |
 | --- | --- |
 | A step or the init died, or the Ledger answered `BadRow` | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`. |
-| A newer open took the journal over | Drops the row and writes no fact. |
+| A newer open took the journal over | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`. |
 | The Ledger failed (`Unreachable`, `StorageFailed`, or conflicts past the bound) | Reports it to Effect's `ErrorReporter`, keeps the row, and sets the alarm at most `retry` ahead. |
 | The platform cut the wake | Nothing: the guard alarm runs it again, and the cut step runs once more. |
 

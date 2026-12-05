@@ -20,7 +20,7 @@ it, so a log written before the runner reads the same as before.
 A journal on the Ledger counts its opens, and the newest open owns it. If each wake opened the journal anew, each wake
 would take over the one before. So the runner keeps one open id per process, in the process's row, and opens with it.
 An id the journal already holds appends nothing: the wake is that same open again. A real takeover, by an open with
-another id, still ends this copy at its next save, and the runner then drops the row without writing an end fact.
+another id, still ends this copy at its next save, and the runner then writes a `taken_over` fact, in place of `exited`, and drops the row.
 
 ## Three ways to wake
 
