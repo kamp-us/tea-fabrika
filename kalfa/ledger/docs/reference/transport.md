@@ -49,6 +49,12 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
 - **A wait the far end parked.** `layer(log, { recheck })` asks a far wait again, under the same `ref`, at each `Wake { stream, revision }` the app sends
   for its stream, and at each `recheck` (20 seconds, when left out). A wake is a hint: a lost one costs one recheck. Node's `serve` never parks,
   so asking again there runs one wait under that `ref` however often it is asked.
+- **A follow the far end holds.** `follow(stream, after)` sends one `Follow { ref, stream, after }` and then sends nothing while it is idle: the far end
+  sends each entry as a `Line { ref, entry }`, oldest first. The half gives a line once, in order, by revision: a line at or below the last revision given
+  is dropped, and one past the next asks again, under the same `ref`, from the last revision given. An `Ended` ends the follow with its failure or defect,
+  and any other answer fails it `BadRow`. Interrupting it sends `Interrupt`; a lost connection fails it `Unreachable`. Its `ledger.follow` span ends once
+  the `Follow` frame is sent, not with the follow. A refused name or an `after` past the types sends nothing, as the Ledger's own checks run first. Node's
+  `serve` follows by reading and waiting in the app, in a fiber of the call.
 - **`SignIn<C, P, A>`** is the sign-in check an app gives the Ledger object's class: the challenge's, the proof's and the
   answer's schemas, `issue`, which makes a challenge for each connection, and `check(proof, challenge)`, which answers
   `Signed`: `SignedIn` or `Refused`, each with the answer the client reads. The check needs the `RemoteLedger` and
@@ -57,5 +63,5 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
   is no call gets one defect answer, and anything else is dropped.
 
-The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14).
+The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14, and J1 to J4 for a follow).
 On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).

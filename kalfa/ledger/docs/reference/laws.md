@@ -14,6 +14,7 @@ takes a name, a subject that says how to make an empty ledger of the provider's 
 | --- | --- | --- |
 | `suite` | `RemoteSubject` | Revisions and positions, reads, the clock, the size limit, resends, reused ids, the expected revision and two callers at one head, and that no refusal holds a body or metadata. |
 | `waits` | `RemoteSubject` | At once when past, only once grown, many at once, no reader's code inside an append, the guards. |
+| `follows` | `RemoteSubject` | U1 to U6: the history and each later append once, in order, a follow from past the head, a name no append would take, the guards, a follow stopped and resumed, several follows at once. |
 | `streams` | `RemoteSubject` | Each matching name once, only kept streams, the guards. |
 | `transactions` | `Subject` | A step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream, and that both keys of one build are one ledger. |
 | `spans` | `Subject` | The span and log laws, for a provider that makes its spans on the Ledger's own side. |
@@ -43,13 +44,14 @@ LedgerTest.admissions("memory", { ledger: (settings, admissions) => MemoryLedger
 ```
 
 - The memory ledger, the SQLite ledger on both drivers, and the Ledger object's `layer` run every group in this
-  package's own tests. The stub and the class `LedgerObject` gives run `suite`, `waits` and `streams`, the groups a
+  package's own tests. The stub and the class `LedgerObject` gives run `suite`, `waits`, `follows` and `streams`, the groups a
   `RemoteSubject` takes.
 - The Ledger object's laws run twice. On a stand-in of the platform's storage and object call in Node, on every pull
   request (`Object.test.ts`, `Stub.test.ts`, `Class.test.ts`, with `cloudflare:workers` aliased to a stand-in in
   `vitest.config.ts`). And on real workerd, which deploys the test Worker only (`Probe.integration.test.ts`,
   `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a laptop.
-- The parked waits' own laws are `Parked.test.ts` and `StubWait.test.ts`.
+- The parked waits' own laws are `Parked.test.ts` and `StubWait.test.ts`, and the class's follows' own are
+  `Following.test.ts`.
 
 ## A provider's side
 

@@ -69,7 +69,7 @@ export class WorkspaceLedger extends LedgerObject(settings, {
 
 With `signIn`, the class serves the app's half of [the remote ledger over a connection](./transport.md) itself, on the
 platform's own sockets, through Transport's gateway (`@kalfa/transport/cloudflare`), over the same Ledger as its four
-calls.
+calls, and follows.
 
 - **The sign-in check.** A connection gets a challenge from `signIn.issue`. Its hello is checked by `signIn.check`
   against the Ledger the object runs beside, through the `RemoteLedger` only, so a check cannot run a transaction. A
@@ -83,14 +83,25 @@ calls.
   `@kalfa/ledger/connection/<id>`, and the frame ends, so nothing waits in the object and it can sleep. A write past
   it pushes `Wake { stream, revision }` to that connection alone, by its id; the command's half asks again and gets the
   answer. A lost push costs one recheck. The connection's rows go when it ends, however it ends.
+- **A follow holds nothing either.** A `Follow` saves one row of `ledger_follows`, keyed by the connection's reader and
+  the follow's `ref`, with its stream and `after`, and pushes what the stream already holds past `after` as
+  `Line { ref, entry }` frames. After each write that succeeded, the object reads, in the background, the rows whose
+  stream grew past their `after`, and for each one reads the stream past it, pushes each entry to that connection by its
+  id, then moves the row's `after` to the last revision pushed. A failed push or a failed read of the rows loses
+  nothing: the row stays behind, and the next write pushes the rest. The command's half drops a line it already gave.
+  An `Interrupt` of the follow's `ref` takes its row out, and so does the connection's end, however it ends. An `after`
+  below 0 answers `Ended` with the Ledger's own defect; a stream name no append would take saves nothing and sends
+  nothing.
 - **The reserved reader.** No program may take the prefix: `Reader.layer` and a stub's wait call naming it die. A wake
   for a connection's reader never reaches the app's `Waker`. A class with no `signIn`, and an app's own class from
   `layer`, hold no connection and drop such a wake.
 - **Spans.** Each frame runs in Transport's `transport.serve` span, and a call's `ledger.<call>` span is its child, in
-  the command's trace. A push runs in Transport's `transport.push` span.
+  the command's trace. A push runs in Transport's `transport.push` span. Each delivery of a follow is one `ledger.push`
+  span; see [Spans](./spans.md).
 
 The connection laws run in Node on Transport's stand-in object (`Connections.test.ts`, and Identity's
-`LedgerObject.test.ts` with its real sign-in check); C11 to C14 run them on workerd through a real WebSocket.
+`LedgerObject.test.ts` with its real sign-in check, and `Following.test.ts`, S16 to S23, for follows); C11 to C17 run
+them on workerd through a real WebSocket.
 
 ### `ROW_LIMIT`
 
@@ -107,7 +118,8 @@ own SQLite, through `/sqlite`, under both keys, with the app's admissions and th
 
 - `state` is the object's `ctx`, or anything with its `storage` and `waitUntil` (`ObjectState`).
 - The settings' schema is checked first. Then a limit above `ROW_LIMIT` dies, naming `limits.bytes`, the value and the
-  row limit. Then the table is made, and the parked waits' table, `ledger_parked`, beside it.
+  row limit. Then the table is made, and beside it the parked waits' table, `ledger_parked`, and the follows' table,
+  `ledger_follows`.
 
 ### `serve`
 
@@ -230,6 +242,8 @@ object's `Reader`.
 - A wait that is parked waits for a wake of its stream to its `Reader`, or for `recheck`, and then asks the Ledger
   object again. A wake is a hint: the answer is always the object's own. It listens for the wake before its call goes,
   so a wake that comes before the parked answer is not lost.
+- Its `follow` is a read, then a wait, then a read, as `followByWaiting` builds it, so a program's follow parks between
+  entries as its wait does.
 - It has no `transaction`.
 
 ### `RECHECK`

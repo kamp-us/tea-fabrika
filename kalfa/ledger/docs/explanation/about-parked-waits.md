@@ -38,6 +38,21 @@ next wait asks the Ledger object first.
 The app owns the routing. Only it knows which classes read and how its env binds them, so the `Waker` is made from the
 Worker's env by the app. An app with no reader passes a Waker that reaches no one, and the class still makes it say so.
 
+## A follow over a connection is pushed, not woken
+
+A page follows a stream: it wants each entry as it is kept, not a hint to come and read. A follow built from parked
+waits would recheck every followed stream of every page each 20 seconds, and each recheck wakes the object, so a page
+with ten panes would keep it awake. So over a connection the object holds a follow as it holds a parked wait, as one
+row and nothing running, but answers it with the entries themselves.
+
+A follow's row stays, one per follow, and keeps the revision of the last entry pushed. After a write, the object reads
+each row the write made due, in the background, and pushes the entries past that revision to the row's connection. It
+moves the row's revision only after the push, so a lost push costs a duplicate, never a hole: the next delivery pushes
+again from the same place, and the command's half drops what it already gave. A page that loses its connection follows
+again from the last entry it got.
+
+A program's follow through `stub` is still a read, then a wait, then a read: a program is a reader and its wait parks.
+
 ## What only a real deploy shows
 
 Local workerd runs every object of a Worker on one thread. An append to the Ledger object waits while another object of
@@ -49,6 +64,7 @@ eviction. So the laws show the two things sleep needs: no call held, and nothing
 
 ## Further reading
 
-- The steps: [How to wait for a stream to grow](../how-to/wait-for-a-stream-to-grow.md) and
+- The steps: [How to wait for a stream to grow](../how-to/wait-for-a-stream-to-grow.md),
+  [How to follow a stream](../how-to/follow-a-stream.md) and
   [How to bind the Ledger object in a Wrangler app](../how-to/bind-the-ledger-object-in-a-wrangler-app.md).
 - The rules: [The Ledger on Cloudflare](../reference/cloudflare.md#parked-waits).

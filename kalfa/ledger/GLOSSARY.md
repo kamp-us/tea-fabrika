@@ -61,6 +61,11 @@ Getting a stream's entries after a given revision, oldest first, once, all of th
 with given entry types.
 _Avoid_: Fetch, load, query
 
+**Follow**:
+Reading a stream from a revision, then getting each new entry as it is kept, until the follower stops. A follower that
+lost its follow follows again from the revision of the last entry it got, and misses nothing.
+_Avoid_: Subscription, subscribe, tail, watch, live read, listen, stream (as a verb)
+
 **Wait**:
 Asking to be told when a stream grows past a given revision. It answers once the stream has grown,
 at once if it already has.
