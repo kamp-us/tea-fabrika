@@ -39,6 +39,16 @@ The row of a process keeps the inbox revision it reached and its earliest timer.
 cheap question per process instead of opening every journal on every wake. They are hints only: a wake reads the true
 cursor and the true timers from the journal, so a cut between the journal's save and the row's write loses nothing.
 
+## Why an output is caught up, not resent
+
+A step's journal save and its output entry are two calls to the Ledger, so a wake can be cut, or the Ledger can fail,
+between them. The step is kept and never runs again, so its end is gone. The row's cursor is the mark: it is put after
+each step's end is on the stream. At boot, every inbox entry the journal took past it is a step whose end may be
+missing, and the runner appends one `shown` of the outputs as they stand, listing them all. This is how a read model
+catches up from a checkpoint. The entry's id is the last of those steps', so a resend of the same entry gets the first
+answer, and `IdReused` means it was written already. A `refused` lost this way reads as answered: the step was kept,
+its writes dropped, and the page draws the last good output.
+
 ## What it cannot do yet
 
 The runner gives a step `send`, `whereis` and timers. Supervision, child processes, links and monitors need a process

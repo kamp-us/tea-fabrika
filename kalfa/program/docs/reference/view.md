@@ -14,6 +14,7 @@ The entry point names no drawing library, and imports the Ledger only as types, 
 | A view | `define`, `keyed`, `props`, and the types `View`, `ViewOptions`, `Props`, `Refusal`, `InputOf`, `OutputOf`, `Pressable`, `Keyed` |
 | A page | `page`, `press`, `sent`, `heard`, and the types `Page`, `Press` |
 | Output entries | `Shown`, `Refused`, `OutputEntry`, `decodeEntry`, and the type `Heard` |
+| The stream | `outputStream` |
 | The admission | `admissions`, `InboxAdmission` |
 
 ## `define`
@@ -101,8 +102,21 @@ The entries of a pane's output stream. The entry's Ledger `type` is its `_tag`, 
 or a value the outputs schema refuses, is a failure. `Heard<Out>` is a `Refused`, or a `shown` whose `value` is decoded
 to the program's own type.
 
-Nothing on main writes these entries yet. The runner that will is
-[#3226](https://github.com/kamp-us/tea-fabrika/issues/3226).
+`outputStream(name)` is the stream that holds them, `outputs/<process name>`. The
+[Cloudflare runner](./cloudflare.md#a-wake) writes them, one per step, timers' steps included:
+
+- A step that ended well is a `shown` under the id `shown:<delivery id>`, its value encoded with the same codec as the
+  view's `data`.
+- A step that failed typed is a `refused` under `refused:<delivery id>`. Its `error` is the first typed failure's `_tag`
+  when that is a string, else an `Error`'s `name`, else the value's `typeof`. The failure still goes to Effect's
+  `ErrorReporter` once.
+- A program with no outputs gets no entries, not even `refused`.
+- A step whose end never reached the stream, because the Ledger failed or the wake was cut, is caught up by the next
+  wake: one `shown` of the process's outputs as they stand, listing every press it answers. A `refused` lost that way is
+  answered by that `shown`. A timer's step whose end was lost is not caught up: no page waits on a timer, and the next
+  step's `shown` holds what it did.
+- No entry is written after a start's init: a page draws nothing until the first step ends.
+- Processes on `ProcessLedger.layer` write no output entries.
 
 ## The inbox admission
 

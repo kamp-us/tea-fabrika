@@ -74,6 +74,17 @@ const started = (env: Env) =>
 Send a message by appending to the process's inbox, `inbox/<process name>`, as a page does. The append wakes the
 runner through the Waker. Inside a step, `Process.send` does the same.
 
+## Read a pane's outputs
+
+For a program with outputs, the runner appends each step's end to `outputs/<process name>`: a `shown` when the step
+ended well, a `refused` when it failed typed. A page reads it with `outputStream(name)` from `@kalfa/program/view`, as in
+[How to run a page's loop](./run-a-page-loop.md).
+
+- Only the runner should write that stream. kalfa checks no writer there; your app's Ledger admissions decide who may
+  append where.
+- An admission that refuses the runner's append to it ends the process, with an `exited` fact naming
+  `AdmissionRefused`, so let the runner's appends to `outputs/` through.
+
 ## Set how often it wakes
 
 ```ts

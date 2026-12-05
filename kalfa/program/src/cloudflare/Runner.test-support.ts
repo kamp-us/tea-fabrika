@@ -270,7 +270,7 @@ export const Pad = Schema.TaggedStruct("pad", { n: Schema.Int.check(Schema.isGre
 const Padding = State.make("padding", { schema: Schema.Int, defaultValue: () => 0 });
 
 /** What the shower shows: its total, its timeouts, a time set from the total, whose JSON form is text, and its padding. */
-export const Showing = Schema.Struct({
+const Showing = Schema.Struct({
   total: Schema.Int,
   fired: Schema.Int,
   at: Schema.DateTimeUtc,
@@ -324,7 +324,7 @@ export type Trouble =
   | { readonly _tag: "Outputs"; readonly at: number; readonly how: OutputTrouble };
 
 /** One append to `outputs/` a runner made, and what it was answered: `Placed`, or the error's tag. */
-export interface OutputAppend {
+interface OutputAppend {
   readonly stream: string;
   readonly id: string;
   readonly answer: string;

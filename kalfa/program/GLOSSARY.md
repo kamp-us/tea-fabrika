@@ -327,6 +327,11 @@ _Avoid_: Pending, in flight, optimistic
 One output of a process on its output stream, listing the delivery ids it answers.
 _Avoid_: Render, frame, update, snapshot
 
+**Output stream**:
+The Ledger stream `outputs/<process name>`, where the Cloudflare runner appends a process's `shown`
+and `refused` entries, one per step, and a page reads them.
+_Avoid_: Outbox, feed, render stream, channel
+
 **Refused entry**:
 A step that failed with a typed error, on the same output stream, naming the press and the error's
 tag.

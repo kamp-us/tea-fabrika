@@ -76,7 +76,9 @@ Every call is one wake, under one lock:
 2. Read the hosted rows from the object's storage.
 3. Serve each row: ask the Ledger whether its inbox has new entries, and with entries, a due timer or a step a cut wake
    left, open its journal with the row's own open id, run the left step and the due timers, then take up to `batch`
-   inbox entries past the Model's cursor, firing the due timers after each.
+   inbox entries past the Model's cursor, firing the due timers after each. Each step's end goes to the process's
+   [output stream](./streams.md) before the next step, and then the row is put with the cursor it reached. A step the
+   journal kept past the row's cursor, whose end a cut or failed wake did not write, is caught up first.
 4. Set the alarm to the earliest of every row's earliest timer, now plus `recheck`, now when a process had more than
    `batch` entries, and now plus `retry` after a Ledger failure. With no row left, clear it.
 
@@ -87,6 +89,7 @@ Nothing a later wake reads is kept in memory.
 | What happened | The runner |
 | --- | --- |
 | A step died, or the Ledger answered `BadRow` | Writes one `exited` fact with the defect's class, then drops the row. A later send to the name fails `NoProcess`. |
+| The Ledger refused an output entry (`AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict`) | Writes one `exited` fact naming the refusal, then drops the row: it never heals, so the runner does not retry it. `IdReused` counts as written. |
 | The init died or failed | Writes no fact and drops the row: the start answers `not_started` with why. When a later wake finished the start, it reports the failure to Effect's `ErrorReporter`. |
 | A newer open took the journal over | Writes one `taken_over` fact, then drops the row. The name no longer reads live here, so a later send fails `NoProcess`. |
 | The Ledger failed (`Unreachable`, `StorageFailed`, or conflicts past the bound) | Reports it to Effect's `ErrorReporter`, keeps the row, and sets the alarm at most `retry` ahead. |
@@ -108,7 +111,7 @@ The runner gives the step a `Process` with these calls:
 
 | Key | Holds |
 | --- | --- |
-| `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. |
+| `hosted/<process name>` | One row per hosted process: its program, args, pid, journal key and open id, and, once live, the floor of its inbox, the inbox revision it reached, and its earliest timer. The revision and the timer are hints for asking the Ledger; the journal is the truth. The revision also marks how far the output stream holds every step's end. |
 
 The object has one alarm. The journal and the inbox are on the Ledger: see [Streams](./streams.md).
 
