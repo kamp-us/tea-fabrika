@@ -70,8 +70,8 @@ const callTypes = (
   // @ts-expect-error a list names its prefix, the empty one for every stream
   const noPrefix = ledger.streams();
 
-  // The service has exactly the five calls.
-  expectTypeOf<keyof Service>().toEqualTypeOf<"append" | "read" | "wait" | "streams" | "transaction">();
+  // The service has exactly the six calls.
+  expectTypeOf<keyof Service>().toEqualTypeOf<"append" | "read" | "wait" | "follow" | "streams" | "transaction">();
   expectTypeOf<Parameters<Service["transaction"]>["length"]>().toEqualTypeOf<1>();
   expectTypeOf<Parameters<Service["transaction"]>[0]>().parameters.toEqualTypeOf<[tx: Ledger.Transaction]>();
   expectTypeOf<Parameters<Service["append"]>>().toEqualTypeOf<
@@ -243,8 +243,9 @@ const remoteTypes = (
 ) => {
   type Remote = Ledger.RemoteLedger["Service"];
 
-  // Exactly the four calls a client reaches, each the same type as the Ledger's.
-  expectTypeOf<keyof Remote>().toEqualTypeOf<"append" | "read" | "wait" | "streams">();
+  // Exactly the five calls a client reaches, each the same type as the Ledger's.
+  expectTypeOf<keyof Remote>().toEqualTypeOf<"append" | "read" | "wait" | "follow" | "streams">();
+  expectTypeOf<Remote["follow"]>().toEqualTypeOf<Service["follow"]>();
   expectTypeOf<Remote["append"]>().toEqualTypeOf<Service["append"]>();
   expectTypeOf<Remote["read"]>().toEqualTypeOf<Service["read"]>();
   expectTypeOf<Remote["wait"]>().toEqualTypeOf<Service["wait"]>();
@@ -274,7 +275,37 @@ const remoteTypes = (
   return [noTransaction, onlyFull];
 };
 
-it("D7 type: the RemoteLedger has exactly append, read, wait and streams with the Ledger's types and no transaction, the Ledger is one, the memory ledger gives both, a layer of the Ledger alone is no Subject, and a Subject is a RemoteSubject", () => {
+it("D7 type: the RemoteLedger has exactly append, read, wait, follow and streams with the Ledger's types and no transaction, the Ledger is one, the memory ledger gives both, a layer of the Ledger alone is no Subject, and a Subject is a RemoteSubject", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(remoteTypes).toBeFunction();
+});
+
+// U7 (3224), a follow: every entry past a revision, then each new one, until its caller stops it. Plant: answer `Stream<Entry, EmptyTypes | Failure>` (the
+// exact-type line fails); type `after` as `number` (the plain-number line compiles); give it options (the parameters line fails); leave it off the Ledger.
+const followTypes = (
+  ledger: Service,
+  remote: Ledger.RemoteLedger["Service"],
+  stream: string,
+  after: Revision,
+  count: number,
+) => {
+  // A follow gives entries and fails only as a failure: it takes no types, so no empty list of them.
+  expectTypeOf(remote.follow(stream, after)).toEqualTypeOf<Stream.Stream<Entry, Failure>>();
+  expectTypeOf<Ledger.RemoteLedger["Service"]["follow"]>().toEqualTypeOf<
+    (stream: string, after: Revision) => Stream.Stream<Entry, Failure>
+  >();
+  expectTypeOf<Parameters<Service["follow"]>>().toEqualTypeOf<[stream: string, after: Revision]>();
+  expectTypeOf(ledger.follow(stream, after)).toEqualTypeOf<Stream.Stream<Entry, Failure>>();
+
+  // @ts-expect-error a revision to follow after is a `Revision`, never a plain number
+  const numberFollow = remote.follow(stream, count);
+  // @ts-expect-error a follow names the revision it starts past
+  const noFollowAfter = remote.follow(stream);
+
+  return [numberFollow, noFollowAfter];
+};
+
+it("U7 type: RemoteLedger's follow is exactly (stream: string, after: Revision) => Stream<Entry, Failure>, the Ledger has it too, and a follow with a plain-number after or no after is no call", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(followTypes).toBeFunction();
 });

@@ -108,6 +108,7 @@ export const everySuite = (driver: Driver): void => {
   LedgerTest.transactions(driver, sqlite, options);
   LedgerTest.spans(driver, sqlite, options);
   LedgerTest.waits(driver, sqlite, options);
+  LedgerTest.follows(driver, sqlite, { runs: 50, timeout: 60_000 });
   LedgerTest.streams(driver, sqlite, options);
   LedgerTest.stamps(driver, sqlite, options);
   LedgerTest.admissions(driver, admitted, options);

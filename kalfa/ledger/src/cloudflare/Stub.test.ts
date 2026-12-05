@@ -131,6 +131,9 @@ LedgerTest.waits(
 );
 LedgerTest.streams("S1 the stub over an object call", throughStub, suiteOptions);
 
+// U1 to U6 through the stub (3224). Plant: give the stub's `follow` over its read alone, with no wait (a follow ends at the head).
+LedgerTest.follows("S1 the stub over an object call", throughStub, { runs: 50, timeout: 120_000 });
+
 // ---- S2: every answer the wire can carry
 
 /** Every value a read or a list gave before it ended, and how it ended, as the laws compare them. */
