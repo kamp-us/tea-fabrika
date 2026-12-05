@@ -1278,6 +1278,9 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
+      '@kalfa/transport':
+        specifier: workspace:*
+        version: link:../transport
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6

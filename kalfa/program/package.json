@@ -48,10 +48,14 @@
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
+    "@kalfa/transport": "workspace:^",
     "effect": "catalog:peers"
   },
   "peerDependenciesMeta": {
     "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "@kalfa/transport": {
       "optional": true
     }
   },
@@ -62,6 +66,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/transport": "workspace:*",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
