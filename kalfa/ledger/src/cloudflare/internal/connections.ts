@@ -225,7 +225,8 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
                 return yield* value(connection, frame, Option.some(note.value.log));
             }
           }),
-        // A failure is dropped: a row left behind wakes once, finds no connection, and is gone.
+        // A failure is dropped. A parked row left behind wakes once, finds no connection, and is gone. A follow row left behind stays, read and pushed to
+        // no one after each write to its stream, until https://github.com/kamp-us/tea-fabrika/issues/3354 takes it out.
         closed: (connection) =>
           Effect.flatMap(Leaving, (leaving) => leaving.leave(readerOf(connection.id))).pipe(Effect.ignore),
       });
