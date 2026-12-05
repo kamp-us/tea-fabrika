@@ -23,10 +23,11 @@ const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ d
 
 ## Install
 
-`effect` `^4.2.0` and `@cloudflare/workers-types` 5.x are peer dependencies, and npm and pnpm install a peer for you.
-The root entry imports no other package; only `/cloudflare` needs `@kalfa/diagnostics`, and only `/Settings` needs
-`@kalfa/config`. The package imports no Node module, and its build checks that. Bring the socket Layer your platform
-needs, such as `@effect/platform-node`'s `NodeSocket`.
+`effect` `^4.2.0` is a peer dependency. `@cloudflare/workers-types` 5.x is a peer too, but only `/cloudflare` and
+`/cloudflare/memory` name its types; the root, `/memory` and `/Settings` never load it. npm installs both peers for you.
+The root entry imports no other package; only the two `/cloudflare` entry points need `@kalfa/diagnostics`, and only
+`/Settings` needs `@kalfa/config`. The package imports no Node module, and its build checks that. Bring the socket
+Layer your platform needs, such as `@effect/platform-node`'s `NodeSocket`.
 
 ```sh
 npm install @kalfa/transport effect @effect/platform-node

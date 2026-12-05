@@ -29,6 +29,7 @@ npm install @kalfa/github # only for @kalfa/codehost/github
 
 The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/git`, `@kalfa/config` and
 `@kalfa/diagnostics`. The `/github` entry point also needs `@kalfa/github`, an optional peer that only `/github` uses.
+If your own code imports from `@kalfa/git` or `@kalfa/config`, as the docs' examples do, install that package too.
 The package imports no Node module, and its build checks that.
 
 The archive holds the built JavaScript, its types, and the source its maps point into.

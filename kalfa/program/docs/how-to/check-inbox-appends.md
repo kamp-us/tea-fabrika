@@ -33,7 +33,7 @@ const ledger = MemoryLedger.layer(defaults, admitted.list).pipe(Layer.provide(ad
 ```
 
 - On the Ledger's object on Cloudflare, pass `admissions: admitted` to the class. See
-  [the Ledger's admission guide](../../../ledger/docs/how-to/add-an-admission.md).
+  [the Ledger's admission guide](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/docs/how-to/add-an-admission.md).
 - Two different programs of one name in the list die when the layer is built. One program listed twice, or beside its
   supervised self, is one.
 

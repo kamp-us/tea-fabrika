@@ -19,7 +19,7 @@ The facts of the package, for looking up while you work. Each page mirrors one e
 
 ## Not for outside use
 
-The package also exports these older modules. This repo's own app uses them while its callers move to the root entry.
+The package also exports these older modules. Older callers use them while they move to the root entry.
 They are not covered here and may change or go without notice.
 
 | Import | What it is |

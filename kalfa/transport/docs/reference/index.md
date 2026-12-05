@@ -23,7 +23,7 @@ The package has no other entry point. `@kalfa/transport/package.json` is exporte
 
 ## The rules every entry point shares
 
-- [Errors and close codes](./errors.md): `FormatError`, `NoSharedVersion` and `NoteError`, the socket's own
+- [Errors and close codes](./errors.md): `FormatError`, `NoSharedVersion`, `Stalled` and `NoteError`, the socket's own
   `SocketError`, and every close code the package sends.
 - [Spans](./spans.md): each span the package makes and its attributes.
 

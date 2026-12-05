@@ -27,11 +27,11 @@ const answering = LedgerTransport.serve.pipe(Effect.provide(Layer.mergeAll(logs,
 ```
 
 The remote ledger over a connection is two halves on one wire, so a command that runs away from the app reads and appends to the app's log as code in the
-app does (decisions 0076 and 0081). The wire is Transport's own frames.
+app does. The wire is Transport's own frames.
 
 - **`layer(log)`** is the command's half: the `RemoteLedger` over a socket that is already signed in. Signing in is the app's hello, so the code that
-  connects maps its own failure to `Unreachable`. The half names its log once, in its first frame: `"app"`, the app's own log, or `"spans"`, the span log
-  (decision 0079). Building it fails `Unreachable` when that frame cannot be written. Each call runs the Ledger's own checks first, as the stub does, so an
+  connects maps its own failure to `Unreachable`. The half names its log once, in its first frame: `"app"`, the app's own log, or `"spans"`, the span log.
+  Building it fails `Unreachable` when that frame cannot be written. Each call runs the Ledger's own checks first, as the stub does, so an
   entry the Ledger refuses never crosses. Calls run at the same time on one connection, so a wait never holds up an append. An answer that does not decode
   fails `BadRow`. Once the connection is gone, from either end and with any close code, every call waiting fails `Unreachable`, a read after the entries it
   already gave, and every later call fails at once. Interrupting a call, or stopping a read early, tells the app to stop it.
@@ -62,6 +62,4 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
 - **One step for both hosts.** What one frame's value does is one pure step, shared by `serve` and the Ledger object's class: before an `Open` only an
   `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
   is no call gets one defect answer, and anything else is dropped.
-
-The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14, and J1 to J4 for a follow).
 On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).

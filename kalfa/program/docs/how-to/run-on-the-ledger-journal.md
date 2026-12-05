@@ -36,7 +36,7 @@ const once = Stream.make(Add.make({ n: 1 })).pipe(
 
 The layer asks only for the `RemoteLedger`, so any Ledger works: the memory ledger, the SQLite ledger, the Ledger's
 object on Cloudflare through `stub`, or the remote ledger over a connection. See
-[the Ledger's how-to guides](../../../ledger/docs/how-to/index.md).
+[the Ledger's how-to guides](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/docs/how-to/index.md).
 
 The process named `counter` keeps its journal on the stream `journal/counter`.
 

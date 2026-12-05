@@ -98,13 +98,15 @@ _Avoid_: Supervised program, managed program, guarded program, watchdog
 The rhythm a process is started on, or sent a message on, given with `Program.schedule` as an Effect `Schedule`, such as
 `Schedule.spaced("1 hour")`. Like a supervisor, it wraps one program, and the program does not know it is scheduled.
 What happens when a start is still going (overlap) and when starts were missed while nothing ran are its options. Not a
-timer: a timer is one message at a set time, which a schedule is built on.
+timer: a timer is one message at a set time, which a schedule is built on. Designed, not built yet: there is no
+`Program.schedule` today.
 _Avoid_: Cron job, trigger, alarm, timer; scheduled job, `ScheduledJob` (next/'s today's names)
 
 **Restart log**:
 The service that records each restart, each stop and each takeover of a supervised process. It does not decide them;
 the restart policy does, and a takeover is never restarted. It records the restart number, the defect's class, the
-wait and the time; never the defect's message. On the Ledger its records are on `restarts/<process name>`.
+wait and the time; never the defect's message. In code it is still the `Supervisor` service, and on the Ledger its
+records are on `supervisor/<process name>`; both are to be renamed, the stream to `restarts/<process name>`.
 _Avoid_: Supervisor (today's name of the service, and `supervisor/<process name>` of its stream), manager
 
 **Recovery**:
@@ -265,7 +267,7 @@ _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (n
 
 **Call**:
 A send that waits for the answer, up to a time limit. A step never blocks, so the answer, matched by its reply link,
-comes back as a later message. OTP's `call`.
+comes back as a later message. OTP's `call`. Designed, not built yet.
 _Avoid_: Ask (Agents' today's name), request, RPC
 
 **No process** (`NoProcess`):

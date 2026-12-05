@@ -29,6 +29,7 @@
   "files": [
     "dist",
     "docs",
+    "GLOSSARY.md",
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"

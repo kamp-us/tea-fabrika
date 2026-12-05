@@ -56,8 +56,7 @@ Its dependencies outside kalfa are `@octokit/auth-app`, for the App and installa
 - [Tutorials](./docs/tutorials/index.md): make your first call to GitHub, then see the client refuse a missing
   repository and a misspelled field.
 - [How-to guides](./docs/how-to/index.md): build the live Layer on your app's own HTTP client, call GitHub through a
-  proxy that adds the credential, log in as an App, ask for a narrowed token, read a long list, test a caller, move to
-  newer types.
+  proxy that adds the credential, log in as an App, ask for a narrowed token, read a long list, and test a caller.
 - [Reference](./docs/reference/index.md): every export of the five entry points, the errors, and the routes checked
   only at run time.
 - [Explanation](./docs/explanation/index.md): why a route is GitHub's own text checked against GitHub's description,

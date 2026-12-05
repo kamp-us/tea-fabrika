@@ -17,7 +17,7 @@ remember to scrub it.
 Effect has a `Redacted` type: a box whose printed form is `<redacted>`. Rendering a `Redacted` never shows its value.
 It would seem enough to type the field as `Schema.Redacted`.
 
-It is not. In Effect 4.1.3, `Schema.toCodecJson` of a `Schema.Redacted` writes the value it holds, in full. That is
+It is not. In Effect 4.2.0, `Schema.toCodecJson` of a `Schema.Redacted` writes the value it holds, in full. That is
 the right choice for a password that must reach a server, and the wrong one for an error's cause. An error that
 crossed a socket would carry its cause with it.
 
@@ -42,4 +42,4 @@ both, a hidden cause for the code and a [carried diagnostic](../how-to/carry-a-d
 
 The steps are in [Hide an error's cause](../how-to/hide-a-cause.md), and the codec table is in the
 [reference](../reference/Hidden.md). This page cannot say how a later Effect version treats `Schema.Redacted`; the
-claim above is checked against 4.1.3.
+claim above is checked against 4.2.0.

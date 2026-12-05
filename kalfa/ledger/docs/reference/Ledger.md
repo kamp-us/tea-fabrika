@@ -3,14 +3,14 @@
 The two services every provider gives, and the types their calls take.
 
 ```ts
-import { Ledger, RemoteLedger } from "@kalfa/ledger";
+import { followByWaiting, Ledger, RemoteLedger } from "@kalfa/ledger";
 import type { AppendOptions, Head, ReadOptions, Step, Transaction } from "@kalfa/ledger";
 ```
 
 ## `RemoteLedger`
 
 `Context.Service` keyed `@kalfa/ledger/Ledger.RemoteLedger`. The Ledger as a client reaches it over a connection: five
-calls and no `transaction` (decision 0076).
+calls and no `transaction`.
 
 | Call | Type |
 | --- | --- |
@@ -143,3 +143,11 @@ appends.
 
 `(tx: Transaction) => A extends PromiseLike<unknown> ? never : A`. A step that answers a `Promise` is no step, so its
 answer type is `never`. A helper that takes a step and hands it on to `transaction` types its parameter with this.
+
+## `followByWaiting(ledger)`
+
+`(ledger: Pick<RemoteLedger["Service"], "read" | "wait">) => (stream: string, after: Revision) => Stream<Entry, Failure>`: the
+`follow` of any ledger that can read and wait, for a provider written outside the package. It reads the stream past the
+last revision it gave (`after` at first), waits until the stream grows past it, then reads again, until its caller stops
+it. It sends a read no types, so it never fails `EmptyTypes`. Every provider in the package and `stub` follow with it;
+only a connection to the Ledger object has its follows pushed.

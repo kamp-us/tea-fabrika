@@ -7,6 +7,14 @@ each object that reads the Ledger a `Reader`.
 The code here is typechecked against the package. It has not been deployed from these docs: the laws that run the same
 shape on real workerd use compatibility date `2026-10-12`, so that is the date this page names.
 
+`@kalfa/ledger/cloudflare` loads `@kalfa/transport` and reads the types of `@cloudflare/workers-types`, so install both
+beside the package:
+
+```sh
+npm install @kalfa/ledger @kalfa/transport effect
+npm install --save-dev @cloudflare/workers-types wrangler
+```
+
 ## Bind the classes
 
 In `wrangler.jsonc`, bind the Ledger object's class and each class that reads it, and declare them as SQLite Durable

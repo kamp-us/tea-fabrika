@@ -35,7 +35,8 @@ The package needs `effect` as a peer, 4.2 or newer. Its one runtime dependency o
 `@kalfa/diagnostics`. It imports no Node module, and its build checks that.
 
 - `@kalfa/ledger/sqlite` runs on a synchronous SQLite your app owns: it loads no driver. Its adapters are typed by the
-  calls they make, so Node's own `node:sqlite` and `better-sqlite3` both fit.
+  calls they make, so Node's own `node:sqlite` (Node 22.16 or newer) and `better-sqlite3` both fit. Your app installs
+  the driver it uses.
 - `@kalfa/ledger/cloudflare` runs in a Worker and imports the platform's own `cloudflare:workers`. Its types read
   `@cloudflare/workers-types`, an optional peer, any 5.x from 5.20260703.1: install it beside the package to use this entry
   point.
@@ -48,7 +49,7 @@ The archive holds the built JavaScript, its types, and the source its maps point
 
 | Import | What it gives |
 | --- | --- |
-| `@kalfa/ledger` | `Ledger` and `RemoteLedger`; the ids, entries and settings; the errors; the `LedgerMiddleware` (stamps) and `LedgerAdmission` modules. |
+| `@kalfa/ledger` | `Ledger` and `RemoteLedger`; the ids, entries and settings; the errors; `followByWaiting`; the `LedgerMiddleware` (stamps) and `LedgerAdmission` modules. |
 | `@kalfa/ledger/memory` | `layer`: a new, empty ledger kept in the process, for tests and small tools. |
 | `@kalfa/ledger/sqlite` | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`. |
 | `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
@@ -60,9 +61,9 @@ The archive holds the built JavaScript, its types, and the source its maps point
 
 - [Tutorial](./docs/tutorials/index.md): keep your first entries in a ledger in memory, send one again, see a stale
   revision refused, and read the stream back.
-- [How-to guides](./docs/how-to/index.md): append with an expected revision, read a stream, wait for it to grow, bind
-  the Ledger object in a Wrangler app, handle errors, run a transaction, add an admission, stamp every entry, keep the
-  ledger in SQLite, and test with the memory ledger.
+- [How-to guides](./docs/how-to/index.md): append with an expected revision, read a stream, wait for it to grow,
+  follow it, bind the Ledger object in a Wrangler app, handle errors, run a transaction, add an admission, stamp every
+  entry, keep the ledger in SQLite, and test with the memory ledger.
 - [Reference](./docs/reference/index.md): every export of the five entry points, the order of an append's checks, and
   the spans.
 - [Explanation](./docs/explanation/index.md): the log and its ids, read-decide-append, parked waits, stamps against

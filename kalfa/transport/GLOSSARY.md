@@ -101,7 +101,7 @@ The close code 4000, with which the client closes a connection when Transport it
 _Avoid_: 1002, protocol error code
 
 **Close origin**:
-Who started the end of a connection: the app's handler (`close`), a handler that failed or died, the client's own close, or the platform's error event. The `closed` span writes it as `kalfa.transport.close.origin` (`app`, `failure`, `client` or `error`), beside the close code the connection ended with as `kalfa.transport.close.code`. `CloseOrigin` is its type in the gateway.
+Who started the end of a connection: the app's handler (`close`), a handler that failed or died, the client's own close, or the platform's error event. The `closed` span writes it as `kalfa.transport.close.origin` (`app`, `failure`, `client` or `error`), beside the close code the connection ended with as `kalfa.transport.close.code`.
 _Avoid_: close reason, close cause, close source
 
 **Feature**:

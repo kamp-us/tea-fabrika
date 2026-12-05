@@ -8,7 +8,8 @@ You need Node 26 or newer, npm, and a terminal.
 
 ## Make a folder for the program
 
-Make an empty folder and install the package with `effect`, one of its peers (npm adds the other, the platform's types, for you):
+Make an empty folder and install the package with `effect`, its peer. npm also adds its other peer, the Cloudflare
+platform's types, which only the `/cloudflare` entry points use:
 
 ```sh
 mkdir demo && cd demo

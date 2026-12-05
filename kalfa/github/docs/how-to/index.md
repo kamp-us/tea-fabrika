@@ -22,8 +22,3 @@ Each guide gets one job done, for someone who has made a call before. If you hav
 - [How to read a long list](./read-a-long-list.md): read a list route page by page as a Stream, and bound the read.
 - [How to test code that calls GitHub](./test-a-caller.md): answer calls with a fake service, test a rate limit and a
   paged list, and test below the login with a fake HTTP client.
-
-## Maintaining the package
-
-- [How to move to a newer version of GitHub's types](./bump-the-types.md): move the pin and read what the typecheck
-  says.

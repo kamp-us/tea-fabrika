@@ -1,7 +1,7 @@
 # How to keep the ledger in SQLite
 
 Use this for a Ledger that outlives the process, in a SQLite file your app owns. The SQLite ledger runs on any
-synchronous SQLite: Node's own `node:sqlite` needs nothing more, and `better-sqlite3` works too.
+synchronous SQLite: Node's own `node:sqlite` (Node 22.16 or newer) needs nothing more, and `better-sqlite3` works too.
 
 ## Open the database and give it to the layer
 
