@@ -22,6 +22,7 @@ const TEA = /^@demlik\/tea(\/|$)/;
 const TEA_OUT = "vendor/@demlik/tea/";
 
 /** The characters a file name may not hold: Rolldown's own rule, which a custom `sanitizeFileName` replaces. */
+// oxlint-disable-next-line no-control-regex -- control characters are what this must match: a file name cannot hold them.
 const UNSAFE = /[\0-\x1F"#$%&*:<>?[\]^`{|}\x7F]/g;
 
 export default defineConfig({
