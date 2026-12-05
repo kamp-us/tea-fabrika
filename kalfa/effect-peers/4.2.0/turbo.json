@@ -1,0 +1,65 @@
+{
+  "$schema": "../../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "low-end:codehost",
+        "low-end:config",
+        "low-end:diagnostics",
+        "low-end:git",
+        "low-end:github",
+        "low-end:ledger",
+        "low-end:markdown",
+        "low-end:program",
+        "low-end:transport"
+      ]
+    },
+    "low-end:codehost": {
+      "dependsOn": ["@kalfa/codehost#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/codehost/test-report.json"]
+    },
+    "low-end:config": {
+      "dependsOn": ["@kalfa/config#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/config/test-report.json"]
+    },
+    "low-end:diagnostics": {
+      "dependsOn": ["@kalfa/diagnostics#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/diagnostics/test-report.json"]
+    },
+    "low-end:git": {
+      "dependsOn": ["@kalfa/git#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/git/test-report.json"]
+    },
+    "low-end:github": {
+      "dependsOn": ["@kalfa/github#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/pnpm-workspace.yaml"],
+      "outputs": [".turbo/low-end/github/test-report.json"]
+    },
+    "low-end:ledger": {
+      "dependsOn": ["@kalfa/ledger#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/ledger/test-report.json"]
+    },
+    "low-end:markdown": {
+      "dependsOn": ["@kalfa/markdown#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/markdown/test-report.json"]
+    },
+    "low-end:program": {
+      "dependsOn": ["@kalfa/program#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/pnpm-workspace.yaml"],
+      "outputs": [".turbo/low-end/program/test-report.json"]
+    },
+    "low-end:transport": {
+      "dependsOn": ["@kalfa/transport#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/transport/test-report.json"]
+    }
+  }
+}

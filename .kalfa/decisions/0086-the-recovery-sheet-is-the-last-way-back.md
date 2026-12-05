@@ -21,4 +21,6 @@ How it works:
 ## Consequences
 
 - An owner who loses every device and the sheet has lost the project. Recovery by email, which could soften this on the cloud setup, comes later.
-- An admin who invites a member as the same human can then give presence as that member. The Ledger shows who invited and who granted, but only after the fact.
+- An admin who invites a member as the same human can then give a passkey proof as that member. The Ledger shows who invited and who granted, but only after the fact.
+
+The word: this decision first said "presence" for a passkey proof. Identity renamed it in https://github.com/kamp-us/tea-fabrika/pull/3156, and presence now means who is online, read at Transport's gateway (https://github.com/kamp-us/tea-fabrika/issues/3162).
