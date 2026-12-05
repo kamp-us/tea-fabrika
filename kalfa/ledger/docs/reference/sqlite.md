@@ -55,7 +55,7 @@ any other with `run`. A transaction is its own `transaction(body).immediate()`.
 ## `BetterSqlite3`
 
 The few calls `fromBetterSqlite3` makes: `prepare(query)` with `reader`, `all` and `run`, and `transaction(body)` with
-`immediate`. A `better-sqlite3` `Database` fits it. `better-sqlite3` is an optional peer of the package.
+`immediate`. A `better-sqlite3` `Database` fits it. The package does not depend on `better-sqlite3`: your app installs the driver it uses.
 
 Each adapter prepares a statement once per query text, for one database.
 

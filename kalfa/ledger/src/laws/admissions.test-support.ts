@@ -79,8 +79,8 @@ import {
 import { Ledger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
-import { type SuiteOptions, ROOMY, PLAIN, REQUESTS, everything } from "./common.ts";
-import type { Drawn } from "./stamp-kit.ts";
+import { type SuiteOptions, ROOMY, PLAIN, REQUESTS, everything } from "./common.test-support.ts";
+import type { Drawn } from "./stamp-kit.test-support.ts";
 
 /** A kind of Ledger that takes admissions, as the admission laws reach it. */
 export interface AdmissionSubject<E> {

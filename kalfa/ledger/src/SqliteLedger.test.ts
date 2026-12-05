@@ -1,6 +1,6 @@
 // Q4, Q8 to Q11, Q13 to Q16, the SQLite ledger's own laws (tickets 2087, 2832 and 2901) but its failures: a port past its types, a database in UTF-16, a file closed and opened
 // again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832), and a list that takes one page of names at a time (2901). The failures (Q5, Q6, Q7 and Q12) are
-// `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `/test` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
+// `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `LedgerTest.test-support.ts` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
 // files run side by side. Only Q8 writes to disk, inside a temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
@@ -8,8 +8,14 @@ import { TestClock } from "effect/testing";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { pageSize } from "./internal/pages.ts";
-import { countClassesOf, NAME_PAGE_LIMITS, namePageOf, namePageTexture, writeStreams } from "./laws/name-pages.ts";
-import { lengthsOf, pageTexture } from "./laws/pages.ts";
+import {
+  countClassesOf,
+  NAME_PAGE_LIMITS,
+  namePageOf,
+  namePageTexture,
+  writeStreams,
+} from "./laws/name-pages.test-support.ts";
+import { lengthsOf, pageTexture } from "./laws/pages.test-support.ts";
 import {
   answered,
   answerKind,
@@ -21,7 +27,7 @@ import {
   take,
 } from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
-import * as LedgerTest from "./LedgerTest.ts";
+import * as LedgerTest from "./LedgerTest.test-support.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
 import { defaults } from "./Settings.ts";
 import {

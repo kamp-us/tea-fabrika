@@ -2,6 +2,9 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   // L1 (ticket 3221, decision 0110): the package's product files reach Cloudflare through the platform's own module and
   // types, never Alchemy. Its tests and test support may still deploy through Alchemy.
+  // L2 (ticket 3205): one product file imports the platform's module, `cloudflare:workers`. The build lets any file
+  // import it, since workerd gives it and no package does, so this rule keeps it from `/sqlite` or `/memory`, which run
+  // on Node.
   "rules": {
     "no-restricted-imports": [
       "error",
@@ -10,6 +13,10 @@
           {
             "regex": "^(@alchemy\\.run/|alchemy(/|$))",
             "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 0110). Only a test or test support file may deploy through Alchemy."
+          },
+          {
+            "regex": "^cloudflare:",
+            "message": "Only src/cloudflare/internal/object.ts imports the platform's module: the build lets any file import it, and on Node it fails."
           }
         ]
       }
@@ -22,6 +29,23 @@
     "typescript/triple-slash-reference": ["error", { "types": "never" }]
   },
   "overrides": [
+    {
+      // The one file L2 lets through: the Ledger object's class extends the platform's DurableObject. L1 still holds.
+      "files": ["src/cloudflare/internal/object.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@alchemy\\.run/|alchemy(/|$))",
+                "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 0110). Only a test or test support file may deploy through Alchemy."
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["**/*.test.*", "**/*.test-support.ts"],
       "rules": {

@@ -33,7 +33,7 @@ import {
   waitRaw,
   waitTexture,
 } from "../Wait.test-support.ts";
-import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.ts";
+import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";
 
 /** One wait a law opened: what it waits for, and its fiber. */
 interface Opened<A> {

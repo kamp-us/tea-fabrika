@@ -1,4 +1,4 @@
-// The listing laws (N1 to N3, and N4 and N5 from `name-pages.ts`), through the RemoteLedger alone.
+// The listing laws (N1 to N3, and N4 and N5 from `name-pages.test-support.ts`), through the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Inspectable } from "effect";
 import { countBytes, defectText, answered, SEED, said, answerKind } from "../Ledger.test-support.ts";
@@ -16,8 +16,8 @@ import {
   startingWith,
   writeNames,
 } from "../Streams.test-support.ts";
-import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.ts";
-import { listPages } from "./name-pages.ts";
+import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";
+import { listPages } from "./name-pages.test-support.ts";
 
 export const streams = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };

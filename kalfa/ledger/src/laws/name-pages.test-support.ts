@@ -14,7 +14,7 @@ import {
 } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { listRaw, sorted, startingWith } from "../Streams.test-support.ts";
-import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.ts";
+import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";
 
 // ---- the generators: the plan's classes (n) to (s), one value made for every class in each run
 

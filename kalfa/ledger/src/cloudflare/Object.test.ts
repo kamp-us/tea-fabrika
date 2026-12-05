@@ -42,7 +42,7 @@ import {
 import { Ledger, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
-import * as LedgerTest from "../LedgerTest.ts";
+import * as LedgerTest from "../LedgerTest.test-support.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { defaults, type Settings } from "../Settings.ts";
 import {
@@ -70,7 +70,7 @@ const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(se
     ),
   );
 
-// ---- O1: every suite of /test
+// ---- O1: every suite of LedgerTest.test-support.ts
 
 // O1. Plant: run the adapter's `transaction` as `body()` with no `transactionSync` (the T laws keep a thrown step's appends); send `BEGIN` through `exec`
 // (every append fails); answer `exec`'s cursor without `toArray` (A1).
