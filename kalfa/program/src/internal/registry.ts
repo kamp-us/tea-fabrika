@@ -395,6 +395,21 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         const tellDecided = (fact: { readonly _tag: "owed" | "ended"; readonly pid: Pid }): Effect.Effect<void> =>
           facts.decided(child.name, fact).pipe(Effect.catchCause(ErrorReporter.report));
 
+        /**
+         * Tells the port that `pid` was taken over, when its `started` was sent, so the name no longer reads live. It is no `exited`: the
+         * process lives on where its journal was opened again. A failure is reported and changes nothing.
+         */
+        const tellTakenOver = (pid: Pid | undefined): Effect.Effect<void> =>
+          Effect.suspend(() => {
+            if (pid === undefined || entry.sent !== pid) {
+              return Effect.void;
+            }
+
+            entry.sent = undefined;
+
+            return facts.decided(child.name, { _tag: "taken_over", pid }).pipe(Effect.catchCause(ErrorReporter.report));
+          });
+
         const hooks: Hooks = {
           name: child.name,
           journal,
@@ -478,15 +493,15 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Input
         /**
          * The run ended: its pid's end is told to the port first. Then the pid it lived on ends, unless a restart owed already ended it, with
          * the reason someone outside gave or else the one its end says, and the name records that pid, even one still booting. A pid taken
-         * over is not ended: it leaves this place's table and tells no link, no monitor and no port, since it runs on where its journal was
-         * opened again. A child never ready did not start, and its name is free again; any other ends its name. Either way the monitors this
+         * over is not ended: it leaves this place's table and tells no link and no monitor, since it runs on where its journal was opened
+         * again; the port hears a `taken_over` fact, no `exited`, so the name no longer reads live. A child never ready did not start, and its name is free again; any other ends its name. Either way the monitors this
          * start of the name made end with it.
          */
         const settle = (exit: Exit.Exit<unknown, unknown>) =>
           Effect.suspend(() => {
             const told = reasonOf(exit);
 
-            return told._tag === "taken_over" ? Effect.void : tellEnd(entry.current, told);
+            return told._tag === "taken_over" ? tellTakenOver(entry.current) : tellEnd(entry.current, told);
           }).pipe(
             Effect.andThen(
               locked(
