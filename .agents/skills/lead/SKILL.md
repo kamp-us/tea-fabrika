@@ -18,7 +18,9 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
 
 Write and update each pull request body with the [PR skill](../pr/SKILL.md).
 
-For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). Queue only the reviewed PR and any approved layers below it.
+For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). Land the reviewed PR and any approved
+layers below it with `gh stack merge <reviewed PR>`. Auto-merge goes only on a pull request whose base is `main`: on a
+higher layer it merges into the branch below, and the change never reaches `main`.
 
 ## Steps
 
@@ -29,7 +31,8 @@ For stacked pull requests, use GitHub's [gh-stack skill](../gh-stack/SKILL.md). 
 3. **Laws and build:** one agent with the laws-and-build skill writes the laws and commits them, each seen red,
    then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
-5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. Read the test
+5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. A stacked
+   pull request lands with `gh stack merge` instead, as above. Read the test
    diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or removed while the code it tests stays, waits for
    the owner's read. Loosened means the law now checks less, with no reason in the plan. A law that admits one new case
    the plan names, with checks that bound it, is not loosened. A law removed with the code it tests lands on green CI;
@@ -72,6 +75,11 @@ what breaks, each option with its cost, and your lean with how sure you are.
 - Helpers share one scratch folder, so a brief says to name scratch files with the ticket number (`t2014-pr-body.md`).
 - A helper's brief ends at "pushed, draft, checks green; do not mark ready, queue or merge". If CI is red on code
   outside the change, the helper stops and reports.
+- Stop a step agent still running once its pull request has merged: whatever it does next works on a branch that is
+  already done.
+- A wait loop (`until <check>; do sleep <n>; done`) stops when its check errors, not only when it sees the state it
+  waits for, and passes `--repo <owner>/<repo>` to each `gh` call. Otherwise a failing check, or a worktree removed
+  under it, keeps it sleeping forever.
 - Pull request CI never runs `.integration.` files. Only main's full run does, or one you start on a branch with
   `gh workflow run scheduled.yaml --ref <branch>`. A brief never asks a builder to wait for an integration law in CI.
 - Before a test runs on a person's own machine (launchd, the real Electron app, real processes), read every line that
