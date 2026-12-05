@@ -22,7 +22,7 @@ import {
 } from "effect";
 import { EntryId } from "./EntryId.ts";
 import type { StorageFailed } from "./Errors.ts";
-import { between, NAME_CHARS, SEED, secretTexture, type Service, take, textBetween } from "./Ledger.test-support.ts";
+import { between, NAME_CHARS, secretTexture, type Service, take, textBetween } from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
 import type { LedgerAdmission } from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
@@ -565,8 +565,6 @@ export const callsTexture = Arbitrary.all({
 });
 
 // ---- what the laws' files share
-
-export const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 60_000 });
 
 /** The whole numbers 1 to `count`: what a stream of `count` entries reads as its revisions, and a log of `count` as its positions. */
 export const upTo = (count: number): ReadonlyArray<number> => Array.from({ length: count }, (_, at) => at + 1);

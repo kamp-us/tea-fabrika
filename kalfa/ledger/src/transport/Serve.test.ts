@@ -4,15 +4,13 @@ import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Predicate, Schema, Tracer } from "effect";
 import { upTo } from "../laws/common.test-support.ts";
-import { defectText, NAME_CHARS, SEED, take, textBetween, watching } from "../Ledger.test-support.ts";
+import { defectText, NAME_CHARS, draw, take, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import { Answer, type Sent } from "./internal/wire.ts";
 import { asSent, counting, rawEnd, type RawEnd, reaches, sentValue, servedOn, settles } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** How long a law waits for an answer or for the connection to end. */
 const SOON = "2 seconds";
 
@@ -166,7 +164,7 @@ it.live.prop(
         }),
       );
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 /** The names of the events a span holds. */
@@ -261,5 +259,5 @@ it.live.prop(
         }),
       );
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

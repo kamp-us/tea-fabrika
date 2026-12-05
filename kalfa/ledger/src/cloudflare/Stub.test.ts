@@ -32,7 +32,7 @@ import {
   defectText,
   said,
   NAME_CHARS,
-  SEED,
+  draw,
   sendRaw,
   shapes,
   shapeTexture,
@@ -74,8 +74,6 @@ import { objectServices, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The name the stub is handed: the object's name, as `getByName` takes it. */
 const NAME = "app";
 
@@ -203,7 +201,7 @@ it.effect.prop(
       expect(yield* ledger.wait("ci/requests", Revision.make(0)), "the wait's answer").toBe(texture.revision);
       expect(wire.reached.wait - before, "one call per parked answer, and one ready").toBe(texture.nones + 1);
     }),
-  run(200),
+  draw({ fast: 10, full: 200 }, 120_000),
 );
 
 // ---- S3: answers that do not decode
@@ -268,7 +266,7 @@ it.effect.prop(
         expect(answerKind((yield* collected(ledger.streams(""))).exit), notStream.id).toBe("BadRow");
       }
     }),
-  run(200),
+  draw({ fast: 10, full: 200 }, 120_000),
 );
 
 // ---- S4: a call that breaks on its way
@@ -315,7 +313,7 @@ it.effect.prop(
         expect(listed.seen.length, `a list with ${cut} lines, then ${then}: the names first`).toBe(cut);
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S5: input past the types
@@ -390,7 +388,7 @@ it.effect.prop(
 
       expect(wire.reached, "the object call saw no call").toEqual({ append: 0, read: 0, wait: 0, streams: 0 });
     }),
-  run(200),
+  draw({ fast: 10, full: 200 }, 120_000),
 );
 
 // ---- S6: two callers at one head
@@ -443,7 +441,7 @@ it.effect.prop(
         }
       }),
     ),
-  run(200),
+  draw({ fast: 10, full: 200 }, 120_000),
 );
 
 // ---- S7: the stub's spans
@@ -634,7 +632,7 @@ it.effect.prop(
         }),
       ).pipe(Effect.withTracer(watch.tracer));
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S8: a parked wait through the stub
@@ -684,7 +682,7 @@ it.live.prop(
       }),
     ),
   // 25, not 100: each run waits on the live clock, about 0.1 s a run.
-  run(25),
+  draw({ fast: 3, full: 25 }, 120_000),
 );
 
 // ---- S9: chunk edges of a byte body
@@ -717,7 +715,7 @@ it.effect.prop(
         }
       }
     }),
-  run(200),
+  draw({ fast: 10, full: 200 }, 120_000),
 );
 
 // ---- S10: a reader that stops early
@@ -764,5 +762,5 @@ it.effect.prop(
         }),
       ).pipe(Effect.withTracer(watch.tracer));
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

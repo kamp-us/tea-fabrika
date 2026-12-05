@@ -27,7 +27,7 @@ import {
   bodyTexture,
   NAME_CHARS,
   refusedStreams,
-  SEED,
+  draw,
   send,
   shapeTexture,
   textBetween,
@@ -48,8 +48,6 @@ import { type StandIn, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** A word for names, streams and ids. */
 const word = textBetween(NAME_CHARS, 1, 10);
 
@@ -232,7 +230,7 @@ it.live.prop(
         }
       }),
     ),
-  run(30),
+  draw({ fast: 3, full: 30 }, 120_000),
 );
 
 // ---- S17: one Line per follow
@@ -292,7 +290,7 @@ it.live.prop(
         expect(allLines(elsewhere), "the other stream's follower read no Line").toBe(0);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S18: nothing runs while follows are open
@@ -368,7 +366,7 @@ it.live.prop(
         }
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S19: stopping a follow, and a connection that ends
@@ -477,7 +475,7 @@ it.live.prop(
         );
       }
     }),
-  run(30),
+  draw({ fast: 3, full: 30 }, 120_000),
 );
 
 // ---- S20: a page that resumes on a new connection
@@ -542,7 +540,7 @@ it.live.prop(
         yield* gaveAsRead(appender.ledger, after, end);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S21: a failed sweep and a failed push
@@ -602,7 +600,7 @@ it.live.prop(
         );
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S24: a push the platform dropped
@@ -654,7 +652,7 @@ it.live.prop(
         yield* gaveAsRead(follower.ledger, following, "after a dropped push");
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S25: a follow through an eviction
@@ -704,7 +702,7 @@ it.live.prop(
         yield* gaveAsRead(follower.ledger, following, "through evictions");
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S22: spans
@@ -855,5 +853,5 @@ it.live.prop(
         expect(followRows(standIn), "no row is saved").toEqual([]);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );

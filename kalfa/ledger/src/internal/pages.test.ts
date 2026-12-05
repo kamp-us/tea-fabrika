@@ -2,7 +2,7 @@
 // every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { between, SEED, settingsWithLimit } from "../Ledger.test-support.ts";
+import { between, draw, settingsWithLimit } from "../Ledger.test-support.ts";
 import { PAGE_BYTES, PAGE_MOST, pageSize } from "./pages.ts";
 
 /** (e) The limits around the page's bounds, each class once: 1, the most that still fills PAGE_MOST and one above it, the default, PAGE_BYTES and one above it, the largest. */
@@ -30,5 +30,5 @@ it.effect.prop(
         expect(size === PAGE_MOST || (size + 1) * bytes > PAGE_BYTES, `${bytes}: one more would not fit`).toBe(true);
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );

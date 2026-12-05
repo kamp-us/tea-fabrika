@@ -7,7 +7,7 @@ import { Socket } from "effect/socket";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { upTo } from "../laws/common.test-support.ts";
-import { answerKind, between, NAME_CHARS, SEED, textBetween } from "../Ledger.test-support.ts";
+import { answerKind, between, NAME_CHARS, draw, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import {
@@ -27,8 +27,6 @@ import {
 } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** How long a law waits for a call that must end: one that hangs runs past it and fails the law. */
 const NO_HANG = "2 seconds";
 
@@ -153,7 +151,7 @@ it.live.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 /** What F7 draws: how many entries the read stream holds, and a word for names. */
@@ -215,5 +213,5 @@ it.live.prop(
         );
       }
     }).pipe(Effect.scoped),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );

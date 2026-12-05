@@ -8,7 +8,7 @@ import type { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { between, SEED } from "../Ledger.test-support.ts";
+import { between, draw } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
 import type { Answer } from "./internal/wire.ts";
@@ -140,7 +140,7 @@ it.live.prop(
         }
       }),
     ),
-  { arbitrary: { runs: 100, seed: SEED }, timeout: 120_000 },
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 /** Lets the memory pair's fibers run, with the test clock still. */
@@ -185,7 +185,7 @@ it.effect.prop(
         expect(yield* Fiber.join(first.fiber), "the wait answered").toBe(texture.revision);
       }),
     ),
-  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // W3. Plant: take a new ref at each recheck and never Interrupt the old one (two waits run in the app); never ask again (the app runs the wait once).
@@ -237,5 +237,5 @@ it.live.prop(
         expect(watched.running(), "no wait runs in the app after").toBe(0);
       }),
     ),
-  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+  draw({ fast: 3, full: 50 }, 120_000),
 );

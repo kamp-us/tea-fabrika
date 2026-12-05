@@ -6,7 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema, Stream } from "effect";
 import { type Entry, Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
-import { answered, between, NAME_CHARS, SEED, send, textBetween } from "../Ledger.test-support.ts";
+import { answered, between, NAME_CHARS, draw, send, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -20,8 +20,6 @@ import { type StandIn, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The name the stub is handed. */
 const NAME = "app";
 
@@ -168,7 +166,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F2: the constructor
@@ -297,7 +295,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F3: what the class sends
@@ -427,5 +425,5 @@ it.effect.prop(
         ).toEqual(["Failure"]);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

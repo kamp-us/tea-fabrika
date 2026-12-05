@@ -17,6 +17,7 @@ import {
 } from "effect";
 import { EntryId } from "./EntryId.ts";
 import {
+  draw,
   answered,
   answerKind,
   asRevision,
@@ -59,7 +60,6 @@ import {
   rowsIn,
   twisted,
   WRITES,
-  run,
   secretOf,
   charged,
   on,
@@ -248,7 +248,7 @@ it.effect.prop(
         }
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 // Q5, the wait that must grow. Plant: map every throw to `BadRow`, so a failed wait holds no StorageFailed; publish the grown count before the commit, so a
@@ -324,7 +324,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 // ---- Q12 (h): SQLite rolls back by itself
@@ -409,7 +409,7 @@ it.effect.prop(
         );
       }
     }),
-  run(30),
+  draw({ fast: 3, full: 30 }, 60_000),
 );
 
 // ---- Q6 and Q7 (b): a bad row
@@ -506,7 +506,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 // ---- Q7: spans and secrets
@@ -594,5 +594,5 @@ it.effect.prop(
         "no span, log line or rendering holds the secret",
       ).toEqual([]);
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 60_000),
 );

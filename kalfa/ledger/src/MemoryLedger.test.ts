@@ -15,7 +15,7 @@ import {
   answered,
   said,
   send,
-  SEED,
+  draw,
   take,
   answerKind,
 } from "./Ledger.test-support.ts";
@@ -132,7 +132,7 @@ it.effect.prop(
       // The same settings with a good limit build, so a refusal above is the limit's.
       expect(answerKind(yield* built(settingsWithLimit(texture.whole))), "a good limit builds").toBe("ok");
     }),
-  { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 },
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 /** The most bytes an entry counts under the default setting. */

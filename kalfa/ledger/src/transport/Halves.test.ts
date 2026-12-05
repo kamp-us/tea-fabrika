@@ -8,7 +8,7 @@ import { Revision } from "../Entry.ts";
 import { Placed, Position } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { upTo } from "../laws/common.test-support.ts";
-import { answered, between, NAME_CHARS, SEED, take, textBetween } from "../Ledger.test-support.ts";
+import { answered, between, NAME_CHARS, draw, take, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -17,8 +17,6 @@ import { defaults } from "../Settings.ts";
 import { answerValue, halves, logsOf, nextCall, rawEnd, commandOver, atOnceTexture } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 // ---- F1: the suites through the two halves
 
 // F1. Plant: send `after` as `after + 1`; end a read at its first page with no `Ended`; forget to run the read's guards (the guard laws see a far
@@ -117,7 +115,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F6: calls at once
@@ -221,7 +219,7 @@ it.live.prop(
         }),
       );
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F8: direct writes from two commands
@@ -260,7 +258,7 @@ it.effect.prop(
         expect((yield* take(logs.app, stream, 0)).length, "both kept").toBe(texture.history + 2);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- F13: one Logs, many connections
