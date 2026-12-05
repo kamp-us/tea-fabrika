@@ -1,5 +1,9 @@
 # Plan: the root repo tests replay from turbo's cache when nothing they read changed
 
+**Scope cut.** The owner dropped the read recorder, the `repo-inputs` project and laws CI1 to CI7: no homemade tooling.
+Only the `turbo.json` inputs shipped. So the new law in "Said plainly first", "law CI5 holds them" and the sketch's
+`repo-inputs` comment no longer hold, nor do the recorder, laws and generators sections.
+
 Ticket https://github.com/kamp-us/tea-fabrika/issues/3369, part of the map
 https://github.com/kamp-us/tea-fabrika/issues/3373 (the floor of an all-cached run). Branch
 `umut/t3369-root-tests-cached`. Version: today's tooling (the root `turbo.json`, the root Vitest config and
