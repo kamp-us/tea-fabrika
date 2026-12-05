@@ -1,0 +1,1 @@
+{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }

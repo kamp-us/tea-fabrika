@@ -6,7 +6,6 @@
   "description": "The checks on our records: the map of instruction files fits its readers' limit, and each runbook has its shape.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
@@ -37,6 +36,9 @@
     "fast-check": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "kalfa": {
+    "cli": "./cli"
   },
   "engines": {
     "node": ">=26"
