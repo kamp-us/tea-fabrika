@@ -106,6 +106,13 @@ const useFocusFromView = (ref: React.RefObject<HTMLElement | null>) => {
   }, [ref]);
 };
 
+/** The picked row stays in view, from the first draw on: a pick you cannot see is no pick. */
+const usePickInView = (id: string) => {
+  useEffect(() => {
+    document.getElementById(id)?.scrollIntoView({ block: "nearest" });
+  }, [id]);
+};
+
 /** Up, down, j, k, Home and End over a list: the index to move to, or null. */
 const moveOf = (key: string, at: number, last: number): number | null => {
   const to =
@@ -121,6 +128,12 @@ const moveOf = (key: string, at: number, last: number): number | null => {
   return to === null ? null : Math.max(0, Math.min(last, to));
 };
 
+/** "for 15 min", or "just now" for a state that began this moment. */
+const forHow = (since: number, now: number): string => {
+  const l = lasted(since, now);
+  return l === "just now" ? l : `for ${l}`;
+};
+
 /** The time beside a state: for how long while it goes, when it happened once it is over. */
 const whenOf = (tag: MarkTag, at: number, now: number) => (going(tag) ? lasted(at, now) : clock(at, now));
 
@@ -132,6 +145,7 @@ export function TrackerWindow(): ReactNode {
   const rows = world.tracker;
   const list = useRef<HTMLDivElement>(null);
   useFocusFromView(list);
+  usePickInView(`fl-t-${shared.ticket}`);
   const waits = rows.filter((r) => r.mark === "turn").length;
   const sum = [`${rows.length} open`, waits > 0 ? `${waits} waits on you` : null].filter((s) => s !== null);
 
@@ -206,6 +220,7 @@ export function WhoWindow(): ReactNode {
   const order = KINDS.flatMap((k) => world.who.filter((r) => SIGNERS[r.who].kind === k.kind));
   const list = useRef<HTMLDivElement>(null);
   useFocusFromView(list);
+  usePickInView(`fl-w-${shared.who}`);
   const count = (tags: readonly MarkTag[]) => world.who.filter((r) => tags.includes(r.mark)).length;
   const sum = [
     `${world.who.length} at work`,
@@ -455,7 +470,7 @@ function Card({ t, head, now }: { readonly t: Ticket; readonly head: Head; reado
               {head.what}
               <Text {...ts.label} as="span">
                 {" "}
-                · {SIGNERS[head.by].handle}, for {lasted(head.since, now)}
+                · {SIGNERS[head.by].handle}, {forHow(head.since, now)}
               </Text>
             </Text>
           </p>
@@ -579,9 +594,9 @@ function Lanes({ t, now }: { readonly t: Ticket; readonly now: number }) {
   const head = t.head;
   const nowLine =
     head.tag === "ask"
-      ? { tag: "turn" as const, words: `Waits on you: ${head.ask.shows.what}`, when: `for ${lasted(head.since, now)}` }
+      ? { tag: "turn" as const, words: `Waits on you: ${head.ask.shows.what}`, when: forHow(head.since, now) }
       : head.tag === "running"
-        ? { tag: "running" as const, words: `${head.what}: ${head.heard}`, when: `for ${lasted(head.since, now)}` }
+        ? { tag: "running" as const, words: `${head.what}: ${head.heard}`, when: forHow(head.since, now) }
         : head.tag === "unknown"
           ? { tag: "unknown" as const, words: `Not known: ${head.what}`, when: `since ${clock(head.since, now)}` }
           : { tag: "idle" as const, words: `No lane running`, when: `since ${clock(head.since, now)}` };
@@ -629,11 +644,73 @@ function Lanes({ t, now }: { readonly t: Ticket; readonly now: number }) {
   );
 }
 
-const spanOf = (rows: readonly Row[], now: number) => {
-  const all = rows.flatMap((r) => [r, ...(r.rows ?? [])]);
-  const from = Math.min(...all.map((r) => r.from));
-  const to = Math.max(...all.map((r) => r.to ?? now));
-  return { from, to: Math.max(to, from + 60_000) };
+/** A quiet stretch longer than this is cut out of a lane's time line and drawn as a break. */
+const BREAK = 30 * 60_000;
+/** The width a break takes on the line, in percent. */
+const BREAK_W = 7;
+
+/** One stretch of a lane with work in it, and where it sits on the line, in percent. */
+interface Stretch {
+  readonly from: number;
+  readonly to: number;
+  readonly left: number;
+  readonly width: number;
+}
+
+/**
+ * A lane's time line. Work is laid on it by time, but a quiet stretch over half an hour, such as
+ * the night between a fix round and a merge, is cut and drawn as a break that says how long it
+ * was: one plain axis would squeeze a day's checks into a sliver. As Jaeger and Chrome's
+ * performance panel do with idle gaps.
+ */
+interface Axis {
+  readonly from: number;
+  readonly to: number;
+  readonly stretches: readonly Stretch[];
+  readonly at: (t: number) => number;
+}
+
+const axisOf = (rows: readonly Row[], now: number): Axis => {
+  const spans = rows
+    .flatMap((r) => [r, ...(r.rows ?? [])])
+    .map((r) => [r.from, Math.max(r.to ?? now, r.from)] as const)
+    .sort((x, y) => x[0] - y[0]);
+  const merged: [number, number][] = [];
+
+  for (const [f, t] of spans) {
+    const last = merged.at(-1);
+
+    if (last !== undefined && f - last[1] <= BREAK) {
+      last[1] = Math.max(last[1], t);
+    } else {
+      merged.push([f, t]);
+    }
+  }
+
+  const lens = merged.map(([f, t]) => Math.max(t - f, 60_000));
+  const total = lens.reduce((n, l) => n + l, 0);
+  const usable = 100 - BREAK_W * (merged.length - 1);
+  let left = 0;
+  const stretches = merged.map(([f], i) => {
+    const width = (usable * (lens[i] ?? 0)) / total;
+    const s = { from: f, to: f + (lens[i] ?? 0), left, width };
+    left += width + BREAK_W;
+    return s;
+  });
+  const at = (t: number) => {
+    const s = stretches.find((x) => t <= x.to) ?? stretches.at(-1);
+    return s === undefined ? 0 : s.left + (Math.max(0, Math.min(t, s.to) - s.from) / (s.to - s.from)) * s.width;
+  };
+  return { from: merged[0]?.[0] ?? now, to: merged.at(-1)?.[1] ?? now, stretches, at };
+};
+
+/** "16:04 → 16:53" on one day, "Dec 2, 05:44 → Dec 3, 02:45" across two. */
+const rangeOf = (from: number, to: number, now: number, open: boolean): string => {
+  const sameDay = new Date(from).toISOString().slice(0, 10) === new Date(to).toISOString().slice(0, 10);
+  const day = (t: number) => clock(t, t + 86_400_000).replace(/^(\w+ \d+), .*$/, "$1");
+  const hm = new Date(to).toISOString().slice(11, 16);
+  const end = open ? "now" : sameDay ? hm : `${day(to)}, ${hm}`;
+  return `${clock(from, now)} → ${end}`;
 };
 
 function LaneRows(props: {
@@ -646,8 +723,8 @@ function LaneRows(props: {
   const { lane, now, open, at } = props;
   const id = `lane:${lane.n}`;
   const isOpen = open.has(id);
-  const span = spanOf(lane.rows, now);
-  const ends = lane.rows.some((r) => r.to === null) ? "now" : clock(span.to, now);
+  const axis = axisOf(lane.rows, now);
+  const running = lane.rows.some((r) => r.to === null);
   const last = lane.rows.at(-1);
   const steps = lane.rows.length;
   return (
@@ -669,7 +746,7 @@ function LaneRows(props: {
             Lane {lane.n}
           </Text>
           <Text {...ts.label} as="span">
-            {clock(span.from, now)} → {ends} · {lasted(span.from, span.to)} · {steps} steps
+            {rangeOf(axis.from, axis.to, now, running)} · {lasted(axis.from, axis.to)} · {steps} steps
           </Text>
           {!isOpen && last !== undefined && (
             <Text {...ts.label} as="span" className="fl-lane-end">
@@ -679,40 +756,52 @@ function LaneRows(props: {
           )}
         </span>
       </div>
-      {isOpen && <Ruler from={span.from} to={span.to} now={now} />}
+      {isOpen && <Ruler axis={axis} />}
       {isOpen &&
-        lane.rows.map((r) => <SpanRow key={r.id} r={r} id={`${lane.n}:${r.id}`} level={2} span={span} {...props} />)}
+        lane.rows.map((r) => <SpanRow key={r.id} r={r} id={`${lane.n}:${r.id}`} level={2} axis={axis} {...props} />)}
     </div>
   );
 }
 
-/** Ticks at round minutes under the lane's head, as the trace's ruler draws them. */
-function Ruler({ from, to, now }: { readonly from: number; readonly to: number; readonly now: number }) {
-  const width = to - from;
+/** Ticks at round minutes under the lane's head, a few per stretch, and each break's length. */
+function Ruler({ axis }: { readonly axis: Axis }) {
   const steps = [60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000];
-  const step = steps.find((s) => width / s <= 5) ?? 3_600_000;
-  const ticks: number[] = [];
+  const ticks = axis.stretches.flatMap((s) => {
+    const most = Math.max(1, Math.floor(s.width / 16));
+    const step = steps.find((x) => (s.to - s.from) / x <= most) ?? 3_600_000;
+    const out: number[] = [];
 
-  for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
-    ticks.push(t);
-  }
+    for (let t = Math.ceil(s.from / step) * step; t <= s.to; t += step) {
+      out.push(t);
+    }
+
+    return out.length === 0 ? [s.from] : out;
+  });
+  const breaks = axis.stretches.slice(1).map((s, i) => ({
+    left: s.left - BREAK_W,
+    quiet: lasted(axis.stretches[i]?.to ?? s.from, s.from),
+  }));
 
   return (
     <div className="fl-ruler" aria-hidden="true">
       <span />
       <span className="fl-track">
         {ticks.map((t) => (
-          <Text
-            {...ts.label}
-            as="span"
-            key={t}
-            className="fl-tick"
-            style={{ insetInlineStart: `${((t - from) / width) * 100}%` }}
-          >
-            {clock(t, now)}
+          <Text {...ts.label} as="span" key={t} className="fl-tick" style={{ insetInlineStart: `${axis.at(t)}%` }}>
+            {new Date(t).toISOString().slice(11, 16)}
           </Text>
         ))}
+        {breaks.map((b) => (
+          <span
+            key={b.left}
+            className="fl-break"
+            style={{ insetInlineStart: `${b.left}%`, inlineSize: `${BREAK_W}%` }}
+          />
+        ))}
       </span>
+      <Text {...ts.label} as="span" className="fl-took">
+        {breaks.length === 0 ? "" : `${breaks.map((b) => b.quiet).join(", ")} quiet`}
+      </Text>
     </div>
   );
 }
@@ -721,18 +810,17 @@ function SpanRow(props: {
   readonly r: Row;
   readonly id: string;
   readonly level: number;
-  readonly span: { readonly from: number; readonly to: number };
+  readonly axis: Axis;
   readonly now: number;
   readonly open: ReadonlySet<string>;
   readonly at: string | null;
   readonly onToggle: (id: string) => void;
 }) {
-  const { r, id, level, span, now, open, at } = props;
+  const { r, id, level, axis, now, open, at } = props;
   const isOpen = open.has(id);
   const end = r.to ?? now;
-  const width = span.to - span.from;
-  const left = ((r.from - span.from) / width) * 100;
-  const size = Math.max(((end - r.from) / width) * 100, 0.6);
+  const left = axis.at(r.from);
+  const size = Math.max(axis.at(end) - left, 0.6);
   const took = r.to === null ? `${markOf(r.mark).word}, ${lasted(r.from, now)}` : lasted(r.from, end);
   return (
     <>
@@ -768,15 +856,10 @@ function SpanRow(props: {
             data-open-end={r.to === null || undefined}
             style={{ insetInlineStart: `${left}%`, inlineSize: `${size}%` }}
           />
-          <Text
-            {...ts.label}
-            as="span"
-            className="fl-took"
-            style={left + size > 72 ? { insetInlineEnd: `${100 - left}%` } : { insetInlineStart: `${left + size}%` }}
-          >
-            {took}
-          </Text>
         </span>
+        <Text {...ts.label} as="span" role="gridcell" className="fl-took">
+          {took}
+        </Text>
       </div>
       {isOpen &&
         (r.rows ?? []).map((c) => <SpanRow key={c.id} {...props} r={c} id={`${id}/${c.id}`} level={level + 1} />)}

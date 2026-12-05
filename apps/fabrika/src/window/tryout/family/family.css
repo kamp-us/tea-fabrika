@@ -172,10 +172,8 @@
   margin-top: var(--s-2);
 }
 
+/* A group's name scrolls with its rows: a sticky one can sit over a group whose rows are gone. */
 .fl-group-name {
-  position: sticky;
-  top: var(--fl-sum-h);
-  z-index: 1;
   padding: var(--s-2) var(--s-4) var(--s-1);
   background: var(--surface);
 }
@@ -297,7 +295,7 @@
 
 @container (min-width: 760px) {
   .fl-tk {
-    grid-template-columns: minmax(0, 1fr) 232px;
+    grid-template-columns: minmax(0, 1fr) 288px;
   }
 
   .fl-tk-side {
@@ -308,12 +306,12 @@
     border-inline-start: 1px solid var(--border-faint);
   }
 
-  .fl-props-inline {
+  .fl-tk .fl-props-inline {
     display: none;
   }
 
   .fl-tk-side .fl-prop {
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: 92px minmax(0, 1fr);
   }
 }
 
@@ -501,7 +499,7 @@
 .fl-ruler,
 .fl-span {
   display: grid;
-  grid-template-columns: var(--fl-name) minmax(0, 1fr);
+  grid-template-columns: var(--fl-name) minmax(0, 1fr) 14ch;
   column-gap: var(--s-3);
   padding-inline: var(--s-6);
 }
@@ -524,7 +522,7 @@
 }
 
 .fl-ruler .fl-track {
-  margin-inline: 24px;
+  margin-inline: 8px;
 }
 
 .fl-span {
@@ -560,7 +558,7 @@
 
 .fl-span .fl-track {
   block-size: 20px;
-  margin-inline: 24px;
+  margin-inline: 8px;
 }
 
 /* A bar is quiet when its step is done (dark means fine). A running bar takes the running icon
@@ -606,10 +604,9 @@
 }
 
 .fl-took {
-  position: absolute;
-  top: 1px;
-  padding-inline: 6px;
+  text-align: end;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .fl-stepper {
@@ -624,4 +621,33 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A narrow lane keeps its first tick only, so no two times print over each other. */
+@container (max-width: 640px) {
+  .fl-tick:not(:first-child) {
+    display: none;
+  }
+}
+
+/* Rows scroll to whole under the count and the group's name. */
+.fl-row {
+  scroll-margin-top: var(--fl-sum-h);
+}
+
+/* A break in a lane's time line: a quiet stretch cut out, drawn as two thin slashes' gap. */
+.fl-break {
+  position: absolute;
+  top: 4px;
+  block-size: 12px;
+  border-inline: 1px solid var(--border-strong);
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--border-faint) 3px 4px);
+}
+
+.fl-span .fl-track {
+  background: none;
+}
+
+.fl-card-ask {
+  border-block-end: 0;
 }

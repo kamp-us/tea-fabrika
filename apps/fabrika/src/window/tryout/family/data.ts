@@ -908,6 +908,10 @@ export const MOMENT = {
 export const lasted = (from: number, to: number): string => {
   const s = Math.max(0, Math.round((to - from) / 1000));
 
+  if (s < 5) {
+    return "just now";
+  }
+
   if (s < 60) {
     return `${s} s`;
   }
