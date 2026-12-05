@@ -32,6 +32,9 @@ export interface Pull {
 /** The first number of the pull requests the fake adds: past any issue number a world draws. */
 export const PULLS_FROM = 50_000;
 
+/** The runs of each generated issue law over the fake, shared by `Issues.test.ts` and the two mode files. */
+export const RUNS = 100;
+
 /** What the fake holds now. */
 interface Held {
   issues: ReadonlyArray<Issue.Issue>;

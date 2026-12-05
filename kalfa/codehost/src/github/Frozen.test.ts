@@ -1,6 +1,6 @@
 // F10, `/github`'s writers over a grant are frozen. The six moves (`Moves.test-support.ts`) run on `granted`'s commit writer and comment
 // writer, and the write after each move still reaches GitHub. Over `layer`, its old (o6) and (o7) are H11 (o8) and W7 (o9) of `/test`, on
-// the "github commits" and "github comments" runners (`Commit.test.ts`, `CodeHostGitHub.test.ts`): they read the fake's state after the
+// the "github commits" and "github comments" runners (`Commit.test.ts`, `CodeHostGitHub.comments.test.ts`): they read the fake's state after the
 // write, not its requests, which GC1 to GC10 pin for a commit and J1 for a comment's link. No shared suite runs on `granted`, so its half
 // stays here; it also catches a writer handed out unfrozen only when there is a grant. It runs in memory on every pull request, on
 // `@kalfa/github/test`'s fake and the package's fake Git Data API.
