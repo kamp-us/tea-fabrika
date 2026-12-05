@@ -43,6 +43,7 @@
     }
   },
   "dependencies": {
+    "@demlik/tea": "catalog:",
     "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
@@ -58,7 +59,6 @@
     "@alchemy.run/cloudflare": "catalog:",
     "@arethetypeswrong/core": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "@demlik/tea": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
@@ -69,8 +69,5 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "inlinedDependencies": {
-    "@demlik/tea": "0.31.0"
   }
 }
