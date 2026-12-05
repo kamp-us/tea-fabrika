@@ -72,7 +72,7 @@ export const followTexture = Arbitrary.all({
   shape: shapeTexture,
 });
 
-export type FollowTexture = Drawn<typeof followTexture>;
+type FollowTexture = Drawn<typeof followTexture>;
 
 /** The history size of each followed stream, by its place in `FOLLOWED`. */
 export const historyOf = (texture: FollowTexture): ReadonlyArray<number> => [0, 1, 2, 2 + texture.past];
