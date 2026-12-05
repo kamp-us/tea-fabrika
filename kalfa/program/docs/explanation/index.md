@@ -13,9 +13,5 @@ from a task. For steps, see the [how-to guides](../how-to/index.md); for exact r
   places that share one ledger, and [takeover](./about-processes.md#takeover): why the newest open of a journal owns it.
 - [About views](./about-views.md): outputs as entries, presses as inbox entries, a page's fold, and why a view holds no
   state of its own.
-
-## Not on main yet
-
-The inbox on the ledger
-([#2143](https://github.com/kamp-us/tea-fabrika/issues/2143)) and the Cloudflare runner
-([#2146](https://github.com/kamp-us/tea-fabrika/issues/2146)) add a page, about a process that sleeps between wakes.
+- [About the Cloudflare runner](./about-the-cloudflare-runner.md): a process that sleeps between wakes, why each wake
+  opens the same journal, and why the runner's own storage holds only hints.

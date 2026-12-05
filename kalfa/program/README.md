@@ -65,14 +65,16 @@ and `noEmit` in your `tsconfig.json`.
 | `@kalfa/program/ledger` | `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
 | `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records kept in memory. |
 | `@kalfa/program/view` | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it. |
+| `@kalfa/program/cloudflare` | `RunnerObject` and `start`: the runner, a Durable Object that hosts processes, one place per object, and sleeps between wakes. |
 
 `@kalfa/program/test` holds `step`, one step run alone, and `suite`, the laws every journal passes. It imports Vitest,
 and is not meant for outside use. `@kalfa/program/package.json` is exported for tools that read the manifest.
 `internal/` and the test files are private.
 
 The root imports no other package of its repository, no Node module and no telemetry. Only `@kalfa/program/ledger`
-imports `@kalfa/ledger`, and never a Ledger layer: the app picks one. The view entry point imports the Ledger only as
-types. The engine under the package, `@demlik/tea`, never shows: no name of it is exported.
+and `@kalfa/program/cloudflare` import `@kalfa/ledger`. The ledger entry point never imports a Ledger layer: the app
+picks one. The Cloudflare entry point reaches its Ledger object through the stub of `@kalfa/ledger/cloudflare`. The view
+entry point imports the Ledger only as types. The engine under the package, `@demlik/tea`, never shows: no name of it is exported.
 
 ## Documentation
 

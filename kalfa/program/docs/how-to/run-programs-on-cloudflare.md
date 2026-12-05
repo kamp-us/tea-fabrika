@@ -1,0 +1,99 @@
+# How to run programs on Cloudflare
+
+Use this when your app runs on Cloudflare Workers and its processes should live in Durable Objects. A runner object
+hosts processes at one place. It wakes for a start, for a new inbox entry and at its alarm, runs what is due, and
+sleeps again. It keeps nothing in memory between wakes, so the platform may evict it at any time.
+
+You need a Ledger object in the same Worker: see `@kalfa/ledger/cloudflare`.
+
+## Write the runner class
+
+```ts
+import { Effect, Schema } from "effect";
+import { Program, State } from "@kalfa/program";
+import { RunnerObject } from "@kalfa/program/cloudflare";
+
+const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
+const Add = Schema.TaggedStruct("add", { n: Schema.Int });
+
+export const counter = Program.make("counter").pipe(
+  Program.inputs(Add, (message) => Total.update((total) => total + message.n)),
+);
+
+export class Runner extends RunnerObject({
+  programs: [counter],
+  ledger: (env: Env) => ({ namespace: env.LEDGER, name: "workspace" }),
+}) {}
+```
+
+- Each runner object is one place. The place is the object's name, so reach it with `env.RUNNERS.getByName(place)`. A
+  place is 1 to 255 letters, digits, `_`, `.`, `:` or `-`.
+- `ledger` says which Ledger object this place keeps its processes on. It gets the env and the place, so one app may
+  split its places over several Ledgers.
+- When your programs need services beyond `Process`, `services` is required: `services: (env) => Layer`. You may also
+  pass one for a tracer or an `ErrorReporter`.
+- Bind the class as a SQLite Durable Object, beside your Ledger object.
+
+## Wire the Ledger's Waker to the runners
+
+The Ledger object wakes a reader when its stream grows. A runner's reader name is its place, so the Waker reaches it by
+that name. Keep Program's live-name admission in the Ledger, so a send to an ended process keeps nothing:
+
+```ts
+import { Effect } from "effect";
+import { defaults } from "@kalfa/ledger";
+import { LedgerObject, Waker } from "@kalfa/ledger/cloudflare";
+import { InboxLedger } from "@kalfa/program/ledger";
+
+export class Ledger extends LedgerObject(defaults, {
+  admissions: { list: [InboxLedger.LiveNameAdmission], layer: InboxLedger.admission },
+  waker: (env: Env) =>
+    Waker.layer((reader, call) => Effect.tryPromise(() => env.RUNNERS.getByName(reader).woken(call))),
+}) {}
+```
+
+A lost wake costs time, not data: every runner looks at every inbox again at its recheck, five minutes unless you say.
+
+## Start a process and send it messages
+
+```ts
+import { Process } from "@kalfa/program";
+import { start } from "@kalfa/program/cloudflare";
+
+const started = (env: Env) =>
+  start(env.RUNNERS.getByName("eu-1"), { name: Process.Name.make("counter:1"), program: counter });
+
+// In a Worker's fetch: Effect.runPromise(started(env)) answers { _tag: "started", pid: "..." }.
+```
+
+- `start` takes `args` only and exactly when the program declares them, and encodes them with the program's schema.
+- It answers `started`, `already_started` with the pid when the name is live here or at another place, or
+  `not_started` with the class of the init's failure.
+- It fails `Unreachable` when the call did not get through, and `BadRow` when the answer does not read.
+
+Send a message by appending to the process's inbox, `inbox/<process name>`, as a page does. The append wakes the
+runner through the Waker. Inside a step, `Process.send` does the same.
+
+## Set how often it wakes
+
+```ts
+export class Runner extends RunnerObject({
+  programs: [counter],
+  ledger: (env: Env) => ({ namespace: env.LEDGER, name: "workspace" }),
+  settings: { recheck: "1 minute", batch: 50 },
+}) {}
+```
+
+Each setting you leave out keeps its default: `recheck` 5 minutes, `retry` 10 seconds, `batch` 100, `answer` 10
+seconds, `conflicts` 5. See the [reference](../reference/cloudflare.md#settings) for what each one does.
+
+## Know what does not run here yet
+
+- Supervised programs: the class refuses them
+  ([#3343](https://github.com/kamp-us/tea-fabrika/issues/3343)).
+- Inside a step, only `Process.send`, `Process.whereis` and the timer calls work. `Process.terminateChild` dies naming
+  [#3344](https://github.com/kamp-us/tea-fabrika/issues/3344); `startChild`, links, monitors and `exit` die naming
+  [#3345](https://github.com/kamp-us/tea-fabrika/issues/3345).
+- There is no stop call. A process ends when its program dies on a defect.
+- Each wake replays the journal from its start; a checkpoint comes with
+  [#3346](https://github.com/kamp-us/tea-fabrika/issues/3346).

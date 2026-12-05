@@ -365,7 +365,9 @@ _Avoid_: Inbox admission (the view's check of the body), inbox guard, send check
 
 **Recheck**:
 How long a process's inbox reader goes with no wake before it reads its inbox again. A setting of
-`ProcessLedger.layer`, ten seconds unless the app says. The Ledger's word, used the same way.
+`ProcessLedger.layer`, ten seconds unless the app says, and of a runner, where it is the longest the
+runner sleeps before it looks at every inbox again, five minutes unless the app says. The Ledger's
+word, used the same way.
 _Avoid_: Poll interval, heartbeat, timeout, re-read length
 
 **Reply link**:
@@ -377,3 +379,14 @@ _Avoid_: Parent, reply-to, in-reply-to, correlation id
 On an entry a step writes, the time on the writer's own clock when it wrote it, in Program's slot,
 beside the Ledger's own time.
 _Avoid_: SentAt, timestamp, created at
+
+**Runner**:
+A Durable Object that hosts processes at one place, `RunnerObject` in `@kalfa/program/cloudflare`.
+It keeps nothing in memory between wakes: each process's journal and inbox are on the Ledger, and
+the runner's own storage holds one row per process and one alarm.
+_Avoid_: Worker (the platform's word for the script), host, server
+
+**Wake**:
+One short run of a runner: after a start, when the Ledger's Waker calls it, or at its alarm. A wake
+serves every hosted process, sets the one alarm, and ends.
+_Avoid_: Tick, poll, invocation, request
