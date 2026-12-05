@@ -72,3 +72,4 @@ entry point imports the Ledger only as types. The engine under the package, `@de
 - [Explanation](./docs/explanation/index.md): programs as streams, recovery, processes, and views.
 
 The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).
+
