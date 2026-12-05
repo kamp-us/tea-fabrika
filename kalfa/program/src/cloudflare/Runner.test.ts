@@ -190,10 +190,9 @@ it.effect.prop(
         expect(runsOf(w.lab, id), `the cut body of ${id} ran once more`).toBe(2);
       }
 
-      expect(
-        w.lab.runs.filter((id) => !w.lab.held.includes(id)).length,
-        "no other body ran twice",
-      ).toBe(new Set(w.lab.runs.filter((id) => !w.lab.held.includes(id))).size);
+      expect(w.lab.runs.filter((id) => !w.lab.held.includes(id)).length, "no other body ran twice").toBe(
+        new Set(w.lab.runs.filter((id) => !w.lab.held.includes(id))).size,
+      );
 
       for (const row of yield* w.rows(PLACE)) {
         const opens = (yield* w.entries(`journal/${row.journal}`)).filter((entry) => entry.type === "opened");

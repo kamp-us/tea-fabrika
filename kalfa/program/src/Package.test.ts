@@ -428,4 +428,3 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
     expect(entry, `${file} imports the Ledger's root`).toContain(LEDGER);
   }
 });
-
