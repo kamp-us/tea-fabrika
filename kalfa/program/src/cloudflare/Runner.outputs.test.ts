@@ -1,0 +1,560 @@
+// O1 to O4, O6 and O7: the runner writes each step's end to the process's output stream (ticket 3226). A `shown` entry for a step that ended
+// well, a `refused` entry for one that failed typed, one per step, timers included, under `child(tag, delivery id)`; a step whose end never
+// reached the stream is caught up by the next life; an output append the Ledger refuses ends the process. Every law runs the runner's core in
+// Node over the world of `Runner.test-support.ts`, with Effect's TestClock: no workerd. The stream is named as text here, `outputs/<name>`, so
+// these laws read what the runner wrote without the code that names it (O8 holds that).
+import { expect, it } from "@effect/vitest";
+import { child, type Entry, EntryId, EntryName } from "@kalfa/ledger";
+import { Arbitrary, Cause, Clock, DateTime, Effect, Option, Predicate, Result } from "effect";
+import { TestClock } from "effect/testing";
+import { DeliveryId } from "../Step.ts";
+import { decodeEntry, define, heard, page, type Page, sent } from "../view.ts";
+import {
+  Add,
+  Arm,
+  between,
+  check,
+  counterCall,
+  Fail,
+  type OutputTrouble,
+  Pad,
+  pick,
+  shower,
+  showerCall,
+  type Trouble,
+  type World,
+  world,
+} from "./Runner.test-support.ts";
+
+const PLACE = "place-a";
+
+/** Short times, so a drawn script crosses several rechecks. */
+const SETTINGS = { recheck: "2 seconds", retry: "1 second" } as const;
+
+const RECHECK = 2_000;
+
+/** The names a script hosts: up to three processes of one program. */
+const NAMES = ["p:0", "p:1", "p:2"] as const;
+
+/** The shower's view: its `data` is the codec the runner writes `shown` values with. */
+const view = define(shower, { render: () => null });
+
+const decode = decodeEntry(view);
+
+/** The output stream of `name`, as text. */
+const streamOf = (name: string) => `outputs/${name}`;
+
+/** The entry id an end of `tag` answering `id` is kept under. */
+const idOf = (tag: "shown" | "refused", id: string) => child(EntryName.make(tag), EntryId.make(id));
+
+const oneOf = <A>(choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arbitrary<A> =>
+  Arbitrary.flatMap(pick(choices), (choice) => choice);
+
+// ---- (d) delivery ids
+
+const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-"];
+
+/** (d) 1 to 255 characters of an entry id's alphabet, with the lengths at the edges of `child`'s hashing, 1, 249, 250 and 255, drawn often. */
+const ids: Arbitrary.Arbitrary<string> = Arbitrary.flatMap(
+  oneOf([pick([1, 249, 250, 255]), between(1, 255)]),
+  (length) =>
+    Arbitrary.map(Arbitrary.array(pick(ALPHABET), { minLength: length, maxLength: length }), (chars) => chars.join("")),
+);
+
+/** A drawn id no earlier press of the script took: the same length when it can, its start changed to a count. */
+const uniqueOf = (raw: string, taken: Set<string>): string => {
+  let id = raw;
+
+  for (let count = 0; taken.has(id); count += 1) {
+    const mark = `${count}-`;
+
+    id = raw.length > mark.length ? `${mark}${raw.slice(mark.length)}` : `${mark}${raw}`;
+  }
+
+  taken.add(id);
+
+  return id;
+};
+
+// ---- (a) scripts, and (b) the troubles on the output stream
+
+/** One move of a drawn script. */
+type Move =
+  | {
+      readonly _tag: "append";
+      readonly to: number;
+      readonly message: "add" | "arm" | "fail";
+      readonly value: number;
+      readonly same: boolean;
+      readonly quiet: boolean;
+      readonly id: string;
+    }
+  | { readonly _tag: "wake"; readonly cause: "alarm" | "stream" | "start" }
+  | { readonly _tag: "advance"; readonly millis: number }
+  | { readonly _tag: "reset" }
+  | { readonly _tag: "cut"; readonly to: number; readonly id: string }
+  | { readonly _tag: "trouble"; readonly trouble: Trouble };
+
+/** (a) the moves of R1's scripts, with `fail` beside `add` and `arm`, each press under a drawn id (d). */
+const baseMoves: ReadonlyArray<Arbitrary.Arbitrary<Move>> = [
+  Arbitrary.map(
+    Arbitrary.all({
+      to: between(0, 2),
+      message: pick(["add", "arm", "fail"] as const),
+      value: between(0, 3 * RECHECK),
+      same: pick([false, true]),
+      quiet: pick([false, false, true]),
+      id: ids,
+    }),
+    (drawn): Move => ({ _tag: "append", ...drawn }),
+  ),
+  Arbitrary.map(pick(["alarm", "stream", "start"] as const), (cause): Move => ({ _tag: "wake", cause })),
+  Arbitrary.map(between(0, 2 * RECHECK), (millis): Move => ({ _tag: "advance", millis })),
+  Arbitrary.map(pick([0]), (): Move => ({ _tag: "reset" })),
+  Arbitrary.map(Arbitrary.all({ to: between(0, 2), id: ids }), (drawn): Move => ({ _tag: "cut", ...drawn })),
+];
+
+/**
+ * (b) one trouble, armed at a drawn point of the script: the k-th append to `outputs/` fails, is kept and its answer lost, or is held until
+ * the wake is cut; or the world's failure at any call. `BadRow` is left out: it never heals, so it ends the process (R7 holds that).
+ */
+const troubles: Arbitrary.Arbitrary<Move> = Arbitrary.map(
+  oneOf<Trouble>([
+    Arbitrary.map(
+      Arbitrary.all({ at: between(0, 4), how: pick<OutputTrouble>(["Unreachable", "StorageFailed", "lose", "hold"]) }),
+      (drawn): Trouble => ({ _tag: "Outputs", ...drawn }),
+    ),
+    Arbitrary.map(
+      Arbitrary.all({ at: between(0, 14), failure: pick(["Unreachable", "StorageFailed"] as const) }),
+      (drawn): Trouble => ({ _tag: "Fails", ...drawn }),
+    ),
+  ]),
+  (trouble): Move => ({ _tag: "trouble", trouble }),
+);
+
+/** A script over `moves`: how many processes it hosts, and its moves. */
+const scriptsOf = (moves: ReadonlyArray<Arbitrary.Arbitrary<Move>>) =>
+  Arbitrary.all({ hosted: between(1, 3), moves: Arbitrary.array(oneOf(moves), { minLength: 1, maxLength: 14 }) });
+
+const scripts = scriptsOf(baseMoves);
+
+const troubled = scriptsOf([...baseMoves, troubles, troubles]);
+
+type Script = typeof scripts extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** One press a script made: its id, its message, and the value an `add` adds. */
+interface Pressed {
+  readonly id: string;
+  readonly message: "add" | "arm" | "fail" | "hold";
+  readonly value: number;
+  readonly same: boolean;
+  readonly body: { readonly _tag: string };
+}
+
+/** What a script appended to one process, in order. */
+interface Fold {
+  readonly presses: Array<Pressed>;
+}
+
+/** Starts the script's processes at `PLACE`, each of `program`. */
+const startAll = (w: World, script: Script, program: "shower" | "counter") =>
+  Effect.gen(function* () {
+    for (const name of NAMES.slice(0, script.hosted)) {
+      const answer = yield* w.start(PLACE, program === "shower" ? showerCall(name) : counterCall(name));
+
+      expect(answer._tag, `${name} started`).toBe("started");
+    }
+  });
+
+/** Plays a script's moves, each wake under `guarded`, so a held output append cuts its wake; gives each process's presses. */
+const play = (w: World, script: Script) =>
+  Effect.gen(function* () {
+    const folds = new Map<string, Fold>(NAMES.slice(0, script.hosted).map((name) => [name, { presses: [] }]));
+    const taken = new Set<string>();
+    let others = 0;
+
+    for (const move of script.moves) {
+      switch (move._tag) {
+        case "append": {
+          const name = NAMES[move.to % script.hosted] ?? "p:0";
+          const id = uniqueOf(move.id, taken);
+          const body =
+            move.message === "add"
+              ? Add.make({ n: move.value })
+              : move.message === "arm"
+                ? Arm.make({ after: move.value })
+                : Fail.make(move.same ? { same: true } : {});
+
+          yield* Effect.orDie(w.append(name, body, id));
+          folds.get(name)?.presses.push({ id, message: move.message, value: move.value, same: move.same, body });
+          yield* w.guarded(
+            PLACE,
+            w.deliver(() => move.quiet),
+          );
+          break;
+        }
+        case "wake":
+          if (move.cause === "alarm") {
+            yield* w.guarded(PLACE, w.alarm(PLACE));
+          } else if (move.cause === "stream") {
+            yield* w.guarded(PLACE, w.woken(PLACE, "inbox/nobody"));
+          } else {
+            others += 1;
+            yield* w.guarded(PLACE, w.start(PLACE, counterCall(`other:${others}`)));
+          }
+
+          yield* w.guarded(PLACE, w.deliver());
+          break;
+        case "advance":
+          yield* TestClock.adjust(move.millis);
+          break;
+        case "reset":
+          yield* w.reset(PLACE);
+          break;
+        case "cut": {
+          // A cut needs its wake to reach the held step: with a trouble armed, a failure before it would end the wake first.
+          if ((yield* w.at(PLACE)).trouble !== undefined) {
+            break;
+          }
+
+          const name = NAMES[move.to % script.hosted] ?? "p:0";
+          const id = uniqueOf(move.id, taken);
+
+          yield* w.cut(PLACE, name, id);
+          folds.get(name)?.presses.push({ id, message: "hold", value: 0, same: false, body: { _tag: "hold" } });
+          break;
+        }
+        case "trouble":
+          yield* w.arm(PLACE, move.trouble);
+          break;
+      }
+    }
+
+    return folds;
+  });
+
+/** The clock moved past every timer, then the alarm rung and the wakes handed on until nothing is left, each wake under `guarded`. */
+const drain = (w: World) =>
+  Effect.gen(function* () {
+    yield* TestClock.adjust(10 * RECHECK);
+
+    for (let round = 0; round < 8; round += 1) {
+      const state = yield* w.at(PLACE);
+      const now = yield* Clock.currentTimeMillis;
+
+      if (state.alarm !== undefined && state.alarm > now) {
+        yield* TestClock.setTime(state.alarm);
+      }
+
+      yield* w.guarded(PLACE, w.alarm(PLACE));
+      yield* w.guarded(PLACE, w.deliver());
+    }
+  });
+
+/** The answer id of an output entry's body: a `shown` that answers one id, or a `refused`. */
+const answerOf = (entry: Entry): string => {
+  const read = decode(entry.body);
+
+  if (Result.isFailure(read)) {
+    throw new Error(`an entry of ${entry.stream} does not decode: ${String(read.failure)}`);
+  }
+
+  return read.success._tag === "refused" ? read.success.answers : (read.success.answers[0] ?? "");
+};
+
+// O1. Plants: write only inbox steps' ends (drop `fireDue`'s); write the batch's last end alone listing every id; write `value` without
+// `showCodec` (red on the `DateTimeUtc` field); build the id as `shown:${id}` (red at 250+ characters).
+it.effect.prop(
+  "O1 property: with no Ledger trouble, after a final drain each shower's output stream holds one entry per step in step order: a shown listing only its press when it ended well, a refused naming its press and Refused when it failed typed, one entry answering timer:<ref> per timer; each shown decodes to the output of the plain fold up to its step; each entry's type is its tag and its id child(tag, id); a cut step's entry is written once",
+  { script: scripts },
+  ({ script }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* startAll(w, script, "shower");
+
+      const folds = yield* play(w, script);
+
+      yield* drain(w);
+
+      for (const [name, fold] of folds) {
+        const entries = yield* w.entries(streamOf(name));
+        const answered = entries.map(answerOf);
+
+        expect(
+          answered.filter((id) => !id.startsWith("timer:")),
+          `${name}: one entry per press, in order`,
+        ).toEqual(fold.presses.map((press) => press.id));
+        expect(answered.filter((id) => id.startsWith("timer:")).length, `${name}: one entry per timer`).toBe(
+          fold.presses.filter((press) => press.message === "arm").length,
+        );
+
+        const byId = new Map(fold.presses.map((press) => [press.id, press]));
+        let total = 0;
+        let fired = 0;
+
+        for (const entry of entries) {
+          const read = Result.getOrThrow(decode(entry.body));
+          const id = answerOf(entry);
+          const press = byId.get(id);
+
+          if (press?.message === "add") {
+            total += press.value;
+          }
+
+          if (id.startsWith("timer:")) {
+            fired += 1;
+          }
+
+          expect(entry.type, `${name}: the type of ${id} is its tag`).toBe(read._tag);
+          expect(entry.id, `${name}: the id of ${id}`).toBe(idOf(read._tag, id));
+
+          if (read._tag === "refused") {
+            expect(press?.message, `${name}: only a fail is refused`).toBe("fail");
+            expect(read.error, `${name}: the error's tag`).toBe("Refused");
+            continue;
+          }
+
+          expect(press?.message, `${name}: a fail is never shown`).not.toBe("fail");
+          expect(read.answers, `${name}: a shown answers only its step`).toEqual([id]);
+          expect(
+            {
+              total: read.value.total,
+              fired: read.value.fired,
+              at: DateTime.toEpochMillis(read.value.at),
+              pad: read.value.pad,
+            },
+            `${name}: the shown of ${id} is the fold up to it`,
+          ).toEqual({ total, fired, at: total, pad: "" });
+        }
+      }
+    }).pipe(Effect.scoped),
+  check(40),
+);
+
+// O2. Plants: no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the
+// writes. A timer's end lost in a gap is not caught up (the gap is counted in inbox revisions, and no page waits on a timer), so the page
+// presses once more after the drain, as a page that opens presses refresh, and the data is read after that press.
+it.effect.prop(
+  "O2 property: with any fault on the output stream or any Ledger call, after a final drain a page that sent every press and heard every entry of the stream in order has no waiting press, its data is the output of the final Model, no add is named by a refused, every entry decodes, and every process stays live",
+  { script: troubled },
+  ({ script }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* startAll(w, script, "shower");
+
+      const folds = yield* play(w, script);
+
+      yield* drain(w);
+      yield* w.disarm(PLACE);
+
+      for (const [name, fold] of folds) {
+        const last = `last-${name.replace(":", "-")}`;
+        const body = Add.make({ n: 0 });
+
+        yield* Effect.orDie(w.append(name, body, last));
+        fold.presses.push({ id: last, message: "add", value: 0, same: false, body });
+      }
+
+      yield* w.guarded(PLACE, w.deliver());
+      yield* drain(w);
+
+      for (const [name, fold] of folds) {
+        const entries = yield* w.entries(streamOf(name));
+        let seen: Page<unknown, typeof view.data.Type> = page();
+
+        for (const press of fold.presses) {
+          seen = sent(seen, { id: DeliveryId.make(press.id), input: press.body, body: press.body });
+        }
+
+        for (const entry of entries) {
+          const read = decode(entry.body);
+
+          expect(Result.isSuccess(read), `${name}: every entry decodes`).toBe(true);
+
+          if (Result.isSuccess(read)) {
+            seen = heard(seen, read.success);
+
+            if (read.success._tag === "refused") {
+              const named = read.success.answers;
+
+              expect(fold.presses.find((press) => press.id === named)?.message, `${name}: no add is refused`).not.toBe(
+                "add",
+              );
+            }
+          }
+        }
+
+        const total = fold.presses.reduce((sum, press) => sum + (press.message === "add" ? press.value : 0), 0);
+        const fired = fold.presses.filter((press) => press.message === "arm").length;
+
+        expect(
+          seen.waiting.map((press) => press.id),
+          `${name}: no press waits`,
+        ).toEqual([]);
+        expect(
+          Option.map(seen.data, (data) => ({
+            total: data.total,
+            fired: data.fired,
+            at: DateTime.toEpochMillis(data.at),
+            pad: data.pad,
+          })),
+          `${name}: the data is the final Model's output`,
+        ).toEqual(Option.some({ total, fired, at: total, pad: "" }));
+        expect(
+          (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
+          `${name}: still live`,
+        ).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  check(60),
+);
+
+// O3. Plant: treat `IdReused` on an output append as a defect (red: an exited fact).
+it.effect.prop(
+  "O3 scenario: an output append kept and its answer lost as Unreachable: the next wake's catch-up gets the first answer, when its body is the same, or IdReused, when it lists more presses; the process stays live and the stream holds one entry under that id",
+  { reused: pick([false, true]) },
+  ({ reused }) =>
+    // scenario: the id rule has two cases, one fixed run each: one press alone (the same body), three presses in one wake (a longer list).
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+      const name = "p:0";
+      const presses = reused ? ["a", "b", "c"] : ["a"];
+      const lost = presses.at(-1) ?? "a";
+
+      yield* w.start(PLACE, showerCall(name));
+      yield* w.arm(PLACE, { _tag: "Outputs", at: presses.length - 1, how: "lose" });
+
+      for (const [index, id] of presses.entries()) {
+        yield* Effect.orDie(w.append(name, Add.make({ n: index + 1 }), id));
+      }
+
+      yield* w.deliver((index) => index > 0);
+      yield* drain(w);
+
+      const entries = yield* w.entries(streamOf(name));
+      const answers = w.outputs.filter((one) => one.id === idOf("shown", lost)).map((one) => one.answer);
+
+      expect(answers, "lost, then caught up").toEqual(["lost", reused ? "IdReused" : "Placed"]);
+      expect(entries.filter((entry) => entry.id === idOf("shown", lost)).length, "one entry under that id").toBe(1);
+      expect(
+        (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
+        "still live",
+      ).toEqual([]);
+      expect(yield* w.rows(PLACE), "still hosted").toHaveLength(1);
+    }).pipe(Effect.scoped),
+  check(2),
+);
+
+// O4. Plant: map every refusal of an output append to `ProgramUnavailable` (red: the row stays, retried every `retry`).
+it.effect.prop(
+  "O4 property: an output append the Ledger refuses, by an app's admission or as TooBig: one exited fact with the pid and the refusal's class, the row deleted, no retry alarm left, and no entry under that step's id",
+  { kind: pick(["AdmissionRefused", "TooBig"] as const), before: between(0, 3) },
+  ({ kind, before }) =>
+    Effect.gen(function* () {
+      const w = yield* world({
+        settings: SETTINGS,
+        ...(kind === "AdmissionRefused" ? { refuseOutputs: true } : { bytes: 20_000 }),
+      });
+      const name = "p:0";
+      const started = yield* w.start(PLACE, showerCall(name));
+      // An admission refuses the first output, so the first press is the one; TooBig refuses only the padded one.
+      const fine = kind === "TooBig" ? before : 0;
+
+      for (let index = 0; index < fine; index += 1) {
+        yield* Effect.orDie(w.append(name, Add.make({ n: index + 1 }), `fine-${index}`));
+        yield* w.deliver();
+      }
+
+      const killer = kind === "TooBig" ? Pad.make({ n: 30_000 }) : Add.make({ n: 1 });
+
+      yield* Effect.orDie(w.append(name, killer, "killer"));
+      yield* w.deliver();
+
+      const after = (yield* w.at(PLACE)).alarms.length;
+
+      yield* drain(w);
+
+      const exited = (yield* w.facts(name)).filter((fact) => fact._tag === "exited");
+      const entries = yield* w.entries(streamOf(name));
+
+      expect(exited, "one exited fact with the pid and the refusal's class").toEqual([
+        { _tag: "exited", pid: started._tag === "started" ? started.pid : "", reason: { _tag: "defect", class: kind } },
+      ]);
+      expect(yield* w.rows(PLACE), "the row is gone").toEqual([]);
+      expect((yield* w.at(PLACE)).alarm, "no alarm is left").toBeUndefined();
+      expect((yield* w.at(PLACE)).alarms.slice(after), "and no wake set one again").toEqual([]);
+      expect(
+        entries.map((entry) => entry.id),
+        "no entry under that step's id, the ones before it kept",
+      ).toEqual(Array.from({ length: fine }, (_, index) => idOf("shown", `fine-${index}`)));
+    }).pipe(Effect.scoped),
+  check(20),
+);
+
+/** How many reports the app's `ErrorReporter` should hear for these fails: each fresh error once, and the one kept error object once. */
+const reportsOf = (presses: ReadonlyArray<Pressed>): number => {
+  const fails = presses.filter((press) => press.message === "fail");
+
+  return fails.filter((press) => !press.same).length + (fails.some((press) => press.same) ? 1 : 0);
+};
+
+/** The typed failures of the counter's body the app's `ErrorReporter` heard. */
+const refusedHeard = (w: World): number =>
+  w.heard.filter((cause) => Predicate.isTagged(Cause.squash(cause), "Refused")).length;
+
+// O6. Plants: write `refused` for every program (a counter's stream holds its refusals); skip the report when an entry is written.
+it.effect.prop(
+  "O6 property: a program with no outputs run through any script, fail included, leaves its output stream empty, and its typed failures still reach the ErrorReporter once each",
+  { script: scripts },
+  ({ script }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* startAll(w, script, "counter");
+
+      const folds = yield* play(w, script);
+
+      yield* drain(w);
+
+      for (const name of folds.keys()) {
+        expect(yield* w.entries(streamOf(name)), `${name}: no output entry`).toEqual([]);
+      }
+
+      expect(refusedHeard(w), "each typed failure reported once").toBe(
+        reportsOf([...folds.values()].flatMap((fold) => fold.presses)),
+      );
+    }).pipe(Effect.scoped),
+  check(30),
+);
+
+// O7. Plant: write a `refused` entry only for an error object not seen before, as a writer fed by a reporter would (red on a second failure
+// with the same error object).
+it.effect.prop(
+  "O7 property: with no output faults, each typed failure on a shower reaches the app's ErrorReporter once and is on its stream as one refused naming its press, the same error object failing twice included",
+  { script: scripts },
+  ({ script }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* startAll(w, script, "shower");
+
+      const folds = yield* play(w, script);
+
+      yield* drain(w);
+
+      for (const [name, fold] of folds) {
+        const refused = (yield* w.entries(streamOf(name))).filter((entry) => entry.type === "refused").map(answerOf);
+
+        expect(refused, `${name}: one refused per fail, in order`).toEqual(
+          fold.presses.filter((press) => press.message === "fail").map((press) => press.id),
+        );
+      }
+
+      expect(refusedHeard(w), "each typed failure reported once").toBe(
+        reportsOf([...folds.values()].flatMap((fold) => fold.presses)),
+      );
+    }).pipe(Effect.scoped),
+  check(30),
+);

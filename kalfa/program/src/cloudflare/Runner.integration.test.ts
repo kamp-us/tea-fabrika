@@ -1,4 +1,4 @@
-// C0 to C8, the runner's laws on real workerd (ticket 2146), through Alchemy's local dev, with the plain module Worker of
+// C0 to C8, the runner's laws on real workerd (ticket 2146), and C9, its output stream (ticket 3226), through Alchemy's local dev, with the plain module Worker of
 // `runner-worker.test-support.ts`, its classes bound in `env`. The Node side reaches the Ledger through `stub` over a namespace that posts the
 // wire to a caller object of the Worker (`http-calls.test-support.ts`), so every call crosses a real object call inside workerd; it starts, probes
 // and reads the runner objects over the Worker's routes. Each law has a Ledger object of its own, told apart by name. It starts workerd and binds
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, expect, it } from "@effect/vitest";
 import { EntryId, type Entry, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Reader, stub } from "@kalfa/ledger/cloudflare";
-import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Result, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { vi } from "vitest";
 import { Process, Program, State } from "../index.ts";
@@ -20,6 +20,7 @@ import { ProgramUnavailable } from "../JournalLedger.ts";
 import { counting, live, makeWorld, Move, runsOf } from "../laws/support.test-support.ts";
 import { JournalLedger } from "../ledger.ts";
 import { suite } from "../ProgramTest.test-support.ts";
+import { decodeEntry, define } from "../view.ts";
 import { Deployed, deployed } from "./deploy.test-support.ts";
 import { httpNamespace } from "./http-calls.test-support.ts";
 
@@ -416,6 +417,57 @@ it.live(
 
       expect(numberOf(missed, "missed"), "a send to no process fails NoProcess").toBe(1);
       expect(yield* entriesOf(ledger, "inbox/ghost:1"), "and nothing is kept").toEqual([]);
+    }),
+  LONG,
+);
+
+// ---- C9: the output stream in workerd (ticket 3226)
+
+/** The shower of the test Worker, with the same name and output schema: a page's view of it, read in Node. */
+const shower = Program.make("shower").pipe(
+  Program.inputs(
+    Schema.Union([Schema.TaggedStruct("add", { n: Schema.Int }), Schema.TaggedStruct("fail", {})]),
+    () => Effect.void,
+  ),
+  Program.outputs(Schema.Struct({ total: Schema.Int }), function* () {
+    return { total: yield* State.make("total", { schema: Schema.Int, defaultValue: () => 0 }) };
+  }),
+);
+
+const readOutput = decodeEntry(define(shower, { render: () => null }));
+
+// C9. Plant: drop the write in `lifeOnce` (the stream stays empty).
+it.live(
+  "C9 scenario: a shower in a runner object, three presses appended through the Ledger, add, fail and add, with a reset after the first: its output stream holds shown, refused and shown, in order, each decoding and answering its press",
+  () =>
+    Effect.gen(function* () {
+      // scenario: one platform run; the in-memory laws O1 to O7 draw the rules, this proves the bodies cross a real object call.
+      const ledgerName = fresh("c9");
+      const place = placeIn(ledgerName, "p");
+      const ledger = yield* remote(ledgerName, "c9");
+      const stream = "outputs/s:9";
+
+      expect(yield* post(path("start", place), { process: "s:9", program: "shower" }), "started").toMatchObject({
+        body: { _tag: "started" },
+      });
+      yield* send(ledger, "s:9", "press-1", { _tag: "add", n: 2 });
+      yield* until(entriesOf(ledger, stream), (found) => found.length === 1, 20);
+      yield* Effect.exit(probe(place, { _tag: "abort" }));
+      yield* send(ledger, "s:9", "press-2", { _tag: "fail" });
+      yield* send(ledger, "s:9", "press-3", { _tag: "add", n: 3 });
+
+      const entries = yield* until(entriesOf(ledger, stream), (found) => found.length === 3, 20);
+      const read = entries.map((entry) => Result.getOrThrow(readOutput(entry.body)));
+
+      expect(
+        entries.map((entry) => entry.type),
+        "shown, refused, shown",
+      ).toEqual(["shown", "refused", "shown"]);
+      expect(read, "each decodes and answers its press").toEqual([
+        { _tag: "shown", answers: ["press-1"], value: { total: 2 } },
+        { _tag: "refused", answers: "press-2", error: "Refused" },
+        { _tag: "shown", answers: ["press-3"], value: { total: 5 } },
+      ]);
     }),
   LONG,
 );

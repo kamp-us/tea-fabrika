@@ -2,25 +2,38 @@
 // did, and a world of runner places over one memory Ledger with Program's live-name admission. Each place keeps its own KV storage and alarm, and
 // a reset builds the runner anew over them, sharing no memory with the instance before. The Ledger's parked waits are rows of the world, swept
 // after each append, and each wake they hand out waits in a queue until the law delivers it, so a law drops a wake by not delivering it. A place's
-// Ledger can fail one call, conflict, or hold its `started` append. Everything runs in memory with Effect's TestClock: no workerd, no port.
-import { type Entry, EntryId, RemoteLedger, Revision, RevisionConflict } from "@kalfa/ledger";
+// Ledger can fail one call, conflict, or hold its `started` append, and trouble one append to `outputs/` (ticket 3226): fail it, keep it and lose
+// its answer, or hold it until the law cuts the wake. Everything runs in memory with Effect's TestClock: no workerd, no port.
+import {
+  type Entry,
+  EntryId,
+  type LedgerAdmission,
+  RemoteLedger,
+  Revision,
+  RevisionConflict,
+  Unreachable,
+} from "@kalfa/ledger";
 import { ParkedWaits, Reader } from "@kalfa/ledger/cloudflare";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 import {
   Arbitrary,
   Cause,
   Clock,
   Context,
+  DateTime,
   Deferred,
   Effect,
   Fiber,
   ErrorReporter,
   Layer,
   Option,
+  Redacted,
+  Result,
   Schema,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { failureOf, admittingLedger } from "../InboxLedger.test-support.ts";
+import { failureOf } from "../InboxLedger.test-support.ts";
 import { type Journal, Process, Program, State } from "../index.ts";
 import { storeFor } from "../internal/journal.ts";
 import { openLedgerJournal } from "../internal/ledger.ts";
@@ -91,8 +104,8 @@ export const Add = Schema.TaggedStruct("add", { n: Schema.Int });
 /** Sets a timer `after` millis from the step's clock. */
 export const Arm = Schema.TaggedStruct("arm", { after: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) });
 
-/** A typed error: the step folds nothing and the process goes on. */
-const Fail = Schema.TaggedStruct("fail", {});
+/** A typed error: the step folds nothing and the process goes on. `same` fails with one error object kept for every such step. */
+export const Fail = Schema.TaggedStruct("fail", { same: Schema.optionalKey(Schema.Boolean) });
 
 /** A defect: the process ends. */
 export const Boom = Schema.TaggedStruct("boom", {});
@@ -112,6 +125,9 @@ export const CALLS = ["startChild", "terminateChild", "link", "unlink", "exit", 
 export const Call = Schema.TaggedStruct("call", { which: Schema.Literals(CALLS) });
 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+
+/** The one error object every `fail` with `same` fails with: Effect's reporter hears one object once, so only the stream counts each. */
+const SAME = new Refused();
 
 const Total = State.make("total", { schema: Schema.Int, defaultValue: () => 0 });
 
@@ -167,7 +183,7 @@ const counterStep = (message: CounterInput) =>
 
         return;
       case "fail":
-        return yield* new Refused();
+        return yield* message.same === true ? SAME : new Refused();
       case "boom":
         return yield* Effect.die(new RangeError("the step blew up"));
       case "hold":
@@ -248,7 +264,41 @@ export const refuser = Program.make("refuser").pipe(
   ),
 );
 
-const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser];
+/** Makes the shower's output `n` characters longer, its state one number: an output past the Ledger's limit from a small message (3226). */
+export const Pad = Schema.TaggedStruct("pad", { n: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) });
+
+const Padding = State.make("padding", { schema: Schema.Int, defaultValue: () => 0 });
+
+/** What the shower shows: its total, its timeouts, a time set from the total, whose JSON form is text, and its padding. */
+export const Showing = Schema.Struct({
+  total: Schema.Int,
+  fired: Schema.Int,
+  at: Schema.DateTimeUtc,
+  pad: Schema.String,
+});
+
+/** The shower (3226): the counter's body, a pad, and an output, so the runner writes its steps' ends to its output stream. */
+export const shower = Program.make("shower").pipe(
+  Program.inputs(Schema.Union([...CounterInput.members, Pad]), function* (message) {
+    if (message._tag === "pad") {
+      return yield* Padding.set(message.n);
+    }
+
+    return yield* counterStep(message);
+  }),
+  Program.outputs(Showing, function* () {
+    const total = yield* Total;
+
+    return {
+      total,
+      fired: yield* FiredCount,
+      at: DateTime.makeUnsafe(total),
+      pad: "x".repeat(yield* Padding),
+    };
+  }),
+);
+
+const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser, shower];
 
 // ---- the world
 
@@ -259,12 +309,26 @@ type Kind = "read" | "append" | "wait";
 export type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
 
 /**
- * The one trouble a place's Ledger makes, counting the calls of its runner from when it was armed: the call at `at` fails with `failure`, or
- * the journal appends from `at` on are answered `RevisionConflict`, `times` of them, none kept.
+ * What one append to `outputs/` meets (3226): a failure, none of it kept; kept, and its answer lost as `Unreachable`; or held until the law
+ * cuts the wake, as a reset between the journal's save and the append does.
  */
-type Trouble =
+export type OutputTrouble = "Unreachable" | "StorageFailed" | "lose" | "hold";
+
+/**
+ * The one trouble a place's Ledger makes, counting the calls of its runner from when it was armed: the call at `at` fails with `failure`, or
+ * the journal appends from `at` on are answered `RevisionConflict`, `times` of them, none kept, or the append to `outputs/` at `at` meets `how`.
+ */
+export type Trouble =
   | { readonly _tag: "Fails"; readonly at: number; readonly failure: FailureTag }
-  | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number };
+  | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
+  | { readonly _tag: "Outputs"; readonly at: number; readonly how: OutputTrouble };
+
+/** One append to `outputs/` a runner made, and what it was answered: `Placed`, or the error's tag. */
+export interface OutputAppend {
+  readonly stream: string;
+  readonly id: string;
+  readonly answer: string;
+}
 
 /** A wake the Ledger handed out: the reader and its call. */
 interface Wake {
@@ -282,14 +346,50 @@ interface PlaceState {
   trouble: Trouble | undefined;
   calls: number;
   appends: number;
+  /** The appends to `outputs/` since the trouble was armed. */
+  outputs: number;
+  /** Done once an append to `outputs/` is held: the law cuts the wake then. */
+  held: Deferred.Deferred<void>;
   /** Holds this place's next `started` append until it is let go. */
   hold: { readonly held: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> } | undefined;
 }
 
-/** What one world is made with: the settings every runner reads. */
+/**
+ * What one world is made with: the settings every runner reads, the Ledger's byte limit, and whether the app's admission refuses every append
+ * to `outputs/` (3226).
+ */
 interface WorldOptions {
   readonly settings?: Partial<typeof Settings.Encoded>;
+  readonly bytes?: number;
+  readonly refuseOutputs?: boolean;
 }
+
+/** An app's admission that refuses every append to `outputs/`, as an app whose policy forgot the stream would. */
+class RefuseOutputs extends Context.Service<RefuseOutputs, LedgerAdmission.LedgerAdmission>()(
+  "@kalfa/program/cloudflare/Runner.test-support/RefuseOutputs",
+) {}
+
+const refuseOutputs = Layer.succeed(
+  RefuseOutputs,
+  RefuseOutputs.of({
+    admit: (entry) =>
+      entry.stream.startsWith("outputs/") ? Result.fail("this app lets no one write outputs/") : Result.void,
+  }),
+);
+
+/** The world's memory Ledger: Program's live-name admission, and the outputs refusal when asked, at the byte limit asked. */
+const ledgerOf = (options: WorldOptions) =>
+  Effect.map(
+    Layer.build(
+      MemoryLedger.layer(
+        { limits: { bytes: options.bytes ?? 2_000_000 } },
+        options.refuseOutputs === true
+          ? [InboxLedger.LiveNameAdmission, RefuseOutputs]
+          : [InboxLedger.LiveNameAdmission],
+      ).pipe(Layer.provide(Layer.merge(InboxLedger.admission, refuseOutputs))),
+    ),
+    (built) => Context.get(built, RemoteLedger),
+  );
 
 const decodeSettings = Schema.decodeUnknownSync(Settings);
 
@@ -308,7 +408,7 @@ const headOf = (ledger: RemoteLedger["Service"], stream: string) =>
 /** A world of runner places over one memory Ledger, in the law's scope. */
 export const world = (options: WorldOptions = {}) =>
   Effect.gen(function* () {
-    const raw = yield* admittingLedger;
+    const raw = yield* ledgerOf(options);
     const lab = yield* makeLab;
     const heard: Array<Cause.Cause<unknown>> = [];
     const settings = decodeSettings({ ...defaults, ...options.settings });
@@ -325,6 +425,8 @@ export const world = (options: WorldOptions = {}) =>
     const places = new Map<string, PlaceState>();
     // The order of what the runners did that a law reads: each alarm set and each append, by stream.
     const events: Array<string> = [];
+    // Each append to `outputs/` a runner made, in order, with its answer.
+    const outputs: Array<OutputAppend> = [];
 
     /** After an append to `stream`, every parked wait it passed is taken out and its wake is queued. */
     const sweep = (stream: string) =>
@@ -398,6 +500,40 @@ export const world = (options: WorldOptions = {}) =>
                   }),
                 );
               }
+            }
+
+            if (stream.startsWith("outputs/")) {
+              const at = state.outputs;
+
+              state.outputs += 1;
+
+              if (trouble?._tag === "Outputs" && trouble.at === at) {
+                state.trouble = undefined;
+
+                if (trouble.how === "hold") {
+                  yield* Deferred.succeed(state.held, undefined);
+
+                  return yield* Effect.never;
+                }
+
+                if (trouble.how === "lose") {
+                  yield* Effect.exit(shared.append(stream, id, entry, appendOptions));
+                  outputs.push({ stream, id, answer: "lost" });
+
+                  return yield* Effect.fail(new Unreachable({ cause: Redacted.make("the answer was lost") }));
+                }
+
+                outputs.push({ stream, id, answer: trouble.how });
+
+                return yield* Effect.fail(failureOf(trouble.how));
+              }
+
+              events.push(`append ${stream}`);
+
+              return yield* shared.append(stream, id, entry, appendOptions).pipe(
+                Effect.tapError((error) => Effect.sync(() => outputs.push({ stream, id, answer: error._tag }))),
+                Effect.tap(() => Effect.sync(() => outputs.push({ stream, id, answer: "Placed" }))),
+              );
             }
 
             const hold = state.hold;
@@ -526,6 +662,8 @@ export const world = (options: WorldOptions = {}) =>
           trouble: undefined,
           calls: 0,
           appends: 0,
+          outputs: 0,
+          held: yield* Deferred.make<void>(),
           hold: undefined,
         };
 
@@ -551,6 +689,7 @@ export const world = (options: WorldOptions = {}) =>
       heard,
       settings,
       events,
+      outputs,
       pending,
       at,
       /** Drops the instance at `place` and builds a new one over the same storage, alarm and Ledger. */
@@ -642,6 +781,35 @@ export const world = (options: WorldOptions = {}) =>
           state.trouble = trouble;
           state.calls = 0;
           state.appends = 0;
+          state.outputs = 0;
+        }),
+      /** Takes the trouble of `place`'s Ledger off, fired or not. */
+      disarm: (place: string) =>
+        Effect.map(at(place), (state) => {
+          state.trouble = undefined;
+        }),
+      /**
+       * Runs `effect`, a door of `place` or the wakes it hands on; when an append to `outputs/` is held inside it, the wake is cut there, as a
+       * platform reset cuts it, and the place is reset.
+       */
+      guarded: <A, E, R>(place: string, effect: Effect.Effect<A, E, R>) =>
+        Effect.gen(function* () {
+          const state = yield* at(place);
+          const running = yield* Effect.forkChild(effect);
+          const won = yield* Effect.raceFirst(
+            Effect.as(Fiber.await(running), "done" as const),
+            Effect.as(Deferred.await(state.held), "held" as const),
+          );
+
+          if (won === "done") {
+            return Option.some(yield* Fiber.join(running));
+          }
+
+          yield* Fiber.interrupt(running);
+          state.held = yield* Deferred.make<void>();
+          yield* w.reset(place);
+
+          return Option.none<A>();
         }),
       /** Holds `place`'s next `started` append until `release` is done. */
       holdStart: (place: string) =>
@@ -710,3 +878,6 @@ export const keeperCall = (name: string, args: KeeperArgs): StartCall => ({
   program: "keeper",
   args: Schema.encodeSync(Schema.toCodecJson(KeeperArgs))(args),
 });
+
+/** A start call of the shower. */
+export const showerCall = (name: string): StartCall => ({ process: nameOf(name), program: "shower" });
