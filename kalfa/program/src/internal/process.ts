@@ -158,7 +158,7 @@ export const runProcess = (
  * One booted life, as its driver uses it: what a step run again at boot shows, one message as one step, every due timer as one step each, and
  * what the Model says of its timers and its inbox. A driver calls one at a time.
  */
-export interface Life {
+interface Life {
   /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
   readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
   /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */

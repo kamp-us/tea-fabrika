@@ -90,5 +90,3 @@ export const rowsOn = (kv: Kv) => ({
   put: (row: Row): Effect.Effect<void> => Effect.sync(() => kv.put(keyOf(row.process), encodeRow(row))),
   delete: (name: Name): Effect.Effect<void> => Effect.asVoid(Effect.sync(() => kv.delete(keyOf(name)))),
 });
-
-export type Rows = ReturnType<typeof rowsOn>;

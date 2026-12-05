@@ -87,7 +87,7 @@ export const readFacts = (ledger: RemoteLedger["Service"], process: Name, stream
   );
 
 /** What a start's one `started` fact came to: kept at a log position, or not kept, since the name is another pid's (its fate). */
-export type Claimed =
+type Claimed =
   | { readonly _tag: "kept"; readonly position: number }
   | { readonly _tag: "taken"; readonly fate: Exclude<facts.Fate, { readonly _tag: "gone" }> };
 
