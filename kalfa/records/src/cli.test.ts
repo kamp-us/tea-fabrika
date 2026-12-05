@@ -55,11 +55,17 @@ const byJson = <A>(list: ReadonlyArray<A>) =>
 
 const Over = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }));
 
-// (a) and (b): sev runbooks that each break one rule, a sev runbook the skill may link though it is not there, and
-// words before the links in the skill, so a dangling link's line moves.
+// (a) and (b): sev runbooks that may each break several rules at once: a blank `summary` after a few drawn
+// frontmatter lines (so it sits on a line past 1), any of the five headings left out (each reported at line 1), and
+// not being linked from the skill. A runbook that breaks none is left unlinked, so each has a finding. The skill may
+// link a sev runbook that is not there, after drawn words, so a dangling link's line moves.
 const Fault = Schema.Struct({
-  rule: Schema.Literals(["summary", "heading", "unlinked"]),
-  heading: Schema.Literals(HEADINGS),
+  before: Schema.Array(Schema.Literals(["title: a runbook", "owner: the lead", "kind: sev"])).check(
+    Schema.isBetweenLength(0, 3),
+  ),
+  blank: Schema.Boolean,
+  missing: Schema.Array(Schema.Literals(HEADINGS)).check(Schema.isBetweenLength(0, 3)),
+  unlinked: Schema.Boolean,
   name: Words,
 });
 
@@ -69,7 +75,20 @@ const Drawn = {
   padding: Words,
 };
 
-/** The repo of drawn runbook faults: each sev runbook breaks its one rule, and the skill links the rest. */
+/** A sev runbook's text: the drawn frontmatter lines, then its summary, blank or not, and the headings it keeps. */
+const sevText = ({ before, blank, missing }: typeof Fault.Type) =>
+  `${[
+    "---",
+    ...before,
+    blank ? 'summary: ""' : "summary: what happened and when to open this file",
+    "---",
+    "",
+    "# A runbook",
+    "",
+    ...HEADINGS.filter((h) => !missing.includes(h)).flatMap((h) => [`## ${h}`, "", "- [ ] a step", ""]),
+  ].join("\n")}\n`;
+
+/** The repo of drawn runbook faults: each sev runbook breaks its rules, and the skill links the linked ones. */
 const runbooks = ({
   faults,
   dangling,
@@ -82,11 +101,13 @@ const runbooks = ({
   const files: Record<string, string> = {};
   const linked: Array<string> = [];
 
-  faults.forEach(({ rule, heading, name }, i) => {
-    const path = `.kalfa/runbooks/sev-${i}-${slug(name)}.md`;
-    files[path] = runbook(rule, HEADINGS, heading);
+  faults.forEach((fault, i) => {
+    const path = `.kalfa/runbooks/sev-${i}-${slug(fault.name)}.md`;
+    files[path] = sevText(fault);
 
-    if (rule !== "unlinked") {
+    const clean = !fault.blank && fault.missing.length === 0;
+
+    if (!fault.unlinked && !clean) {
       linked.push(path);
     }
   });
@@ -134,6 +155,20 @@ it.effect.prop(
 
       for (const report of reported) {
         expect(said(report.message) && said(report.hint)).toBe(true);
+      }
+
+      // What a rule names, a heading or a link's target, is in the message of the report at its place.
+      for (const { path, line, rule, raw } of found.filter(({ raw }) => raw !== "")) {
+        const named = reported.some(
+          (report) =>
+            report.code === CODES[rule] &&
+            report.place._tag === "repo" &&
+            report.place.path === path &&
+            report.place.line === line &&
+            report.message.includes(raw),
+        );
+
+        expect(named, `${rule} ${raw}: ${JSON.stringify(reported)}`).toBe(true);
       }
     }),
   check,
