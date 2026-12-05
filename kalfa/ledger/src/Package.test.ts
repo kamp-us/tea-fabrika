@@ -53,7 +53,7 @@ const EXACT = /^\d+\.\d+\.\d+$/u;
 /** The one other package of this repository the Ledger names, and how: the diagnostics package, as a workspace dependency. */
 const DIAGNOSTICS = part("@kal", "fa/diagnostics");
 
-/** Transport, which `/transport` alone loads: an optional peer and a dev dependency, never a dependency (decision 0048). */
+/** Transport, which `/transport` and `/cloudflare` load: an optional peer and a dev dependency, never a dependency (decision 0048). */
 const TRANSPORT = part("@kal", "fa/transport");
 
 /**
@@ -133,9 +133,10 @@ it("P1 (amended for 2090) scenario: the manifest is a private package with two d
     "the peers' meta names the four optional peers and nothing else",
   ).toEqual(["@effect/vitest", TRANSPORT, "better-sqlite3", "vitest"].toSorted());
   expect(found.peerDependencies[TRANSPORT], "Transport, from this repository").toBe("workspace:*");
-  expect(found.peerDependenciesMeta?.[TRANSPORT]?.optional, "Transport is optional: only /transport loads it").toBe(
-    true,
-  );
+  expect(
+    found.peerDependenciesMeta?.[TRANSPORT]?.optional,
+    "Transport is optional: only /transport and /cloudflare load it",
+  ).toBe(true);
   expect(found.devDependencies[TRANSPORT], "and a dev dependency, for the laws").toBe("workspace:*");
   expect(Object.keys(found.dependencies), "Transport is no dependency").not.toContain(TRANSPORT);
   for (const alchemy of ["@alchemy.run/cloudflare", "alchemy"]) {

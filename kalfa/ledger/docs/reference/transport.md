@@ -1,4 +1,7 @@
-# The Ledger over a connection, `@kalfa/ledger/transport`
+# The remote ledger over a connection
+
+`@kalfa/ledger/transport` gives the remote ledger over a connection to the app, as two halves on one wire. Transport,
+`@kalfa/transport`, is an optional peer: this entry point and `@kalfa/ledger/cloudflare` load it.
 
 ```ts
 import { Effect, Layer } from "effect";
@@ -34,8 +37,8 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   already gave, and every later call fails at once. Interrupting a call, or stopping a read early, tells the app to stop it.
 - **`serve`** is the app's half. It answers every call on the connection the gateway hands it, from `Logs`, against the log the connection named. A first
   frame that names no log ends the connection, with a `ledger.serve.refused` span event. A value with no `ref` is dropped, with a `ledger.serve.dropped` span
-  event, except on the span log. Each event sits on a short `ledger.serve` span of its own and holds nothing of the value. `Logs.layer({ app, spans })`
-  builds each log's layer once, so every connection reaches the same ledger, and the app's admissions and stamps run on a far append as on any other. `serve` never fails, and closing the connection stops every call still running.
+  event, except on the span log. Each event sits on a short `ledger.serve` span of its own and holds nothing of the value. `Logs.layer({ app, spans })` builds each log's layer once, so every connection reaches the same ledger, and the
+  app's admissions and stamps run on a far append as on any other. `serve` never fails, and closing the connection stops every call still running.
 - **No flow control.** The app sends each entry of a read as its own frame, as fast as its pages come, so a client that reads a huge stream holds the frames it
   has not used yet. A reader that stops early stops the read in the app.
 - **Spans.** Each call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `kalfa_transport`, `rpc.method` `Ledger/<call>`, and
@@ -43,5 +46,16 @@ app does (decisions 0076 and 0081). The wire is Transport's own frames.
   `ledger.<call>` span is its child and the app's stamps see the command's trace. It holds no stream, id, type, body or metadata. On the span log neither half
   makes a `ledger.*` span, and no frame carries a trace.
 
-The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14). The halves touch no platform: the Ledger
-object serving them is ticket 2091.
+- **A wait the far end parked.** `layer(log, { recheck })` asks a far wait again, under the same `ref`, at each `Wake { stream, revision }` the app sends
+  for its stream, and at each `recheck` (20 seconds, when left out). A wake is a hint: a lost one costs one recheck. Node's `serve` never parks,
+  so asking again there runs one wait under that `ref` however often it is asked.
+- **`SignIn<C, P, A>`** is the sign-in check an app gives the Ledger object's class: the challenge's, the proof's and the
+  answer's schemas, `issue`, which makes a challenge for each connection, and `check(proof, challenge)`, which answers
+  `Signed`: `SignedIn` or `Refused`, each with the answer the client reads. The check needs the `RemoteLedger` and
+  nothing else. `VERSIONS` is `[1]`, and `PING` is 30 seconds, named in the hello's answer.
+- **One step for both hosts.** What one frame's value does is one pure step, shared by `serve` and the Ledger object's class: before an `Open` only an
+  `Open` of a served log is taken, and anything else ends the connection; after it a call runs, an `Interrupt` stops its `ref`, a value with a `ref` that
+  is no call gets one defect answer, and anything else is dropped.
+
+The laws run in Node on every pull request, both halves over Transport's memory pair (`src/transport/*.test.ts`, the laws F1 to F14).
+On Cloudflare the app's half is the Ledger object's own class: see [Connections](./cloudflare.md#connections).

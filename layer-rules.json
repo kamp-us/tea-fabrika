@@ -566,6 +566,12 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-ledger-cloudflare",
+      "layer": 4,
+      "paths": ["kalfa/ledger/src/cloudflare"],
+      "imports": ["kalfa-ledger", "kalfa-ledger-transport", "kalfa-transport", "kalfa-diagnostics"]
+    },
+    {
       "name": "kalfa-ledger-transport",
       "layer": 3,
       "paths": ["kalfa/ledger/src/transport"],
@@ -708,6 +714,30 @@
   ],
   "testFiles": ["**/*.test.ts", "**/*.test.tsx"],
   "allowed": [
+    {
+      "from": "kalfa/identity/src/LedgerObject.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/Connections.test-support.ts",
+      "sites": 1,
+      "reason": "A test law, E1: Identity's sign-in runs inside the Ledger object's gateway on its stand-in, which only the Ledger's test support builds (ticket 2091)."
+    },
+    {
+      "from": "kalfa/identity/src/LedgerObject.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/Storage.test-support.ts",
+      "sites": 1,
+      "reason": "A test law, E1: the Ledger object's stand-in storage, which only the Ledger's test support holds (ticket 2091)."
+    },
+    {
+      "from": "kalfa/program/src/View.types.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: a view's admissions must fit the Ledger object's Admissions as they are; no product file of the view imports the Ledger's Cloudflare entry, which sits one layer up since ticket 2091 made it serve connections."
+    },
+    {
+      "from": "kalfa/identity/src/LedgerSignIn.types.test.ts",
+      "to": "kalfa/ledger/src/transport/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: Identity's Ledger sign-in must fit the Ledger's SignIn as it is, and no product file of Identity imports the Ledger's transport (ticket 2091)."
+    },
     {
       "from": "packages/pipeline/src/laws/agent.ts",
       "to": "packages/pipeline/src/laws/explore.ts",

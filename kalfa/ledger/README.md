@@ -30,8 +30,8 @@ const program = Effect.gen(function* () {
 Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. Its one
 runtime dependency of its own repository is `@kalfa/diagnostics`. `better-sqlite3` is an optional peer, needed only for
 `fromBetterSqlite3`: the SQLite ledger also runs on Node's own `node:sqlite`. The `/cloudflare` half runs in a Worker,
-and reads the platform's types from `@cloudflare/workers-types`. `@kalfa/transport` is an optional peer, needed only for
-`@kalfa/ledger/transport`.
+and reads the platform's types from `@cloudflare/workers-types`. `@kalfa/transport` is an optional peer that
+`/transport` and `/cloudflare` load, so an app on either installs it.
 
 ```sh
 npm install @kalfa/ledger effect@4.1.3
@@ -58,7 +58,7 @@ run your program through a tool that compiles it, such as `tsx`, or a bundler su
 | `@kalfa/ledger/memory` | `layer`: a new, empty ledger kept in the process, for tests and small tools. |
 | `@kalfa/ledger/sqlite` | `layer` on a synchronous SQLite the app owns, and adapters for `node:sqlite` and `better-sqlite3`. |
 | `@kalfa/ledger/cloudflare` | `LedgerObject`, the class a Worker binds as a SQLite Durable Object, and `stub`, how every other object reaches it. |
-| `@kalfa/ledger/transport` | `layer(log)`, the Ledger for a command away from the app over its signed-in connection, and `serve`, the app's half that answers it. |
+| `@kalfa/ledger/transport` | The remote ledger over a connection: `layer`, the command's half, `serve`, the app's half, and `SignIn`. |
 
 `@kalfa/ledger/test` holds the laws every provider passes, and is not meant for outside use: it leaves the published
 entry points with [#3205](https://github.com/kamp-us/tea-fabrika/issues/3205). `@kalfa/ledger/package.json` is exported

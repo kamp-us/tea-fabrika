@@ -388,15 +388,19 @@ const GLOBALS = [part("cry", "pto"), part("con", "sole"), part("pro", "cess"), p
 /** The Ledger's names the core may take: its three failures, by name. */
 const LEDGER_NAMES = ["BadRow", "StorageFailed", "Unreachable"];
 
-/** The local files the /ledger entry point may import: Identity's core, never /memory, /test or test support. */
+/** The local files the /ledger entry point may import: Identity's core, with the sign-in its Ledger sign-in checks by (ticket 2091), never /memory, /test or test support. */
 const CORE = [
   "./Change.ts",
   "./Errors.ts",
   "./Ids.ts",
   "./internal/held.ts",
+  "./internal/words.ts",
   "./Kept.ts",
+  "./Membership.ts",
   "./MembershipLog.ts",
+  "./Sender.ts",
   "./Signed.ts",
+  "./SignIn.ts",
 ];
 
 // L1. Plant: import `Failure` in `Errors.ts`; write `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`

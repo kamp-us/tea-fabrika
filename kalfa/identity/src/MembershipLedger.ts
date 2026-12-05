@@ -14,6 +14,9 @@
  * The admission runs inside the Ledger's synchronous transaction, on the log as it is without the entry. It holds the project at the stream's head and
  * trusts it only while the stream still holds the entry it last let in, at that revision; otherwise it reads the stream again from the start. A membership
  * entry is let in exactly when `apply` takes it, on that project. An app puts it in its Ledger's list (decision 0078).
+ *
+ * `signIn` is the sign-in an app gives the Ledger object's class (`@kalfa/ledger/cloudflare`'s `LedgerObject`), so each connection to the Ledger signs in
+ * against the membership log on that very Ledger, and a `hands` key opens no log (decisions 0076 and 0079).
  */
 import {
   child,
@@ -30,9 +33,13 @@ import * as Change from "./Change.ts";
 import { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
 import { Held } from "./internal/held.ts";
+import { draw } from "./internal/words.ts";
 import { Json as KeptJson, Kept } from "./Kept.ts";
+import { Membership } from "./Membership.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
+import { Sender } from "./Sender.ts";
 import type { Signed } from "./Signed.ts";
+import * as SignIn from "./SignIn.ts";
 
 /**
  * The one Ledger stream a project's membership log is kept on. Never changed: a new name starts an empty project.
@@ -284,3 +291,54 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
 
   return Admission.of({ admit });
 });
+
+// ---- the Ledger's sign-in
+
+/**
+ * What a client reads after its hello on the Ledger object's connection: its sender, or one refusal that names no reason.
+ *
+ * @category sign-in
+ */
+export const LedgerAnswer = Schema.Union([
+  Schema.TaggedStruct("SignedIn", { sender: Sender }),
+  Schema.TaggedStruct("Refused", {}),
+]);
+
+export type LedgerAnswer = typeof LedgerAnswer.Type;
+
+/** What the check answers the Ledger's class: in, with the sender, or refused. The Ledger's own `Signed` has this shape, and Identity imports none of it. */
+type LedgerSigned =
+  | { readonly _tag: "SignedIn"; readonly answer: LedgerAnswer }
+  | { readonly _tag: "Refused"; readonly answer: LedgerAnswer };
+
+const REFUSED: LedgerSigned = { _tag: "Refused", answer: { _tag: "Refused" } };
+
+/**
+ * The Ledger object's sign-in for a project (decision 0076), the value an app passes as `LedgerObject(settings, { ..., signIn })`: a fresh challenge of 32
+ * random bytes for each connection, and `SignIn.check` against the membership log on the Ledger the object runs beside. A `hands` sender is refused, so it
+ * opens no log at all (decisions 0076 and 0079); so are an unknown key, a key that is out, a bad signature and a project not created yet, each with the same
+ * refusal that names no reason. A membership log that cannot be read dies, so the gateway ends the connection as a failed handler.
+ *
+ * @category sign-in
+ */
+export const signIn = {
+  challenge: SignIn.Challenge,
+  proof: SignIn.Proof,
+  answer: LedgerAnswer,
+  issue: Effect.sync(() => SignIn.fromBytes(draw(32))),
+  check: (proof: SignIn.Proof, challenge: SignIn.Challenge): Effect.Effect<LedgerSigned, never, RemoteLedger> =>
+    Effect.gen(function* (): Effect.fn.Return<LedgerSigned, never, MembershipLog> {
+      const membership = yield* Membership.make;
+      const project = yield* Effect.orDie(membership.view);
+
+      if (Option.isNone(project)) {
+        return REFUSED;
+      }
+
+      const sender = SignIn.check(project.value, proof, challenge);
+
+      return Result.isFailure(sender) || sender.success._tag === "hands"
+        ? REFUSED
+        : { _tag: "SignedIn", answer: { _tag: "SignedIn", sender: sender.success } };
+    }).pipe(Effect.provide(layer)),
+};

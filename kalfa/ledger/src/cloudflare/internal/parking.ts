@@ -3,7 +3,7 @@
  * either answers `Ready` or keeps its row (`park`). After a write that succeeded, the rows whose stream grew past their `after` are taken out in one
  * transaction of their own (`sweep`), and each is handed to the Waker as one wake, in the background: the write answers without waiting on any of them.
  */
-import { Cause, Effect, Option, Redacted, Result, Schema } from "effect";
+import { Cause, Context, Effect, Option, Redacted, Result, Schema } from "effect";
 import { Revision } from "../../Entry.ts";
 import { BadRow, type Failure, StorageFailed } from "../../Errors.ts";
 import * as Checks from "../../internal/checks.ts";
@@ -39,6 +39,9 @@ const DUE = `SELECT p.rowid AS key, p.reader AS reader, p.stream AS stream, h.re
 /** Takes one row out by its rowid, so a row whose reader or stream does not read back is taken out too. */
 const TAKE = "DELETE FROM ledger_parked WHERE rowid = ?";
 
+/** Takes out every row of one reader, by its exact name. */
+const LEAVE = "DELETE FROM ledger_parked WHERE reader = ?";
+
 /** What a reader's name must be: what a stream's name may be. */
 const NO_READER = "reader must be a name, as a stream's is: text with no lone surrogate, never empty";
 
@@ -66,14 +69,26 @@ const atomically = <A>(database: Database, body: () => A): Effect.Effect<A, Fail
   });
 
 /**
- * The parked waits of one Ledger object: its `wait`, and `wrap`, which gives the Ledger whose `append` and `transaction` hand out the wakes they caused.
+ * The parked waits of one Ledger object: its `wait`, `leave`, which takes a reader's rows out, and `wrap`, which gives the Ledger whose `append` and
+ * `transaction` hand out the wakes they caused.
  *
  * @category models
  */
 export interface Parking {
   readonly wait: ParkedWaits["Service"]["wait"];
+  readonly leave: (reader: string) => Effect.Effect<void, Failure>;
   readonly wrap: (ledger: Ledger["Service"]) => Ledger["Service"];
 }
+
+/**
+ * How a reader that is gone takes its parked rows out, in the Ledger object only: a connection that closed leaves, so no wake goes to a socket that is gone.
+ * No stub has it, since only the object holds the rows.
+ *
+ * @category services
+ */
+export class Leaving extends Context.Service<Leaving, Pick<Parking, "leave">>()(
+  "@kalfa/ledger/cloudflare/internal/Leaving",
+) {}
 
 /**
  * The parked waits over `database`, waking through `waker`, each wake run by `background` (the platform's `waitUntil`). Makes the table when there is none;
@@ -202,5 +217,7 @@ export const make = (
       transaction: (step) => Effect.tap(ledger.transaction(step), () => woke),
     });
 
-    return { wait, wrap };
+    const leave = (reader: string) => Effect.asVoid(atomically(database, () => Rows.rowsOf(database, LEAVE, [reader])));
+
+    return { wait, leave, wrap };
   });

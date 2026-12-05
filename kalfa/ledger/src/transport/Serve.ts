@@ -2,11 +2,15 @@
  * The app's half of the remote ledger over a connection: it answers every call a connection sends, against the log the connection named when it opened.
  */
 import { Format, Transport, type Traced } from "@kalfa/transport";
-import { Clock, Context, Effect, Exit, FiberMap, Layer, Option, Queue, Result, Schema, Stream } from "effect";
+import { Context, Effect, FiberMap, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Socket } from "effect/socket";
 import { RemoteLedger } from "../Ledger.ts";
 import { answer } from "./internal/answer.ts";
+import { decide, event } from "./internal/step.ts";
 import { Answer, type Call, Refd, Sent, type Log } from "./internal/wire.ts";
+
+/** Node's app's half serves both logs. */
+const SERVED: ReadonlySet<Log> = new Set(["app", "spans"]);
 
 /**
  * The two logs the app's half serves, each as a RemoteLedger: the app's own log and the span log (decision 0079).
@@ -35,32 +39,6 @@ export class Logs extends Context.Service<Logs, { readonly [L in Log]: RemoteLed
     );
 }
 
-/** The answer a value with a `ref` that is no call gets: one defect naming the call, of the kind of answer its tag asks for. */
-const misshapen = (ref: number, tag: string | undefined): Answer => {
-  const died = Exit.die(
-    new Error(`${tag === undefined ? "call" : tag.toLowerCase()}: the call is not the wire's shape`),
-  );
-
-  return tag === "Append"
-    ? { _tag: "Appended", ref, exit: died }
-    : tag === "Wait"
-      ? { _tag: "Waited", ref, exit: died }
-      : { _tag: "Ended", ref, exit: died };
-};
-
-/**
- * Records what the app's half turned away as the event `name`, with nothing of the value itself, on a short `ledger.serve` span of its own: no span is
- * current where a frame is read, since Transport's `transport.socket` span covers only its own work.
- */
-const event = (name: string): Effect.Effect<void> =>
-  Effect.flatMap(Effect.currentSpan, (span) =>
-    Effect.flatMap(Clock.currentTimeNanos, (now) =>
-      Effect.sync(() => {
-        span.event(name, now);
-      }),
-    ),
-  ).pipe(Effect.withSpan("ledger.serve"), Effect.ignore);
-
 /** What one call runs under: the far caller's trace when the frame carried one, and on the span log no tracer at all (decision 0079). */
 const under =
   (log: Log, trace: Traced<unknown>["trace"]) =>
@@ -81,8 +59,10 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
   Effect.gen(function* () {
     const logs = yield* Logs;
     const format = yield* Format;
-    const readSent = Schema.decodeUnknownResult(format.codecFor(Sent));
-    const readRefd = Schema.decodeUnknownResult(format.codecFor(Refd));
+    const read = {
+      sent: Schema.decodeUnknownResult(format.codecFor(Sent)),
+      refd: Schema.decodeUnknownResult(format.codecFor(Refd)),
+    };
     const answers = yield* Queue.unbounded<Answer>();
     const calls = yield* FiberMap.make<number>();
     const offer = (each: Answer) => Queue.offer(answers, each);
@@ -93,37 +73,30 @@ export const serve: Effect.Effect<void, never, Socket.Socket | Format | Logs> = 
     const run = (log: Log, call: Call, trace: Traced<unknown>["trace"]) =>
       FiberMap.run(calls, call.ref, Stream.runForEach(answer(logs[log], call), offer).pipe(under(log, trace)));
 
-    /** One frame's value: `false` ends the connection. */
+    /** One frame's value, as the shared step says: `false` ends the connection. */
     const step = ({ value, trace }: Traced<Schema.Json>): Effect.Effect<boolean> => {
-      const sent = readSent(value);
+      const decided = decide(SERVED, opened, value, read);
 
-      if (Option.isNone(opened)) {
-        if (Result.isSuccess(sent) && sent.success._tag === "Open") {
-          opened = Option.some(sent.success.log);
-
-          return Effect.succeed(true);
-        }
-
-        return Effect.as(event("ledger.serve.refused"), false);
-      }
-
-      const log = opened.value;
-
-      if (Result.isFailure(sent)) {
-        const refd = readRefd(value);
-
-        return Result.isSuccess(refd)
-          ? Effect.as(offer(misshapen(refd.success.ref, refd.success._tag)), true)
-          : Effect.as(under(log, Option.none())(event("ledger.serve.dropped")), true);
-      }
-
-      switch (sent.success._tag) {
+      switch (decided._tag) {
         case "Open":
+          return Effect.sync(() => {
+            opened = Option.some(decided.log);
+
+            return true;
+          });
+        case "End":
+          return Effect.as(event("ledger.serve.refused"), false);
+        case "Run":
+          return Effect.as(run(decided.log, decided.call, trace), true);
+        case "Stop":
+          return Effect.as(FiberMap.remove(calls, decided.ref), true);
+        case "Answer":
+          return Effect.as(offer(decided.answer), true);
+        case "Drop":
+          // The span log keeps no record of its own connection (decision 0079).
+          return Effect.as(Option.contains(opened, "spans") ? Effect.void : event("ledger.serve.dropped"), true);
+        case "Nothing":
           return Effect.succeed(true);
-        case "Interrupt":
-          return Effect.as(FiberMap.remove(calls, sent.success.ref), true);
-        default:
-          return Effect.as(run(log, sent.success, trace), true);
       }
     };
 
