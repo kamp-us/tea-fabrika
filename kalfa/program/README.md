@@ -62,7 +62,7 @@ and `noEmit` in your `tsconfig.json`.
 | Import | What it gives |
 | --- | --- |
 | `@kalfa/program` | `Program`, `State`, `Journal`, `Tool`, `Process` and `Supervisor`: programs, states, the journal service and the memory journal, tools, processes and their timers, and the Supervisor's records. |
-| `@kalfa/program/ledger` | `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the journal, the processes and the records on the Ledger. |
+| `@kalfa/program/ledger` | `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
 | `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records kept in memory. |
 | `@kalfa/program/view` | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it. |
 

@@ -509,6 +509,7 @@
       "layer": 2,
       "paths": [
         "kalfa/program/src/ledger.ts",
+        "kalfa/program/src/InboxLedger*.ts",
         "kalfa/program/src/JournalLedger*.ts",
         "kalfa/program/src/ProcessLedger*.ts",
         "kalfa/program/src/SupervisorLedger*.ts",

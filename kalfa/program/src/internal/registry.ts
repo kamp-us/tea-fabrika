@@ -120,6 +120,19 @@ interface Linked {
   readonly links: Set<Pid>;
 }
 
+/**
+ * What feeds one start of a name: its process name, its mailbox, where the place's own messages go (Exit and Down messages, and the end a
+ * gentle stop puts there), and `since`, the log position of that start's first `started` fact once it is kept: none where no log keeps it.
+ */
+export type Inputs = (
+  name: Name,
+  mailbox: Queue.Dequeue<unknown, Cause.Done>,
+  since: Effect.Effect<Option.Option<number>>,
+) => Stream.Stream<unknown, unknown>;
+
+/** The memory place's input: its mailbox alone, where a send puts each message. */
+const fromMailbox: Inputs = (_name, mailbox) => Stream.fromQueue(mailbox);
+
 /** The memory place: the table of names, and what each call answers. */
 export interface Registry {
   readonly place: Place;
@@ -254,7 +267,7 @@ const notStarted = (exit: Exit.Exit<unknown, unknown>): NotStarted => {
  * Each life is told to `facts`: `started` once it is ready, before it is `live`, and `exited` once it ends, before its name does, for every
  * pid whose `started` was sent, kept or not.
  */
-export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
+export const makeRegistry = (place: Place, facts: Facts = noFacts, inputs: Inputs = fromMailbox) =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const lock = yield* Semaphore.make(1);
@@ -353,12 +366,14 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
         };
         let ready = false;
         const journal = yield* journalKey(child.name);
+        // The log position of this start's first `started` fact: the input of this start reads only what came after it.
+        const since = yield* Deferred.make<Option.Option<number>>();
 
         /**
          * Tells the port that `pid` ended, when its `started` was sent. A failure is reported and changes nothing: the life is over already,
          * and its name ends as it would have.
          */
-        const tellEnd = (pid: Pid | undefined, reason: Ended): Effect.Effect<void> =>
+        const tellEnd = (pid: Pid | undefined, reason: Ended, down = false): Effect.Effect<void> =>
           Effect.suspend(() => {
             if (pid === undefined || entry.sent !== pid) {
               return Effect.void;
@@ -367,9 +382,13 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
             entry.sent = undefined;
 
             return facts
-              .exited(child.name, { _tag: "exited", pid, reason })
+              .exited(child.name, { _tag: "exited", pid, reason, ...(down ? { down: true as const } : {}) })
               .pipe(Effect.catchCause(ErrorReporter.report));
           });
+
+        /** Tells the port what a down or owed name came to: a restart owed, or its end. A failure is reported and changes nothing. */
+        const tellDecided = (fact: { readonly _tag: "owed" | "ended"; readonly pid: Pid }): Effect.Effect<void> =>
+          facts.decided(child.name, fact).pipe(Effect.catchCause(ErrorReporter.report));
 
         const hooks: Hooks = {
           name: child.name,
@@ -397,6 +416,7 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
                 journal,
               });
             }).pipe(
+              Effect.tap((position) => Deferred.succeed(since, position)),
               Effect.andThen(
                 locked(
                   Effect.suspend(() => {
@@ -422,23 +442,28 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
 
                 yield* exited(entry, pid, reason);
               }),
-            ).pipe(Effect.andThen(tellEnd(pid, reason))),
+            ).pipe(Effect.andThen(Effect.suspend(() => tellEnd(pid, reason, ready)))),
+          // The answer is written once the name has left `down`: a send that waited on the facts reads it next.
           decided: (pid, owed) =>
             locked(
-              Effect.suspend(() => {
+              Effect.gen(function* () {
                 const life = entry.life;
 
                 if (life._tag !== "down") {
-                  return Effect.void;
+                  return false;
                 }
 
-                return move(
+                yield* move(
                   entry,
                   owed
                     ? { _tag: "restarting", last: pid, reason: life.reason }
                     : { _tag: "ended", last: pid, reason: life.reason },
                 );
+
+                return true;
               }),
+            ).pipe(
+              Effect.flatMap((moved) => (moved ? tellDecided({ _tag: owed ? "owed" : "ended", pid }) : Effect.void)),
             ),
         };
 
@@ -463,7 +488,14 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
                   }
 
                   if (ready) {
-                    return yield* move(entry, endOf(entry.life, pid, reason));
+                    const before = entry.life;
+
+                    yield* move(entry, endOf(before, pid, reason));
+
+                    // Stopped while down or owed: no pid ended now, so the name's end is its own fact.
+                    return pid === undefined && (before._tag === "down" || before._tag === "restarting")
+                      ? before.last
+                      : undefined;
                   }
 
                   if (table.get(child.name) === entry) {
@@ -471,14 +503,17 @@ export const makeRegistry = (place: Place, facts: Facts = noFacts) =>
                   }
 
                   yield* Deferred.succeed(answer, { _tag: "not_started", reason: notStarted(exit) });
+
+                  return undefined;
                 }),
               ),
             ),
+            Effect.flatMap((last) => (last === undefined ? Effect.void : tellDecided({ _tag: "ended", pid: last }))),
             Effect.andThen(Deferred.succeed(entry.ended, undefined)),
           );
 
         const given = { args: child.args, hasArgs: parts.hasArgs };
-        const input = Stream.fromQueue(mailbox);
+        const input = inputs(child.name, mailbox, Deferred.await(since));
         const run =
           policy === undefined
             ? runProcess(parts, given, input, hooks)

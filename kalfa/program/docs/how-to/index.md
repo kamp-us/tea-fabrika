@@ -13,6 +13,7 @@ Each guide gets one job done, for someone who has run a program before. If you h
   codec.
 - [How to run a page's loop](./run-a-page-loop.md): press, send to the inbox, fold each output entry, and draw.
 - [How to check inbox appends](./check-inbox-appends.md): refuse an inbox entry the process could not read.
+- [How to feed a process from its inbox](./feed-a-process-from-its-inbox.md): send, press, and what the process reads.
 
 ## Inside a step
 
@@ -40,7 +41,5 @@ These tickets add a guide when they land:
 
 - [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142), takeover: how to take over a process that another place
   ran, under "Several processes".
-- [#2143](https://github.com/kamp-us/tea-fabrika/issues/2143), the inbox on the ledger: how to feed a process from its
-  inbox, under "A program and its page".
 - [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner: how to run programs in a Durable
   Object, under a new "On Cloudflare" heading.

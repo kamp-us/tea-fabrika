@@ -50,18 +50,26 @@ export interface Told {
  */
 export const recordingFacts = (options: { readonly hang?: boolean } = {}) => {
   const told: Array<Told> = [];
+  // Every fact in the order told, the policy's answers and the ends in a wait included.
+  const all: Array<Told> = [];
   const facts: Facts = {
     started: (fact) =>
       Effect.sync(() => {
         told.push({ process: fact.process, fact });
-      }).pipe(Effect.andThen(options.hang === true ? Effect.never : Effect.void)),
+        all.push({ process: fact.process, fact });
+      }).pipe(Effect.andThen(options.hang === true ? Effect.never : Effect.succeedNone)),
     exited: (process, fact) =>
       Effect.sync(() => {
         told.push({ process, fact });
+        all.push({ process, fact });
+      }),
+    decided: (process, fact) =>
+      Effect.sync(() => {
+        all.push({ process, fact });
       }),
   };
 
-  return { facts, told };
+  return { facts, told, all };
 };
 
 /** The process service over a registry that tells `facts`, in the place `place`. */
@@ -402,7 +410,9 @@ export const peek = (name: Name): Effect.Effect<Option.Option<Pid>, never, Proce
 
 /** The facts of one run as the law compares them with `WRITES`: `started`, or the exited's reason. */
 export const writesOf = (told: ReadonlyArray<Told>): ReadonlyArray<"started" | Ended> =>
-  told.map(({ fact }) => (fact._tag === "started" ? "started" : fact.reason));
+  told.flatMap(({ fact }): ReadonlyArray<"started" | Ended> =>
+    fact._tag === "started" ? ["started"] : fact._tag === "exited" ? [fact.reason] : [],
+  );
 
 // ---- (l): fact lists for the fold
 
