@@ -78,7 +78,8 @@ tracker in tab-1
 
 - A place that stops without ending its processes leaves them live on the ledger until the name is started again.
 - Two places that start one name both run it, each start on its own journal key, and the newer one answers `whereis`.
-- A pid taken over by another place writes no `exited` fact, so the ledger lists it until the name is started again.
+- A pid taken over by another place writes a `taken_over` fact, so its name reads as not live and a send fails
+  `NoProcess`. The messages its inbox held unread are not read by the new place yet.
 
 These are [#3305](https://github.com/kamp-us/tea-fabrika/issues/3305). One journal opened twice is safe: the newest open
 owns it, see [Takeover](../reference/ledger.md#takeover). Monitors, links and exit signals across places are
