@@ -73,10 +73,12 @@ The memory adapter fetches from other memory stores. Give its layer a `Remotes` 
 its URL to a store:
 
 ```ts
-const origin = Schema.decodeSync(Remote.Url)("https://git.example.test/team/app.git");
+import * as MemoryRepository from "@kalfa/git/memory";
+
+const originUrl = Schema.decodeSync(Remote.Url)("https://git.example.test/team/app.git");
 const remotes: MemoryRepository.Remotes = {
-  names: new Map([[Schema.decodeSync(Remote.Name)("origin"), origin]]),
-  stores: new Map([[origin, Effect.succeed(remoteStore)]]),
+  names: new Map([[Schema.decodeSync(Remote.Name)("origin"), originUrl]]),
+  stores: new Map([[originUrl, Effect.succeed(remoteStore)]]),
 };
 
 MemoryRepository.layer(store, settings, remotes);

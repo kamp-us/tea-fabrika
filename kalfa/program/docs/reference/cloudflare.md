@@ -9,6 +9,8 @@ The runner: a Durable Object that hosts processes, one place per object, and sle
 [About the Cloudflare runner](../explanation/about-the-cloudflare-runner.md).
 
 The entry imports `effect`, `@kalfa/ledger`, `@kalfa/ledger/cloudflare` and the platform's module `cloudflare:workers`.
+`@kalfa/ledger/cloudflare` loads `@kalfa/transport`, so an app installs it beside the package. Its types read
+`@cloudflare/workers-types`, an optional peer of the package.
 
 ## `RunnerObject(options)`
 
@@ -62,11 +64,23 @@ A start of a program the runner does not host, args for a program with none, or 
 | `recheck` | `"5 minutes"` | The longest a runner sleeps with no wake before it looks at every inbox again. |
 | `retry` | `"10 seconds"` | How soon a wake that failed on the Ledger tries again; also the guard alarm each wake sets first. |
 | `batch` | `100` | The most inbox entries one process takes in one wake. With more waiting, the alarm is set to now. |
-| `answer` | `"10 seconds"` | How long `Process.send` waits on a name that is down. |
+| `answer` | `"10 seconds"` | How long `Process.send` waits on a name awaiting restart. |
 | `conflicts` | `5` | The journal's bound of conflicts in a row before a save fails. |
 
 `Settings` is the schema; durations are Effect's duration text, counts whole numbers from 1. `defaults` is the encoded
 default.
+
+## Types
+
+| Type | What it is |
+| --- | --- |
+| `RunnerOptions<Programs, Env>` | The options of [`RunnerObject(options)`](#runnerobjectoptions). |
+| `LedgerOf` | What `ledger` answers: `{ namespace, name }`. |
+| `RunnerClass<Env>` | The class `RunnerObject` gives: a Durable Object with the `Calls`. |
+| `Calls` | An object's public calls: `start`, `woken` and `alarm`. |
+| `StartCall` | What `start` sends the object's `start` call, encoded. |
+| `StartSpec<P>` | The second argument of [`start`](#startrunner-spec): `name`, `program`, and `args` exactly when `P` declares them. |
+| `Cause` | Why a wake ran: `"start"`, `"ledger"` or `"alarm"`. |
 
 ## A wake
 

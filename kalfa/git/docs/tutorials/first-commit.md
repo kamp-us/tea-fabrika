@@ -4,28 +4,20 @@ In this tutorial we will write a small program that holds a git repository in me
 change to that file, and moves the `main` branch to the new commit. Then we will try to move `main` again from where it
 used to be, and watch the package refuse.
 
-You need Node 26 or newer, pnpm, and a terminal.
+You need Node 26 or newer and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so first we pack it from a checkout of its source repository. In
-the checkout, run:
-
-```sh
-pnpm --filter @kalfa/git pack --pack-destination ~/kalfa-packs
-```
-
-Then make an empty folder and install the archive with `effect`, its peer:
+Make an empty folder and install the package with `effect`, its peer:
 
 ```sh
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect
+npm install @kalfa/git effect
 ```
 
-Node 26 runs a TypeScript file as it is, so we need no build step. Once the package is on npm, install `@kalfa/git`
-and `effect` from there instead.
+Node 26 runs a TypeScript file as it is, so we need no build step.
 
 ## Read a file from main
 

@@ -10,7 +10,7 @@ holds a repository in memory. You run it three times. First it reads a file at `
 file and moves `main` to the new commit. Last it tries to move `main` from where it used to be, and the move is refused
 with `RefMoved`.
 
-It takes about ten minutes, and needs Node 26 or newer and pnpm.
+It takes about ten minutes, and needs Node 26 or newer.
 
 ## After the tutorial
 

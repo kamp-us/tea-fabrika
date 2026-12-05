@@ -23,10 +23,11 @@ const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ d
 
 ## Install
 
-`effect` `^4.2.0` and `@cloudflare/workers-types` 5.x are peer dependencies, and npm and pnpm install a peer for you.
-The root entry imports no other package; only `/cloudflare` needs `@kalfa/diagnostics`, and only `/Settings` needs
-`@kalfa/config`. The package imports no Node module, and its build checks that. Bring the socket Layer your platform
-needs, such as `@effect/platform-node`'s `NodeSocket`.
+`effect` `^4.2.0` is the one required peer. `@cloudflare/workers-types` 5.x is an optional peer, needed only for the
+two `/cloudflare` entry points, so add it yourself there; the root, `/memory` and `/Settings` never load it.
+The root entry imports no other package; only the two `/cloudflare` entry points need `@kalfa/diagnostics`, and only
+`/Settings` needs `@kalfa/config`. The package imports no Node module, and its build checks that. Bring the socket
+Layer your platform needs, such as `@effect/platform-node`'s `NodeSocket`.
 
 ```sh
 npm install @kalfa/transport effect @effect/platform-node
@@ -60,4 +61,4 @@ private.
 - [Explanation](./docs/explanation/index.md): why a socket is one more stage in a stream, why the gateway keeps nothing
   in memory, and why no frame is ever shown.
 
-The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).
+The words the package uses are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/transport/GLOSSARY.md).

@@ -42,4 +42,4 @@ tools that read the manifest.
 ## Words
 
 The words the package uses, such as process, pid, place, delivery, tool and view, are in
-[GLOSSARY.md](../../GLOSSARY.md).
+[the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/program/GLOSSARY.md).

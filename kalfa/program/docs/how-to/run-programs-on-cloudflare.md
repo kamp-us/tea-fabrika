@@ -4,7 +4,16 @@ Use this when your app runs on Cloudflare Workers and its processes should live 
 hosts processes at one place. It wakes for a start, for a new inbox entry and at its alarm, runs what is due, and
 sleeps again. It keeps nothing in memory between wakes, so the platform may evict it at any time.
 
-You need a Ledger object in the same Worker: see `@kalfa/ledger/cloudflare`.
+You need a Ledger object in the same Worker: see `@kalfa/ledger/cloudflare`. This entry point loads it, so install
+`@kalfa/transport` beside the package, and `@cloudflare/workers-types` for the types:
+
+```sh
+npm install @kalfa/program @kalfa/transport effect
+npm install --save-dev @cloudflare/workers-types
+```
+
+`Env` in the samples is your Worker's own type of its bindings, such as the one `wrangler types` writes. `LEDGER` and
+`RUNNERS` are the Durable Object bindings of your Ledger class and your runner class.
 
 ## Write the runner class
 
@@ -67,8 +76,9 @@ const started = (env: Env) =>
 ```
 
 - `start` takes `args` only and exactly when the program declares them, and encodes them with the program's schema.
-- It answers `started`, `already_started` with the pid when the name is live here or at another place, or
-  `not_started` with the class of the init's failure.
+- It answers `started`, `already_started` with the pid when the name is live here or at another place,
+  `already_present` when the name is held with no live pid (a start still running here, or a supervised name owed a
+  restart), or `not_started` with the class of the init's failure.
 - It fails `Unreachable` when the call did not get through, and `BadRow` when the answer does not read.
 
 Send a message by appending to the process's inbox, `inbox/<process name>`, as a page does. The append wakes the

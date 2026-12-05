@@ -56,7 +56,7 @@ A program's follow through `stub` is still a read, then a wait, then a read: a p
 ## What only a real deploy shows
 
 Local workerd runs every object of a Worker on one thread. An append to the Ledger object waits while another object of
-the Worker spins, and answers once the spin ends (probe R4, law C7). Whether production keeps a spinning object off
+the Worker spins, and answers once the spin ends. Whether production keeps a spinning object off
 the Ledger's thread is not measured here.
 
 Whether the Ledger object really sleeps with a parked wait is not seen by any law: the local runtime does not show

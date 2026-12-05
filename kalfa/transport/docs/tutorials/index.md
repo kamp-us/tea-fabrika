@@ -10,7 +10,7 @@ It skips options and the reasons behind each step: the [how-to guides](../how-to
 joins two sockets in memory. One end sends three typed values, and the other end reads them back. Then you send a value
 the far end's schema does not accept, and watch it refused with a `FormatError`.
 
-It takes about ten minutes, and needs Node 26 or newer and pnpm.
+It takes about ten minutes, and needs Node 26 or newer and npm.
 
 ## After the tutorial
 

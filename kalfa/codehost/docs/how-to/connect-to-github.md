@@ -3,8 +3,15 @@
 `@kalfa/codehost/github` answers the same services as the memory host, over `@kalfa/github`'s client. Your program does
 not change: only the layer you provide does.
 
-Install `@kalfa/github` beside this package; it is an optional peer that only this entry point needs. Build its
-`GitHub` service as [its own docs](https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/github/docs) say.
+Install `@kalfa/github` beside this package; it is an optional peer that only this entry point needs. The example
+below also imports `@kalfa/config`, so install that too:
+
+```sh
+npm install @kalfa/github @kalfa/config
+```
+
+Build `@kalfa/github`'s `GitHub` service as
+[its own docs](https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/github/docs) say.
 
 ## Read and write with the service's own login
 
@@ -13,7 +20,7 @@ an App's installation, or `@kalfa/github/test`'s fake.
 
 ```ts
 import { SettingGroup } from "@kalfa/config";
-import { Settings } from "@kalfa/codehost";
+import { AccessGrant, Settings } from "@kalfa/codehost";
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";

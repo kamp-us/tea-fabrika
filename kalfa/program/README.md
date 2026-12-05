@@ -39,6 +39,14 @@ npm install @kalfa/program effect
 The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`. It ships JavaScript, its type
 files and its source. Any package manager installs it, npm too.
 
+Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`, so install
+`@kalfa/transport` beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
+
+```sh
+npm install @kalfa/transport
+npm install --save-dev @cloudflare/workers-types
+```
+
 Its engine, `@demlik/tea`, is bundled inside the package, with tea's license beside it, until tea ships
 https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
 
@@ -65,10 +73,12 @@ entry point imports the Ledger only as types. The engine under the package, `@de
 - [Tutorial](./docs/tutorials/index.md): write a program, run it on a stream, keep its steps on a ledger, and see a
   second run pick up where the first left off.
 - [How-to guides](./docs/how-to/index.md): write a program with inputs and outputs, run it on the ledger journal,
-  define a view, run a page's loop, check inbox appends, handle errors, use a tool, set a timer, supervise, start and
-  link processes, run them on the ledger, and test a program.
-- [Reference](./docs/reference/index.md): every export of the four entry points, every defect, the
-  streams and the spans.
-- [Explanation](./docs/explanation/index.md): programs as streams, recovery, processes, and views.
+  define a view, run a page's loop, check inbox appends, feed a process from its inbox, handle errors, hand in a
+  delivery, use a tool, set a timer, supervise, start and link processes, run them on the ledger, move one to another
+  app, test a program, and run programs on Cloudflare.
+- [Reference](./docs/reference/index.md): every export of the five entry points, every defect, the streams and
+  the spans.
+- [Explanation](./docs/explanation/index.md): programs as streams, recovery, processes, views, and the Cloudflare
+  runner.
 
-The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).
+The words the package uses are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/program/GLOSSARY.md).

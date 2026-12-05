@@ -39,7 +39,8 @@ of the caller's.
 
 ## `fromNodeSqlite(db)`
 
-`(db: NodeSqlite) => Database`, over a `node:sqlite` `DatabaseSync`. A transaction begins with `BEGIN IMMEDIATE`, and
+`(db: NodeSqlite) => Database`, over a `node:sqlite` `DatabaseSync`. It reads `isTransaction`, so it needs Node 22.16
+or newer. A transaction begins with `BEGIN IMMEDIATE`, and
 rolls back on a throw only while one is open, since SQLite undoes some failures itself.
 
 ## `NodeSqlite`

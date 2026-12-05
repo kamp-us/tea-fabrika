@@ -49,7 +49,9 @@ const run = Effect.gen(function* () {
   );
   const records = yield* (yield* SupervisorMemory).records;
 
-  console.log(shown, records.map((record) => `${record._tag} ${record.restarts} ${record.reason.class}`));
+  const restarts = records.filter((record) => record._tag === "restart");
+
+  console.log(shown, restarts.map((record) => `${record._tag} ${record.restarts} ${record.reason.class}`));
 }).pipe(Effect.provide(Journal.layerMemory), Effect.provide(SupervisorMemory.layer));
 
 Effect.runPromise(run);

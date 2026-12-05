@@ -56,6 +56,6 @@ never do.
 
 ## Further reading
 
-- The words: [GLOSSARY.md](../../GLOSSARY.md).
+- The words: [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/GLOSSARY.md).
 - The exact order of checks: [One append, step by step](../reference/append-order.md).
 - Every error: [Errors](../reference/errors.md).
