@@ -13,5 +13,6 @@ keeping nothing in memory, where a step's `send`, `whereis` and timers run, and 
 appended to the process's output stream; supervised programs and the other Process calls do not run there yet
 (`/cloudflare`).
 
-The engine, `@demlik/tea`, is bundled inside the package, with its license, until tea ships
-https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
+A process log written by a build of this package from before this release, stopped in the middle of a step that used
+tools, keeps each of that step's saved answers once more when it runs again, under the engine's new answer id; no tool
+runs again.

@@ -18,23 +18,6 @@ npm install --save-dev tsx
 
 Our files are TypeScript, so we run them with `tsx`.
 
-Until the package's first release, `npm install @kalfa/program` finds nothing on npm. Then we pack it from a checkout
-of its source repository, with pnpm, together with `@kalfa/ledger` and `@kalfa/diagnostics`, the two packages of that
-repository it needs. In the checkout, run:
-
-```sh
-pnpm install
-pnpm --filter @kalfa/program pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/ledger pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-```
-
-and in our folder, in place of the third line above:
-
-```sh
-npm install effect@4.2.0 ~/kalfa-packs/kalfa-program-0.0.0.tgz ~/kalfa-packs/kalfa-ledger-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz
-```
-
 ## Write a program and run it
 
 Make a file named `counter.ts` with this text:

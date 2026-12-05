@@ -34,10 +34,10 @@ export const chainName = (chain: Chain): string =>
 ```
 
 Every union we define is a `Schema.TaggedUnion`, and each one carries its own `match`,
-`matchOrElse`, `isAnyOf` and `guards` (`node_modules/effect/src/Schema.ts:6586-6591`). Code that
+`matchOrElse`, `isAnyOf` and `guards` (`node_modules/effect/src/Schema.ts:6436-6448`). Code that
 branches on a tagged value uses them, in this order. A tea Msg is a tagged value like any other:
-since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:39`), and tea's own glossary says so
-(`node_modules/@demlik/tea/docs/glossary.md:175`).
+since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:42`), and tea's own glossary says so
+(`node_modules/@demlik/tea/docs/glossary.md:196`).
 
 ## The four points
 
@@ -46,10 +46,10 @@ since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:39`), and tea's own
      error names it. In use at `next/packages/libfabrika/src/access/Access.ts:358`,
      `next/packages/libfabrika/src/ledger/internal/ledgerStore.ts:353` and across `next/`.
    - `Union.matchOrElse(value, {...}, orElse)`: some cases, then the rest
-     (`Schema.ts:6591`). The fallback gets the value narrowed to the cases that have no key. In use
+     (`Schema.ts:6444`). The fallback gets the value narrowed to the cases that have no key. In use
      at `next/programs/pipeline/src/Merger.ts:88`.
    - `Union.isAnyOf([...])`: a yes or no for a subset of cases, which also narrows
-     (`Schema.ts:6586`). A check for one case is a subset of one. Its keys must be the union's tags,
+     (`Schema.ts:6436`). A check for one case is a subset of one. Its keys must be the union's tags,
      so a misspelled tag does not compile. In use at
      `next/packages/libfabrika/src/runtime/internal/supervisor.ts:105`.
    - One of Effect's own types uses its own module: `Exit.match` and `Exit.isSuccess`
@@ -136,4 +136,4 @@ No record in `.kalfa/decisions/` holds this rule yet, and no lint rule blocks a 
 - **`isAnyOf` and `matchOrElse` stay silent when the union gains a case.** Only a full
   `Union.match` makes the compiler point at every place that must handle it.
 
-> Derived from `effect@4.1.3` and `@demlik/tea@0.31.0`; re-verify on pin bump.
+> Derived from `effect@4.2.0` and `@demlik/tea@0.40.0`; re-verify on pin bump.

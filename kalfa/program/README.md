@@ -36,11 +36,8 @@ const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
 npm install @kalfa/program effect
 ```
 
-The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`. It ships JavaScript, its type
-files and its source. Any package manager installs it, npm too.
-
-Its engine, `@demlik/tea`, is bundled inside the package, with tea's license beside it, until tea ships
-https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`, and on `@demlik/tea`, its engine,
+at one exact version. It ships JavaScript, its type files and its source. Any package manager installs it, npm too.
 
 ## Entry points meant for outside use
 
