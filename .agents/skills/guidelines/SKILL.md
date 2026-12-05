@@ -39,12 +39,16 @@ Every design, prototype and page in the study follows them.
 - **Look at the baseline:** shoot today's screens for the area, or read the shots of its last
   guideline round, and write what they already do well. A design that is weaker than today's
   screens on any point fails, however new it looks.
+- **List the real programs** in the area, each with its path: its job, what it reads, what it
+  emits, whether it pipes, and what a person can do in it. Add the real pipes found in tests or
+  docs. Every later step draws from this list.
 - **Name the scope in one line:** which program or part the study changes. The chassis (the top
   bar, the bottom line, each tile's title bar, the desk) stays as it is unless the study is about
   the chassis. A change the study seems to need outside its scope becomes a question for the owner.
 
-**Done when** the scope line is written, the baseline's strengths are listed with their shots, and
-you can list, with a link each, what is decided, what is leaned, and what nobody has touched.
+**Done when** the scope line is written, the baseline's strengths are listed with their shots, the
+programs and pipes are listed with their paths, and you can list, with a link each, what is
+decided, what is leaned, and what nobody has touched.
 
 ### 2. Read the makers
 
@@ -68,7 +72,8 @@ above, and you have read it whole.
 ### 3. Pick one running example
 
 - One real case from the code on main, with `file:line` for each claim: a mode the app has now,
-  one real ticket's run, or the key code as it stands.
+  one real ticket's run, or the key code as it stands. Its records are real ones from the repo's
+  own work.
 - The running example is carried through every later step: the principles, the designs, the
   prototype, the page and the walk. Every principle says whether the example follows it or breaks
   it, and where.
@@ -107,8 +112,11 @@ top of that skill:
 - **The fabsh pipe line first.** Before a design is built, write its fabsh pipe line:
   `tracker --all | outline`, or `outline | ticket`. A part that is another program's job becomes
   its own tile, joined by a pipe: a sidebar that opens a detail, a list another program owns, a mode
-  that swaps the whole view. One program does one job, and programs meet on typed pipes. Then ask
-  Linear as the builder of the design: which program owns each part?
+  that swaps the whole view. One program does one job, and programs meet on typed pipes. Each
+  program and pipe comes from step 1's list and keeps the job the list gives it. A program the
+  design needs that does not exist yet is marked **new**, with a one-line case and an output an
+  existing program's input takes. Then ask Linear as the builder of the design: which program owns
+  each part?
 - **The real tokens and chassis.** Each design takes its tokens from the design package
   (`@kampus/fabrika-design`) and sits in the real chassis, with as few boxes as "No extra
   containers" asks.
