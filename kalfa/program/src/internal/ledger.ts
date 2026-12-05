@@ -6,9 +6,10 @@
  * The engine keeps a log of records under a key. On the Ledger the log is the one stream; each record is one entry, appended with the revision the
  * journal last read as its expected revision, under an id built from the record's own key. The engine keeps a checkpoint inside the log's own
  * append, and reads a separate checkpoint stream only for a log an engine before 0.40.0 wrote. That stream is never written here, so it reads
- * empty with no Ledger call, and a write to it is a defect: an engine that goes back to a checkpoint stream is loud at once. A Ledger failure is answered as the engine's I/O refusal and kept beside it, so the guard ends the life with that very failure; a
- * conflict is answered as the engine's conflict, so the engine reads the stream again on its next call, and the guard makes that call, up to the
- * bound. Any other refusal rejects the call with itself, which ends the life.
+ * empty with no Ledger call, and a write to it is a defect: an engine that goes back to a checkpoint stream is loud at once. A Ledger failure is
+ * answered as the engine's I/O refusal and kept beside it, so the guard ends the life with that very failure; a conflict is answered as the
+ * engine's conflict, so the engine reads the stream again on its next call, and the guard makes that call, up to the bound. Any other refusal
+ * rejects the call with itself, which ends the life.
  */
 import { StoreConflictError } from "@demlik/tea";
 import type { FencedJournal, JournalConflict, JournalRead, JournalRefusal } from "@demlik/tea/persistence";
