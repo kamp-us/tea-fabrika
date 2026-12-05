@@ -136,7 +136,8 @@ down or owed a restart, it answers none.
 
 A taken-over pid lives on where its journal was opened again, so this place tells no one it ended: no watcher gets a down
 message, no linked pid gets an exit signal, and no `exited` fact is written. The pid leaves this place's table. On
-`ProcessLedger` the place writes a `taken_over` fact instead, so the name reads as not live on every place. On both
+`ProcessLedger` the place writes a `taken_over` fact instead, so the name reads as not live on every place. A restart
+taken over before it was ready sent no `started`, so the fact is for the pid its name was owed a restart for. On both
 layers `whereis` answers none, a send fails `NoProcess`, and a later start of the name is a fresh start. A start taken over before it was ready answers
 `not_started` with `defect { class: "TakenOver" }`.
 

@@ -94,6 +94,8 @@ journal; an older open's next save is refused.
   when its restart policy says yes, or `ended` when it says no or the name is stopped while down or owed. A life taken over
   gets `taken_over`, never `exited`: the process did not end, so no link, monitor or port hears it, but the name is no
   longer live, so `whereis` answers none, a send fails `NoProcess`, and the inbox admission refuses new entries.
+  A restart taken over before it sent its `started` gets no fact of its own: the `taken_over` is for the pid the name
+  was owed a restart for, so the name stops reading owed.
 - Time and sender are never fields: the entry says them. Args stay in the journal.
 - **A fact sent twice is kept once.** Its id is its tag and its pid, as `started:<pid>`.
 - **Every place answers alike.** `whereis` reads the name's facts stream on every call: the newest `started` is the live
