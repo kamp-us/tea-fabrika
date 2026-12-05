@@ -1,0 +1,17 @@
+# Explanation
+
+These pages are about the package's ideas: why it is shaped the way it is, and what it chose not to do. Read them away
+from a task. For steps, see the [how-to guides](../how-to/index.md); for exact rules, the
+[reference](../reference/index.md).
+
+- [About programs as streams](./about-programs-as-streams.md): the central idea. A program is a function from a stream
+  of messages to a stream of outputs, each step is written down before and after it runs, and a confirmed step never
+  runs again.
+- [About recovery](./about-recovery.md): why a step can run twice, and how tools, their keys and ids made by the sender
+  make that safe.
+- [About processes](./about-processes.md): names and pids, a supervisor that decides nothing, links and monitors,
+  places that share one ledger, and [takeover](./about-processes.md#takeover): why the newest open of a journal owns it.
+- [About views](./about-views.md): outputs as entries, presses as inbox entries, a page's fold, and why a view holds no
+  state of its own.
+- [About the Cloudflare runner](./about-the-cloudflare-runner.md): a process that sleeps between wakes, why each wake
+  opens the same journal, and why the runner's own storage holds only hints.

@@ -71,7 +71,9 @@ const shapes = (entry: NewEntry, failing: Effect.Effect<LedgerMiddleware.Fill, F
   expectTypeOf(LedgerMiddleware.stamp(First)).toEqualTypeOf<Effect.Effect<LedgerMiddleware.Stamp, never, First>>();
 
   // The Ledger's service is unchanged by stamps.
-  expectTypeOf<keyof Ledger["Service"]>().toEqualTypeOf<"append" | "read" | "wait" | "streams" | "transaction">();
+  expectTypeOf<keyof Ledger["Service"]>().toEqualTypeOf<
+    "append" | "read" | "wait" | "follow" | "streams" | "transaction"
+  >();
 
   return [failed, entry];
 };

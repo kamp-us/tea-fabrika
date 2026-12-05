@@ -211,6 +211,7 @@ export const watchedLedger = <R>(
             return now.wait === undefined ? yield* inner.wait(name, after) : yield* Effect.fail(now.wait);
           }),
         streams: (prefix) => inner.streams(prefix),
+        follow: (name, after) => inner.follow(name, after),
         append: (name, id, entry, options) =>
           Effect.gen(function* () {
             const now = yield* Ref.get(trouble);

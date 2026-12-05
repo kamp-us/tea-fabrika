@@ -13,8 +13,9 @@
 import { Effect, Layer, Redacted, Result, Schema, SubscriptionRef } from "effect";
 import { type Entry, Metadata, Position, Revision } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
-import { BadRow, StorageFailed } from "./Errors.ts";
+import { StorageFailed } from "./Errors.ts";
 import * as Provider from "./internal/provider.ts";
+import { decoded, NOT_SYNCHRONOUS, rowsOf } from "./internal/rows.ts";
 import type { Ledger, RemoteLedger } from "./Ledger.ts";
 import type { AnyAdmission } from "./LedgerAdmission.ts";
 import { defaults, type Settings } from "./Settings.ts";
@@ -207,43 +208,6 @@ const readHead = Schema.decodeUnknownSync(HeadRow);
 const readLast = Schema.decodeUnknownSync(LastRow);
 
 const readName = Schema.decodeUnknownSync(NameRow);
-
-/** What a database past its types dies with: one that answers a Promise, a value that is no list, or runs a body more than once. */
-const NOT_SYNCHRONOUS =
-  "a database is synchronous: its run answers a list of rows at once, and its transaction runs its body once and answers what the body returned";
-
-const storageFailed = (cause: unknown) =>
-  new Provider.Failed({ failure: new StorageFailed({ cause: Redacted.make(cause) }) });
-
-/** One call of the database, inside a Draft call: what it threw is the storage's failure, and so is an answer that is no list. */
-const rowsOf = (
-  database: Database,
-  query: string,
-  params: ReadonlyArray<Value>,
-): ReadonlyArray<Readonly<Record<string, unknown>>> => {
-  const answer = Result.try(() => database.run(query, params));
-
-  if (Result.isFailure(answer)) {
-    throw storageFailed(answer.failure);
-  }
-
-  if (!Array.isArray(answer.success)) {
-    throw storageFailed(new Error(NOT_SYNCHRONOUS));
-  }
-
-  return answer.success;
-};
-
-/** One row read back, inside a Draft call: a row that does not decode is a bad row. */
-const decoded = <A>(read: () => A): A => {
-  const answer = Result.try(read);
-
-  if (Result.isFailure(answer)) {
-    throw new Provider.Failed({ failure: new BadRow({ cause: Redacted.make(answer.failure) }) });
-  }
-
-  return answer.success;
-};
 
 const toEntry = (row: unknown): Entry => {
   const read = readRow(row);

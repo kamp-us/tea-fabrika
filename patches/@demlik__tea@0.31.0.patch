@@ -1,0 +1,148 @@
+diff --git a/dist/chunk-7VSRZHJ5.js b/dist/chunk-7VSRZHJ5.js
+index 3ef90618bb76232b3d1cddc5c3e814336891df16..805a7b31c44332c46bf328e3bcc2bbf80c382ec0 100644
+--- a/dist/chunk-7VSRZHJ5.js
++++ b/dist/chunk-7VSRZHJ5.js
+@@ -1,7 +1,7 @@
+ import { tellRun, refuseFencedRunWithoutSink, builtinExtensions } from './chunk-TXKVQW22.js';
+ import { subGateOf } from './chunk-JRUNOW4S.js';
+ import { defaultOnError, startLoop, installedState, post, liveWork, LogWriteFailure, failHandler, RuntimeStoppedError } from './chunk-KTCPNQKB.js';
+-import { owed, Outcome, subEntriesOf, applyCell, StoreRefusedError, DispatchDiscardedError, SubFailedError } from './chunk-TKW44EIR.js';
++import { owed, Outcome, subEntriesOf, applyCell, StoreRefusedError, DispatchDiscardedError, SubFailedError, deliveryIdOf } from './chunk-TKW44EIR.js';
+ import { Data, Effect, Scope, Exit, Stream, Cause, Result, Context, Fiber } from 'effect';
+ 
+ var tell = (machine, runtime, msg) => Effect.sync(() => tellRun(machine, runtime, msg));
+@@ -139,6 +139,21 @@ function effectHandle(loop) {
+   return handle;
+ }
+ 
++// src/effect/answer.ts
++var answerKey = /* @__PURE__ */ Symbol("demlik-tea.answer");
++function answerOf(ctx) {
++  const dispatch = typeof ctx === "object" && ctx !== null ? ctx[answerKey] : void 0;
++  if (dispatch === void 0) return void 0;
++  return (msg, part) => Effect.suspend(() => {
++    if (!Number.isInteger(part) || part < 1)
++      return Effect.die(new Error(`@demlik/tea: an answer's part must be a whole number of 1 or more, not ${part}`));
++    const admitted = dispatch(msg, part);
++    if (admitted === void 0)
++      return Effect.die(new Error(`@demlik/tea: the answer "${msg._tag}" was refused`));
++    return Effect.promise(() => admitted);
++  });
++}
++
+ // src/effect/run.ts
+ function timer(sub) {
+   return Stream.fromEffect(Effect.as(Effect.sleep(sub.deps.ms), sub.deps.msg));
+@@ -205,7 +220,11 @@ function start(machine, opts, runEffect, fork, closeScope) {
+   function handlerFor(type) {
+     const cell = interpret[type];
+     if (cell === void 0) return void 0;
+-    return (cmd, ctx) => settle(cell, cmd, ctx);
++    return (cmd, ctx, dispatch) => settle(
++      cell,
++      cmd,
++      dispatch !== void 0 && deliveryIdOf(ctx) !== void 0 ? { ...ctx, [answerKey]: dispatch } : ctx
++    );
+   }
+   let subFailure;
+   function runnerFor(type) {
+@@ -263,6 +282,6 @@ function start(machine, opts, runEffect, fork, closeScope) {
+   return handle;
+ }
+ 
+-export { CellFailure, Stopped, StoreFailed, SubFailed, builtinRunners, cellResult, run, settleCellExit, spawn, stop, tell };
++export { CellFailure, Stopped, StoreFailed, SubFailed, answerOf, builtinRunners, cellResult, run, settleCellExit, spawn, stop, tell };
+ //# sourceMappingURL=chunk-7VSRZHJ5.js.map
+ //# sourceMappingURL=chunk-7VSRZHJ5.js.map
+\ No newline at end of file
+diff --git a/dist/chunk-KTCPNQKB.js b/dist/chunk-KTCPNQKB.js
+index 7919aee632a7bbe288dae4f47f43f665a7454ec7..f6b483ae703da184311f89777876db90fdc93b95 100644
+--- a/dist/chunk-KTCPNQKB.js
++++ b/dist/chunk-KTCPNQKB.js
+@@ -445,7 +445,7 @@ function startLoop(config) {
+         detached: [],
+         admissions: []
+       };
+-      const send = (msg, single = false) => {
++      const send = (msg, single = false, part) => {
+         if (own.closed) {
+           report(new Error("Callback after delivery completion"), "follow-up");
+           return;
+@@ -455,16 +455,22 @@ function startLoop(config) {
+           report(new DispatchDiscardedError(msg._tag), "discard");
+           return;
+         }
+-        const inputId = messageId("answer", id, single ? 0 : ++own.ordinal);
++        if (part !== void 0 && !(Number.isInteger(part) && part >= 1)) {
++          own.failed = true;
++          report(new Error(`An answer's part must be a whole number of 1 or more, not ${part}`), "follow-up");
++          return;
++        }
++        const inputId = messageId("answer", id, part ?? (single ? 0 : ++own.ordinal));
+         const turn = admitLogged(msg, "loop", inputId);
+         own.admissions.push(turn.admitted);
+         turn.folded.catch(reportUndelivered);
++        return turn.admitted;
+       };
+       invocation = own;
+       try {
+         const returned = await interpret(
+           effect,
+-          (msg) => send(msg),
++          (msg, part) => send(msg, false, part),
+           () => {
+             own.failed = true;
+           }
+diff --git a/dist/chunk-TXKVQW22.js b/dist/chunk-TXKVQW22.js
+index 4b1e507636dde2708b17f633751f727ab43da6ff..a59c554939319c22c8104c2a5c4446271fd951cf 100644
+--- a/dist/chunk-TXKVQW22.js
++++ b/dist/chunk-TXKVQW22.js
+@@ -59,7 +59,7 @@ function cmdDefinitions(defs, clock) {
+       answer: (cmd, msg) => answer(cmd, msg),
+       interpret: (next) => async (cmd, dispatch, failed) => {
+         const type = cmd._tag;
+-        const checked = defined.has(type) ? (msg) => {
++        const checked = defined.has(type) ? (msg, part) => {
+           try {
+             check(cmd, msg);
+           } catch (err) {
+@@ -67,7 +67,7 @@ function cmdDefinitions(defs, clock) {
+             loop.report(err, "interpret");
+             return;
+           }
+-          dispatch(msg);
++          return dispatch(msg, part);
+         } : dispatch;
+         try {
+           return settle(
+diff --git a/dist/effect/index.d.ts b/dist/effect/index.d.ts
+index 609a7202d22575575656f2079f3089ebcb6a43da..8fcb1db51a183c80e7c6c51402131831b162e15a 100644
+--- a/dist/effect/index.d.ts
++++ b/dist/effect/index.d.ts
+@@ -375,4 +375,14 @@ type BridgedRun<R> = (<S, M extends {
+  */
+ declare function runIn<R, ER>(runtime: ManagedRuntime.ManagedRuntime<R, ER>): BridgedRun<R>;
+ 
+-export { type BridgedRun, type CheckingSchema, Cmd, type EffectHandlerTables, type EffectHandlers, EffectInterpret, EffectRun, EffectSubscribe, Machine, type SpawnSteps, TellAnswer, runIn, spawn, stop, tell };
++/**
++ * In a cell of a logged run: put `msg` on the log now as this delivery's
++ * answer number `part` (1 or more), and succeed once it is kept. A part the
++ * log already holds writes nothing. A refused or failed admission dies.
++ * Undefined outside a logged run.
++ */
++declare function answerOf<M extends {
++    _tag: string;
++}>(ctx: unknown): ((msg: M, part: number) => Effect.Effect<void>) | undefined;
++
++export { type BridgedRun, type CheckingSchema, Cmd, type EffectHandlerTables, type EffectHandlers, EffectInterpret, EffectRun, EffectSubscribe, Machine, type SpawnSteps, TellAnswer, answerOf, runIn, spawn, stop, tell };
+diff --git a/dist/effect/index.js b/dist/effect/index.js
+index 27c46e2105bdf926d30d8dbd8d9e8facf0f2b6f9..e7da73f639e5f397a4262f67e5d704399203a928 100644
+--- a/dist/effect/index.js
++++ b/dist/effect/index.js
+@@ -1,5 +1,5 @@
+ import { run } from '../chunk-7VSRZHJ5.js';
+-export { Stopped, StoreFailed, SubFailed, run, spawn, stop, tell } from '../chunk-7VSRZHJ5.js';
++export { Stopped, StoreFailed, SubFailed, answerOf, run, spawn, stop, tell } from '../chunk-7VSRZHJ5.js';
+ import '../chunk-TXKVQW22.js';
+ import '../chunk-JRUNOW4S.js';
+ import { defaultOnError, sinkOrDefault, post, installedState, readInstalledState } from '../chunk-KTCPNQKB.js';

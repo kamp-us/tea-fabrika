@@ -1,6 +1,6 @@
 import { Result } from "effect";
 import * as MemoryHost from "./MemoryHost.ts";
-import type { ReviewCheckSeed } from "./ReviewCheckTest.ts";
+import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
 
 export const holdReviewCheckSeed = (seed: ReviewCheckSeed): MemoryHost.Host => {
   const requests = seed.changeRequests.reduce(

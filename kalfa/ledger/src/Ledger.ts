@@ -1,12 +1,12 @@
 /**
- * The Ledger service: append an entry, read a stream back, wait for a stream to grow, list the streams, and run a step of reads and appends as one
+ * The Ledger service: append an entry, read a stream back, wait for a stream to grow, follow a stream, list the streams, and run a step of reads and appends as one
  * transaction. The `RemoteLedger` is the same Ledger without the transaction, as a client reaches it over a connection (decision 0076).
  *
  * **Details**
  *
  * There is no append without an id: the writer makes it, so a writer that lost its answer sends the same entry again and gets the first answer. Read code asks
  * for the `RemoteLedger`, so it runs the same in the app and in a command; a layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger. The
- * memory ledger is `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
+ * memory ledger is `@kalfa/ledger/memory`. The laws every provider passes live in the package's own tests.
  */
 import { type Array as Arr, Context, type Effect, type Option, type Result, type Stream } from "effect";
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
@@ -69,7 +69,7 @@ export interface Transaction {
 export type Step<A> = (tx: Transaction) => A extends PromiseLike<unknown> ? never : A;
 
 /**
- * The Ledger as a client reaches it over a connection: append, read, wait and streams, and no transaction (decision 0076). A package's read code asks for this,
+ * The Ledger as a client reaches it over a connection: append, read, wait, follow and streams, and no transaction (decision 0076). A package's read code asks for this,
  * so it runs the same in the app and in a command. A layer that gives the Ledger gives this too, as the same ledger.
  *
  * @category services
@@ -93,6 +93,12 @@ export class RemoteLedger extends Context.Service<
      * never waits on it. It ends otherwise only when its caller interrupts it, so a caller that must not wait long bounds it with `Effect.timeout`.
      */
     readonly wait: (stream: string, after: Revision) => Effect.Effect<Revision, Failure>;
+    /**
+     * Every entry of the stream past `after`, oldest first, each once: those kept before it started, then each new one once it is kept. It never ends by
+     * itself; its caller stops it by interrupting it. A stream name no append would take gives nothing and never ends. An `after` past the types dies with
+     * the Ledger's own text, as `read` does. A caller that lost its follow follows again from the revision of the last entry it got, and misses nothing.
+     */
+    readonly follow: (stream: string, after: Revision) => Stream.Stream<Entry, Failure>;
     /** The names of the streams that hold an entry and start with `prefix`, each once, in no promised order. The empty prefix lists every stream. */
     readonly streams: (prefix: string) => Stream.Stream<string, Failure>;
   }

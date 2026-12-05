@@ -144,6 +144,12 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   its own keeps the base's, since `mergeConfig` joins the lists. A config's own setup file that makes a home of its
   own reads the run folder with `provided(inject("runFolder"))` from the root, and makes the home inside it. A law
   never sets the seed or its own time limit.
+- **The integration split.** The base leaves out every `*.integration.test.*` file, so a bare
+  `vitest run`, a folder path or a file path never starts the real thing an integration law starts. A package with
+  integration laws adds `vitest.integration.config.ts`, `export default integration(config)` over its own config, which
+  collects only those files, and its `test:integration` script runs `vitest run --config vitest.integration.config.ts`.
+  To run one integration file where that is allowed (CI, a cloud box), run from the package's folder with the same
+  `--config` and the file's path: Vitest's root is the folder it starts in.
 - **`TestDatabase`, on its own subpath.** `make(file)` opens a SQLite file the test owns, with its journal in memory and
   no disk sync; `open(file, { readOnly, wait })` opens one that something else owns and changes nothing in it. Both close
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
@@ -155,7 +161,7 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | `src/vitest/Depth.ts` | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
 | `src/vitest/Recorder.ts` | the call recorder |
 | `src/vitest/Stub.ts` | the platform-object stand-in |
-| `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges |
+| `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges, and `integration`, its integration config |
 | `src/vitest/GlobalSetup.ts` | the base's global setup, in main Vitest: makes, provides and removes the run folder |
 | `src/vitest/RunFolder.ts` | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one |
 | `src/vitest/Setup.ts` | the base's setup file: a fresh home in the run folder, then the seed for both engines |

@@ -61,6 +61,11 @@ Getting a stream's entries after a given revision, oldest first, once, all of th
 with given entry types.
 _Avoid_: Fetch, load, query
 
+**Follow**:
+Reading a stream from a revision, then getting each new entry as it is kept, until the follower stops. A follower that
+lost its follow follows again from the revision of the last entry it got, and misses nothing.
+_Avoid_: Subscription, subscribe, tail, watch, live read, listen, stream (as a verb)
+
 **Wait**:
 Asking to be told when a stream grows past a given revision. It answers once the stream has grown,
 at once if it already has.
@@ -130,8 +135,20 @@ _Avoid_: Sql (today's name), connection, driver, store, port
 
 **Ledger object**:
 The Durable Object the Ledger runs in on Cloudflare, apart from every program: it keeps the log in its own SQLite, runs
-every transaction and admission, and answers other objects only with data.
-_Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
+every transaction and admission, and answers other objects only with data. The package gives its class, `LedgerObject`,
+which an app extends, exports and binds.
+_Avoid_: Referee (today's name), project object, store object, ledger class (say Ledger object; the class is
+`LedgerObject`'s)
+
+**Log name**:
+Which log a connection to the app reads and appends to: `app`, the app's own log, or `spans`, the span log. The connection
+names it once, when it opens.
+_Avoid_: Channel, database, store, target
+
+**Command's half** and **app's half**:
+The two ends of the remote ledger over a connection. The command's half gives a remote ledger to code that runs away from
+the app, and the app's half answers it beside the app's Ledger.
+_Avoid_: Client and server (the stub's _Avoid_ line already rules out client), proxy, far ledger
 
 **Page**:
 The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
@@ -143,3 +160,39 @@ stream pulls), window, slice
 What another object holds to reach the Ledger object: a remote ledger over the object call, which checks each call before
 it sends it and each answer before its caller sees it.
 _Avoid_: Proxy, client, handle, connection (Transport's)
+
+**Parked wait**:
+A wait the Ledger object keeps as one row, with nothing running, until its stream grows past `after`. The other form is
+**ready**: the stream is already past, and the wait answers at once. Both are Cloudflare's words; a caller of `wait` sees
+neither.
+_Avoid_: Ring (today's name), subscription, waiter, long poll, pending wait
+
+**Reader**:
+The object a parked wait's wake goes to, named by its object name.
+_Avoid_: To (today's column), subscriber, listener, waiter, client
+
+**Wake**:
+The hint the Ledger object sends a reader once, after an entry past its parked wait is kept. It promises nothing: the
+reader asks again, and a lost wake is caught by its recheck. Over a connection, a wake is a frame, `Wake { stream,
+revision }`, and the command's half asks again under the same call.
+_Avoid_: Ring, notification, signal, event, message (Program's)
+
+**Waker**:
+What the app gives the Ledger object to send a wake to a reader's object.
+_Avoid_: Doorbell (today's name), notifier, bell, dispatcher
+
+**Connection's reader**:
+The reader a connection's far waits park under, `@kalfa/ledger/connection/<id>`, one for each connection the Ledger
+object holds. A wake for it is pushed to that connection. Its rows go when the connection ends, and no program's reader
+may take the prefix.
+_Avoid_: Session, socket reader, client reader
+
+**Sign-in check**:
+What the app gives the Ledger object's class to let a connection in (`SignIn` in the code): a challenge for each
+connection, and a check of the hello's proof against the Ledger it runs beside. Signing in is Identity's word for the
+act, a client proving its key; this is the value the class runs it with.
+_Avoid_: Sign-in (Identity's act), auth, login, handshake (Transport's hello is the frame), session
+
+**Recheck**:
+How long a reader's wait goes with no wake before it asks the Ledger again.
+_Avoid_: Turn (avoided for transactions), poll interval, heartbeat, timeout (the caller's own)

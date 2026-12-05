@@ -1,50 +1,72 @@
 {
   "name": "@kalfa/transport",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "Move typed values over a socket: a value becomes one frame, a frame comes back as a value, and the sender's trace rides along. A format turns values into frames, and an in-memory pair of sockets stands in for a real one.",
-  "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
-    "typecheck": "tsc --noEmit -p ."
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/transport"
   },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./memory": "./src/MemorySocket.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
     "./cloudflare/memory": "./src/cloudflare/MemoryGateway.ts",
+    "./memory": "./src/MemorySocket.ts",
+    "./Settings": "./src/Settings.ts",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./cloudflare": "./dist/cloudflare/index.js",
+      "./cloudflare/memory": "./dist/cloudflare/memory.js",
+      "./memory": "./dist/memory.js",
+      "./Settings": "./dist/Settings.js",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
   "dependencies": {
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "catalog:",
-    "alchemy": "catalog:",
-    "effect": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "@alchemy.run/cloudflare": {
-      "optional": true
-    },
-    "alchemy": {
-      "optional": true
-    }
+    "@cloudflare/workers-types": "catalog:peers",
+    "effect": "catalog:peers"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
-    "@cloudflare/workers-types": "5.20261027.1",
+    "@arethetypeswrong/core": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "playwright": "catalog:",
+    "publint": "catalog:",
+    "rolldown": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "engines": {
-    "node": ">=26"
   }
 }

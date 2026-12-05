@@ -499,6 +499,31 @@
       "imports": ["kalfa-secrets", "kalfa-permissions"]
     },
     {
+      "name": "kalfa-program-cloudflare",
+      "layer": 5,
+      "paths": ["kalfa/program/src/cloudflare"],
+      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger", "kalfa-ledger-cloudflare"]
+    },
+    {
+      "name": "kalfa-program-view",
+      "layer": 3,
+      "paths": ["kalfa/program/src/view.ts", "kalfa/program/src/View*.ts"],
+      "imports": ["kalfa-program", "kalfa-program-ledger", "kalfa-ledger"]
+    },
+    {
+      "name": "kalfa-program-ledger",
+      "layer": 2,
+      "paths": [
+        "kalfa/program/src/ledger.ts",
+        "kalfa/program/src/InboxLedger*.ts",
+        "kalfa/program/src/JournalLedger*.ts",
+        "kalfa/program/src/ProcessLedger*.ts",
+        "kalfa/program/src/SupervisorLedger*.ts",
+        "kalfa/program/src/internal/ledger*.ts"
+      ],
+      "imports": ["kalfa-program", "kalfa-ledger"]
+    },
+    {
       "name": "kalfa-secrets-ledger",
       "layer": 3,
       "paths": ["kalfa/secrets/src/Ledger*.ts"],
@@ -547,6 +572,24 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-ledger-cloudflare",
+      "layer": 4,
+      "paths": ["kalfa/ledger/src/cloudflare"],
+      "imports": ["kalfa-ledger", "kalfa-ledger-transport", "kalfa-transport", "kalfa-diagnostics"]
+    },
+    {
+      "name": "kalfa-ledger-transport",
+      "layer": 3,
+      "paths": ["kalfa/ledger/src/transport"],
+      "imports": ["kalfa-ledger", "kalfa-transport"]
+    },
+    {
+      "name": "kalfa-transport",
+      "layer": 2,
+      "paths": ["kalfa/transport/src"],
+      "imports": ["kalfa-diagnostics", "kalfa-config"]
+    },
+    {
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
@@ -556,12 +599,6 @@
       "name": "kalfa-ledger",
       "layer": 1,
       "paths": ["kalfa/ledger/src"],
-      "imports": ["kalfa-diagnostics"]
-    },
-    {
-      "name": "kalfa-transport",
-      "layer": 1,
-      "paths": ["kalfa/transport/src"],
       "imports": ["kalfa-diagnostics"]
     },
     {
@@ -683,6 +720,30 @@
   ],
   "testFiles": ["**/*.test.ts", "**/*.test.tsx"],
   "allowed": [
+    {
+      "from": "kalfa/identity/src/LedgerObject.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/Connections.test-support.ts",
+      "sites": 1,
+      "reason": "A test law, E1: Identity's sign-in runs inside the Ledger object's gateway on its stand-in, which only the Ledger's test support builds (ticket 2091)."
+    },
+    {
+      "from": "kalfa/identity/src/LedgerObject.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/Storage.test-support.ts",
+      "sites": 1,
+      "reason": "A test law, E1: the Ledger object's stand-in storage, which only the Ledger's test support holds (ticket 2091)."
+    },
+    {
+      "from": "kalfa/program/src/View.types.test.ts",
+      "to": "kalfa/ledger/src/cloudflare/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: a view's admissions must fit the Ledger object's Admissions as they are; no product file of the view imports the Ledger's Cloudflare entry, which sits one layer up since ticket 2091 made it serve connections."
+    },
+    {
+      "from": "kalfa/identity/src/LedgerSignIn.types.test.ts",
+      "to": "kalfa/ledger/src/transport/index.ts",
+      "sites": 1,
+      "reason": "A type law, type-only: Identity's Ledger sign-in must fit the Ledger's SignIn as it is, and no product file of Identity imports the Ledger's transport (ticket 2091)."
+    },
     {
       "from": "packages/pipeline/src/laws/agent.ts",
       "to": "packages/pipeline/src/laws/explore.ts",

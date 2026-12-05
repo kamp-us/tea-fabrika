@@ -275,14 +275,14 @@ it.effect.prop(
         return yield* Effect.die("the world holds texts");
       }
 
-      const posted = new Comment.Comment({
+      const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(drawn.id),
         link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
       });
 
       const answers: ReadonlyArray<{
         readonly label: string;
-        readonly answer: Result.Result<Comment.Comment, HostUnreadable | WriteError>;
+        readonly answer: Result.Result<Comment.Posted, HostUnreadable | WriteError>;
       }> = [
         { label: "a comment", answer: Result.succeed(posted) },
         { label: "HostUnavailable", answer: Result.fail(new HostUnavailable({})) },

@@ -2,14 +2,14 @@
 // grants; M2 runs the four suites of `/test` on it; M6 holds that a forged key reaches no control. They run in memory on every pull request.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Context, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import { byId, failureWord, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import * as CodeHostTest from "./CodeHostTest.ts";
+import * as CodeHostTest from "./CodeHostTest.test-support.ts";
 import {
   COMMENT_REACHED,
   type CommentSeed,
@@ -31,6 +31,7 @@ import {
   type Trouble,
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { openIssue } from "./Issue.test-support.ts";
 import { changeHost } from "./MemoryChangeRequests.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -542,11 +543,14 @@ CodeHostTest.hostCommits(
 
 /** A host holding a comment seed, built through `add` and `file`. */
 const commentHost = (seed: CommentSeed): MemoryHost.Host =>
-  seed.issues.reduce((host, id) => Result.getOrThrow(MemoryHost.file(host, id)), holding(seed.changeRequests));
+  seed.issues.reduce(
+    (host, id) => Result.getOrThrow(MemoryHost.file(host, openIssue(id))),
+    holding(seed.changeRequests),
+  );
 
 /** What a host holds of issues and comments, as plain data. */
 const shownComments = (host: MemoryHost.Host) => ({
-  issues: [...host.issues].map((id) => `${id.repository}#${id.number}`).toSorted(),
+  issues: [...HashMap.keys(host.issues)].map((id) => `${id.repository}#${id.number}`).toSorted(),
   comments: host.comments.map((each) => ({ id: each.id, on: targetKey(each.on), text: each.text })),
   troubles: [...host.troubles].map(([name, trouble]) => `${name} ${trouble._tag}`),
 });
@@ -568,7 +572,7 @@ it.effect.prop(
         return yield* Effect.die("the seed holds issues");
       }
 
-      const twice = MemoryHost.file(host, issue);
+      const twice = MemoryHost.file(host, openIssue(issue));
       expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id: held").toBe("held");
       expect(shownComments(host), "and the host is what it was").toEqual(view);
 
@@ -579,7 +583,7 @@ it.effect.prop(
       for (const target of world.held) {
         for (const each of world.texts) {
           const before = shownComments(now);
-          const posted = MemoryHost.comment(now, target.on, each.text);
+          const posted = MemoryHost.comment(now, target.on, each.text, DateTime.makeUnsafe(0));
 
           expect(Result.isSuccess(posted), `${target.label}, ${each.label}: posted`).toBe(true);
           expect(shownComments(now), `${target.label}: comment leaves the host it was given as it was`).toEqual(before);
@@ -604,6 +608,7 @@ it.effect.prop(
           now,
           target.on,
           world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x"),
+          DateTime.makeUnsafe(0),
         );
 
         expect(
@@ -613,7 +618,7 @@ it.effect.prop(
       }
 
       const steps: ReadonlyArray<readonly [string, () => unknown]> = [
-        ["file", () => MemoryHost.file(host, issueId(world.here, drawn.base.number + 500))],
+        ["file", () => MemoryHost.file(host, openIssue(issueId(world.here, drawn.base.number + 500)))],
         ["trouble", () => MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" }))],
         [
           "clear",

@@ -1,6 +1,6 @@
 // The values and generators the comment laws share: a scene drawn from the core's own scene, the world of change requests, issues,
 // targets and texts it makes, the blank texts `Comment.Text` refuses, and a stand-in comment service that counts what it is handed.
-// `CodeHostTest.ts` (the `/test` entry point) and this package's own laws both read them, so a host adapter passes the same laws as
+// `CodeHostTest.test-support.ts` and this package's own laws both read them, so a host adapter passes the same laws as
 // `/memory` does.
 //
 // A generator's reach is part of its law: `reachedComments` names the classes of the plan's Generators section, each read off the
@@ -91,18 +91,18 @@ export const commentScene: Arbitrary.Arbitrary<CommentScene> = Arbitrary.all({
 });
 
 /** A target with the class of the plan's Generators section it draws. */
-export interface Aimed {
+interface Aimed {
   readonly label: string;
   readonly on: Comment.Target;
 }
 
 /** A target a comment is refused on, and the reason the host gives for it. */
-export interface Unheld extends Aimed {
+interface Unheld extends Aimed {
   readonly refused: "kind" | "missing";
 }
 
 /** A text with the class it draws. */
-export interface Texted {
+interface Texted {
   readonly label: string;
   readonly text: Comment.Text;
 }
@@ -373,7 +373,7 @@ export interface CommentCalls {
 /** An adapter's comment function that answers `answer` every time, and keeps each target and text it was handed. */
 export const countingComments =
   (
-    answer: Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>,
+    answer: Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>,
     calls: CommentCalls,
   ): Adapter<"comment"> =>
   ({ on, text }) =>

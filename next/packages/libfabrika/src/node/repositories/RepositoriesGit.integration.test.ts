@@ -60,6 +60,7 @@ const standInChild = Effect.fnUntraced(function* () {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.never,
+    exitStatus: Effect.never,
     isRunning: Effect.sync(() => running),
     kill: () => Effect.void,
     stdin: Sink.drain,
@@ -409,6 +410,10 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                         ChildProcessSpawner.makeHandle({
                           pid: ChildProcessSpawner.ProcessId(1),
                           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(faulted ? fault.code : 128)),
+                          exitStatus: Effect.succeed({
+                            _tag: "Exited",
+                            code: ChildProcessSpawner.ExitCode(faulted ? fault.code : 128),
+                          }),
                           isRunning: Effect.succeed(false),
                           kill: () => Effect.void,
                           stdin: Sink.drain,
@@ -734,6 +739,7 @@ it.effect.prop(
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
               isRunning: Effect.sync(() => held !== 0),
               kill: () => Effect.void,
               stdin: Sink.drain,

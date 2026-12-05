@@ -2,7 +2,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Match, Option, type Schema } from "effect";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
-import type { ReviewCheckSeed, ReviewCheckSubject } from "../CodeHostTest.ts";
+import type { ReviewCheckSeed, ReviewCheckSubject } from "../CodeHostTest.test-support.ts";
 import type { Errors, Review } from "../index.ts";
 import { asked, NEVER_WAIT, POLL, raw, recorded } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";

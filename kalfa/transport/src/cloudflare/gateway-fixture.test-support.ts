@@ -340,6 +340,8 @@ export const fixtureGateway = (
                       : Effect.void,
                   ),
                 ),
+            // A push ends with its own typed outcome, which the law that pushed reads; the fixture only passes it on.
+            push: gateway.push,
             webSocketMessage: watch("webSocketMessage", gateway.webSocketMessage),
             webSocketClose: watch("webSocketClose", gateway.webSocketClose),
             webSocketError: watch("webSocketError", gateway.webSocketError),

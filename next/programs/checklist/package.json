@@ -10,7 +10,7 @@
     "./window": "./src/window.tsx"
   },
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

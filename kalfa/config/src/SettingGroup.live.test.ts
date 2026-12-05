@@ -1,6 +1,7 @@
 // Ticket 1841, kalfa/config (new work): V1 to V18 of the approved plan (.kalfa/quests/kalfa-config-live-PLAN.md, with its
 // Amendment 1), for the live settings of `SettingGroup`, read through the package's root entry (index.ts). Written before
-// the code. The type laws TL1 to TL3 are in SettingGroup.live.types.test.ts, R3 is in SettingGroup.live.integration.test.ts.
+// the code. The type laws TL1 to TL3 are in SettingGroup.live.types.test.ts, R3 is in SettingGroup.live.integration.test.ts,
+// and V18, the window's flag, is in Cli.flags.live.test.ts. The generated groups are in SettingGroup.live.test-support.ts.
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):
 // - A live field has `changes`: a `Stream` of the value now, then each new value, only when it differs.
@@ -13,7 +14,6 @@
 // The disk is the live stand-in in MemoryFiles.test-support.ts (R3 checks it against a real temp folder), and time is
 // Effect's `TestClock`: no law sleeps for real. A step of a law changes the disk, lets the watch's events reach the layer's
 // fiber (`settle`), moves the clock past the window, and reads what the layer did.
-//
 // The oracle of V1, V3, V6 and V8 is a fresh start of the same group on the texts a script has left: what the layer
 // gives while running must be what a start gives on the same files.
 import { describe, expect, it } from "@effect/vitest";
@@ -40,12 +40,30 @@ import {
   SubscriptionRef,
   Tracer,
 } from "effect";
-import * as Command from "effect/cli/Command";
-import * as CommandSpec from "effect/cli/CommandSpec";
 import * as PubSub from "effect/PubSub";
 import { TestClock } from "effect/testing";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
+import {
+  apart,
+  DEFAULT,
+  declare,
+  field,
+  fieldOfName,
+  type Group,
+  groupFrom,
+  type Kind,
+  makeGroup,
+  named,
+  Port,
+  Shape,
+  Slot,
+  type Spec,
+  specsFrom,
+  Table,
+  variable,
+  Word,
+} from "./SettingGroup.live.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
@@ -55,10 +73,6 @@ const PARTS = [1, 2, 3] as const;
 
 const third = { arbitrary: { runs: runsFor({ fast: 9, full: 34 }), size: 100 } };
 
-const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
-
-const DEFAULT = 18787;
-
 const ROOT = "/work";
 
 const HOME = "/people/one";
@@ -67,105 +81,6 @@ const VERSION = "1.2.3";
 
 /** The quiet window the package gives a group that sets none. */
 const WINDOW = 100;
-
-// ---------------------------------------------------------------------------------------------
-// Generated names. A generated word never holds `config`, `watch` or `debounce`, the words of the setting the package adds,
-// nor `person` and `instance`, which a message may say only of what a program declared.
-// ---------------------------------------------------------------------------------------------
-
-const clean = Schema.makeFilter(
-  (text: string) => !["person", "instance", "config", "watch", "debounce", "home"].some((word) => text.includes(word)),
-);
-
-const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
-
-const Table = Schema.String.check(Schema.isPattern(/^[a-z]{1,6}(-[a-z]{1,4})?$/u), clean);
-
-const Key = Schema.String.check(Schema.isPattern(/^[a-z]{2,6}(-[a-z]{1,4})?$/u), clean);
-
-const Kind = Schema.Literals(["number", "table", "array"]);
-
-type Kind = typeof Kind.Type;
-
-/** One declared setting of a generated group: where it sits, what its value looks like and whether it is live. */
-interface Spec {
-  /** The table a setting sits in, or none for a one-word name. */
-  readonly table: string | undefined;
-  readonly key: string;
-  readonly kind: Kind;
-  readonly live: boolean;
-  /** Whether it is file-only, and whether `fileOnly` comes before `live` in its pipe or after it (ticket 1842). */
-  readonly fileOnly?: "before live" | "after live";
-}
-
-const Slot = Schema.Struct({ table: Table, key: Key, kind: Kind, live: Schema.Boolean });
-
-const named = (spec: Pick<Spec, "table" | "key">) =>
-  spec.table === undefined ? spec.key : `${spec.table}.${spec.key}`;
-
-/** The field a value has: the last word of the name, hyphens joined. */
-const field = (spec: Pick<Spec, "key">) =>
-  spec.key.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
-
-/** The field of a setting, from the name a person writes. */
-const fieldOfName = (name: string) => field({ key: name.split(".").at(-1) ?? name });
-
-const variable = (app: string, spec: Pick<Spec, "table" | "key">) =>
-  [app.toUpperCase(), ...named(spec).split(".")].map((word) => word.replace(/-/gu, "_").toUpperCase()).join("_");
-
-/** Whether a group of these names can be read together: no two share a table, a field or a variable. */
-const apart = (specs: ReadonlyArray<Spec>) =>
-  new Set(specs.map((spec) => spec.table ?? spec.key)).size === specs.length &&
-  new Set(specs.map(field)).size === specs.length &&
-  new Set(specs.map((spec) => variable("a", spec))).size === specs.length;
-
-const Shape = Schema.Struct({
-  app: Word,
-  first: Slot,
-  rest: Schema.Array(Slot).check(Schema.isMaxLength(2)),
-}).check(Schema.makeFilter((shape) => apart([shape.first, ...shape.rest])));
-
-/** A generated group's settings: the first is live, so every group watches. */
-const specsFrom = (shape: typeof Shape.Type): ReadonlyArray<Spec> => [{ ...shape.first, live: true }, ...shape.rest];
-
-const Pairing = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
-
-/** The marks of a spec on a setting: live, file-only, or both in the order the spec says. */
-const marked = (spec: Spec, made: Setting.Setting<string, any>): Setting.Any => {
-  if (spec.fileOnly === undefined) {
-    return spec.live ? Setting.live(made) : made;
-  }
-
-  if (!spec.live) {
-    return Setting.fileOnly(made);
-  }
-
-  return spec.fileOnly === "before live" ? Setting.live(Setting.fileOnly(made)) : Setting.fileOnly(Setting.live(made));
-};
-
-const declare = (spec: Spec): Setting.Any => {
-  const described = Setting.withDescription("A generated setting.");
-
-  if (spec.kind === "number") {
-    return marked(spec, Setting.make(named(spec), Port).pipe(described, Setting.withDefault(DEFAULT)));
-  }
-
-  if (spec.kind === "table") {
-    return marked(spec, Setting.make(named(spec), Pairing).pipe(described, Setting.withDefault({ a: 90 })));
-  }
-
-  return marked(spec, Setting.make(named(spec), Schema.Array(Schema.Int)).pipe(described, Setting.withDefault([70])));
-};
-
-const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(app, ...settings);
-
-type Group = ReturnType<typeof makeGroup>;
-
-const groupFrom = (app: string, specs: ReadonlyArray<Spec>) =>
-  makeGroup(
-    app,
-    specs.map((spec) => declare(spec)),
-  );
 
 const TABLES = [{ a: 1 }, { a: 1, b: 2 }, { b: 2 }];
 
@@ -1844,57 +1759,6 @@ describe("V17 the quiet window is a setting", () => {
 
         yield* close(rig);
       }),
-    check,
-  );
-});
-
-// ---------------------------------------------------------------------------------------------
-// V18, the window is a flag of a group that has a live setting
-// ---------------------------------------------------------------------------------------------
-
-/** What a command made with the group's flags lists, from Effect's own read of it. */
-const listed = (group: Group) => {
-  const command = Command.make("demo", { settings: SettingGroup.flags(group) });
-  const spec = Option.getOrThrow(CommandSpec.resolve(command, ["demo"], { builtIns: [] }));
-
-  return spec.flags.map((flag) => ({ name: flag.name, description: flag.description }));
-};
-
-// Plant: add the setting to every group.
-describe("V18 the window is a flag of a group that has a live setting", () => {
-  it.prop(
-    "a group with a live setting lists config.watch.debounce among its flags with a description, a group with none does not, and a group that declares the name itself throws at make",
-    { shape: Shape },
-    ({ shape }) => {
-      const specs = specsFrom(shape);
-      const mine = (group: Group) => listed(group).find((flag) => flag.name === "config.watch.debounce");
-
-      const watching = mine(groupFrom(shape.app, specs));
-      expect(watching, "a live group lists the window").toBeDefined();
-      expect(watching?.description ?? "").not.toBe("");
-
-      expect(
-        mine(
-          groupFrom(
-            shape.app,
-            specs.map((spec) => ({ ...spec, live: false })),
-          ),
-        ),
-        "a restart-only group does not",
-      ).toBeUndefined();
-
-      for (const live of [true, false]) {
-        const own = Setting.make("config.watch.debounce", Schema.String).pipe(
-          Setting.withDefault("1 second"),
-          Setting.withDescription("My own."),
-        );
-
-        const made = () =>
-          makeGroup(shape.app, [...specs.map((spec) => declare(spec)), live ? Setting.live(own) : own]);
-
-        expect(made).toThrow(/config\.watch\.debounce/u);
-      }
-    },
     check,
   );
 });

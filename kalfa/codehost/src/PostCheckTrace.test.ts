@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { traced } from "./CodeHost.test-support.ts";
-import { checkPostTrace } from "./PostCheckTest.ts";
+import { checkPostTrace } from "./PostCheckTest.test-support.ts";
 
 it.effect("scenario: PC5 rejects any unlisted child, including an extra domain span", () =>
   Effect.gen(function* () {

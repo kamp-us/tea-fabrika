@@ -1,8 +1,9 @@
-// P1, P2 and R1's README half: what the package's own files say. It stands alone (decision on small libraries usable alone):
-// it names one other package of this repository, the settings engine, and no other, it reads GitHub's types from one pinned
-// package and logs in as an App through another, and no file in it names the repository. They read the package's own files and the workspace file
-// at head, and ask git which files are the package's, so they run on every pull request. The words P2 looks for are written in pieces, so this file
-// does not hold them whole.
+// P1, P2, P4 and R1's docs half: what the package's own files say. It stands alone (decision on small libraries usable alone):
+// no file in it names the repository, and its docs name the one version of GitHub's types the catalog pins. What it
+// imports and exports is held by its build: tsdown fails when a built file imports anything but the package's own
+// dependencies and peers, and publint and attw read the tarball. They read the package's own files and the workspace
+// file at head, and ask git which files are the package's, so they run on every pull request. The words P2 looks for
+// are written in pieces, so this file does not hold them whole.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -11,30 +12,11 @@ import { Option, Schema } from "effect";
 import * as GitHub from "./GitHub.ts";
 import { RUN_TIME_ONLY } from "./Octokit.test-support.ts";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
 const root = join(import.meta.dirname, "..");
 
 const workspaceFile = join(root, "..", "..", "pnpm-workspace.yaml");
 
-const Manifest = Schema.Struct({
-  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  devDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependencies: Schema.Record(Schema.String, Schema.String),
-  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.Unknown),
-  publishConfig: Schema.Struct({ exports: Schema.Record(Schema.String, Schema.Unknown) }),
-});
-
 const read = (file: string): string => readFileSync(file, "utf8");
-
-const manifest = () => Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(read(join(root, "package.json")));
 
 /** The version the workspace's catalog holds for a package of Octokit's, as written there. */
 const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined =>
@@ -42,87 +24,20 @@ const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined 
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1, slice 1, widened in slice 3 to the `./test` export, in 1945's second slice to `@kalfa/config` and the `./Settings` and
-// `./live` exports, in 2661 to `@octokit/auth-app`, and in 1954 to the `./AccessToken` export. Plant: leave `./live` out of `publishConfig.exports`, and its dist pair
-// line fails; add the shared test package to the dev dependencies, and it is named in the failure; move `@kalfa/config` to the
-// peer dependencies; write a range mark before a catalog version (`^8.3.1`), and the exact-version line fails; add another
-// repo package to the dependencies, and it is named.
-it("P1 scenario: the manifest has two dependencies, the settings engine and auth-app from the catalog at 8.3.1 exact, and one peer, takes GitHub's types from the catalog, names no other repo package, exports the root, the settings, the live Layer, the token ask and its test module", () => {
-  // scenario: the package's own manifest, the workspace file and the README at head; no generated input says what a manifest holds.
-  const found = manifest();
-
-  const named = [
-    ...Object.keys(found.dependencies ?? {}),
-    ...Object.keys(devOnly(found.devDependencies)),
-    ...Object.keys(found.peerDependencies),
-    ...Object.keys(found.optionalDependencies ?? {}),
-  ];
-
-  expect(
-    named.filter(
-      (name) =>
-        name !== part("@kal", "fa/config") &&
-        [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
-    ),
-    "no other package of this repository",
-  ).toEqual([]);
-  expect(found.dependencies, "the settings engine and auth-app are the two dependencies").toEqual({
-    [part("@kal", "fa/config")]: "workspace:*",
-    "@octokit/auth-app": "catalog:",
-  });
-  expect(
-    [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
-      Object.keys(each).filter((name) => name === part("@kal", "fa/config")),
-    ),
-    "and only a dependency",
-  ).toEqual([]);
-  expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
-  expect(devOnly(found.devDependencies)["@octokit/openapi-types"], "the types come through the catalog").toBe(
-    "catalog:",
-  );
-  expect(Object.keys(found.exports).toSorted()).toEqual([
-    ".",
-    "./AccessToken",
-    "./Settings",
-    "./live",
-    "./package.json",
-    "./test",
-  ]);
-  expect(found.exports["./AccessToken"], "the token ask is its own export").toBe("./src/AccessToken.ts");
-  expect(found.exports["./test"], "the test module is its own export").toBe("./src/TestGitHub.ts");
-  expect(found.exports["./Settings"], "the settings are their own export").toBe("./src/Settings.ts");
-  expect(found.exports["./live"], "the live Layer is its own export").toBe("./src/GitHubLive.ts");
-  expect(found.publishConfig.exports["."]).toEqual({ types: "./dist/GitHub.d.ts", default: "./dist/GitHub.js" });
-  expect(found.publishConfig.exports["./Settings"], "the settings have their own dist pair").toEqual({
-    types: "./dist/Settings.d.ts",
-    default: "./dist/Settings.js",
-  });
-  expect(found.publishConfig.exports["./live"], "and so has the live Layer").toEqual({
-    types: "./dist/GitHubLive.d.ts",
-    default: "./dist/GitHubLive.js",
-  });
-  expect(found.publishConfig.exports["./test"], "and has its own dist pair").toEqual({
-    types: "./dist/TestGitHub.d.ts",
-    default: "./dist/TestGitHub.js",
-  });
-  expect(found.publishConfig.exports["./AccessToken"], "and so has the token ask").toEqual({
-    types: "./dist/AccessToken.d.ts",
-    default: "./dist/AccessToken.js",
-  });
-  expect(Object.keys(found.publishConfig.exports).toSorted(), "the published exports match").toEqual([
-    ".",
-    "./AccessToken",
-    "./Settings",
-    "./live",
-    "./package.json",
-    "./test",
-  ]);
-
+// P1, cut down in 3202 to what it holds outside the manifest: the build now holds what the package imports and
+// exports. Plant: write a range mark before a catalog version (`^29.0.1`), and the exact-version line fails; change
+// the version the README names, and the README line fails.
+it("P1 scenario: GitHub's types and auth-app are pinned exact in the catalog, and the README and the types reference name the types' version", () => {
+  // scenario: the workspace file, the README and the types reference at head; no generated input says what a catalog holds.
   const version = catalogVersion("openapi-types");
 
   expect(version, "the catalog names the types package").toBeDefined();
   expect(version, "an exact version, no range mark").toMatch(/^\d+\.\d+\.\d+$/);
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
+  expect(
+    read(join(root, "docs", "reference", "types.md")).match(/\d+\.\d+\.\d+/gu),
+    "the types reference names only that version",
+  ).toEqual([version, version]);
   expect(catalogVersion("auth-app"), "auth-app is pinned exact, at the version the login's cast names").toBe("8.3.1");
 });
 
@@ -139,36 +54,68 @@ const files = (): ReadonlyArray<string> =>
 // What the package must not name, so it holds nothing specific to the repo it sits in.
 const WORDS = [part("fab", "rika"), part("kam", "pus"), part("kamp", "-us"), part(".kal", "fa/")];
 
-// P2. Plant: write the repo's own name into the README, and that file is named in the failure; drop
-// `--exclude-standard`, and node_modules is in the list.
+// A file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
+// publishing refuses a package whose `repository.url` is not this repo, and the license's one copyright line, which
+// names the holder. Every other line of both files is read, a second copyright line too.
+const textOf = (file: string, text: string): string => {
+  if (file === "package.json") return JSON.stringify({ ...JSON.parse(text), repository: undefined });
+  if (file !== "LICENSE") return text;
+  const lines = text.split("\n");
+  const copyright = lines.indexOf(part("Copyright (c) 2026 kamp", "-us"));
+
+  return lines.filter((_, index) => index !== copyright).join("\n");
+};
+
+// P2. Plant: write the repo's own name into the README, and that file is named in the failure; write it into the
+// manifest's `description`, and package.json is named (so `textOf` skips one field, not the whole manifest); write it
+// into a line of LICENSE that is not the copyright line, or add a second copyright line, and LICENSE is named; delete LICENSE, and the list lacks it;
+// drop `--exclude-standard`, and node_modules is in the list.
 // P2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take P2 off pull requests.
-it("P2 scenario: no file of the package names this repo or its records, in any letter case", () => {
+it("P2 scenario: no file of the package names this repo or its records, in any letter case, the manifest's repository and the license's copyright aside", () => {
   // scenario: the package's own files at head; no generated input says what a file holds.
   const found = files();
 
   expect(found, "the package has its manifest").toContain("package.json");
   // git writes `/` on every system.
   expect(found, "and its entry point").toContain("src/GitHub.ts");
+  // The license ships, so the arm of `textOf` that skips its copyright line is read on every run.
+  expect(found, "and its license").toContain("LICENSE");
   // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
   // folder every run has, so a list that skipped git's ignores would hold it.
   expect(found.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
 
   const hits = found.flatMap((file) =>
-    WORDS.filter((word) => read(join(root, file)).toLowerCase().includes(word)).map(
-      (word) => `${relative(root, join(root, file))}: ${word}`,
-    ),
+    WORDS.filter((word) =>
+      textOf(file, read(join(root, file)))
+        .toLowerCase()
+        .includes(word),
+    ).map((word) => `${relative(root, join(root, file))}: ${word}`),
   );
 
   expect(hits).toEqual([]);
 });
 
-// R1, the README's half. Plant: leave one route out of the README's list, and that route is named in the failure.
-it("R1 scenario: the README carries each route that is checked only at run time", () => {
-  // scenario: the package's own README at head, and the list R1 pins in Octokit.types.test.ts; no generated input says what a README holds.
+// R1, the docs' half. Plant: leave one route out of the types reference's list, and that route is named in the failure.
+it("R1 scenario: the docs carry each route that is checked only at run time", () => {
+  // scenario: the package's own types reference at head, and the list R1 pins in Octokit.types.test.ts; no generated input says what a page holds.
+  const page = read(join(root, "docs", "reference", "types.md"));
+
+  expect(RUN_TIME_ONLY.filter((route) => !page.includes(route))).toEqual([]);
+});
+
+const KINDS = ["tutorials", "how-to", "reference", "explanation"];
+
+// P4 (ticket 3211; in 3202 the tarball line went to the build, as `files` is the manifest). Plant: delete
+// docs/explanation/index.md, and its path is in the failure; delete the README's link to the reference, and that
+// link is in the failure.
+it("P4 scenario: docs/ holds the four kinds, each with an index the README links", () => {
+  // scenario: the package's own README and docs at head; no generated input says what a package ships.
+  const indexes = KINDS.map((kind) => `docs/${kind}/index.md`);
   const readme = read(join(root, "README.md"));
 
-  expect(RUN_TIME_ONLY.filter((route) => !readme.includes(route))).toEqual([]);
+  expect(indexes.filter((index) => !existsSync(join(root, index)))).toEqual([]);
+  expect(indexes.filter((index) => !readme.includes(`(./${index})`))).toEqual([]);
 });
 
 /** The source files of the package, tests and test support left out. */

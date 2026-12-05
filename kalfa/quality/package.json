@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Our testing, linting and formatting tooling, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {

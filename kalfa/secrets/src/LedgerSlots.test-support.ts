@@ -137,6 +137,7 @@ export const wrapped = (
         ),
       ),
     wait: inner.wait,
+    follow: inner.follow,
     streams: inner.streams,
   });
 };

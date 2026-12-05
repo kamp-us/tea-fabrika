@@ -29,8 +29,9 @@ value. Each process has its own value, private to that process.
 _Avoid_: Model, store
 
 **Input**:
-The stream a process reads, declared with `Program.inputs`.
-_Avoid_: Event stream, mailbox
+A kind of message a program accepts, declared with `Program.inputs`: its public API. What is sent to a process waits in
+its inbox stream until a step takes it.
+_Avoid_: Event stream, mailbox (the inbox stream's job)
 
 **Message**:
 One value that comes from the input stream.
@@ -54,15 +55,57 @@ Handling one message. What it writes to states is kept together when it ends wel
 it fails. A confirmed step never runs twice.
 _Avoid_: Tick, update, reduce, turn
 
+**Confirmed step**:
+A step whose end the journal holds: its writes kept, or its typed error. A confirmed step never runs
+again. A step cut off, or one that ended on a defect, is not confirmed, and the next life runs it
+again.
+_Avoid_: Committed, acked, done, settled
+
+**Restart**:
+A supervised process stopped by a defect starting again on its own journal, under the same process
+name, by its restart policy. The step that died runs again first.
+_Avoid_: Retry, respawn, reboot
+
+**Delivery id**:
+The id of the message a step handles. A runner hands in the inbox entry's id; a plain stream's message gets a new one
+when it arrives. A step that runs again reads the same id. It is unique among one process's messages, not across
+processes.
+_Avoid_: Message id, event id, request id, key (a tool's), delivery number (tea's)
+
+**Delivery**:
+A message handed to a process with its delivery id and metadata, as a runner reads it from an inbox.
+_Avoid_: Envelope, letter, record, Delivery (the context that lands changes)
+
+**Metadata**:
+What came with a message beside its body, in slots that other packages own, such as who sent it. The program carries it
+to the step and reads none of it. A plain stream's message has none. On the Ledger, it is the inbox entry's metadata,
+whole.
+_Avoid_: Headers, envelope, context, notes
+
 **Restart policy**:
-How often and how soon a stopped process starts again, given where the program is supervised.
+How often and how soon a stopped process starts again. It is a `Schedule`, given where the program
+is supervised. It counts again from zero once a restarted process gets past the step it ran again.
 When it runs out, the process stops and waits for a person.
 _Avoid_: Retry policy, backoff
 
 **Supervisor**:
-The service that records each restart and each stop of a supervised process. It does not decide
-them; the restart policy does.
-_Avoid_: Watchdog, manager
+What `Program.supervise` makes of a program and a restart policy: it runs like its program, and it starts the
+program's process again after a defect, as the policy says. It takes no more combinators. OTP's word, with one
+difference: a kalfa supervisor watches one program, not a list of children.
+_Avoid_: Supervised program, managed program, guarded program, watchdog
+
+**Schedule**:
+The rhythm a process is started on, or sent a message on, given with `Program.schedule` as an Effect `Schedule`, such as
+`Schedule.spaced("1 hour")`. Like a supervisor, it wraps one program, and the program does not know it is scheduled.
+What happens when a start is still going (overlap) and when starts were missed while nothing ran are its options. Not a
+timer: a timer is one message at a set time, which a schedule is built on.
+_Avoid_: Cron job, trigger, alarm, timer; scheduled job, `ScheduledJob` (next/'s today's names)
+
+**Restart log**:
+The service that records each restart, each stop and each takeover of a supervised process. It does not decide them;
+the restart policy does, and a takeover is never restarted. It records the restart number, the defect's class, the
+wait and the time; never the defect's message. On the Ledger its records are on `restarts/<process name>`.
+_Avoid_: Supervisor (today's name of the service, and `supervisor/<process name>` of its stream), manager
 
 **Recovery**:
 After a crash, a process getting back its saved states and running again only the steps that had
@@ -71,50 +114,80 @@ _Avoid_: Replay, rebuild, restore
 
 **Journal**:
 Where a process's steps are saved, so a confirmed step never runs twice. Every process has one,
-and the app always picks its backend: memory, which is lost at a restart, or a ledger, which is
-kept. Nothing is picked by default.
+and the app always picks its backend: memory, which is lost when the app stops, or a ledger, which
+is kept. Nothing is picked by default.
 _Avoid_: Journal driver, journal store, log
+
+**Journal stream**:
+The Ledger stream that holds one process's journal, `journal/<process name>`. The kind comes first,
+so every process's journal is found under `journal/`, and a name with `/` in it lands on no other
+process's stream.
+_Avoid_: Log, history, event stream
 
 **Tool**:
 One named piece of outside work a step can use, such as posting a comment or starting a build,
 declared once with what it takes, what it answers and how it can fail. Its answer is saved, so a
 step that runs again gets the saved answer instead of doing the work again, and it hands the work a
-key, so the outside side can tell a repeat.
+key, so the outside side can tell a repeat. A tool used outside a step is a defect.
 _Avoid_: Activity, work, side effect, call
+
+**Tool use**:
+One time a step yields a tool. A step's uses are numbered from 1 in the order they start, and a step
+that runs again numbers them the same way.
+_Avoid_: Call, invocation, activity
+
+**Answer**:
+What one tool use ended with, its success or a typed error the tool lists, saved in the journal so a
+step that runs again gets it back. A defect is no answer.
+_Avoid_: Result, response, reply, outcome
+
+**Key** (a tool's):
+The id a tool use hands its outside work, built from the step's delivery id and the use's number, so
+it is the same each time that use runs. It is unique within one process only: a send on the Ledger
+builds its inbox entry id from the sender's process name and the key, never the key alone.
+_Avoid_: Idempotency key, request id, token (a deferred tool's), delivery id
 
 **Deferred tool**:
 A tool whose answer comes later, as a message to the program, such as a build's verdict. Until the
 answer arrives, the hand-off is sent again on each wake. A hand-off failure the tool lists as an
-error is the answer; any other failure is tried again.
-_Avoid_: Ask, owed tool, callback
+error is the answer; any other failure is tried again. The work may be done anywhere, on another computer too.
+_Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (next/'s today's names for one call and its
+record)
 
 **Opened input**:
 A kind of message a program lets an agent send as a tool, named when that agent's tools are made.
 Nothing is opened by default, and a message that is not opened is one the agent cannot send.
 _Avoid_: Exposed input, allowed tool, person-only input
 
+**Open**:
+One opening of a process's journal, counted on the journal itself: 1, 2, and so on, each with a
+random id. The newest open owns the journal. A restart on the same open is no new open.
+_Avoid_: Session, lease, epoch
+
 **Taken over**:
 How a process ends when the same process is opened again somewhere else. The newest open owns the
-journal, counted by opens and never by clock; the older copy's next save is refused as stale, and it
-stops without a restart.
+journal, counted by opens and never by clock; the older copy's next save is refused with
+`TakenOver`, and its pid ends with the exit reason `taken_over`, without a restart, a down message
+or an exit signal.
 _Avoid_: Kicked, evicted
 
 **Process name**:
 The name a process is started under, picked by whoever starts it: one or more parts joined by `/`,
 such as `tracker:1` or `ada/scout`. It says who, not where and not which program, and it stays the
 same across restarts and a takeover.
-_Avoid_: Address, handle, key
+_Avoid_: Address, handle, key; registered name (OTP's: an OTP name is registered later, and lost when its pid dies)
 
 **Pid**:
 The id of one life of a process, from its start to its exit. A restart under the same process name
 is a new pid.
-_Avoid_: Process id, instance id, run id
+_Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (next/'s today's names)
 
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is
-answered with the reason `noproc`.
-_Avoid_: Exit code, status, cause
+answered with `noproc`, an answer and never a way a process ended. A takeover keeps the pid, so
+`taken_over` reaches no link and no monitor.
+_Avoid_: Exit code, status, cause; `crashed` and `kill` (next/'s today's names for `defect` and `killed`)
 
 **Exit signal**:
 What one process sends to end another: `shutdown` asks it to stop, `kill` stops it at once.
@@ -122,27 +195,112 @@ _Avoid_: Stop request, cancel
 
 **Monitor**:
 One process's watch on another's pid. When that pid ends, the watcher gets one message with the
-exit reason. The watched process is not told.
+exit reason. The watched process is not told. It belongs to the watcher's process name, so it lasts
+across the watcher's restarts and ends when that name ends.
 _Avoid_: Watch, subscription, listener
+
+**Down message**:
+The message a watcher gets once when a pid it monitors ends, with the monitor's ref, the process
+name, the pid and the exit reason; or at once, with `noproc` and no pid, when the name had no live
+process. A program gets it by listing `Process.Down` among its inputs.
+OTP's `'DOWN'` message, and the only meaning "down" has.
+_Avoid_: Exit notice, death message
+
+**Ref**:
+The id a monitor or a timer start answers with. A down message carries a monitor's, so a watcher
+can tell its monitors apart and stop one; a timeout carries a timer's, and a cancel names it.
+_Avoid_: Monitor id, timer id, timer ref, handle, token
 
 **Link**:
 A tie between two processes: when one ends for a reason other than `normal`, the other ends too,
 unless it traps exits. A program traps exits by listing the exit message among its inputs; `kill`
-cannot be trapped.
+cannot be trapped. A link ties two pids: it is gone when either ends, so a restarted process has
+none.
 _Avoid_: Bind, pair
 
+**Exit message**:
+What a process that traps exits reads when a linked pid ends or a signal reaches it,
+`Process.Exit`, tagged `exit`, with the pid it came from and the exit reason. The pid is left out
+when the app sent the signal.
+_Avoid_: EXIT, EXIT tuple, exit event, death notice
+
+**Trap exits**:
+To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
+message it reads, not its end. `kill` is never trapped.
+_Avoid_: Trap flag, catch, handle exits
+
 **Child**:
-A process another process started. The one that started it is its parent.
+A process another process started, or the app. Its parent is known by process name, so a parent
+that restarts still owns it.
 _Avoid_: Subprocess, worker
 
+**Child spec**:
+What a start takes: the process name, the program, its args when it has them, and its shutdown
+time.
+_Avoid_: Options, config, start params
+
+**Shutdown time**:
+How long ending a child waits for it to finish before it is killed. Five seconds unless its child
+spec says.
+_Avoid_: Grace period, timeout, deadline
+
+**Awaiting restart**:
+A supervised process name between a life's death on a defect and its restart policy's answer. It
+has no live pid, and a send to it waits for the answer: a yes makes a restart owed, a no ends the
+name. On the Ledger, its `exited` fact says so, and an `owed` or `ended` fact gives the answer.
+_Avoid_: Down (today's name, and the `down` field of the `exited` fact; "down" is only the monitor's message), dying,
+crashed
+
+**Restart owed**:
+A supervised process between lives: its last life ended on a defect and its restart policy has not
+run out. Its name has no live pid. A message sent to its name is kept, and the restarted process
+reads it.
+_Avoid_: Pending restart, backoff
+
+**Send**:
+Handing one message to the process started under a process name. It arrives after every earlier
+message from the same sender. A name with no live process keeps it only while a restart is owed;
+any other fails with no process. OTP's `send`.
+_Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (next/'s today's names)
+
+**Call**:
+A send that waits for the answer, up to a time limit. A step never blocks, so the answer, matched by its reply link,
+comes back as a later message. OTP's `call`.
+_Avoid_: Ask (Agents' today's name), request, RPC
+
+**No process** (`NoProcess`):
+What a send fails with when its name has no live process and no restart is owed: the name never
+started, has not started yet, ended, or ran out of restarts.
+_Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
+
 **Registry**:
-The list of live processes: each process name with its pid and its place.
-_Avoid_: Directory, process table, lookup
+The list of live processes: each process name with its pid, its place and its program, folded from
+the facts streams.
+_Avoid_: Directory, process table, lookup; `ProcessManager` (next/'s today's name)
 
 **Place**:
 Where a process runs, such as one browser tab or one server. The app names its places; a program
-never reads one.
-_Avoid_: Host, node, location
+never reads one. Each `started` fact says its place.
+_Avoid_: Host, node, location; place for a process's part of a journal (say its journal)
+
+**Process fact**:
+One of the entries written about one pid on its facts stream: `started` when the life is ready (its
+pid, process name, program name, parent, place and journal key); `exited` when it ends (its pid, exit
+reason, and whether its name is awaiting restart); `owed` when the policy said yes; and
+`ended` when the name ended with no live pid after it. Time and sender come from the entry, never
+from a field.
+_Avoid_: Lifecycle event, history entry, record (the restart log's)
+
+**Facts stream**:
+The Ledger stream that holds one process name's facts, `processes/<process name>`. The registry is
+folded from these streams, so every place reads the same list.
+_Avoid_: Registry stream, process stream, history
+
+**Journal key**:
+What a process's journal is opened under: its process name, `#` and its start's id, the same across
+a supervised child's restarts and new each time the name is started. A raw run's is its program's
+name.
+_Avoid_: Journal id, journal name, stream (the Ledger's)
 
 **Timer**:
 A process's ask to get one message at a set time. It is saved with the process's state and lives as
@@ -151,5 +309,104 @@ _Avoid_: Alarm, wake-up, deadline, schedule
 
 **Timeout**:
 The message a timer sends when its time comes, with the timer's ref and the time it was set for. It
-never comes early. After the process was down it comes late, once.
+never comes early. After the process was not running it comes late, once.
 _Avoid_: Tick, alarm
+
+**Due**:
+A timer is due once the app's clock has reached its time. A due timer fires as the process's next
+step, or at the next start when the process was not running.
+_Avoid_: Expired, elapsed, ripe
+
+**View**:
+What a page draws from one process's outputs, and the inputs it may send back, defined once per
+program with `define`. It holds no state of its own: one person's selection or scroll is the page's,
+never the program's.
+_Avoid_: Window, widget, component, tile
+
+**Page**:
+One person's open copy of a pane's view. It draws the newest `shown` entry and keeps its own presses.
+_Avoid_: Client, session, tab, viewer
+
+**Press**:
+One of the program's inputs, sent from a page and appended to the process's inbox under an id the
+page made.
+_Avoid_: Action, command, event, click
+
+**Waiting press**:
+A press of this page that no `shown` or `refused` entry has answered yet.
+_Avoid_: Pending, in flight, optimistic
+
+**Shown entry**:
+One output of a process on its output stream, listing the delivery ids it answers.
+_Avoid_: Render, frame, update, snapshot
+
+**Output stream**:
+The Ledger stream `outputs/<process name>`, where the Cloudflare runner appends a process's `shown`
+and `refused` entries, one per step, and a page reads them. A `refused` whose answer was lost may be
+followed by a `shown` for the same step.
+_Avoid_: Outbox, feed, render stream, channel
+
+**Refused entry**:
+A step that failed with a typed error, on the same output stream, naming the press and the error's
+tag.
+_Avoid_: Error entry, rejection, failure
+
+**Refusal**:
+A refused entry for one of this page's presses, as the page shows it.
+_Avoid_: Error message, notice
+
+**Inbox admission**:
+The Ledger admission that checks each inbox append against the inputs of the program its process
+runs.
+_Avoid_: Gateway, validator, door, guard
+
+**Key row**:
+The keys a view binds to one of its inputs that carry no data.
+_Avoid_: Shortcut, binding, hotkey
+
+**Inbox stream**:
+The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. Anyone
+may append; an entry is kept only while the name has a live process or is owed a restart. The
+process reads it in order as its input, and a new process under the name starts after the entries
+sent before it.
+_Avoid_: Mailbox (OTP's is in memory and dies with its pid; this one is kept, per name), queue, topic; inbox alone for
+a process's feed; `Mailbox`, inbox (next/'s today's names)
+
+**Feed**:
+Inside one process, the one-message queue its lives take from in turn: its input, pulled only when a
+life asks, and a nudge when a timer may be due.
+_Avoid_: Inbox (the Ledger stream), mailbox, buffer
+
+**Live-name admission**:
+Program's rule in the Ledger, `InboxLedger.LiveNameAdmission`, that keeps an inbox entry only while its name
+is live or owed a restart, checked inside the append, so a send to a process that ended keeps
+nothing. It reads only the name's facts, never the entry's body.
+_Avoid_: Inbox admission (the view's check of the body), inbox guard, send check
+
+**Recheck**:
+How long a process's inbox reader goes with no wake before it reads its inbox again. A setting of
+`ProcessLedger.layer`, ten seconds unless the app says, and of a runner, where it is the longest the
+runner sleeps before it looks at every inbox again, five minutes unless the app says. The Ledger's
+word, used the same way.
+_Avoid_: Poll interval, heartbeat, timeout, re-read length
+
+**Reply link**:
+On an entry a step writes, the process that wrote it and the delivery id of the step, in Program's
+slot, so a reply can be matched to what it answers.
+_Avoid_: Parent, reply-to, in-reply-to, correlation id
+
+**Writer's clock**:
+On an entry a step writes, the time on the writer's own clock when it wrote it, in Program's slot,
+beside the Ledger's own time.
+_Avoid_: SentAt, timestamp, created at
+
+**Runner**:
+A Durable Object that hosts processes at one place, `RunnerObject` in `@kalfa/program/cloudflare`.
+It keeps nothing in memory between wakes: each process's journal and inbox are on the Ledger, and
+the runner's own storage holds one row per process and one alarm.
+_Avoid_: Worker (the platform's word for the script), host, server
+
+**Wake**:
+One short run of a runner: after a start, when the Ledger's Waker calls it, or at its alarm. A wake
+serves every hosted process, sets the one alarm, and ends.
+_Avoid_: Tick, poll, invocation, request

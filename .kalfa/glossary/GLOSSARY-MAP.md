@@ -40,6 +40,8 @@ moves the line here if it does.
   coordination built on it.
 - **Program** ([`kalfa/program/GLOSSARY.md`](../../kalfa/program/GLOSSARY.md)): what a program is,
   how it runs as processes, and what happens when one fails.
+- **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
+  they have, and each task's states.
 - **Pipeline** (`next/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
   merged.
 - **Tracker** (`next/programs/inbox/GLOSSARY.md`): tickets, plans and asks as a person sees them.
@@ -91,7 +93,7 @@ moves the line here if it does.
   package did: traces made of spans, the trace stamp and build stamp on ledger entries, and where spans are kept.
 - **Agents** ([`kalfa/agents/GLOSSARY.md`](../../kalfa/agents/GLOSSARY.md)): starting a coding harness and talking to
   it, in the Agent Client Protocol's words: session, prompt, turn, update, stop reason. Also the words of a summoned
-  agent: summon, dismiss, down, tell, ask and subagent.
+  agent: summon, dismiss, closed and subagent.
 
 GitHub is not a context. `@kalfa/github` is an Effect client for GitHub's API in GitHub's own words, and it
 implements no context's interface. Each context that reaches GitHub translates in its own entry point
@@ -110,6 +112,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
 - **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
   either place settles it, and only a clear pick answers: other chat text is talk.
+- **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
+  work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
 - **Each context's `/github` entry point is its anticorruption layer.** `@kalfa/codehost/github` translates
   GitHub's words (pull request, check run, ruleset) into Code hosting's. Each such entry point uses `@kalfa/github`
@@ -260,8 +264,9 @@ words are ours. The client names no operation: each entry point declares the Git
   opened inputs.
 - **Permission request vs permission:** a permission request (Agents) is a harness asking before one tool call, a
   courtesy; a permission (Permissions) is what a subject may do. Whether an agent may summon is a permission.
-- **Ask** in Agents is one agent sending a prompt to another and waiting. An ask in Tracker is a question put to a
-  person.
+- **Agents talk with Program's send and call:** one agent reaches another with a send (no wait) or a call (it waits
+  for the answer), with a prompt as the message. Tell and ask were Agents' names for these. An ask in Tracker is a
+  question put to a person, not a call.
 - **Subagent vs child:** a subagent (Agents) is an agent another agent summoned, and its process is a child (Program)
   linked to its parent.
 - **Agents' updates are not spans.** The core makes a span per turn and per tool call with no text in it; the text is
@@ -278,6 +283,11 @@ words are ours. The client names no operation: each entry point declares the Git
   human getting back in after losing every device.
 - **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
   waiting build getting a free slot **seating**.
+- **Tag** means two things: in Shared names, the kind of a value, its `_tag`; in Transport, a word the app gives a
+  connection so a push can pick it. They meet in a push's target: `Target.cases.tag.make({ tag })` is the value of
+  kind `tag` that holds a Transport tag. Read the case name as the kind and the field as the Transport tag.
+- **Push** means two things: in Source control, changing one ref on a remote; in Transport, the gateway sending one
+  value to the open connections a tag or an id picks. Neither context says it for the other's act.
 
 ## Open clashes
 
@@ -285,3 +295,5 @@ Borders that are still fuzzy, one line each.
 
 - **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
   a program, which gets its own word (a lean: chrome) when that glossary is written.
+- **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
+  message a monitor sends.

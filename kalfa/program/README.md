@@ -1,114 +1,74 @@
 # @kalfa/program
 
-A program is a named piece of work with named states, run as a stream of messages. This is the core: one process is one stream, on the
-memory journal. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
-
-It imports no other package of this repository, no Node module and no telemetry. The engine under it never shows: no name of it is
-exported, and only `src/internal/` imports it.
-
-## A program, written as a person who knows Effect writes it
+A program is a named piece of work with named states, run as a stream of messages, with Effect. Each running copy, a
+process, takes one message at a time, and each message is one step. Every step is written down in a journal before and
+after it runs, so a process started again goes on from its last step and never runs a finished one twice. The journal
+lives in memory or on the Ledger. Processes have names, pids, links, monitors, timers and supervisors, and a page draws
+one process through its view.
 
 ```ts
-import { Console, Effect, Schema, Stream } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { Effect, Schema, Stream } from "effect";
 import { Journal, Program, State } from "@kalfa/program";
 
-const Lookup = Schema.TaggedStruct("lookup", { user: Schema.String });
+const Add = Schema.TaggedStruct("add", { n: Schema.Finite });
 
-// Declared once, as a library would. Its type is its own requirement, as a Context.Service key's is.
-const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
+const Total = State.make("total", { schema: Schema.Finite, defaultValue: () => 0 });
 
-const github = Program.make("github").pipe(
-  Program.inputs(Lookup, function* (message) {
-    const res = yield* HttpClient.get(`https://api.github.com/users/${message.user}`);
-
-    yield* Console.log(yield* res.json);
-    yield* Seen.update((n) => n + 1);
+const counter = Program.make("counter").pipe(
+  Program.inputs(Add, function* (message) {
+    yield* Total.update((total) => total + message.n);
+  }),
+  Program.outputs(Schema.Finite, function* () {
+    return yield* Total;
   }),
 );
 
-Stream.make(Lookup.make({ user: "octocat" })).pipe(
-  github(),
-  Stream.runDrain,
-  Effect.provide(Journal.layerMemory),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
+const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
+  counter(),
+  Stream.runCollect, // [1, 3]
+  Effect.provide(Journal.layerMemory), // or JournalLedger.layer(), from @kalfa/program/ledger
 );
 ```
 
-- **`Program.make(name)`** starts a program. Give it args with `Program.make(name, { args: Schema })`: a step and the outputs are then
-  handed `{ args }`, typed by the schema, and the program is called with that value. A program with no args takes none.
-- **`Program.inputs(schema, step)`** says what the program reads. The step is a generator, or a function that gives an Effect. It
-  runs once for each message. A program has one `inputs`.
-- **`Program.outputs(schema, output)`** says what it shows: one generator that only reads states, and returns a value of the schema. Show
-  several things as one struct. A `set`, an `update`, another service or a typed failure inside it does not compile. A program has one
-  `outputs`. A program with none emits nothing.
-- **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
-  write it. A read sees the step's own writes. The writes are kept together when the step ends well, and dropped when it fails. A state
-  has no reset and no delete.
-- **`Journal`** is where a process's steps are saved. It has no default, so a program run without one does not compile. This slice has
-  `Journal.layerMemory`, which is lost when the process ends.
+## Install
 
-## What the run needs, and what it does not
-
-`github()` is a function from the input stream to the output stream. Its stream needs `Journal` and whatever the steps use (here
-`HttpClient`). It needs nothing per state: each state is in its step's requirements, and the run takes them out.
-
-Each process opens its own place in the journal, so one declaration used by two processes, or by two programs, gives each its own value.
-A process takes one message at a time, and each message is one step.
-
-## Two states of one name
-
-A program lists no states. So two declarations with one name are found at two moments:
-
-- With **different value types**, the run call does not compile. The type names the clash.
-- With the **same value type**, the types cannot tell them apart. It is a defect at the first touch of the second one, with the message
-  `program <program>: two states are named <state>`. It is not found at the program's start, because nothing there knows the states.
-
-## What a failed step does
-
-A failed step keeps none of its writes and shows nothing. What happens next depends on how it failed:
-
-- **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
-  the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
-  `ErrorReporter.layer`. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's alone.
-- **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's reasons, in
-  order, and nothing is reported. A typed error beside a defect in one `Cause` is a defect too: it becomes a defect that holds the same
-  error value, as `Effect.orDie` does. So the stream's `Cause` holds no typed error of the step, and a `Stream.mapError` or
-  `Stream.tapError` on the stream never sees one.
-- **A step that interrupts itself** (an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted) is a defect,
-  since no type expects it. The stream ends with the defect `program <program>: a step interrupted itself`, an `Error` whose `cause` is
-  the step's `Cause`.
-
-`ErrorReporter.make` never reports one error object twice, so a step that fails twice with one shared object is reported once. That is
-Effect's rule. A reporter made by hand, without `make`, hears it twice.
-
-```ts
-import { Effect, ErrorReporter, Stream } from "effect";
-
-const reporter = ErrorReporter.make(({ error }) => console.error(error.message));
-
-Stream.make(Lookup.make({ user: "octocat" })).pipe(
-  github(),
-  Stream.runDrain,
-  Effect.provide(Journal.layerMemory),
-  Effect.provide(ErrorReporter.layer([reporter])), // hears each typed error of github's steps, a failed request among them, once
-  Effect.provide(FetchHttpClient.layer),
-);
+```sh
+npm install @kalfa/program effect
 ```
 
-## How a process stops
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`. It ships JavaScript, its type
+files and its source. Any package manager installs it, npm too.
 
-A process has no stop call. It stops the way any Effect stream stops:
+Its engine, `@demlik/tea`, is bundled inside the package, with tea's license beside it, until tea ships
+https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
 
-- **Gentle stop:** the input stream ends. The last step runs to its end, its output is shown, and then the run ends well.
-- **Hard stop:** the fiber that runs the stream is interrupted, for example with `Fiber.interrupt`. The step in flight is interrupted at
-  once, its writes are dropped, and nothing is shown or reported.
-- **Time limit:** put `Effect.timeout` around the run. When it runs out, the process stops as in a hard stop, and the run fails with
-  `Cause.TimeoutError`.
+## Entry points meant for outside use
 
-## Spans
+| Import | What it gives |
+| --- | --- |
+| `@kalfa/program` | `Program`, `State`, `Journal`, `Tool`, `Process` and `Supervisor`: programs, states, the journal service and the memory journal, tools, processes and their timers, and the Supervisor's records. |
+| `@kalfa/program/ledger` | `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
+| `@kalfa/program/memory` | `SupervisorMemory`: the Supervisor's records kept in memory. |
+| `@kalfa/program/view` | A view of a program, a page's loop, the output entries, and the inbox admission. A page can import it. |
+| `@kalfa/program/cloudflare` | `RunnerObject` and `start`: the runner, a Durable Object that hosts processes, one place per object, and sleeps between wakes. |
 
-Each process, step, outputs run and state call makes a span with Effect's own calls, to the app's tracer: `program.run`, `program.step`,
-`program.outputs`, `program.read`, `program.set` and `program.update`. They carry `kalfa.program.name`, and a state call carries
-`kalfa.program.state`. No span holds a state value or a message.
+`@kalfa/program/package.json` is exported for tools that read the manifest. `internal/` and the test files are
+private.
+
+The root imports no other package of its repository, no Node module and no telemetry. Only `@kalfa/program/ledger`
+and `@kalfa/program/cloudflare` import `@kalfa/ledger`. The ledger entry point never imports a Ledger layer: the app
+picks one. The Cloudflare entry point reaches its Ledger object through the stub of `@kalfa/ledger/cloudflare`. The view
+entry point imports the Ledger only as types. The engine under the package, `@demlik/tea`, never shows: no name of it is exported.
+
+## Documentation
+
+- [Tutorial](./docs/tutorials/index.md): write a program, run it on a stream, keep its steps on a ledger, and see a
+  second run pick up where the first left off.
+- [How-to guides](./docs/how-to/index.md): write a program with inputs and outputs, run it on the ledger journal,
+  define a view, run a page's loop, check inbox appends, handle errors, use a tool, set a timer, supervise, start and
+  link processes, run them on the ledger, and test a program.
+- [Reference](./docs/reference/index.md): every export of the four entry points, every defect, the
+  streams and the spans.
+- [Explanation](./docs/explanation/index.md): programs as streams, recovery, processes, and views.
+
+The words the package uses are in [GLOSSARY.md](./GLOSSARY.md).

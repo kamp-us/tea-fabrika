@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * `CodeHost` is the service that reads and `Read` the value that asks it; the writer tags are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
+ * `CodeHost` is the service that reads and `Read` the value that asks it; the writer tags are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`.
  */
 /**
  * An access grant: the ask, what was given, the service that gives one, and `make`, which wraps an adapter's `give`.
@@ -20,7 +20,7 @@ export * as AccessGrant from "./AccessGrant.ts";
 export * as Author from "./Author.ts";
 
 /**
- * The change request classes, its id, source branch and filter.
+ * The change request classes, its id, source branch and filter, and the issues one closes.
  *
  * @category models
  */
@@ -40,7 +40,7 @@ export * as Check from "./Check.ts";
 export * as CodeHost from "./CodeHost.ts";
 
 /**
- * A comment: its target, its text, and the comment a host posted.
+ * A comment: its target, its text, what a write gets back (`Posted`), the whole comment a read gives, and that read's filter and page.
  *
  * @category models
  */
@@ -71,7 +71,7 @@ export * as HostCommit from "./HostCommit.ts";
 export * as HostSettings from "./HostSettings.ts";
 
 /**
- * An issue's number and id.
+ * An issue: its id, its two states, and the filter, start point and page of an issue read.
  *
  * @category models
  */

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { type Entry, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
-import { type Calls, serve, stub } from "@kalfa/ledger/cloudflare";
+import { type Calls, ParkedWaits, Reader, serve, stub } from "@kalfa/ledger/cloudflare";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Recorder, SecretName, StoreId, Version } from "@kalfa/secrets";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
@@ -93,7 +93,12 @@ const schedule = Effect.fnUntraced(function* (wrap: Wrap, watch: Tracer.Tracer, 
   const provider = yield* RemoteLedger.pipe(Effect.provide(inner));
   expect(yield* Stream.runCollect(provider.streams("")), "fresh provider starts empty").toEqual([]);
 
-  const calls = yield* serve.pipe(Effect.provide(inner), trace);
+  // These laws never wait: a parked wait is the Ledger object's, so a wait here dies.
+  const parked = Layer.succeed(
+    ParkedWaits,
+    ParkedWaits.of({ wait: () => Effect.die(new Error("no parked wait here")) }),
+  );
+  const calls = yield* serve.pipe(Effect.provide(Layer.merge(Layer.succeedContext(inner), parked)), trace);
   const wire: Array<Parameters<Calls["append"]>[0]> = [];
   yield* Effect.suspend(() => {
     const raw = stub(
@@ -107,7 +112,7 @@ const schedule = Effect.fnUntraced(function* (wrap: Wrap, watch: Tracer.Tracer, 
         }),
       },
       "fabrikalfa",
-    );
+    ).pipe(Layer.provide(Reader.layer("fabrikalfa-laws")));
     return Effect.provide(writes, wrap(raw), { local: true }).pipe(
       Effect.andThen(withControls ? Effect.provide(controls, raw, { local: true }) : Effect.void),
     );

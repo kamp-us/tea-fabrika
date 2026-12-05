@@ -1,167 +1,19 @@
-// P1 and E1: what the package's own files say. P1 reads the manifest at head, E1 the root entry point. They run in memory on every pull request.
-// The package stands alone: it names one other package of this repository, the diagnostics package that holds the hidden cause, as a workspace dependency, and no
-// `@demlik/` package; its other dependency, the hash, is held at an exact version. Its peers are `effect`, the two test tools `/test` loads, and the one SQLite
-// driver `/sqlite` has an adapter for that is no part of Node, each of the last three optional. The driver and its types are dev dependencies at exact versions,
-// for the laws.
-// The words P1 looks for are written in pieces, so this file does not hold them whole.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// E1 and E2: what the root entry point gives. They run in memory on every pull request.
+// What the package publishes (its dependencies, peers and exports) is held by its build: tsdown.config.ts fails on a
+// built import the manifest does not list, and publint and attw read the tarball pnpm packs (ticket 3205; the readiness
+// bar drops manifest tests). The word E1 looks for is written in pieces, so this file does not hold it whole.
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import { Schema } from "effect";
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
 import * as Root from "./index.ts";
+import * as Follow from "./internal/follow.ts";
 import * as Ledger from "./Ledger.ts";
 import * as LedgerAdmission from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as Settings from "./Settings.ts";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
-const root = join(import.meta.dirname, "..");
-
-const Manifest = Schema.Struct({
-  name: Schema.String,
-  private: Schema.Boolean,
-  scripts: Schema.Record(Schema.String, Schema.String),
-  dependencies: Schema.Record(Schema.String, Schema.String),
-  devDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) })),
-  ),
-  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.String),
-});
-
-const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
-
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
-
-/** A version that names one release and no range: three numbers with dots, nothing before them and nothing after. */
-const EXACT = /^\d+\.\d+\.\d+$/u;
-
-/** The one other package of this repository the Ledger names, and how: the diagnostics package, as a workspace dependency. */
-const DIAGNOSTICS = part("@kal", "fa/diagnostics");
-
-/**
- * The repository's root package, by its bare name: named nowhere, since the package's own vitest.config.ts takes the
- * shared test settings from @kalfa/quality/vitest (monorepo M3, which replaces M1's dev edge to the root).
- */
-const ROOT_PACKAGE = part("tea-", "fabrika");
-
-// P1. Plant: add `@kalfa/config` to the dependencies; make `fast-sha256` a range (`^1.3.0`); make `@kalfa/diagnostics` a range (`^0.0.0`); move it to the dev dependencies;
-// drop it; name it in the peers; make the package public; add a fourth peer; mark `effect` an optional peer; make `vitest` a required peer; drop `./test`; point `.` at another file;
-// point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies; name the root package in the
-// dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version. P1 (amended for 2087). Plant: make `better-sqlite3` a
-// required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range. P1 (amended for 2088). Plant: make
-// `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`; make the platform's types a range.
-it("P1 (amended for 2088) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional), better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as optional peers and dev dependencies and the platform's types as a dev dependency only, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
-  // scenario: the package's own manifest at head; no generated input says what a manifest holds.
-  const found = manifest();
-
-  // Everything the manifest says, but its own name and the diagnostics dependency: a package of this repository or of demlik named in a key, a version, a script or a note is a dependency it should not have.
-  const {
-    name: _,
-    dependencies: __,
-    ...rest
-  } = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(
-    readFileSync(join(root, "package.json"), "utf8"),
-  );
-
-  // The shared test settings' one dev edge is left out, and every other name is looked for.
-  const devDependencies = devOnly(found.devDependencies);
-
-  const named = JSON.stringify([
-    { ...rest, devDependencies },
-    Object.keys(found.dependencies).filter((name) => name !== DIAGNOSTICS),
-  ]);
-
-  expect(found.name).toBe(part("@kal", "fa/ledger"));
-  expect(found.private, "private").toBe(true);
-  expect(
-    [
-      part("@kal", "fa/"),
-      part("@kam", "pus/"),
-      part("@tea-", "fabrika/"),
-      part("@dem", "lik/"),
-      JSON.stringify(ROOT_PACKAGE),
-    ].filter((scope) => named.includes(scope)),
-    "no other package of this repository, and no demlik package, named anywhere",
-  ).toEqual([]);
-  expect(Object.keys(found.dependencies).toSorted(), "two dependencies: the hash and the diagnostics package").toEqual(
-    [DIAGNOSTICS, "fast-sha256"].toSorted(),
-  );
-  expect(found.dependencies[DIAGNOSTICS], "the diagnostics package is a workspace dependency").toBe("workspace:*");
-  expect(found.dependencies["fast-sha256"], "the hash is held at an exact version").toMatch(EXACT);
-  expect(Object.keys(devOnly(found.devDependencies)), "the diagnostics package is no dev dependency").not.toContain(
-    DIAGNOSTICS,
-  );
-  expect(found.devDependencies[QUALITY], "the shared test settings are a workspace dev dependency").toBe("workspace:*");
-  expect(Object.keys(found.dependencies), "the shared test settings are no dependency").not.toContain(QUALITY);
-  expect(
-    Object.keys(found.peerDependencies).toSorted(),
-    "six peers: effect, the two test tools, the SQLite driver, and Alchemy's two packages for /cloudflare",
-  ).toEqual(["@alchemy.run/cloudflare", "@effect/vitest", "alchemy", "better-sqlite3", "effect", "vitest"].toSorted());
-  for (const alchemy of ["@alchemy.run/cloudflare", "alchemy"]) {
-    expect(found.peerDependencies[alchemy], `${alchemy} is a peer at the catalog's version`).toBe("catalog:");
-    expect(found.peerDependenciesMeta?.[alchemy]?.optional, `${alchemy} is optional: only /cloudflare loads it`).toBe(
-      true,
-    );
-    expect(found.devDependencies[alchemy], `${alchemy} is a dev dependency at the catalog's version`).toBe("catalog:");
-  }
-
-  const PLATFORM_TYPES = "@cloudflare/workers-types";
-
-  expect(
-    found.devDependencies[PLATFORM_TYPES],
-    "the platform's types are a dev dependency at an exact version",
-  ).toMatch(EXACT);
-  expect(
-    [...Object.keys(found.dependencies), ...Object.keys(found.peerDependencies)],
-    "the platform's types are no dependency and no peer",
-  ).not.toContain(PLATFORM_TYPES);
-  expect(found.devDependencies["@effect/platform-node"], "the integration runs' Node services").toBe("catalog:");
-  expect(found.scripts["test:integration"], "the integration runs, apart from test").toBe(
-    "vitest run integration.test",
-  );
-  expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
-  expect(found.peerDependenciesMeta?.["vitest"]?.optional, "vitest is optional: only /test loads it").toBe(true);
-  expect(
-    found.peerDependenciesMeta?.["@effect/vitest"]?.optional,
-    "@effect/vitest is optional: only /test loads it",
-  ).toBe(true);
-  expect(
-    found.peerDependenciesMeta?.["better-sqlite3"]?.optional,
-    "better-sqlite3 is optional: only an app that makes one loads it",
-  ).toBe(true);
-
-  for (const driver of ["better-sqlite3", "@types/better-sqlite3"]) {
-    expect(found.devDependencies[driver], `${driver} is a dev dependency at an exact version`).toMatch(EXACT);
-  }
-
-  expect(Object.keys(found.optionalDependencies ?? {}), "no optional dependency").toEqual([]);
-  expect(found.exports, "the entry points, each to its source file").toEqual({
-    ".": "./src/index.ts",
-    "./memory": "./src/MemoryLedger.ts",
-    "./sqlite": "./src/SqliteLedger.ts",
-    "./cloudflare": "./src/cloudflare/index.ts",
-    "./test": "./src/LedgerTest.ts",
-    "./package.json": "./package.json",
-  });
-
-  for (const target of Object.values(found.exports)) {
-    expect(existsSync(join(root, target)), `${target} is a file`).toBe(true);
-  }
-});
 
 /** The names that end in the word a package above uses for "I could not answer": each package above wraps the Ledger's failures under its own name, so the root has none. */
 const unavailable = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
@@ -226,4 +78,10 @@ it("E2 scenario: the root entry point gives the admissions' module, the very one
   expectTypeOf<Root.LedgerAdmission.Admit>().toEqualTypeOf<LedgerAdmission.Admit>();
   expectTypeOf<Root.LedgerAdmission.LedgerAdmission>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
   expectTypeOf<Root.LedgerAdmission.AnyAdmission>().toEqualTypeOf<LedgerAdmission.AnyAdmission>();
+});
+
+// E3 (3224). Plant: leave `followByWaiting` out of the root; export a copy of it made again.
+it("E3 scenario: the root entry point gives followByWaiting, the very one its file makes, so a provider written outside the package follows as the package's own do", () => {
+  // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Root.followByWaiting, "how a provider follows by reading and waiting").toBe(Follow.followByWaiting);
 });

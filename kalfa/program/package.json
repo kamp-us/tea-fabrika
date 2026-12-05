@@ -1,32 +1,76 @@
 {
   "name": "@kalfa/program",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/program"
+  },
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
+    "./ledger": "./src/ledger.ts",
+    "./memory": "./src/SupervisorMemory.ts",
+    "./view": "./src/view.ts",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": "./dist/index.js",
+      "./cloudflare": "./dist/cloudflare.js",
+      "./ledger": "./dist/ledger.js",
+      "./memory": "./dist/memory.js",
+      "./view": "./dist/view.js",
+      "./package.json": "./package.json"
+    }
+  },
   "dependencies": {
-    "@demlik/tea": "catalog:"
+    "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "@cloudflare/workers-types": "catalog:peers",
+    "effect": "catalog:peers"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@arethetypeswrong/core": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@demlik/tea": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "engines": {
-    "node": ">=26"
+  "inlinedDependencies": {
+    "@demlik/tea": "0.31.0"
   }
 }

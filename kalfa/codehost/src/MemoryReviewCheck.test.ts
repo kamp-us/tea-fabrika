@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
 import { changeId, failureWord, hostErrors, path, SEED, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, REVIEW_CHECK_LAWS, reviewChecks, type ReviewCheckSubject } from "./CodeHostTest.ts";
+import { lawsRun, REVIEW_CHECK_LAWS, reviewChecks, type ReviewCheckSubject } from "./CodeHostTest.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { holdReviewCheckSeed } from "./MemoryReviewCheck.test-support.ts";
 import { check, checksOf, plainChecks, plainReviews, reviewCheckScene, reviewsOf } from "./ReviewCheck.test-support.ts";

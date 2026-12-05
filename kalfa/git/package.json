@@ -1,55 +1,77 @@
 {
   "name": "@kalfa/git",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Read commits and refs from a git repository with no working copy: one service, an in-memory adapter and an adapter that runs the git binary, and the laws both pass.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/git"
+  },
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts",
+    "!src/fixtures"
+  ],
   "exports": {
-    "./CommitId": "./src/CommitId.ts",
-    "./Ref": "./src/Ref.ts",
     "./Commit": "./src/Commit.ts",
-    "./Tree": "./src/Tree.ts",
-    "./Diff": "./src/Diff.ts",
-    "./Settings": "./src/Settings.ts",
-    "./Repository": "./src/Repository.ts",
-    "./MergeCommit": "./src/MergeCommit.ts",
     "./CommitEdit": "./src/CommitEdit.ts",
-    "./Remote": "./src/Remote.ts",
+    "./CommitId": "./src/CommitId.ts",
     "./Credentials": "./src/Credentials.ts",
+    "./Diff": "./src/Diff.ts",
     "./memory": "./src/MemoryRepository.ts",
+    "./MergeCommit": "./src/MergeCommit.ts",
     "./process": "./src/ProcessRepository.ts",
-    "./test": "./src/RepositoryTest.ts",
-    "./test/History": "./src/HistoryTest.ts",
+    "./Ref": "./src/Ref.ts",
+    "./Remote": "./src/Remote.ts",
+    "./Repository": "./src/Repository.ts",
+    "./Settings": "./src/Settings.ts",
+    "./Tree": "./src/Tree.ts",
     "./package.json": "./package.json"
   },
-  "peerDependencies": {
-    "@effect/vitest": "catalog:",
-    "effect": "catalog:",
-    "vitest": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "@effect/vitest": {
-      "optional": true
-    },
-    "vitest": {
-      "optional": true
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./Commit": "./dist/Commit.js",
+      "./CommitEdit": "./dist/CommitEdit.js",
+      "./CommitId": "./dist/CommitId.js",
+      "./Credentials": "./dist/Credentials.js",
+      "./Diff": "./dist/Diff.js",
+      "./memory": "./dist/memory.js",
+      "./MergeCommit": "./dist/MergeCommit.js",
+      "./process": "./dist/process.js",
+      "./Ref": "./dist/Ref.js",
+      "./Remote": "./dist/Remote.js",
+      "./Repository": "./dist/Repository.js",
+      "./Settings": "./dist/Settings.js",
+      "./Tree": "./dist/Tree.js",
+      "./package.json": "./package.json"
     }
   },
+  "peerDependencies": {
+    "effect": "catalog:peers"
+  },
   "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "engines": {
-    "node": ">=26"
   }
 }

@@ -26,7 +26,7 @@ import { between, NAME_CHARS, SEED, secretTexture, type Service, take, textBetwe
 import { Ledger } from "./Ledger.ts";
 import type { LedgerAdmission } from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
-import * as LedgerTest from "./LedgerTest.ts";
+import * as LedgerTest from "./LedgerTest.test-support.ts";
 import { defaults } from "./Settings.ts";
 import * as SqliteLedger from "./SqliteLedger.ts";
 
@@ -108,6 +108,7 @@ export const everySuite = (driver: Driver): void => {
   LedgerTest.transactions(driver, sqlite, options);
   LedgerTest.spans(driver, sqlite, options);
   LedgerTest.waits(driver, sqlite, options);
+  LedgerTest.follows(driver, sqlite, { runs: 50, timeout: 60_000 });
   LedgerTest.streams(driver, sqlite, options);
   LedgerTest.stamps(driver, sqlite, options);
   LedgerTest.admissions(driver, admitted, options);

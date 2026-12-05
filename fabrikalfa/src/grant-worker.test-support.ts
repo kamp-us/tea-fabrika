@@ -5,8 +5,8 @@ import * as GitHubTest from "@kalfa/github/test";
 // key and an asker's hash, which the test sets before it loads this module. It is bundled by Alchemy and run by workerd with no Node
 // compatibility, so it imports nothing of Node's.
 import { RemoteLedger, Revision } from "@kalfa/ledger";
-import { stub } from "@kalfa/ledger/cloudflare";
-import { Effect, Stream } from "effect";
+import { Reader, stub } from "@kalfa/ledger/cloudflare";
+import { Effect, Layer, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { gitData, workerdCommit } from "./commit-answers.test-support.ts";
 import {
@@ -25,7 +25,7 @@ import {
   VARIABLE_ROUTE,
   WORKER_PULL,
 } from "./github-answers.test-support.ts";
-import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
+import { Fabrikalfa, program, records, RecordsLive } from "./worker.ts";
 
 const commits = gitData({
   commits: [workerdCommit.parent],
@@ -77,7 +77,7 @@ export default Fabrikalfa.make(
   },
   Effect.gen(function* () {
     const app = yield* program(github.layer);
-    const ledger = stub(yield* Records.from(Fabrikalfa), "fabrikalfa");
+    const ledger = stub(yield* records, "fabrikalfa").pipe(Layer.provide(Reader.layer("fabrikalfa-laws")));
 
     return {
       fetch: Effect.gen(function* () {

@@ -84,10 +84,6 @@
       "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics", "kalfa-github"],
       "pure": false
     },
-    "kalfa-ledger": {
-      "imports": ["kalfa-diagnostics"],
-      "pure": false
-    },
     "kalfa-permissions": {
       "imports": ["kalfa-ledger"],
       "pure": false
@@ -97,15 +93,19 @@
       "pure": false
     },
     "kalfa-program": {
-      "imports": [],
+      "imports": ["kalfa-ledger"],
       "pure": false
     },
     "kalfa-transport": {
-      "imports": ["kalfa-diagnostics"],
+      "imports": ["kalfa-diagnostics", "kalfa-config"],
       "pure": false
     },
     "kalfa-turbo-cache": {
       "imports": [],
+      "pure": false
+    },
+    "kalfa-effect-peers": {
+      "imports": ["kalfa-quality"],
       "pure": false
     }
   },
@@ -135,15 +135,15 @@
     "kalfa/github": "kalfa-github",
     "kalfa/secrets": "kalfa-secrets",
     "kalfa/codehost": "kalfa-codehost",
-    "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/identity": "kalfa-identity",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
-    "kalfa/turbo-cache": "kalfa-turbo-cache"
+    "kalfa/turbo-cache": "kalfa-turbo-cache",
+    "kalfa/effect-peers/4.2.0": "kalfa-effect-peers"
   },
   "libraryRoots": ["next", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
-  "configFiles": ["vitest.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
+  "configFiles": ["vitest.config.ts", "vitest.integration.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
   "configImports": ["kalfa-quality"]
 }

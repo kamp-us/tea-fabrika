@@ -1,110 +1,590 @@
-import { run } from "@demlik/tea/effect";
-import { Cause, Effect, ErrorReporter, Schema, Stream } from "effect";
-import { Journal } from "../Journal.ts";
-import { storeIn } from "./journal.ts";
-import { arrival, machine } from "./machine.ts";
-import { type Body, bufferContext, type Message, Names, runStep, StepBuffer, StepFailed } from "./step.ts";
-
-/** What a program is made of, with its types erased: the run is generic in none of them, since the public types carry them. */
-export interface Parts {
-  readonly name: string;
-  readonly hasArgs: boolean;
-  readonly step: Body | undefined;
-  readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
-}
-
-/** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
-export type Args = unknown;
-
-const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
+import { StoreRefusedError } from "@demlik/tea";
+import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
+import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { Journal, type Opened } from "../Journal.ts";
+import type { HasInit, Program } from "../Program.ts";
+import type * as State from "../State.ts";
+import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
+import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
+import { type Feed, feedOf } from "./feed.ts";
+import { lifeOn, storeFor } from "./journal.ts";
+import { type Answered, arrival, cursorOf, dropped, Fired, logged, machine } from "./machine.ts";
+import { type Args, given, hasArgs, messagesOf, type Parts, partsOf } from "./parts.ts";
+import { Pid } from "./schemas.ts";
+import { type Hooks, rawHooks, type Self } from "./self.ts";
+import {
+  bufferContext,
+  isTyped,
+  type Message,
+  Names,
+  runStep,
+  StepBuffer,
+  type StepDelivery,
+  StepFailed,
+} from "./step.ts";
+import { due, earliest, type Link, type Timer, timeoutOf } from "./timers.ts";
+import { Uses } from "./tool.ts";
 
 /**
- * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
- * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the
- * input's alone; else a typed error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step
- * interrupted itself, which no type expects, so it is a defect too. This is Effect's own order for recovery: a defect skips the handler,
- * and an interrupt beside a typed error does not.
+ * Inside the package only: an output, and the delivery id of the step it follows. The public stream gives the value alone; the code that writes
+ * what a process showed reads the id, to say which message it answers.
  */
-const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<ReadonlyArray<never>> => {
-  if (Cause.hasDies(cause)) {
-    return Effect.orDie(Effect.failCause(cause));
+interface Shown<A = unknown> {
+  readonly _tag: "shown";
+  readonly answers: DeliveryId;
+  readonly value: A;
+}
+
+/**
+ * Inside the package only: a step that failed typed, its delivery id and its whole `Cause`. It sits on the same stream as `Shown`, in order, so
+ * one writer can record both; Effect's `ErrorReporter.make` hears one error object once, so a reporter cannot be that writer.
+ */
+interface Refused {
+  readonly _tag: "refused";
+  readonly answers: DeliveryId;
+  readonly cause: Cause.Cause<unknown>;
+}
+
+/** What the package's own run gives for each step that did not die. */
+export type Labelled<A = unknown> = Shown<A> | Refused;
+
+/** The errors a program's init can fail with: none when it has no init. */
+export type InitError<I> = I extends HasInit<infer E> ? E : never;
+
+/** A value of the input stream as it arrives: its body, and the id and metadata it came with, not yet checked. */
+interface Arrived {
+  readonly message: Message;
+  readonly id: unknown;
+  readonly metadata: unknown;
+}
+
+/**
+ * A new pid, for one life: a random UUID, so no two lives share one. It reads the platform's crypto, not the `WebCrypto` reference, so a life's
+ * pid never takes the random bytes a delivery id is made from, and a law that swaps those bytes in sees each one become a delivery id.
+ */
+export const mintPid: Effect.Effect<Pid> = Effect.sync(() => Pid.make(SecureRandom.uuidV4Unsafe()));
+
+/** What one life is told: the process it is, what to do once it is ready for its first message, and the span its run span links to. */
+interface LifeOf {
+  readonly self: Self;
+  readonly ready: Effect.Effect<void>;
+  readonly link: Tracer.AnySpan | undefined;
+}
+
+/**
+ * What a value of the input stream is when it arrives: a delivery's message, id and metadata, or a plain message with a new id and no metadata.
+ * A delivery with no id gets a new one too. The machine's `arrival` checks what came.
+ */
+const arrive = (value: unknown): Effect.Effect<Arrived> => {
+  if (!isDelivery(value)) {
+    return Effect.map(mint, (id) => ({ message: value, id, metadata: {} }));
   }
 
-  if (Cause.hasFails(cause)) {
-    return ErrorReporter.report(cause).pipe(Effect.as([]));
+  const { message, id, metadata } = value;
+
+  return id === undefined
+    ? Effect.map(mint, (made) => ({ message, id: made, metadata }))
+    : Effect.succeed({ message, id, metadata });
+};
+
+/**
+ * What a step that died does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a defect
+ * too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the input's
+ * alone; else the step interrupted itself, which no type expects, so it is a defect too. A typed error alone never reaches here: its step
+ * reports it and goes on.
+ */
+const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<never> => {
+  if (Cause.hasDies(cause)) {
+    return Effect.orDie(Effect.failCause(cause));
   }
 
   return Effect.die(new Error(`program ${program}: a step interrupted itself`, { cause }));
 };
 
 /**
- * One process of a program, as a stream: it opens its own place in the journal, boots one machine, and takes one message at a time from
- * the input. Each message is one step. When the step ends well, the outputs read the new Model and emit. A failed step folds nothing, so
- * the next message starts from the values before it, and `classify` says whether the process goes on. The stream's own error is only the
- * input's.
+ * What a failed init does to its process: the start stops, and the stream ends, with nothing reported, since nothing goes on to hear it. A
+ * defect anywhere ends it as a defect, each typed error beside it turned into one too (`Effect.orDie`), as for a step; else its typed
+ * errors fail the stream, in order, and an interrupt beside them is dropped, as a step's is; else init interrupted itself, which no type
+ * expects, so it is a defect.
+ */
+const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<never, unknown> => {
+  if (Cause.hasDies(cause)) {
+    return Effect.orDie(Effect.failCause(cause));
+  }
+
+  if (Cause.hasFails(cause)) {
+    return Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isFailReason)));
+  }
+
+  return Effect.die(new Error(`program ${program}: init interrupted itself`, { cause }));
+};
+
+/**
+ * What a failed store call ends the life with: what the journal threw, not the engine's wrapper around it. A load that threw is under the refusal
+ * that says the state could not be restored; a refusal with nothing under it, saved bytes the log could not read, is itself the defect.
+ */
+const storeDefect = (failure: StoreFailed): Effect.Effect<never> => {
+  const cause = failure.cause;
+
+  return Effect.die(cause instanceof StoreRefusedError && cause.cause !== undefined ? cause.cause : cause);
+};
+
+/**
+ * One process of a program, as a stream: it opens its own place in the journal under its process name, pumps its input into its feed, mints
+ * its one life's pid, and lives that life on the place (`runLife`). A raw run call's name is its program's.
  */
 export const runProcess = (
   parts: Parts,
   options: { readonly args: Args; readonly hasArgs: boolean },
-  input: Stream.Stream<Message, unknown, unknown>,
-): Stream.Stream<unknown, unknown, unknown> =>
+  input: Stream.Stream<unknown, unknown, unknown>,
+  hooks: Hooks = rawHooks(parts.name),
+): Stream.Stream<Labelled, unknown, unknown> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const journal = yield* Journal;
-      const opened = yield* journal.open;
-      const names = new Names(parts.name);
-      const extras = given(options.args, options.hasArgs);
-      let failure: Cause.Cause<unknown> | undefined;
+      const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
+      const feed = yield* feedOf(input);
+      const pid = yield* Effect.tap(mintPid, hooks.begin);
 
-      const booting = yield* run(machine, {
-        store: storeIn(opened),
-        // A report is kept, never rethrown: a library must not end the host's process. The loop below reads it once, after its step.
-        onError: (error) => {
-          failure ??= Schema.is(StepFailed)(error) && Cause.isCause(error.cause) ? error.cause : Cause.die(error);
-        },
-        interpret: {
-          step: (cmd) => stepFor(names, parts, extras, cmd),
-        },
+      return runLife(parts, options, opened, feed, {
+        self: { name: hooks.name, pid },
+        ready: hooks.ready(pid),
+        link: hooks.link,
+      });
+    }),
+  );
+
+/**
+ * One booted life, as its driver uses it: what a step run again at boot shows, one message as one step, every due timer as one step each, and
+ * what the Model says of its timers and its inbox. A driver calls one at a time.
+ */
+export interface Life {
+  /** What a step run again at boot shows, the first time it is read: none when no step ran again. */
+  readonly recovered: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** One message of the input, plain, a delivery or an encoded delivery, as one step, and what its end shows. */
+  readonly handle: (value: unknown) => Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** Every timer due by the `Clock`, earliest first, each one step, and what their ends show. */
+  readonly fireDue: Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown>;
+  /** The earliest timer's point, in epoch millis, if any. */
+  readonly earliest: () => Option.Option<number>;
+  /** The last inbox revision the Model took: 0 when it took none. */
+  readonly cursor: () => number;
+  /** What the program shows of its Model as it stands, not encoded: none for a program with no outputs. */
+  readonly present: Effect.Effect<Option.Option<unknown>, unknown, unknown>;
+}
+
+/**
+ * Boots one life of a process on a place it opened: one machine on the place's log, which runs the init once, at the log's birth, when the
+ * program has one; a failed init stops the start before the input is read, and stays unconfirmed, so the next life runs it again, and this
+ * fails as `stopStart` says. A save the run failed at boot, a takeover among them, dies before the life is ready. Then it tells the life is
+ * ready, and gives the `Life` its driver takes events with: each message arrives with its delivery (`arrive`), is saved in its JSON form, then
+ * is one step; each due timer is one step on its `Timeout`. When a step ends well, the outputs read the new Model and emit, each with the step's
+ * delivery id; a step that fails typed is reported and refused with it. A failed step folds nothing, so the next message starts from the values
+ * before it, and `classify` says whether a step that died ends the process.
+ *
+ * A second life on the same place goes on from what the first one kept: a step confirmed before never runs again, and a step that was cut
+ * off, or ended on a defect, runs again at boot, with its own delivery and `kalfa.program.recovered` on its span, and so does an init that did
+ * not end well. `recovered` shows that step's end once, as any step's.
+ */
+export const bootLife = (
+  parts: Parts,
+  options: { readonly args: Args; readonly hasArgs: boolean },
+  opened: Opened,
+  lived: Omit<LifeOf, "link">,
+): Effect.Effect<Life, unknown, unknown> =>
+  Effect.gen(function* () {
+    const names = new Names(parts.name);
+    const life = lifeOn(opened);
+    const extras = given(options.args, options.hasArgs);
+    const messages = messagesOf(parts);
+    // How the last step ended: well, or with a typed error it reported, each with its delivery; or it died with this `Cause`.
+    let ended:
+      | { readonly _tag: "ok"; readonly delivery: StepDelivery }
+      | { readonly _tag: "refused"; readonly delivery: StepDelivery; readonly cause: Cause.Cause<unknown> }
+      | { readonly _tag: "died"; readonly cause: Cause.Cause<unknown> }
+      | undefined;
+    // The metadata object each message in flight was handed in with, by its delivery id. The log keeps a copy in its JSON form, so a step of
+    // this life reads the very object it was given, and only a step run again from the log reads the copy.
+    const handed = new Map<DeliveryId, Metadata>();
+    let initFailure: Cause.Cause<unknown> | undefined;
+    let booting = true;
+    // Set when the run reports a failure of its own, a save that failed among them, and not a step's.
+    let runFailed = false;
+    let recovered = 0;
+
+    const keep = (cause: Cause.Cause<unknown>) => {
+      ended ??= { _tag: "died", cause };
+    };
+
+    /**
+     * A step's tool uses: answers are kept on the log through the cell's `answerOf`, and a step run again at boot gets the answers its
+     * earlier runs kept, read from the place's committed Model: boot folds every kept answer before it runs a step again. A new step has
+     * none, so it reads nothing. Every run is logged, so a cell with no `answerOf` is a defect.
+     */
+    const usesFor = (id: DeliveryId, ctx: unknown): Effect.Effect<Uses> => {
+      const keep = answerOf<Answered>(ctx);
+
+      if (keep === undefined) {
+        return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
+      }
+
+      const saved = booting
+        ? Effect.flatMap(
+            Effect.promise(() => storeFor(opened).load()),
+            (raw) => {
+              const read = logged.state.safeParse(raw);
+
+              return read.success
+                ? Effect.succeed<ReadonlyArray<Answered>>(read.data.answers[id] ?? [])
+                : Effect.die(
+                    new Error(`program ${parts.name}: the saved Model does not fit, so step ${id} has no answers`),
+                  );
+            },
+          )
+        : Effect.succeed<ReadonlyArray<Answered>>([]);
+
+      return Effect.map(saved, (found) => new Uses(parts.name, id, found, (answered) => keep(answered, answered.use)));
+    };
+
+    /**
+     * One step, as the engine runs it, with the delivery its message arrived with. A typed error is reported to the app's `ErrorReporter`
+     * here, with the step's delivery as `Program.Step` in the reporting fiber's context, before it is answered as `dropped`, so the log
+     * confirms the step only once someone heard why it failed: a stop between the two reports it again in the next life, never not at all.
+     * Any other failure dies with `StepFailed`, which holds the `Cause` whole, so the step stays unconfirmed.
+     */
+    const step = (
+      cmd: {
+        readonly message: Schema.Json;
+        readonly id: DeliveryId;
+        readonly metadata: Metadata;
+        readonly states: Readonly<Record<string, Schema.Json>>;
+        readonly link?: Link;
+      },
+      ctx: unknown,
+    ) => {
+      const body = parts.step;
+      const delivery: StepDelivery = { id: cmd.id, metadata: handed.get(cmd.id) ?? cmd.metadata };
+
+      if (body === undefined) {
+        ended ??= { _tag: "ok", delivery };
+
+        return Effect.succeed({ writes: {} });
+      }
+
+      if (booting) {
+        recovered += 1;
+      }
+
+      const again = booting;
+
+      return usesFor(cmd.id, ctx).pipe(
+        Effect.flatMap((uses) =>
+          runStep(
+            names,
+            body,
+            extras,
+            { message: cmd.message, states: cmd.states, delivery, uses, self: lived.self },
+            messages.read,
+            { span: "program.step", recovered: again, link: cmd.link },
+          ),
+        ),
+        Effect.flatMap((exit) => {
+          if (Exit.isSuccess(exit)) {
+            ended ??= { _tag: "ok", delivery };
+
+            return Effect.succeed(exit.value);
+          }
+
+          if (isTyped(exit.cause)) {
+            ended ??= { _tag: "refused", delivery, cause: exit.cause };
+
+            return ErrorReporter.report(exit.cause).pipe(
+              Effect.provideService(Step, delivery),
+              Effect.andThen(Effect.fail(dropped)),
+            );
+          }
+
+          return Effect.die(new StepFailed({ cause: exit.cause }));
+        }),
+      );
+    };
+
+    /**
+     * The init, as the engine runs it: any failure dies, so the init stays unconfirmed, and its `Cause` is kept to stop the start. An init run
+     * on a log that held records is one a past life left unconfirmed, so its span says recovered.
+     */
+    const init = () => {
+      const body = parts.init;
+
+      if (body === undefined) {
+        return Effect.succeed({ writes: {} });
+      }
+
+      return runStep(
+        names,
+        (_message, handed) => body(handed),
+        extras,
+        { message: null, states: {}, delivery: undefined, uses: undefined, self: undefined },
+        Effect.succeed,
+        { span: "program.init", recovered: life.found() },
+      ).pipe(
+        Effect.flatMap((exit) => {
+          if (Exit.isSuccess(exit)) {
+            return Effect.succeed(exit.value);
+          }
+
+          initFailure ??= exit.cause;
+
+          return Effect.die(new StepFailed({ cause: exit.cause }));
+        }),
+      );
+    };
+
+    const booted = yield* run(machine, {
+      store: life.store,
+      ctx: { hasInit: parts.init !== undefined },
+      // A report is kept, never rethrown: a library must not end the host's process. The run reads it once after boot, for the init or a
+      // step run again, and the loop below once after each step.
+      onError: (error) => {
+        if (Schema.is(StepFailed)(error) && Cause.isCause(error.cause)) {
+          keep(error.cause);
+        } else {
+          // The run's own failure, a save that failed after its step ended among them: the step's end was not kept, so it ends the life.
+          ended = { _tag: "died", cause: Cause.die(error) };
+          runFailed = true;
+        }
+      },
+      interpret: { step, init },
+    });
+
+    const live = yield* booted.ready.pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+
+    booting = false;
+
+    // Boot runs its work before `ready` succeeds, so a failed init is already kept here.
+    if (initFailure !== undefined) {
+      return yield* stopStart(parts.name, initFailure);
+    }
+
+    // A good init's answer, or a step run again at boot, is folded once the run is quiet, before the first message: the life is ready. A save
+    // the run failed at boot, a takeover among them, ends the life before it is ready, so no pid is handed out.
+    yield* live.idle();
+
+    const bootEnd = ended;
+
+    if (bootEnd?._tag === "died" && runFailed) {
+      return yield* classify(parts.name, bootEnd.cause);
+    }
+
+    yield* lived.ready;
+
+    /** What the program shows of the Model as it stands: none for a program with no outputs. */
+    const present = Effect.suspend((): Effect.Effect<Option.Option<unknown>, unknown, unknown> => {
+      const output = parts.output;
+
+      if (output === undefined) {
+        return Effect.succeedNone;
+      }
+
+      const buffer = new StepBuffer(names, live.getState().states, false);
+
+      return output(extras).pipe(
+        Effect.provideContext(bufferContext(buffer)),
+        Effect.withSpan("program.outputs", { attributes: { "kalfa.program.name": names.program } }),
+        Effect.asSome,
+      );
+    });
+
+    /** What a step that ended well shows: the output of the Model it left, with the step's delivery id. */
+    const outputs = (answers: DeliveryId): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> =>
+      Effect.map(
+        present,
+        Option.match({ onNone: () => [], onSome: (value) => [{ _tag: "shown", answers, value } as const] }),
+      );
+
+    /**
+     * What the last step's end shows: its outputs when it ended well, its refusal after its typed error, each with its delivery id, else
+     * what `classify` says.
+     */
+    const settle = (): Effect.Effect<ReadonlyArray<Labelled>, unknown, unknown> => {
+      const last = ended;
+
+      ended = undefined;
+
+      if (last === undefined) {
+        return Effect.die(new Error(`program ${parts.name}: a message ended no step`));
+      }
+
+      switch (last._tag) {
+        case "ok":
+          return outputs(last.delivery.id);
+        case "refused":
+          return Effect.succeed([{ _tag: "refused", answers: last.delivery.id, cause: last.cause } as const]);
+        case "died":
+          return classify(parts.name, last.cause);
+      }
+    };
+
+    /** A plain value or a delivery: its message is saved in its JSON form, and the machine checks its id and metadata. */
+    const arrivePlain = (value: unknown) =>
+      Effect.gen(function* () {
+        const arrived = yield* arrive(value);
+        const json = yield* messages.save(arrived.message).pipe(Effect.orDie);
+
+        return yield* arrival(parts.name, json, arrived.id, arrived.metadata);
       });
 
-      const live = yield* booting.ready.pipe(Effect.orDie);
+    /**
+     * An encoded delivery, from an inbox on the Ledger: its JSON is read with the program's own inputs first, so a misfit ends the life
+     * before the journal holds it, then kept as it came.
+     */
+    const arriveEncoded = (value: Encoded) =>
+      Effect.andThen(
+        messages.read(value.json).pipe(Effect.orDie),
+        arrival(parts.name, value.json, value.id, value.metadata, value.link, value.inbox),
+      );
 
-      const outputs = (): Effect.Effect<ReadonlyArray<unknown>, unknown, unknown> => {
-        const output = parts.output;
+    /** One message of the input, as one step, and what its end shows. */
+    const handle = (value: unknown) =>
+      Effect.gen(function* () {
+        const message = yield* isEncoded(value) ? arriveEncoded(value) : arrivePlain(value);
 
-        if (output === undefined) {
+        handed.set(message.id, message.metadata);
+
+        yield* live
+          .dispatch(message)
+          .pipe(
+            Effect.catchTag("StoreFailed", storeDefect),
+            Effect.orDie,
+            Effect.ensuring(Effect.sync(() => handed.delete(message.id))),
+          );
+
+        return yield* settle();
+      });
+
+    /**
+     * One due timer, as one step on its `Timeout`, saved through the program's own codec: a program that does not take a `Timeout` dies here.
+     * Its delivery id names the timer, and the machine takes the timer out as it starts the step.
+     */
+    const fire = (timer: Timer) =>
+      Effect.gen(function* () {
+        const json = yield* messages.save(timeoutOf(timer)).pipe(
+          Effect.mapError(
+            () => new Error(`program ${parts.name}: a timer fired, and the program does not take Process.Timeout`),
+          ),
+          Effect.orDie,
+        );
+
+        yield* live
+          .dispatch(Fired.make({ ref: timer.ref, message: json, id: DeliveryId.make(`timer:${timer.ref}`) }))
+          .pipe(Effect.catchTag("StoreFailed", storeDefect), Effect.orDie);
+
+        return yield* settle();
+      });
+
+    /** Every timer due by the `Clock`, earliest first, each one step. The `Clock` is read again before each, so none fires early. */
+    const fireDue = Effect.gen(function* () {
+      const shown: Array<Labelled> = [];
+
+      for (;;) {
+        const [next] = due(live.getState().timers ?? [], yield* Clock.currentTimeMillis);
+
+        if (next === undefined) {
+          return shown;
+        }
+
+        shown.push(...(yield* fire(next)));
+      }
+    });
+
+    // A step run again at boot shows its end once, the first time it is asked.
+    let shownRecovered = recovered === 0;
+
+    return {
+      recovered: Effect.suspend(() => {
+        if (shownRecovered) {
           return Effect.succeed([]);
         }
 
-        const buffer = new StepBuffer(names, live.getState(), false);
+        shownRecovered = true;
 
-        return output(extras).pipe(
-          Effect.provideContext(bufferContext(buffer)),
-          Effect.withSpan("program.outputs", { attributes: { "kalfa.program.name": names.program } }),
-          Effect.map((shown) => [shown]),
-        );
-      };
+        return settle();
+      }),
+      handle,
+      fireDue,
+      earliest: () => earliest(live.getState().timers ?? []),
+      cursor: () => cursorOf(live.getState()),
+      present,
+    } satisfies Life;
+  });
 
-      return input.pipe(
-        Stream.mapEffect((message) =>
-          Effect.gen(function* () {
-            yield* live.dispatch(arrival(message)).pipe(Effect.orDie);
-
-            const cause = failure;
-
-            failure = undefined;
-
-            return cause === undefined ? yield* outputs() : yield* classify(parts.name, cause);
-          }),
-        ),
-        Stream.flattenIterable,
-      );
-    }),
-  ).pipe(Stream.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }));
-
-const stepFor = (
-  names: Names,
+/**
+ * One life of a process on a place it opened, as a stream: it boots the life (`bootLife`), then takes one event at a time from its feed. After
+ * boot, and after each event, every due timer is one step on its `Timeout`, and the life sleeps until the earliest timer left (`arm`). The
+ * stream's own error is the input's and the init's. Then the life shows a step run again at boot once, as any step's, before it takes its first
+ * message.
+ */
+export const runLife = (
   parts: Parts,
-  extras: object,
-  cmd: { readonly message: Message; readonly states: Readonly<Record<string, unknown>> },
-) => (parts.step === undefined ? Effect.succeed({ writes: {} }) : runStep(names, parts.step, extras, cmd));
+  options: { readonly args: Args; readonly hasArgs: boolean },
+  opened: Opened,
+  feed: Feed,
+  lived: LifeOf,
+): Stream.Stream<Labelled, unknown, unknown> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const life = yield* bootLife(parts, options, opened, lived);
+      // The life's one sleep, until its earliest timer: a new one ends the last.
+      const sleeper = yield* FiberHandle.make<void, never>();
+
+      /** Sleeps until the earliest timer, then nudges the life; with no timer, sleeps not at all. */
+      const arm = Effect.gen(function* () {
+        const next = life.earliest();
+
+        if (Option.isNone(next)) {
+          return yield* FiberHandle.clear(sleeper);
+        }
+
+        const wait = Math.max(0, next.value - (yield* Clock.currentTimeMillis));
+
+        yield* FiberHandle.run(sleeper, Effect.andThen(Effect.sleep(wait), feed.wake));
+      });
+
+      /** What the life shows after a step: the step's own end, then each due timer's, and it sleeps again. */
+      const then = (shown: ReadonlyArray<Labelled>) =>
+        Effect.map(life.fireDue, (fired) => [...shown, ...fired]).pipe(Effect.tap(arm));
+
+      // A step run again at boot shows its end first; then the timers that fell due while the process was down, before any new message.
+      const first = Stream.fromEffect(Effect.flatMap(life.recovered, then));
+
+      const taken = Stream.fromPull(Effect.succeed(Effect.map(feed.take, (event) => [event] as const))).pipe(
+        Stream.mapEffect((event) =>
+          Effect.flatMap(event._tag === "message" ? life.handle(event.value) : Effect.succeed([]), then),
+        ),
+      );
+
+      return Stream.concat(first, taken).pipe(Stream.flattenIterable);
+    }),
+  ).pipe(
+    Stream.withSpan("program.run", {
+      attributes: { "kalfa.program.name": parts.name },
+      links: lived.link === undefined ? [] : [{ span: lived.link, attributes: {} }],
+    }),
+  );
+
+/**
+ * Inside the package only: a program's run call, giving each output, and each step refused with its typed error, with the delivery id of the
+ * step. It takes a program with no args; the public run call gives the shown values alone.
+ */
+export const labelled: <Name extends string, Args, In, Out, E, R, I>(
+  program: Program<Name, Args, In, Out, E, R, I>,
+  ...args: [Args] extends [never] ? [] : [args: Args]
+) => <E2, R2>(
+  input: Stream.Stream<In | Delivery<In>, E2, R2>,
+) => Stream.Stream<Labelled<Out>, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal> =
+  (program: object, ...args: ReadonlyArray<unknown>) =>
+  (input: Stream.Stream<unknown, unknown, unknown>): any => {
+    const parts = partsOf(program);
+
+    return runProcess(parts, { args: args[0], hasArgs: hasArgs(parts) }, input);
+  };
