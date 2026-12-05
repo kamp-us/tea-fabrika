@@ -91,6 +91,15 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
       /** A call against the object's Ledger, its answers sent inside this frame. A wait that is not ready parks the connection's reader and sends nothing. */
       const run = (connection: Held, call: Call) =>
         Effect.gen(function* () {
+          // Not yet: a follow would hold this frame's handler for its whole life.
+          if (call._tag === "Follow") {
+            return yield* reply(connection)({
+              _tag: "Ended",
+              ref: call.ref,
+              exit: Exit.die(new Error("follow: not served here yet")),
+            });
+          }
+
           if (call._tag !== "Wait") {
             return yield* Stream.runForEach(answer(yield* RemoteLedger, call), reply(connection));
           }
