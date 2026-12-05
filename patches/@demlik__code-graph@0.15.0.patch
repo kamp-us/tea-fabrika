@@ -250,9 +250,9 @@ index b81bf353943b40291ef6810324da31fb49234092..7d78f5733aa555ceef788d9d63f27d98
 +function isConfigImport(rules, root, file, type) {
 +  return rules.configImports.includes(type) && isConfigFile(rules, root, file);
 +}
-+// A config file is imported by no other file of its library, so it opens no path to a configImports library.
++// A config file is imported by no other file of its library but another config file (tea-fabrika#3275), so it opens no path to a configImports library.
 +function configHops(ctx) {
-+  if (ctx.importer === null) return [];
++  if (ctx.importer === null || isConfigFile(ctx.libraries.rules, ctx.importer, ctx.file.file)) return [];
 +  const hops = ctx.file.importEdges.filter(
 +    (edge) => edge.target !== null && edge.target !== ctx.file.file && [edge.target, `${ctx.importer}/${edge.target}`].some((target) => isConfigFile(ctx.libraries.rules, ctx.importer, target))
 +  );

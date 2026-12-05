@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Turborepo's remote cache as a Cloudflare Worker: the v8 routes turbo calls, behind one bearer token, with each artifact kept in R2. A Layer brings the bucket, its binding and the token's secret into the app's own Worker.",
   "scripts": {
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {

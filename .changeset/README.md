@@ -1,7 +1,7 @@
 # Release notes
 
-Changesets reads this folder to version and publish the published kalfa packages (a kalfa package without
-`private: true`; today only `@kalfa/diagnostics`). Each other `.md` file here is a **release note**: it names one or
+Changesets reads this folder to version and publish the published kalfa packages (each kalfa package without
+`private: true`). Each other `.md` file here is a **release note**: it names one or
 more packages, the bump each gets (`patch`, `minor`, `major`) and the text its changelog entry gets.
 
 ## When a pull request needs a note

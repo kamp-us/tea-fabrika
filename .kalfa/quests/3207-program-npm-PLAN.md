@@ -361,3 +361,30 @@ No new domain word. "Published package", "Release note" and "Test release" are i
 - code-graph saw no entries in the scratch copy, so Doubt 3's `lint:dead` claim rests on git's G10, not on a run here.
 - The low-end run's inline cannot be shown to matter until the build pin leaves 4.2.0.
 - pnpm's warning-not-error on tea's peer is from memory.
+
+## Second slice: bundle tea
+
+Taken on the ticket after the first slice (https://github.com/kamp-us/tea-fabrika/pull/3337) landed. Instead of
+waiting for tea's release, program ships now with our patched tea inside it.
+
+- **Bundle tea.** tsdown copies `@demlik/tea` 0.31.0 with `patches/@demlik__tea@0.31.0.patch` applied into
+  `@kalfa/program`'s build, its subpaths too. Why: every published tea asks effect `~4.1.1`
+  (https://github.com/kamp-us/demlik/issues/1059), so npm refuses the install, and none has `answerOf`
+  (https://github.com/kamp-us/demlik/issues/1060), so the root entry cannot load.
+- **tea leaves the published manifest.** It moves from `dependencies` to `devDependencies` (the build and tests need
+  it). It is in no published field: `dependencies`, `peerDependencies`, `optionalDependencies`,
+  `peerDependenciesMeta`.
+- **`effect` stays outside the build,** a peer from `catalog:peers` (`^4.2.0`). The bundled tea imports the app's
+  `effect` and carries no copy. tea's other imports (`@standard-schema/spec` and its optional peers: react, ws,
+  vitest, fast-check, otel) must not reach a built file; one that does is reported, not added.
+- **`"private": true` goes.** Program publishes with the next version pull request.
+- **tea's MIT notice ships in the tarball,** copied from the installed tea at build time into `dist/`, never committed.
+- **Laws, in a plain `.test.ts`:** (1) `@demlik/tea` is in no published dependency field; (2) no built file imports a
+  `@demlik/tea` path; (3) the built files import `effect` and carry no copy of it. The build laws run tsdown in memory.
+  The `onlyImport` guard in `tsdown.config.ts` stays, and so do P3, the Vitest inline of tea, the
+  `@demlik/tea>effect` override and the low-end run.
+- **Proof of the outside install:** the three tarballs (program, ledger, diagnostics) install with npm beside
+  `effect@4.2.0` in an empty folder, with no ERESOLVE, one `effect`, and both `@kalfa/program` and
+  `@kalfa/program/ledger` load.
+- **Docs:** the README's Install section, the first-program tutorial, the release note and `.changeset/README.md`
+  drop the "not on npm yet" lines and say tea is bundled until tea ships 1059 and 1060.

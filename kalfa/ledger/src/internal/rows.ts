@@ -1,9 +1,9 @@
 /**
  * One call of a synchronous SQLite, and one row read back, as every user of a `Database` inside a transaction's body reaches them: what the database threw,
  * and an answer that is no list, throw the storage's failure as a `Provider.Failed`; a row that does not decode throws a bad row. The SQLite ledger's draft
- * and the Ledger object's parked waits both read their rows here.
+ * and the Ledger object's parked waits and follows both read their rows here, and the object's run each transaction of their own here.
  */
-import { Redacted, Result, Schema } from "effect";
+import { Effect, Redacted, Result, Schema } from "effect";
 import { BadRow, type Failure, StorageFailed } from "../Errors.ts";
 import type { Database, Value } from "../SqliteLedger.ts";
 import * as Provider from "./provider.ts";
@@ -47,6 +47,14 @@ export const decoded = <A>(read: () => A): A => {
 };
 
 const isFailed = Schema.is(Provider.Failed);
+
+/** `body` as one transaction: what the database threw is `StorageFailed`, and a row that did not read back `BadRow`, each with its hidden cause. */
+export const atomically = <A>(database: Database, body: () => A): Effect.Effect<A, Failure> =>
+  Effect.suspend(() => {
+    const ran = Result.try(() => database.transaction(body));
+
+    return Result.isSuccess(ran) ? Effect.succeed(ran.success) : Effect.fail(failureOf(ran.failure));
+  });
 
 /** What a transaction that threw answers: the failure a body threw as a `Provider.Failed`, or `StorageFailed` for what the database threw itself. */
 export const failureOf = (thrown: unknown): Failure =>

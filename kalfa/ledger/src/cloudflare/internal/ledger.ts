@@ -1,19 +1,21 @@
 /**
- * The Ledger on a Durable Object's own SQLite, as `layer` gives it, with how a reader leaves its parked rows: the class's connections take theirs out when
- * they close. `LedgerObject.ts` gives an app all of it but `Leaving`, which only the class's gateway needs. Its Waker is joined: a wake for a connection's
- * reader is pushed to that connection, and any other goes to the app's Waker.
+ * The Ledger on a Durable Object's own SQLite, as `layer` gives it, with a connection's follows and how a reader leaves its parked and followed rows: the
+ * class's connections take theirs out when they close. `LedgerObject.ts` gives an app all of it but `Follows` and `Leaving`, which only the class's gateway
+ * needs. Its Waker is joined: a wake for a connection's reader is pushed to that connection, and any other goes to the app's Waker. A follow's entries are
+ * pushed to its connection too.
  */
 import { Context, Effect, Layer, Option } from "effect";
-import type { Revision } from "../../Entry.ts";
 import type { StorageFailed } from "../../Errors.ts";
 import * as Provider from "../../internal/provider.ts";
 import { Ledger, RemoteLedger } from "../../Ledger.ts";
 import type { AnyAdmission } from "../../LedgerAdmission.ts";
 import { defaults, type Settings } from "../../Settings.ts";
 import * as SqliteLedger from "../../SqliteLedger.ts";
+import type { Answer } from "../../transport/internal/wire.ts";
 import type { ObjectState } from "../LedgerObject.ts";
 import { ParkedWaits } from "../Parked.ts";
 import { Waker } from "../Waker.ts";
+import * as Following from "./following.ts";
 import * as Parking from "./parking.ts";
 import { connectionOf } from "./readers.ts";
 import { database } from "./storage.ts";
@@ -22,20 +24,17 @@ import { database } from "./storage.ts";
 export const ROW_LIMIT = 2_000_000;
 
 /**
- * How a wake reaches a connection the object holds: pushed to it by its id, as the stream and the head when the wake was taken. The class pushes through its
+ * How an answer reaches a connection the object holds with no call of its own: pushed to it by its id, a wake or a follow's line. The class pushes through its
  * gateway; a class with no sign-in holds no connection, and drops it.
  */
 export class Pushes extends Context.Service<
   Pushes,
   {
-    readonly push: (
-      id: string,
-      wake: { readonly stream: string; readonly revision: Revision },
-    ) => Effect.Effect<void, unknown>;
+    readonly push: (id: string, answer: Answer) => Effect.Effect<void, unknown>;
   }
 >()("@kalfa/ledger/cloudflare/internal/Pushes") {}
 
-/** No connection to push to: a class with no sign-in, or an app's own class from `layer`, which holds none. Its wake is dropped. */
+/** No connection to push to: a class with no sign-in, or an app's own class from `layer`, which holds none. Its pushes are dropped. */
 export const NO_PUSHES: Layer.Layer<Pushes> = Layer.succeed(Pushes, Pushes.of({ push: () => Effect.void }));
 
 /** `layer`, with how a reader leaves its parked rows, which the class's connections take out when they close. */
@@ -44,7 +43,7 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
   settings: Settings = defaults,
   admissions?: Admissions,
 ): Layer.Layer<
-  Ledger | RemoteLedger | ParkedWaits | Parking.Leaving,
+  Ledger | RemoteLedger | ParkedWaits | Following.Follows | Parking.Leaving,
   StorageFailed,
   Waker | Pushes | Admissions[number]["Identifier"]
 > =>
@@ -72,7 +71,7 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
             wake: (wake) =>
               Option.match(connectionOf(wake.reader), {
                 onNone: () => app.wake(wake),
-                onSome: (id) => pushes.push(id, { stream: wake.stream, revision: wake.revision }),
+                onSome: (id) => pushes.push(id, { _tag: "Wake", stream: wake.stream, revision: wake.revision }),
               }),
           });
           // The work runs in the context of the write that handed it over, so a wake's span is in the writer's trace and its clock is the write's.
@@ -81,13 +80,25 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
               // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's `waitUntil` takes a promise, kept after the call answered
               Effect.sync(() => state.waitUntil(Effect.runPromiseWith(context)(work))),
             );
+          const inner = yield* Ledger;
           const parking = yield* Parking.make(db, waker, background);
-          const ledger = parking.wrap(yield* Ledger);
+          const following = yield* Following.make(db, inner, pushes.push, background);
+          const ledger = following.wrap(parking.wrap(inner));
 
           return Context.make(Ledger, ledger).pipe(
             Context.add(RemoteLedger, ledger),
             Context.add(ParkedWaits, ParkedWaits.of({ wait: parking.wait })),
-            Context.add(Parking.Leaving, Parking.Leaving.of({ leave: parking.leave })),
+            Context.add(Following.Follows, Following.Follows.of({ follow: following.follow, stop: following.stop })),
+            // A connection that closed takes out its parked rows and its follow rows; a failure of the first still tries the second.
+            Context.add(
+              Parking.Leaving,
+              Parking.Leaving.of({
+                leave: (reader) =>
+                  Effect.andThen(Effect.exit(parking.leave(reader)), (parked) =>
+                    Effect.andThen(following.leave(reader), parked),
+                  ),
+              }),
+            ),
           );
         }),
       ).pipe(Layer.provide(SqliteLedger.layer(db, settings, admissions)));

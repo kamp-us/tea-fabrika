@@ -5,7 +5,7 @@
  *
  * A package declares a tag with `Service`, naming its slot and what its Layer needs, and gives that Layer with `layer`. An app wraps its Ledger with `wrap`
  * and the tags it wants, in its order, which gives the stamped Ledger and the stamped `RemoteLedger` as one service; a client that has only a `RemoteLedger`
- * wraps it with `wrapRemote`. A wait, a read and a list pass through unchanged. Every append, plain or inside a transaction, then carries each tag's slot, read once per call in the caller's context.
+ * wraps it with `wrapRemote`. A wait, a read, a follow and a list pass through unchanged. Every append, plain or inside a transaction, then carries each tag's slot, read once per call in the caller's context.
  * A slot belongs to its stamp: what a writer sent under it is replaced, or removed when the stamp has nothing to say. The Ledger itself reads no slot.
  */
 import { Context, Effect, Layer, Option, type Schema, Tracer } from "effect";
@@ -194,13 +194,14 @@ const stamping = <const Tags extends ReadonlyArray<AnyService>>(tags: Tags) =>
     );
   });
 
-/** The RemoteLedger whose appends are stamped first, each call's stamp read once; a wait, a read and a list are the inner ones. */
+/** The RemoteLedger whose appends are stamped first, each call's stamp read once; a wait, a read, a follow and a list are the inner ones. */
 const stampedRemote = (inner: RemoteLedger["Service"], read: Effect.Effect<Stamp>): RemoteLedger["Service"] =>
   RemoteLedger.of({
     append: (stream, id, entry, options) =>
       Effect.flatMap(read, (each) => inner.append(stream, id, each(entry), options)),
     read: inner.read,
     wait: inner.wait,
+    follow: inner.follow,
     streams: inner.streams,
   });
 

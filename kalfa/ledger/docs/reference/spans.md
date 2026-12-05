@@ -17,6 +17,9 @@ slot's value never do, and no log line holds them either.
 | `ledger.wait` | each `wait` | as long as the wait |
 | `ledger.streams` | each `streams` | the list's whole life, whatever its pages |
 
+A `follow` makes no span of its own in one process: it is a `read`, then a `wait`, then a `read`, and each makes its
+own span.
+
 ### `ledger.append` and `ledger.read`
 
 The messaging names of OpenTelemetry: `messaging.operation.name`, `messaging.operation.type`,
@@ -61,7 +64,7 @@ outside it. An admission and its appends make no span.
 
 ### The stub
 
-Each stub call ends one span, `ledger.<call>` (`ledger.append`, `ledger.read`, `ledger.wait`, `ledger.streams`), of kind
+A stub's `follow` is its reads and waits, each with its own span. Each stub call ends one span, `ledger.<call>` (`ledger.append`, `ledger.read`, `ledger.wait`, `ledger.streams`), of kind
 `client`:
 
 | Attribute | Value |
@@ -83,3 +86,14 @@ Each stub call ends one span, `ledger.<call>` (`ledger.append`, `ledger.read`, `
   with `error.type` when the wake failed (`TimeoutError` for one past its timeout).
 - A take-out that fails, and a parked row that does not read back, are each marked on one `ledger.wake` span with no
   reader, which ends failed (`BadRow` for the row), and dropped there.
+- Each delivery of a follow is one `ledger.push` span, in the trace of the call that wrote, a sibling of its
+  `ledger.wake` spans: `messaging.operation.name` `push`, `messaging.operation.type` `send`,
+  `messaging.destination.name` (the stream), `kalfa.ledger.reader`, `kalfa.ledger.after` and
+  `messaging.batch.message_count`, the entries it pushed. It holds no id, type or body. A delivery that failed ends it
+  failed with `error.type`; a read of the rows due that fails, and a row that does not read back, are each marked on
+  one `ledger.push` span with no reader, and dropped there.
+
+### Over a connection
+
+The command's `follow` ends one `ledger.follow` span of kind `client` once its `Follow` frame is sent, not when the
+follow ends: a follow lasts as long as the page that holds it.

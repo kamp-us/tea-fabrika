@@ -79,6 +79,16 @@ export const wakeStart = {
   [Attribute.operationName]: "wake",
 } as const;
 
+/**
+ * What a push's span holds from its first moment: the Ledger object sending the entries a follow is behind on to its connection, one delivery per span
+ * (OpenTelemetry's messaging conventions give each delivery its own span).
+ */
+export const pushStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "push",
+  [Attribute.operationType]: "send",
+} as const;
+
 /** The `error.type` of a call that died, since a defect has no `_tag` of its own: OpenTelemetry's value for an error with no name. */
 export const otherError = "_OTHER";
 

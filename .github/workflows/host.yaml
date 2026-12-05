@@ -146,7 +146,7 @@ jobs:
           KALFA_QUALITY_VITEST_DEPTH: full
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"
-          pnpm --dir next/apps/fabrika exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
+          pnpm --dir next/apps/fabrika exec vitest run --config vitest.integration.config.ts --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
             src/brain-life.integration.test.ts \
             src/instance-wire.integration.test.ts \
             src/worker-supervision.integration.test.ts
@@ -176,7 +176,7 @@ jobs:
           KALFA_QUALITY_VITEST_DEPTH: full
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/config-watch-head.txt"
-          pnpm --dir kalfa/config exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json" \
+          pnpm --dir kalfa/config exec vitest run --config vitest.integration.config.ts --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json" \
             src/SettingGroup.live.integration.test.ts
       - name: R3 proof
         if: always()

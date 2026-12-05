@@ -3,15 +3,16 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Path } from "@kalfa/git/Tree";
 // T1, the owner's try: a host commit and access grants on the real GitHub, run once by a person who holds the GitHub App's private
-// key. No agent holds it, and nothing in CI runs this file: the package's `test` script leaves out `*.integration.test.*`, and the
-// package has no `test:integration` script. With the two key variables unset, the whole file skips.
+// key. No agent holds it, and nothing in CI runs this file: the package's default Vitest config leaves out `*.integration.test.*`,
+// and the package has no `test:integration` script. With the two key variables unset, the whole file skips.
 //
-// From the repo root, once (the key is the App's private key as PKCS#8 text; kalfa/github/docs/how-to/log-in-as-an-app.md says how to convert it):
+// From the repo root, once, through the package's integration config (the key is the App's private key as PKCS#8 text;
+// kalfa/github/docs/how-to/log-in-as-an-app.md says how to convert it):
 //
 //   KALFA_TRY_APP_ID=<the App's id> \
 //   KALFA_TRY_APP_KEY="$(cat <path to the App's PKCS#8 key file>)" \
 //   KALFA_TRY_REPOSITORY=kamp-us/tea-fabrika \
-//     pnpm exec vitest run kalfa/codehost/src/github/CodeHostGitHub.try.integration.test.ts
+//     pnpm --dir kalfa/codehost exec vitest run --config vitest.integration.config.ts src/github/CodeHostGitHub.try.integration.test.ts
 //
 // It asks three grants and keeps what GitHub opened, then makes commits on a throwaway branch `try/codehost-2665-<8 hex>` with a
 // grant of `push` alone, checks each outcome the plan expects with `expect.soft`, reads the commits back, and deletes the branch

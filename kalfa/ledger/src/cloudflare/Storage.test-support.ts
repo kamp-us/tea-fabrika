@@ -4,9 +4,9 @@
 // when it throws, throwing again. It is the platform's own shape, with nothing of Alchemy's around it (ticket 3221): `layer` takes `storage` as the
 // platform hands it to a class, and a class takes `state` as its `ctx`.
 //
-// It can break as the plan's class (f) says: throw on the `n`-th `exec`, as the `n`-th `transactionSync` begins, or at its commit, with a value a law hands
-// it. It records the work the Ledger object hands `waitUntil`, reads the parked waits' table past the platform, and gives the object a Waker that records
-// each wake (ticket 2089), unless a law hands it another.
+// It can break as the plan's class (f) says: throw on the `n`-th `exec`, on the first `exec` of a query that matches, as the `n`-th `transactionSync`
+// begins, or at its commit, with a value a law hands it. It records the work the Ledger object hands `waitUntil`, reads the parked waits' and the follows'
+// tables past the platform, and gives the object a Waker that records each wake (ticket 2089), unless a law hands it another.
 import { DatabaseSync } from "node:sqlite";
 import type * as cf from "@cloudflare/workers-types";
 import { Effect, Layer } from "effect";
@@ -23,9 +23,13 @@ const TRANSACTION_WORDS = /^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i
 
 const PRAGMA_ENCODING = /^\s*PRAGMA\s+encoding\b/iu;
 
-/** Where a break is put: the `n`-th `exec` after it is armed, or the `n`-th `transactionSync` (the first when left out) before its closure or at its commit. */
+/**
+ * Where a break is put: the `n`-th `exec` after it is armed, the first `exec` whose text matches, or the `n`-th `transactionSync` (the first when left out)
+ * before its closure or at its commit.
+ */
 export type BreakPoint =
   | { readonly at: "exec"; readonly n: number }
+  | { readonly at: "query"; readonly matching: RegExp }
   | { readonly at: "begin"; readonly n?: number }
   | { readonly at: "commit"; readonly n?: number };
 
@@ -42,8 +46,17 @@ export interface StandIn {
   readonly rows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
   /** Every row of the parked waits' table, by reader and stream, read past the platform. */
   readonly parked: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  /** Every row of the follows' table, by reader and ref, read past the platform. */
+  readonly follows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
   /** Writes one row of the parked waits' table past the platform, keeping the lower `after`, as a broken build could have left it. */
   readonly plant: (row: { readonly reader: string; readonly stream: string; readonly after: number }) => void;
+  /** Writes one row of the follows' table past the platform, as another reader's follow would have left it. */
+  readonly plantFollow: (row: {
+    readonly reader: string;
+    readonly ref: number;
+    readonly stream: string;
+    readonly after: number;
+  }) => void;
   /** The `exec` and `transactionSync` calls since the last arming or reset. */
   readonly counted: () => { readonly execs: number; readonly transactions: number };
   /** The text of each `exec` since the last arming or reset, in order. */
@@ -109,7 +122,9 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
   const exec = (query: string, ...bindings: ReadonlyArray<Binding>) => {
     execs += 1;
     queries.push(query);
-    fireAt((point) => point.at === "exec" && point.n === execs);
+    fireAt(
+      (point) => (point.at === "exec" && point.n === execs) || (point.at === "query" && point.matching.test(query)),
+    );
 
     if (TRANSACTION_WORDS.test(query)) {
       throw new Error(TRANSACTION_REFUSED);
@@ -198,10 +213,19 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
         )
         .all(),
     parked: () => db.prepare("SELECT reader, stream, after FROM ledger_parked ORDER BY reader, stream").all(),
+    follows: () => db.prepare("SELECT reader, ref, stream, after FROM ledger_follows ORDER BY reader, ref").all(),
     plant: (row) => {
       db.prepare(
         "INSERT INTO ledger_parked (reader, stream, after) VALUES (?, ?, ?) ON CONFLICT (reader, stream) DO UPDATE SET after = min(after, excluded.after)",
       ).run(row.reader, row.stream, row.after);
+    },
+    plantFollow: (row) => {
+      db.prepare("INSERT INTO ledger_follows (reader, ref, stream, after) VALUES (?, ?, ?, ?)").run(
+        row.reader,
+        row.ref,
+        row.stream,
+        row.after,
+      );
     },
     counted: () => ({ execs, transactions }),
     queries: () => [...queries],

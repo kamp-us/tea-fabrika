@@ -7,6 +7,7 @@ import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
 import * as Root from "./index.ts";
+import * as Follow from "./internal/follow.ts";
 import * as Ledger from "./Ledger.ts";
 import * as LedgerAdmission from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
@@ -77,4 +78,10 @@ it("E2 scenario: the root entry point gives the admissions' module, the very one
   expectTypeOf<Root.LedgerAdmission.Admit>().toEqualTypeOf<LedgerAdmission.Admit>();
   expectTypeOf<Root.LedgerAdmission.LedgerAdmission>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
   expectTypeOf<Root.LedgerAdmission.AnyAdmission>().toEqualTypeOf<LedgerAdmission.AnyAdmission>();
+});
+
+// E3 (3224). Plant: leave `followByWaiting` out of the root; export a copy of it made again.
+it("E3 scenario: the root entry point gives followByWaiting, the very one its file makes, so a provider written outside the package follows as the package's own do", () => {
+  // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Root.followByWaiting, "how a provider follows by reading and waiting").toBe(Follow.followByWaiting);
 });

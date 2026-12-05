@@ -9,7 +9,7 @@ import type { AppendOptions, Head, ReadOptions, Step, Transaction } from "@kalfa
 
 ## `RemoteLedger`
 
-`Context.Service` keyed `@kalfa/ledger/Ledger.RemoteLedger`. The Ledger as a client reaches it over a connection: four
+`Context.Service` keyed `@kalfa/ledger/Ledger.RemoteLedger`. The Ledger as a client reaches it over a connection: five
 calls and no `transaction` (decision 0076).
 
 | Call | Type |
@@ -17,6 +17,7 @@ calls and no `transaction` (decision 0076).
 | `append(stream, id, entry, options?)` | `(string, EntryId, NewEntry, AppendOptions?) => Effect<Placed, Refusal \| Failure>` |
 | `read(stream, after, options?)` | `(string, Revision, ReadOptions?) => Stream<Entry, EmptyTypes \| Failure>` |
 | `wait(stream, after)` | `(string, Revision) => Effect<Revision, Failure>` |
+| `follow(stream, after)` | `(string, Revision) => Stream<Entry, Failure>` |
 | `streams(prefix)` | `(string) => Stream<string, Failure>` |
 
 Every layer that gives the `Ledger` gives the `RemoteLedger` too, as the same ledger. `(yield* RemoteLedger).transaction`
@@ -64,6 +65,18 @@ The memory ledger, the SQLite ledger and the Ledger object's own `layer` give it
 - A wait ends otherwise only when its caller interrupts it. A wait on a stream name no append would take waits until
   it is interrupted.
 - An `after` that is no revision, sent past the types, dies with a defect naming `after`.
+
+## `follow`
+
+- A stream of every entry with a revision above `after`, oldest first, each once: those kept before it started, then
+  each new one once it is kept. Only a kept entry comes, as for `wait`.
+- It never ends by itself. Its caller stops it by interrupting it, or by taking only some of what it gives.
+- A caller that lost its follow follows again from the revision of the last entry it got, and misses nothing.
+- A stream name no append would take gives nothing and never ends.
+- An `after` that is no revision, sent past the types, dies with the Ledger's own text, as `read` does.
+- In one process, and through `stub`, a follow is a read, then a wait, then a read, as `followByWaiting` builds it from
+  any ledger that can read and wait. Over a connection to the Ledger object, the object pushes the entries; see
+  [`@kalfa/ledger/cloudflare`](./cloudflare.md).
 
 ## `streams`
 

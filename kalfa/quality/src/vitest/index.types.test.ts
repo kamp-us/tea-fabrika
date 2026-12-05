@@ -17,7 +17,7 @@ import type * as RunFolder from "./RunFolder.ts";
 import type * as Stub from "./Stub.ts";
 import type * as OwnTestDatabase from "./TestDatabase.ts";
 
-it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE, LEAST, Runs, Recorder, Stub, base, RunFolder, RunFolderMissing and provided as their modules have them, and no test database; the subpath gives make, open, Options and TestDatabaseError", () => {
+it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE, LEAST, Runs, Recorder, Stub, base, integration, RunFolder, RunFolderMissing and provided as their modules have them, and no test database; the subpath gives make, open, Options and TestDatabaseError", () => {
   expectTypeOf<keyof typeof Vitest>().toEqualTypeOf<
     | "runsFor"
     | "runsAt"
@@ -28,6 +28,7 @@ it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE,
     | "Recorder"
     | "Stub"
     | "base"
+    | "integration"
     | "RunFolder"
     | "RunFolderMissing"
     | "provided"
@@ -42,6 +43,7 @@ it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE,
   expectTypeOf<typeof Vitest.Recorder>().toEqualTypeOf<typeof Recorder>();
   expectTypeOf<typeof Vitest.Stub>().toEqualTypeOf<typeof Stub>();
   expectTypeOf<typeof Vitest.base>().toEqualTypeOf<typeof Base.base>();
+  expectTypeOf<typeof Vitest.integration>().toEqualTypeOf<typeof Base.integration>();
   expectTypeOf<typeof Vitest.RunFolder>().toEqualTypeOf<typeof RunFolder.RunFolder>();
   expectTypeOf<Vitest.RunFolder>().toEqualTypeOf<RunFolder.RunFolder>();
   expectTypeOf<typeof Vitest.RunFolderMissing>().toEqualTypeOf<typeof RunFolder.RunFolderMissing>();

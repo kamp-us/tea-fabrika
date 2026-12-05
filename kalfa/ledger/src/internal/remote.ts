@@ -3,8 +3,8 @@
  *
  * **Details**
  *
- * An append is checked by steps 1 to 7 of the Ledger's own checks, with no size limit, since only the far Ledger knows its limit. A read, a wait and a list
- * run the Ledger's own guards with the same texts. A stream name no append would take reads nothing and waits until interrupted, and a prefix no name can
+ * An append is checked by steps 1 to 7 of the Ledger's own checks, with no size limit, since only the far Ledger knows its limit. A read, a wait, a follow and
+ * a list run the Ledger's own guards with the same texts. A stream name no append would take reads nothing, and waits and follows until interrupted, and a prefix no name can
  * start lists nothing, each with nothing sent. The texts and the order are the stub's (`cloudflare/Stub.ts`), which keeps its own copy until it moves onto
  * this file. No transport is named here: each function takes the send it guards.
  */
@@ -138,6 +138,30 @@ export const wait = (
     // A stream no append would take never grows: its wait answers only to an interrupt.
     return Checks.isName(stream) ? send(stream, after) : Effect.never;
   });
+
+/**
+ * A follow guarded on the caller's side, then sent: an `after` past the types dies with the Ledger's text, and a stream name no append would take gives
+ * nothing and never ends, with nothing sent.
+ *
+ * @category calls
+ */
+export const follow = (
+  stream: string,
+  after: Revision,
+  send: (stream: string, after: Revision) => Stream.Stream<Entry, Failure>,
+): Stream.Stream<Entry, Failure> =>
+  Stream.unwrap(
+    Effect.suspend(() => {
+      const wrongAfter = Checks.badAfter(after);
+
+      if (Option.isSome(wrongAfter)) {
+        return dieWith(wrongAfter.value);
+      }
+
+      // A stream no append would take never grows: its follow gives nothing, and ends only when its caller stops it.
+      return Effect.succeed(Checks.isName(stream) ? send(stream, after) : Stream.never);
+    }),
+  );
 
 /**
  * A list guarded on the caller's side, then sent: a prefix past the types dies with the Ledger's text, and a prefix with a lone surrogate lists nothing, with

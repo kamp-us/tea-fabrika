@@ -1,7 +1,6 @@
 {
   "name": "@kalfa/program",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
   "license": "MIT",
@@ -13,8 +12,8 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "files": [
@@ -44,7 +43,6 @@
     }
   },
   "dependencies": {
-    "@demlik/tea": "catalog:",
     "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
@@ -60,6 +58,7 @@
     "@alchemy.run/cloudflare": "catalog:",
     "@arethetypeswrong/core": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "@demlik/tea": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
@@ -70,5 +69,8 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "inlinedDependencies": {
+    "@demlik/tea": "0.31.0"
   }
 }

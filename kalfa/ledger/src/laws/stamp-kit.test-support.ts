@@ -36,6 +36,7 @@ const handing = (inner: Service, each: (entry: NewEntry) => NewEntry): Service =
     append: (stream, id, entry, options) => Effect.suspend(() => inner.append(stream, id, each(entry), options)),
     read: inner.read,
     wait: inner.wait,
+    follow: inner.follow,
     streams: inner.streams,
     transaction: <A>(step: Step<A>) =>
       inner.transaction<A>((tx) =>

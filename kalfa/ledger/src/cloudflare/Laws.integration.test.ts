@@ -1,9 +1,9 @@
-// C2 to C14, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221 and 2091), through Alchemy's local dev, with the plain module Worker of
+// C2 to C17, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221, 2091 and 3224), through Alchemy's local dev, with the plain module Worker of
 // `ledger-worker.test-support.ts`, its classes bound in `env`. Since 2089 a wait runs whole inside a caller object, parked as that object's reader, and only
 // a wake that crossed two real object calls ends it. The Node side holds `stub` itself, handed a namespace that posts the wire to a caller object of the
 // Worker (`http-calls.test-support.ts`), which answers over its own stub of a Ledger object: so every call crosses a real object call inside workerd, and
 // the shared suites run unchanged. Since 2091 the class also takes a real WebSocket from Node, signs it in and serves the remote ledger's wire on it
-// (C11 to C14). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
+// (C11 to C14), and pushes a follow's entries on it (C15 to C17). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -129,6 +129,7 @@ const suiteOptions = { runs: 3, timeout: 180_000 };
 LedgerTest.suite("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 LedgerTest.waits("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 LedgerTest.streams("C2 the stub inside workerd", throughWorkerd, suiteOptions);
+LedgerTest.follows("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 
 // ---- C3: two callers in two objects at one head
 
@@ -457,6 +458,7 @@ const throughConnection: LedgerTest.RemoteSubject<Failure> = {
 LedgerTest.suite("C11 the class through a real WebSocket", throughConnection, suiteOptions);
 LedgerTest.waits("C11 the class through a real WebSocket", throughConnection, suiteOptions);
 LedgerTest.streams("C11 the class through a real WebSocket", throughConnection, suiteOptions);
+LedgerTest.follows("C11 the class through a real WebSocket", throughConnection, suiteOptions);
 
 // C12. Plant: build a program class's layer in the Ledger class's constructor (a Thrower's object would stop it starting: every call fails Unreachable).
 it.live(
@@ -549,6 +551,117 @@ it.live(
           yield* Fiber.join(waiting).pipe(Effect.timeout("10 seconds"), Effect.orDie),
           "the wait answers through the pushed Wake",
         ).toBe(1);
+      }),
+    ),
+  180_000,
+);
+
+/** Runs a follow in its own fiber until it gave `count` entries; `gave` joins it. No clock runs on the fiber, so a law may wait before it appends. */
+const followed = (ledger: RemoteLedger["Service"], stream: string, after: number, count: number) =>
+  Effect.forkChild(
+    Stream.runCollect(Stream.take(ledger.follow(stream, Revision.make(after)), count)).pipe(
+      Effect.map((entries) => Arr.fromIterable(entries).map((entry) => entry.id)),
+      Effect.orDie,
+    ),
+  );
+
+/** What a follow gave, once it gave all it must: joined within 10 seconds of the last append, which a law calls this after. */
+const gave = (fiber: Fiber.Fiber<ReadonlyArray<string>>) =>
+  Fiber.join(fiber).pipe(Effect.timeout("10 seconds"), Effect.orDie);
+
+// C15. Plant: push each Line by a tag to every socket in place of by the connection's id (a follower gets the line twice, or one of another follow).
+it.live(
+  "C15 scenario: on workerd, two real WebSockets follow one stream and a third connection appends: each follower reads that entry once",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: two followers and one writer on real sockets; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c15");
+        const first = yield* connection(object, "1 hour");
+        const second = yield* connection(object, "1 hour");
+        const reads = [yield* followed(first, "c15/s", 0, 1), yield* followed(second, "c15/s", 0, 1)];
+
+        // Each Follow frame is sent and saved before the append, so the append makes each follow due.
+        yield* Effect.sleep("1 second");
+
+        const writer = yield* connection(object);
+
+        expect(
+          answerKind(yield* Effect.exit(writer.append("c15/s", EntryId.make("once"), { type: "T", body: {} }))),
+          "the append",
+        ).toBe("placed");
+
+        for (const [at, read] of reads.entries()) {
+          expect(yield* gave(read), `follower ${at + 1} reads the entry once`).toEqual(["once"]);
+        }
+      }),
+    ),
+  180_000,
+);
+
+// C16. Plant: keep a connection's follows in a Map in memory in place of rows (the object sleeps and forgets it: no Line comes); the new instance believes no
+// follow is saved (`return false` in place of the read at build: no Line comes). The follow's 10 seconds start after the sleep and the append.
+it.live(
+  "C16 scenario: on workerd, a follow is held on the class's connection, the object is left 12 seconds so it sleeps, another connection appends, and the follower gets the entry",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: one sleep on real workerd; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c16");
+        const follower = yield* connection(object, "1 hour");
+        const read = yield* followed(follower, "c16/s", 0, 1);
+
+        yield* Effect.sleep("12 seconds");
+
+        const writer = yield* connection(object);
+
+        expect(
+          answerKind(yield* Effect.exit(writer.append("c16/s", EntryId.make("past"), { type: "T", body: {} }))),
+          "the append",
+        ).toBe("placed");
+        expect(yield* gave(read), "the follower gets the entry after the sleep").toEqual(["past"]);
+      }),
+    ),
+  180_000,
+);
+
+// C17. Plant: start a saved follow at the stream's head in place of its after (the two missed entries never come).
+it.live(
+  "C17 scenario: on workerd, a follower is cut off, two entries are appended, and a new connection following from the revision of the last entry it got gets exactly those two, then a new one",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // scenario: one cut-off on real workerd; the names are new each run.
+        const object = fresh(ROW_LIMIT, "c17");
+        const writer = yield* connection(object);
+        const put = (id: string) =>
+          Effect.andThen(writer.append("c17/s", EntryId.make(id), { type: "T", body: {} }), Effect.void);
+
+        yield* Effect.orDie(put("first"));
+
+        // The first connection follows, gets the first entry, and is closed when its scope ends.
+        const got = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const follower = yield* connection(object, "1 hour");
+
+            return yield* gave(yield* followed(follower, "c17/s", 0, 1));
+          }),
+        );
+
+        expect(got, "the first follow got the first entry").toEqual(["first"]);
+        yield* Effect.orDie(put("missed-1"));
+        yield* Effect.orDie(put("missed-2"));
+
+        const again = yield* connection(object, "1 hour");
+        const resumed = yield* followed(again, "c17/s", 1, 3);
+
+        yield* Effect.sleep("1 second");
+        yield* Effect.orDie(put("new"));
+        expect(yield* gave(resumed), "the missed entries, then the new one, none twice").toEqual([
+          "missed-1",
+          "missed-2",
+          "new",
+        ]);
       }),
     ),
   180_000,

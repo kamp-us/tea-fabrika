@@ -12,8 +12,8 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "test:integration": "vitest run integration.test",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
   },

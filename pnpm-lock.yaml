@@ -410,7 +410,7 @@ overrides:
 patchedDependencies:
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': 14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1
   '@alchemy.run/cloudflare@2.0.0-beta.85': 08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11
-  '@demlik/code-graph@0.15.0': 5eac33e8a45cb72a4a6b635e704e42e8b942bf738313470239a1e60e851ec259
+  '@demlik/code-graph@0.15.0': 0124811a4b43d8fe8e4790cd6a4c1df7cc46d203df1c82667c4f0a1c9503259c
   '@demlik/tea@0.25.0': a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3
   '@demlik/tea@0.31.0': 24c6323388296b00724a44f8e9c0da2aa760803b221b8c40923f283c002e3189
   '@effect/platform-node@4.1.3': 01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01
@@ -426,7 +426,7 @@ importers:
     dependencies:
       '@demlik/code-graph':
         specifier: 'catalog:'
-        version: 0.15.0(patch_hash=5eac33e8a45cb72a4a6b635e704e42e8b942bf738313470239a1e60e851ec259)
+        version: 0.15.0(patch_hash=0124811a4b43d8fe8e4790cd6a4c1df7cc46d203df1c82667c4f0a1c9503259c)
       '@demlik/tea':
         specifier: 'catalog:'
         version: 0.31.0(patch_hash=24c6323388296b00724a44f8e9c0da2aa760803b221b8c40923f283c002e3189)(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
@@ -1254,9 +1254,6 @@ importers:
 
   kalfa/program:
     dependencies:
-      '@demlik/tea':
-        specifier: 'catalog:'
-        version: 0.31.0(patch_hash=24c6323388296b00724a44f8e9c0da2aa760803b221b8c40923f283c002e3189)(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger
@@ -1270,6 +1267,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261027.1
+      '@demlik/tea':
+        specifier: 'catalog:'
+        version: 0.31.0(patch_hash=24c6323388296b00724a44f8e9c0da2aa760803b221b8c40923f283c002e3189)(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -2615,7 +2615,7 @@ importers:
     devDependencies:
       '@demlik/code-graph':
         specifier: 'catalog:'
-        version: 0.15.0(patch_hash=5eac33e8a45cb72a4a6b635e704e42e8b942bf738313470239a1e60e851ec259)
+        version: 0.15.0(patch_hash=0124811a4b43d8fe8e4790cd6a4c1df7cc46d203df1c82667c4f0a1c9503259c)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -8557,7 +8557,7 @@ snapshots:
       smol-toml: 1.9.0
       zod: 4.0.0
 
-  '@demlik/code-graph@0.15.0(patch_hash=5eac33e8a45cb72a4a6b635e704e42e8b942bf738313470239a1e60e851ec259)':
+  '@demlik/code-graph@0.15.0(patch_hash=0124811a4b43d8fe8e4790cd6a4c1df7cc46d203df1c82667c4f0a1c9503259c)':
     dependencies:
       '@typescript/native-preview': 7.0.0-dev.20260707.2
       chalk: 5.6.2

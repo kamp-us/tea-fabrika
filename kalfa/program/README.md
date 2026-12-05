@@ -36,16 +36,11 @@ const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
 npm install @kalfa/program effect
 ```
 
-The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger` and on `@demlik/tea` 0.31.0, its
-engine. It ships JavaScript, its type files and its source.
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`. It ships JavaScript, its type
+files and its source. Any package manager installs it, npm too.
 
-It is not on npm yet: it waits on a release of `@demlik/tea` that accepts effect 4.2
-([kamp-us/demlik#1059](https://github.com/kamp-us/demlik/issues/1059)) and has `answerOf`, which this repository adds
-by a patch today ([kamp-us/demlik#1060](https://github.com/kamp-us/demlik/issues/1060)); without that patch the
-package fails to load. Until then, install it with pnpm from a checkout of its source repository, which applies the
-patch, `patches/@demlik__tea@0.31.0.patch`. The
-[tutorial](./docs/tutorials/first-program.md#make-a-folder-for-the-program) has the whole `package.json` and
-`pnpm-workspace.yaml`.
+Its engine, `@demlik/tea`, is bundled inside the package, with tea's license beside it, until tea ships
+https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
 
 ## Entry points meant for outside use
 
