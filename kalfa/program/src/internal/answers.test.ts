@@ -5,8 +5,8 @@ import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
 import { Program } from "../index.ts";
-import { between, live, pick, placeIn, SEED } from "../laws/support.ts";
-import { Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.ts";
+import { between, live, pick, placeIn, SEED } from "../laws/support.test-support.ts";
+import { Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.test-support.ts";
 import { memoryText } from "./journal.ts";
 
 /** A text journal in memory that hands each record it appends, parsed, to `note`. */

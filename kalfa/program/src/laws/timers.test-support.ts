@@ -27,7 +27,7 @@ import * as Program from "../Program.ts";
 import * as State from "../State.ts";
 import type { Supervisor } from "../Supervisor.ts";
 import { SupervisorMemory } from "../SupervisorMemory.ts";
-import { between, pick, type Tracing } from "./support.ts";
+import { between, pick, type Tracing } from "./support.test-support.ts";
 
 type TimerRef = typeof Process.Ref.Type;
 

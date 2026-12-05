@@ -6,7 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program } from "./index.ts";
-import { tracing } from "./laws/support.ts";
+import { tracing } from "./laws/support.test-support.ts";
 import {
   ALWAYS,
   Add,

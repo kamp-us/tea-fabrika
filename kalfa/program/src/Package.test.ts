@@ -1,106 +1,20 @@
-// P1 to P5, K13 and L15: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file,
-// L15 the ledger entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): it names no other package
-// of this repository. Its dependencies are the engine under it, held at the catalog's version, and the Ledger, which only the ledger entry point
-// imports; each patch of the engine names its upstream issue (decision 0046). The words P2 looks for are written in pieces, so this file does not
-// hold them whole.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+// P2 to P6, K13 and L15: what the package's own files say. P2 reads the source and the root entry point, P3 the workspace file, L15 the ledger
+// entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): only the ledger entry point imports the
+// Ledger, and each patch of the engine names its upstream issue (decision 0046). What the package publishes (its dependencies, peers and exports)
+// is held by its build: tsdown.config.ts fails on a built import the manifest does not list, and publint and attw read the tarball pnpm packs
+// (ticket 3207; the readiness bar drops manifest tests). The words P2 looks for are written in pieces, so this file does not hold them whole.
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
 import * as Program from "./index.ts";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
 const root = join(import.meta.dirname, "..");
-
-const Manifest = Schema.Struct({
-  name: Schema.String,
-  private: Schema.Boolean,
-  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  devDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
-  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.String),
-});
-
-const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // The one package of this repository the package depends on: the Ledger, which the ledger entry point imports.
 const LEDGER = part("@kal", "fa/ledger");
-
-// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/identity` to the dependencies; drop the `./ledger` export; drop the `./memory` export; drop
-// the `./test` export; drop the `./view` export; make the package public; make `vitest` a required peer; make `effect` optional; point `./ledger`
-// at `JournalLedger.ts`.
-it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger, view and manifest exports, each to a file that exists", () => {
-  // scenario: the package's own manifest at head; no generated input says what a manifest holds.
-  const found = manifest();
-
-  const lists = [
-    found.dependencies ?? {},
-    devOnly(found.devDependencies),
-    found.peerDependencies,
-    found.optionalDependencies ?? {},
-  ];
-
-  expect(found.name).toBe(part("@kal", "fa/program"));
-  expect(found.private, "private").toBe(true);
-  expect(Object.keys(found.dependencies ?? {}).toSorted(), "the engine and the Ledger are the dependencies").toEqual([
-    part("@dem", "lik/tea"),
-    LEDGER,
-  ]);
-  expect(found.dependencies?.[LEDGER], "the Ledger from the workspace").toBe("workspace:*");
-  expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test packages are the peers").toEqual([
-    part("@eff", "ect/vitest"),
-    "effect",
-    "vitest",
-  ]);
-  expect(found.peerDependenciesMeta, "the test packages are optional, and effect is not").toEqual({
-    [part("@eff", "ect/vitest")]: { optional: true },
-    vitest: { optional: true },
-  });
-
-  for (const list of lists) {
-    for (const [name, version] of Object.entries(list).filter(([name]) => name !== LEDGER)) {
-      expect(version, `${name} takes its version from the catalog`).toBe("catalog:");
-    }
-  }
-
-  expect(
-    lists.flatMap((list) =>
-      Object.keys(list).filter(
-        (name) =>
-          name !== LEDGER && [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
-      ),
-    ),
-    "no other package of this repository, in any list",
-  ).toEqual([]);
-  expect(
-    lists.slice(1).flatMap((list) => Object.keys(list).filter((name) => name === LEDGER)),
-    "the Ledger in no other list",
-  ).toEqual([]);
-  expect(found.exports, "the entry points, each to its source file").toEqual({
-    ".": "./src/index.ts",
-    "./test": "./src/ProgramTest.ts",
-    "./memory": "./src/SupervisorMemory.ts",
-    "./ledger": "./src/ledger.ts",
-    "./view": "./src/view.ts",
-    "./package.json": "./package.json",
-  });
-
-  for (const target of Object.values(found.exports)) {
-    expect(existsSync(join(root, target)), `${target} is a file`).toBe(true);
-  }
-});
 
 /** The package's source files that are public: beside the root, not tests, not test support, not the files under `internal/`. */
 const publicSources = (): ReadonlyArray<string> =>
@@ -123,7 +37,7 @@ const ENGINE_WORDS = [
 ];
 
 // P2. Plant: drop the `init` export from Program; drop `link` from Process; drop the `Step` export from Program; export `isDelivery` from Program; export the machine
-// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `ProgramTest.ts`; export a name beside the five
+// factory from the root; name `Cmd` in a doc comment of `Program.ts`; name `LoggedStore` in `Step.ts`; export a name beside the five
 // from the root; leave `Journal` or `Supervisor` out of the root; add a `reset` to `State`'s exports; name `dispatch` in `Supervisor.ts`; name
 // `StoreConflictError` in `JournalLedger.ts`; export `toLayer` from Tool; name `Cmd` in `Tool.ts`; export `Process` from the root under another name;
 // leave `send` or `Down` off `Process`.
@@ -139,7 +53,6 @@ it("P2 scenario: the package shows none of the engine under it: the root exports
       "State.ts",
       "Journal.ts",
       "Step.ts",
-      "ProgramTest.ts",
       "Supervisor.ts",
       "SupervisorMemory.ts",
       "Tool.ts",
@@ -240,7 +153,7 @@ it.effect(
 // P6. Plant: export the timer code from `./memory`, and the other-entry line is red; move `startTimer` off `Process`, and the root line is red.
 // The ledger entry's half is in JournalLedger.timers.test.ts, since this package's layer may not import the ledger.
 it.effect(
-  "P6 scenario: the root entry point's `Process` carries startTimer, cancelTimer and Timeout, a timer's ref is the one `Process.Ref` a monitor's is, with no TimerRef of its own, and no other entry point exports a timer: the memory and test entries name nothing with timer or timeout in it, at their top or one level down",
+  "P6 scenario: the root entry point's `Process` carries startTimer, cancelTimer and Timeout, a timer's ref is the one `Process.Ref` a monitor's is, with no TimerRef of its own, and no other entry point exports a timer: the memory entry names nothing with timer or timeout in it, at its top or one level down",
   () =>
     // scenario: the entry points at head; no generated input says what a file exports.
     Effect.gen(function* () {
@@ -249,15 +162,11 @@ it.effect(
       );
       expect(Object.keys(Program.Process), "one ref schema for monitors and timers").not.toContain("TimerRef");
 
-      const entries = yield* Effect.promise(() =>
-        Promise.all([import("./SupervisorMemory.ts"), import("./ProgramTest.ts")]),
-      );
-      const names = entries.flatMap((entry) =>
-        Object.entries(entry).flatMap(([name, value]) => [
-          name,
-          ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
-        ]),
-      );
+      const memory = yield* Effect.promise(() => import("./SupervisorMemory.ts"));
+      const names = Object.entries(memory).flatMap(([name, value]) => [
+        name,
+        ...(typeof value === "object" || typeof value === "function" ? Object.keys(value) : []),
+      ]);
 
       expect(
         names.filter((name) => /timer|timeout/iu.test(name)),
@@ -374,13 +283,12 @@ const ledgerFiles = (): ReadonlyArray<string> => {
   });
 };
 
-// P1's ledger line. Plant: export `JournalLedger`'s members at the top of the entry, and it is red; leave `SupervisorLedger` out, and it is red.
-it("P1 scenario: the ledger entry point is `./src/ledger.ts`, and it exports exactly `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
+// The ledger entry. Plant: export `JournalLedger`'s members at the top of the entry, and it is red; leave `SupervisorLedger` out, and it is red.
+it("ledger-entry scenario: the ledger entry point, `./src/ledger.ts`, exports exactly `InboxLedger`, `JournalLedger`, `ProcessLedger` and `SupervisorLedger`, each its own module whole", () => {
   // scenario: the entry point's source at head, read as text, since the core's laws import none of the ledger entry point.
   const text = readFileSync(join(root, "src", "ledger.ts"), "utf8");
   const exported = [...text.matchAll(/^export\s+(.+?)\s+from\s+"([^"]+)";$/gms)].map((found) => [found[1], found[2]]);
 
-  expect(manifest().exports["./ledger"], "the manifest points at the index").toBe("./src/ledger.ts");
   expect(exported, "its four namespaces, each a module whole").toEqual([
     ["* as InboxLedger", "./InboxLedger.ts"],
     ["* as JournalLedger", "./JournalLedger.ts"],

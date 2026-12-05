@@ -5,7 +5,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Console, Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Program, State } from "./index.ts";
-import { type Stepped, step } from "./ProgramTest.ts";
+import { type Stepped, step } from "./ProgramTest.test-support.ts";
 
 const Lookup = Schema.TaggedStruct("lookup", { user: Schema.String });
 

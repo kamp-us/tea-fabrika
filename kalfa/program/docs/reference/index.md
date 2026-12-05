@@ -35,10 +35,6 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 
 ## Not for outside use
 
-| Import | What it is |
-| --- | --- |
-| `@kalfa/program/test` | [The test entry point](./test.md): `step`, one step run alone, and `suite`, the laws every journal passes. Not meant for outside use by the readiness bar. |
-
 `internal/` and the test files are private: they are not entry points. `@kalfa/program/package.json` is exported for
 tools that read the manifest.
 

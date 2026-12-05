@@ -24,8 +24,8 @@ import {
   SEED,
   shown,
   subject,
-} from "../laws/support.ts";
-import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.ts";
+} from "../laws/support.test-support.ts";
+import { firstOutcomes, gotBy, Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.test-support.ts";
 import { memoryText } from "./journal.ts";
 
 /** The part of a line of the log this law reads: whether it confirms a delivery. */

@@ -16,7 +16,7 @@ import {
   runsOf,
   SEED,
   subject,
-} from "../laws/support.ts";
+} from "../laws/support.test-support.ts";
 import { memoryText } from "./journal.ts";
 
 /**

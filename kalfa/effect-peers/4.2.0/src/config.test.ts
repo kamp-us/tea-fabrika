@@ -1,8 +1,9 @@
 // LE12 (ticket 3197): the low-end run's config. One project per kalfa package this folder lists, rooted at that
 // package, running its unit tests as its own `test` script does, with effect, @effect/vitest and @effect/platform-node
-// resolved from this folder, the version setup file and the package's own vitest.config.ts, so an alias or setup it adds
-// holds here too (ticket 3205: ledger's `cloudflare:workers` stand-in). The run never skips: it runs on every pull request it is
-// affected by, even while the low end and the build pin are one installed copy (the lead's call on the plan).
+// resolved from this folder, the version setup file and the package's own vitest.config.ts, so an alias, an inline or a
+// setup it adds holds here too (ticket 3205: ledger's `cloudflare:workers` stand-in; ticket 3207: program's inline of
+// tea). The run never skips: it runs on every pull request it is affected by, even while the low end and the build pin
+// are one installed copy (the lead's call on the plan).
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
@@ -23,6 +24,7 @@ const LISTED = [
   "@kalfa/github",
   "@kalfa/ledger",
   "@kalfa/markdown",
+  "@kalfa/program",
   "@kalfa/transport",
 ];
 

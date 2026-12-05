@@ -4,44 +4,58 @@
   "private": true,
   "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/program"
+  },
   "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./test": "./src/ProgramTest.ts",
-    "./memory": "./src/SupervisorMemory.ts",
     "./ledger": "./src/ledger.ts",
+    "./memory": "./src/SupervisorMemory.ts",
     "./view": "./src/view.ts",
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": "./dist/index.js",
+      "./ledger": "./dist/ledger.js",
+      "./memory": "./dist/memory.js",
+      "./view": "./dist/view.js",
+      "./package.json": "./package.json"
+    }
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
     "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {
-    "@effect/vitest": "catalog:",
-    "effect": "catalog:",
-    "vitest": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "@effect/vitest": {
-      "optional": true
-    },
-    "vitest": {
-      "optional": true
-    }
+    "effect": "catalog:peers"
   },
   "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "engines": {
-    "node": ">=26"
   }
 }
