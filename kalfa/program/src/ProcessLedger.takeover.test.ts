@@ -130,7 +130,8 @@ it.effect.prop(
       expect(again._tag, "a later start of the name is a fresh start").toBe("started");
 
       yield* appSend(w, name, Poke.make({ label: "d" }), "s-d");
-      yield* untilHeard(w.lab, name, before + 1);
+      // The restart may note x before its save is refused, so the fresh start's step is found by its label.
+      yield* until(() => heardOf(w.lab, name).some((heard) => heard.label === "d"), `${name} heard d`, 5_000);
 
       expect(heardOf(w.lab, name).at(-1)?.label, "and it hears the next message").toBe("d");
     }).pipe(Effect.scoped),
