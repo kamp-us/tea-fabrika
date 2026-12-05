@@ -4,31 +4,21 @@ In this tutorial we will write a small program that makes two joined sockets in 
 values, and the other end reads them back as typed values. Then we will send a value that does not fit the reader's
 schema, and watch the reader refuse it.
 
-You need Node 26 or newer, pnpm, and a terminal.
+You need Node 26 or newer, npm, and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so first we pack it from a checkout of its source repository,
-together with `@kalfa/diagnostics`, the one package it depends on. In the checkout, run:
-
-```sh
-pnpm install
-pnpm --filter @kalfa/transport pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-```
-
-Then make an empty folder and install the two archives with `effect`, the package's peer:
+Make an empty folder and install the package with `effect`, one of its peers (npm adds the other, the platform's types, for you):
 
 ```sh
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-transport-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
+npm install @kalfa/transport effect
 npm install --save-dev tsx
 ```
 
-Today the transport archive holds the package's TypeScript source, and Node does not run TypeScript inside
-`node_modules`, so we run the program with `tsx`.
+We run the program with `tsx`.
 
 ## Send three values
 

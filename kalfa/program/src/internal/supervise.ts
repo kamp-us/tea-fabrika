@@ -2,7 +2,7 @@ import { Cause, Clock, DateTime, Duration, Effect, Option, Pull, Schedule, Strea
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
 import { isTakenOver } from "./exit.ts";
-import { inboxOf } from "./inbox.ts";
+import { feedOf } from "./feed.ts";
 import type { Args, Parts } from "./parts.ts";
 import { type Labelled, mintPid, runLife } from "./process.ts";
 import { classOf, type Defect, type Pid } from "./schemas.ts";
@@ -52,7 +52,7 @@ class Watch {
 const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
- * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one inbox, then lives one life
+ * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one feed, then lives one life
  * after another on them, each with a new pid. A life that ends on a defect of the process starts again on the same journal, once the restart policy's delay has passed, so the step that died runs again
  * first; each restart is recorded and is a span linked to the last body of the life before. When the policy runs out, the stop is recorded and
  * the stream fails with that life's Cause, unchanged. A life whose journal was opened again elsewhere dies of `TakenOver`: that is recorded, and
@@ -72,7 +72,7 @@ export const runSupervised = (
     Effect.gen(function* () {
       const supervisor = yield* Supervisor;
       const opened = yield* Effect.flatMap(Journal, (journal) => journal.open(hooks.journal));
-      const inbox = yield* inboxOf(input);
+      const feed = yield* feedOf(input);
       const watch = new Watch(parts);
       let step = yield* Schedule.toStep(policy);
       let restarts = 0;
@@ -82,7 +82,7 @@ export const runSupervised = (
           Effect.map(Effect.tap(mintPid, hooks.begin), (pid) => {
             watch.begin();
 
-            return runLife(watch.parts, options, opened, inbox, {
+            return runLife(watch.parts, options, opened, feed, {
               self: { name: hooks.name, pid },
               ready: hooks.ready(pid),
               link: hooks.link,
@@ -92,7 +92,7 @@ export const runSupervised = (
                   return takenOver(cause, pid);
                 }
 
-                if (!Cause.hasDies(cause) || inbox.failed()) {
+                if (!Cause.hasDies(cause) || feed.failed()) {
                   return Stream.failCause(cause);
                 }
 

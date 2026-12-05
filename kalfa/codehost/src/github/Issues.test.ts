@@ -6,7 +6,7 @@ import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { between, failureWord, path, SEED, withMost } from "../CodeHost.test-support.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { CodeHost, Issue, Read, type RepositoryPath } from "../index.ts";
 import {
   edited,

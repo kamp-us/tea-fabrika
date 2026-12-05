@@ -89,8 +89,8 @@ kept at revision 1
 - It does not check who wrote the entry or the `started` fact yet:
   [#3334](https://github.com/kamp-us/tea-fabrika/issues/3334).
 
-Nothing on main reads the inbox and hands its entries to the process yet. That is
-[#2143](https://github.com/kamp-us/tea-fabrika/issues/2143).
+`ProcessLedger.layer` reads the inbox and hands its entries to the process: see
+[How to feed a process from its inbox](./feed-a-process-from-its-inbox.md).
 
 ## See also
 

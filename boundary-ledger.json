@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "from": "kalfa/identity/src/LedgerObject.test.ts",
+      "kind": "relative-import-crosses-workspace",
+      "reason": "A test law, E1 (ticket 2091): Identity's sign-in runs inside the Ledger object's gateway on the Ledger's stand-in, which only the Ledger's test support builds; no product file crosses.",
+      "scope": "kalfa/identity",
+      "specifier": "../../ledger/src/cloudflare/Connections.test-support.ts",
+      "to": "kalfa/ledger"
+    }
+  ]
+}

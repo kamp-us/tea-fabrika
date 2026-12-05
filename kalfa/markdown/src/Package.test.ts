@@ -1,31 +1,15 @@
-// Ticket 1926 P1 and P2, as ticket 1928 changes P1, and P3 and P4 of the docs: what the package's own files say.
-// Plants: P1, add `@kalfa/diagnostics` to the dependencies; P2, write a comment with the word `record` in Markdown.ts;
-// P3 and P4, at each law below.
+// Ticket 1926 P2, and P3 and P4 of the docs: what the package's own files say. What the package publishes is held by
+// its build (tsdown.config.ts), not here. Plants: at each law below.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
-// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
-const QUALITY = ["@kal", "fa/quality"].join("");
-
-/** The dev dependencies but the shared test settings. */
-const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
-
 const root = join(import.meta.dirname, "..");
 
-const Manifest = Schema.Struct({
-  files: Schema.Array(Schema.String),
-  dependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependencies: Schema.Record(Schema.String, Schema.String),
-  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  exports: Schema.Record(Schema.String, Schema.Unknown),
-  publishConfig: Schema.Struct({ exports: Schema.Record(Schema.String, Schema.Unknown) }),
-});
+// The one field of the manifest a law reads: P4 checks that `docs` ships.
+const Manifest = Schema.Struct({ files: Schema.Array(Schema.String) });
 
 const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(root, "package.json"), "utf8"),
@@ -44,45 +28,30 @@ const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--
 // A word this package must not hold is built from parts, so this file does not hold it either.
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-it("scenario: P1 the manifest: the Markdown reader's four packages and yaml are the dependencies, effect the one peer, no sibling package, three exports", () => {
-  expect(Object.keys(manifest.dependencies).sort()).toEqual([
-    "@types/mdast",
-    "mdast-util-from-markdown",
-    "mdast-util-gfm",
-    "micromark-extension-gfm",
-    "yaml",
-  ]);
-  expect(Object.keys(manifest.peerDependencies)).toEqual(["effect"]);
-  expect(Object.keys(manifest.exports).sort()).toEqual(["./Frontmatter", "./Markdown", "./package.json"]);
+// A file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
+// publishing refuses a package whose `repository.url` is not this repo, and the
+// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
+// line too.
+const readable = (path: string, text: string): string =>
+  path === "package.json"
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    : path === "LICENSE"
+      ? text
+          .split("\n")
+          .filter((line) => line !== part("Copyright (c) 2026 kamp", "-us"))
+          .join("\n")
+      : text;
 
-  for (const name of ["Frontmatter", "Markdown"]) {
-    expect(manifest.publishConfig.exports[`./${name}`]).toEqual({
-      types: `./dist/${name}.d.ts`,
-      default: `./dist/${name}.js`,
-    });
-  }
-
-  const named = [
-    ...Object.keys(manifest.dependencies),
-    ...Object.keys(manifest.peerDependencies),
-    ...Object.keys(devOnly(manifest.devDependencies ?? {})),
-    ...Object.keys(manifest.optionalDependencies ?? {}),
-  ];
-
-  for (const scope of ["@kalfa/", part("@kamp", "us/")]) {
-    expect(
-      named.filter((name) => name.startsWith(scope)),
-      `a dependency in ${scope}`,
-    ).toEqual([]);
-  }
-});
-
-// P2. Plant: write the repo's own name into the README, and that file is named in the failure; drop
-// `--exclude-standard`, and node_modules is in the list.
+// P2. Plant: write the repo's own name into the README, and that file is named in the failure; write it into the
+// manifest's `description`, or into a line of LICENSE that is not the copyright line, and that file is named (so
+// `readable` skips one field and one line, not the file); drop `--exclude-standard`, and node_modules is in the list;
+// delete LICENSE, and the list lacks it.
 // P2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take P2 off pull requests.
-it("scenario: P2 nothing of this repo: no file names it, and no source file holds a word that is Records' or a decision's", () => {
+it("scenario: P2 nothing of this repo: no file names it, the manifest's repository and the license's copyright aside, and no source file holds a word that is Records' or a decision's", () => {
   expect(files).toContain("package.json");
+  // The license ships, so the arm of `readable` that skips its copyright line is read on every run.
+  expect(files).toContain("LICENSE");
   // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
   // folder every run has, so a list that skipped git's ignores would hold it.
   expect(files.filter((path) => path.startsWith("node_modules/"))).toEqual([]);
@@ -91,7 +60,7 @@ it("scenario: P2 nothing of this repo: no file names it, and no source file hold
   const words = /\b(?:record|records|kind|decision)\b/iu;
 
   for (const path of files) {
-    const text = readFileSync(join(root, path), "utf8").toLowerCase();
+    const text = readable(path, readFileSync(join(root, path), "utf8")).toLowerCase();
 
     for (const name of names) {
       expect(text.includes(name), `${relative(root, join(root, path))} holds ${name}`).toBe(false);

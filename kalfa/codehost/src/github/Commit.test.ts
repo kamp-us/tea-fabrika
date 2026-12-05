@@ -6,7 +6,7 @@ import * as GitHub from "@kalfa/github";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { failureWord, SEED } from "../CodeHost.test-support.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import {
   commitOf,
   commitSubject,

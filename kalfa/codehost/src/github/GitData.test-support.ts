@@ -17,7 +17,7 @@ import { Context, Duration, Effect, Exit, Layer, Match, Option, Ref as Cell, Res
 import { Base64 } from "effect/encoding";
 import { withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { type File, filePath, type Held, type Seed } from "../HostCommit.test-support.ts";
 import * as HostCommit from "../HostCommit.ts";
 import type { Recorded } from "../Write.test-support.ts";

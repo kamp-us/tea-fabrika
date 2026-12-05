@@ -3,31 +3,21 @@
 In this tutorial we will write a small program that holds a code host in memory, reads one change request from it, lists
 the open ones, and asks for a number the host does not have.
 
-You need Node 26 or newer, pnpm, and a terminal.
+You need Node 26 or newer, npm, and a terminal.
 
 ## Make a folder for the program
 
-The package is not on npm until its first release, so first we pack it from a checkout of its source repository, with
-the three packages it depends on. In the checkout, run:
-
-```sh
-pnpm install
-for p in codehost git config diagnostics; do pnpm --filter @kalfa/$p pack --pack-destination ~/kalfa-packs; done
-```
-
-Then make an empty folder and install the four archives with `effect`, their peer:
+Make an empty folder and install the package with `@kalfa/git`, whose commit ids and branch names the program names
+itself, and `effect`, the package's peer:
 
 ```sh
 mkdir demo && cd demo
 npm init -y
 npm pkg set type=module
-npm install ~/kalfa-packs/kalfa-codehost-0.0.0.tgz ~/kalfa-packs/kalfa-git-0.0.0.tgz \
-  ~/kalfa-packs/kalfa-config-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-npm install --save-dev tsx
+npm install @kalfa/codehost @kalfa/git effect
 ```
 
-Today the archive holds the package's TypeScript source, and Node does not run TypeScript inside `node_modules`, so we
-run the program with `tsx`.
+Node 26 runs a TypeScript file as it is, so we need no build step.
 
 ## Read one change request
 
@@ -85,7 +75,7 @@ host's layer gives that service.
 Run it:
 
 ```sh
-npx tsx host.ts
+node host.ts
 ```
 
 It prints:
@@ -111,7 +101,7 @@ The filter passes only change requests in the `Open` state, so the draft stays o
 Run it again:
 
 ```sh
-npx tsx host.ts
+node host.ts
 ```
 
 One more line appears:
@@ -134,7 +124,7 @@ Add these lines at the end of `program`:
 Run it once more:
 
 ```sh
-npx tsx host.ts
+node host.ts
 ```
 
 The last line is:

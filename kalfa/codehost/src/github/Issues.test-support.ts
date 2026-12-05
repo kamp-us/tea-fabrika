@@ -9,7 +9,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option } from "effect";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import { secondsOf } from "../Issue.test-support.ts";
 import type * as Issue from "../Issue.ts";

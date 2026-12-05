@@ -23,27 +23,17 @@ const program = Stream.make(Progress.make({ done: 1, of: 2 }), Progress.make({ d
 
 ## Install
 
-Use Node 26 or newer. The package needs `effect` as a peer, at the version it is built with, 4.1.3 today. The root entry imports
-no Node module and no other package; only `/cloudflare` needs `@kalfa/diagnostics`, and only `/Settings` needs `@kalfa/config`. Bring the socket Layer your platform needs, such as `@effect/platform-node`'s
-`NodeSocket`. The `/cloudflare` half runs in a Worker: it reads the platform's types from `@cloudflare/workers-types`,
-and needs a compatibility date of 2026-04-07 or later.
+`effect` `^4.2.0` and `@cloudflare/workers-types` 5.x are peer dependencies, and npm and pnpm install a peer for you.
+The root entry imports no other package; only `/cloudflare` needs `@kalfa/diagnostics`, and only `/Settings` needs
+`@kalfa/config`. The package imports no Node module, and its build checks that. Bring the socket Layer your platform
+needs, such as `@effect/platform-node`'s `NodeSocket`.
 
 ```sh
-npm install @kalfa/transport effect@4.1.3 @effect/platform-node@4.1.3
+npm install @kalfa/transport effect @effect/platform-node
 ```
 
-It is not on npm yet. Until its first release, pack it with `@kalfa/diagnostics` from a checkout of its source
-repository, and install both archives:
-
-```sh
-pnpm install
-pnpm --filter @kalfa/transport pack --pack-destination ~/kalfa-packs
-pnpm --filter @kalfa/diagnostics pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-transport-0.0.0.tgz ~/kalfa-packs/kalfa-diagnostics-0.0.0.tgz effect@4.1.3
-```
-
-The transport archive holds the package's TypeScript source today. Node does not run TypeScript inside `node_modules`,
-so run your program through a tool that compiles it, such as `tsx`, or a bundler such as Wrangler's.
+The `/cloudflare` half runs in a Worker: its types name the platform's own, from `@cloudflare/workers-types`, and it
+needs a compatibility date of 2026-04-07 or later.
 
 ## Entry points meant for outside use
 

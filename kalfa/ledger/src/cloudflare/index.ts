@@ -12,6 +12,10 @@
  * A wait never holds anything running in the Ledger object, so the object can sleep: one that is not ready yet is parked, one row, and the next append past
  * it hands a wake to the app's `Waker`, which reaches the reader's object. Each object that holds a stub is a `Reader`, built once with its own name, and its
  * class has a `woken` method that hands what crossed to the reader. A wake is a hint: the stub asks the Ledger object again, and asks at its recheck anyway.
+ *
+ * Made with a `signIn`, the class also takes WebSockets through Transport's gateway (`Sockets`): each connection signs in with the app's check, then speaks
+ * `@kalfa/ledger/transport`'s wire against the object's own Ledger. A connection is a reader too: its far wait parks one row under the connection's own
+ * name, which no program's reader may take, and its rows go when it closes.
  */
 export {
   type Admissions,
@@ -23,6 +27,7 @@ export {
   type ObjectState,
   ROW_LIMIT,
   serve,
+  type Sockets,
   type Storage,
 } from "./LedgerObject.ts";
 

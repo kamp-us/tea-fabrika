@@ -20,7 +20,7 @@ import {
   writesOf,
 } from "./Facts.test-support.ts";
 import { Journal, Process } from "./index.ts";
-import { Exited, Started, whereisFrom } from "./internal/facts.ts";
+import { type Ended, EndedFact, Exited, Fact, fateOf, Owed, Started, whereisFrom } from "./internal/facts.ts";
 import { ExitReason, NoProc } from "./internal/schemas.ts";
 import {
   between,
@@ -64,12 +64,12 @@ const FORBIDDEN = ["by", "at", "time", "sender", "args"];
 // ---- F1: the ruled fields
 
 // F1. Plant: add `at: DateTimeUtc` to `Started`, and the started keys line is red; add `by` to `parent`, and the nested line is red.
-it("F1 vector: a fact holds the ruled fields and no others: `started` has exactly `_tag`, `pid`, `process`, `program`, `parent` (optional), `place` and `journal`; `exited` has exactly `_tag`, `pid` and `reason`; no fact schema, nested ones included, has a key `by`, `at`, `time`, `sender` or `args`", () => {
+it("F1 vector: a fact holds the ruled fields and no others: `started` has exactly `_tag`, `pid`, `process`, `program`, `parent` (optional), `place` and `journal`; `exited` has exactly `_tag`, `pid`, `reason` and `down` (optional); no fact schema, nested ones included, has a key `by`, `at`, `time`, `sender` or `args`", () => {
   // vector: the ruled field list of issue 1765 and the ticket; the schemas themselves are the input.
   expect(ownKeys(Started.ast), "started's keys").toEqual(
     ["_tag", "journal", "parent", "pid", "place", "process", "program"].toSorted(),
   );
-  expect(ownKeys(Exited.ast), "exited's keys").toEqual(["_tag", "pid", "reason"]);
+  expect(ownKeys(Exited.ast), "exited's keys").toEqual(["_tag", "down", "pid", "reason"]);
 
   for (const schema of [Started, Exited]) {
     expect(
@@ -310,3 +310,128 @@ it.effect.prop(
     }),
   check(50),
 );
+
+// ---- F15: the facts of a supervised life, and the fate a send reads
+
+/** The supervised ends and what each writes, every fact in order: `exited` with its `down` key, then the policy's answer or the end in the wait. */
+const LIVES: Record<
+  "unsupervisedDefect" | "supervisedRestart" | "pastPolicy" | "killInWait" | "killWhileDown",
+  ReadonlyArray<string>
+> = {
+  unsupervisedDefect: ["started", "exited defect"],
+  supervisedRestart: ["started", "exited defect down", "owed", "started", "exited shutdown"],
+  pastPolicy: ["started", "exited defect down", "owed", "started", "exited defect down", "ended"],
+  killInWait: ["started", "exited defect down", "owed", "ended"],
+  killWhileDown: ["started", "exited defect down", "ended"],
+};
+
+/** One fact as F15 compares it: its tag, an exited's reason and its `down` key. */
+const lineOf = ({ fact }: Told): string =>
+  fact._tag === "exited"
+    ? `exited ${fact.reason._tag}${"down" in fact && fact.down === true ? " down" : ""}`
+    : fact._tag;
+
+/** (l') A drawn fact list over three pids, of all four facts, in any order a stream may hold them. */
+const fateLists = Arbitrary.array(
+  Arbitrary.all({
+    tag: pick(["started", "exited", "exited", "owed", "ended"] as const),
+    pid: pick(["p-0", "p-1", "p-2"] as const),
+    down: pick([false, true]),
+    reason: pick<Ended>([{ _tag: "normal" }, { _tag: "killed" }, { _tag: "defect", class: "Crash" }]),
+  }),
+  { maxLength: 12 },
+).pipe(
+  Arbitrary.map((moves) =>
+    moves.map((move): Fact => {
+      const pid = Process.Pid.make(move.pid);
+
+      switch (move.tag) {
+        case "started":
+          return {
+            _tag: "started",
+            pid,
+            process: nameOf("n:0"),
+            program: "alpha",
+            place: Process.Place.make("tab-1"),
+            journal: "n:0#k",
+          };
+        case "exited":
+          return move.down && move.reason._tag === "defect"
+            ? { _tag: "exited", pid, reason: move.reason, down: true }
+            : { _tag: "exited", pid, reason: move.reason };
+        case "owed":
+          return { _tag: "owed", pid };
+        case "ended":
+          return { _tag: "ended", pid };
+      }
+    }),
+  ),
+);
+
+/** The table's model of a fate: the newest `started`, then the last fact about its pid after it. */
+const modelFate = (list: ReadonlyArray<Fact>) => {
+  const at = list.findLastIndex((fact) => fact._tag === "started");
+  const newest = list[at];
+
+  if (newest === undefined || newest._tag !== "started") {
+    return { _tag: "gone" };
+  }
+
+  const last = list.slice(at + 1).findLast((fact) => fact.pid === newest.pid);
+
+  if (last === undefined) {
+    return { _tag: "live", pid: newest.pid, place: newest.place, program: newest.program };
+  }
+
+  switch (last._tag) {
+    case "exited":
+      return "down" in last && last.down === true ? { _tag: "down", last: last.pid } : { _tag: "gone" };
+    case "owed":
+      return { _tag: "owed", last: last.pid };
+    default:
+      return { _tag: "gone" };
+  }
+};
+
+// F15. Plant: write `exited` with no `down` in the `down` hook, and every supervised end is red; skip `ended` on a kill in the wait, and
+// killInWait and killWhileDown are red, the name stays owed or down; fold `owed` as gone, and the fold line is red.
+it.effect.prop(
+  "F15 property: the facts of a supervised life: a death after the first ready writes `exited { down: true }`, then `owed` on a yes or `ended` on a no; a kill while down or owed writes `ended`; an unsupervised defect writes `exited` with no `down`; and `fateOf` over every drawn list of the four facts equals the table's model",
+  { end: pick(Object.keys(LIVES) as ReadonlyArray<keyof typeof LIVES>), drawn: goodNames, list: fateLists },
+  ({ end, drawn, list }) =>
+    Effect.gen(function* () {
+      const port = recordingFacts();
+      const kept = keptRecords();
+
+      yield* runEnd(end, drawn, 2, Layer.mergeAll(Journal.layerMemory, kept.layer, layerWith(port.facts)));
+
+      expect(port.all.map(lineOf), `${end}: every fact, in order`).toEqual(LIVES[end]);
+      expect(fateOf(list), JSON.stringify(list)).toEqual(modelFate(list));
+    }),
+  check(100),
+);
+
+// F1, amended. Plant: leave `down` off `Exited`, and the keys line is red; leave `owed` out of the union, and its line is red.
+it("F1 vector, amended: `exited` gains the optional `down`, only beside a defect; `owed` and `ended` hold exactly `_tag` and `pid`; the fact union reads all four, and none has a key for time, sender or args", () => {
+  // vector: the ruled field list of the plan; the schemas themselves are the input.
+  expect(ownKeys(Exited.ast), "exited's keys").toEqual(["_tag", "down", "pid", "reason"]);
+  expect(ownKeys(Owed.ast), "owed's keys").toEqual(["_tag", "pid"]);
+  expect(ownKeys(EndedFact.ast), "ended's keys").toEqual(["_tag", "pid"]);
+
+  for (const schema of [Owed, EndedFact, Fact]) {
+    expect(
+      keysIn(schema.ast).filter((key) => FORBIDDEN.includes(key)),
+      "no key for time, sender or args",
+    ).toEqual([]);
+  }
+
+  const crash = { _tag: "defect", class: "Crash" };
+
+  expect(Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: crash, down: true }), "down beside a defect").toBe(true);
+  expect(
+    Schema.is(Fact)({ _tag: "exited", pid: "p-1", reason: { _tag: "normal" }, down: true }),
+    "down only beside a defect",
+  ).toBe(false);
+  expect(Schema.is(Fact)({ _tag: "owed", pid: "p-1" }), "owed").toBe(true);
+  expect(Schema.is(Fact)({ _tag: "ended", pid: "p-1" }), "ended").toBe(true);
+});

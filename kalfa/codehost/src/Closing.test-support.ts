@@ -1,5 +1,5 @@
 // The values and generators the closing-issues laws share: a world of change requests (the core's `scene`), the issues they close, the edits a
-// person makes between two reads, and the order a host may answer in. `ClosingTest.ts` (the `/test` suite), `Read.test.ts` and each runner read
+// person makes between two reads, and the order a host may answer in. `ClosingTest.test-support.ts`, `Read.test.ts` and each runner read
 // them, so the memory host and GitHub meet the same classes.
 //
 // The plan's classes, each made by every world, so no run can miss one:

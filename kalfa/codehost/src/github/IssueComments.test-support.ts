@@ -10,7 +10,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option } from "effect";
 import * as Author from "../Author.ts";
-import type * as CodeHostTest from "../CodeHostTest.ts";
+import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { commentText, onChangeRequest } from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";

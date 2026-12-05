@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Result } from "effect";
 import { SEED } from "./CodeHost.test-support.ts";
-import { ISSUE_LAWS, type IssueSubject, issueReads, lawsRun } from "./CodeHostTest.ts";
+import { ISSUE_LAWS, type IssueSubject, issueReads, lawsRun } from "./CodeHostTest.test-support.ts";
 import { edited, hereOf, issueIdOf, issueWorlds, latest, openIssue, plainIssue } from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 

@@ -9,6 +9,8 @@
 //                       (`thrower`, `hanger`, `spinner`, else a caller object), as `wakerOf` routes it.
 //   LedgerFactoryLaws   the class `LedgerObject` gives, as an app writes it: `LedgerObject(defaults, { admissions, waker })` (C10).
 //   LedgerOverLimit     the class `LedgerObject` gives with a limit above the row limit: it refuses to start (C10).
+//   LedgerConnections   the class `LedgerObject` gives with a test sign-in: it takes WebSockets (C11 to C14, ticket 2091). Its limit and admission come
+//                       from its name, as LedgerLaws's do. Its sign-in lets in a hello whose proof echoes the challenge, and answers the client's name.
 //   LedgerLawCallers    a program's object and a reader: its `call` answers the wire over `stub` of a namespace, so each call the Node side makes crosses a
 //                       real object call. A wait runs whole inside it, parked as this object's `Reader` with a recheck of 1 hour, so only a wake ends it;
 //                       its `woken` hands a wake to that reader. Each answer carries its place (the `x-answered-at` header), so the Node side keeps the
@@ -20,17 +22,32 @@
 //
 // The routes: `/call/<caller>/<target>/<object>/<method>` (a POST of the wire's call; target is ledgers, factory, overlimit, junk or thrower; method is a
 // call of `Calls`, or `park`, a parked wait for the reader the call names), `/step/<object>` (a POST of a step's spec), `/hang/<name>`, `/spin/<name>` (a
-// POST of `{ loops, rounds }`), and anything else 404.
+// POST of `{ loops, rounds }`), `/connect/<object>` (a WebSocket upgrade, handed to that LedgerConnections object's `fetch`), and anything else 404.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
-import { Context, Effect, Exit, Layer, Result, Scheduler, Schema, Scope } from "effect";
+import { Context, Effect, Exit, Layer, Random, Result, Scheduler, Schema, Scope } from "effect";
 import type { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { Ledger, RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import { defaults } from "../Settings.ts";
-import { type Calls, layer, LedgerObject, ParkedWaits, Reader, ROW_LIMIT, serve, stub, Waker } from "./index.ts";
+import type { SignIn } from "../transport/SignIn.ts";
+import {
+  type Calls,
+  layer,
+  LedgerObject,
+  ParkedWaits,
+  Reader,
+  ROW_LIMIT,
+  type Sockets,
+  serve,
+  stub,
+  Waker,
+} from "./index.ts";
 import { Waited } from "./internal/wire.ts";
+
+/** The platform's Response, which a Worker's `fetch` answers and a Ledger object's `fetch` gives. */
+declare const Response: typeof cf.Response;
 
 /** A step a law runs in a LedgerLaws object: appends to `stream` under `ids`, and a throw after them when told. */
 const StepSpec = Schema.Struct({ stream: Schema.String, ids: Schema.Array(Schema.String), throws: Schema.Boolean });
@@ -180,6 +197,76 @@ export class LedgerFactoryLaws extends LedgerObject(defaults, {
 /** The class `LedgerObject` gives with a limit above the row limit: every object of it refuses to start (C10). */
 export class LedgerOverLimit extends LedgerObject({ limits: { bytes: ROW_LIMIT + 1 } }, { waker: wakerOf }) {}
 
+/** What a test client proves: its name, and the challenge it echoes. */
+const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
+
+/** What a test client reads after its hello: in under its name, or out. */
+const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+
+/** The test sign-in: a new random challenge for each connection, and a proof is let in when it echoes it. */
+const echoSignIn: SignIn<typeof Schema.String, typeof Proof, typeof Said> = {
+  challenge: Schema.String,
+  proof: Proof,
+  answer: Said,
+  // A test's challenge: new for each connection, and no secret, so Effect's random numbers do.
+  issue: Effect.map(Random.nextInt, (drawn) => `c-${drawn}`),
+  check: (proof, challenge) =>
+    Effect.succeed(
+      proof.echo === challenge
+        ? { _tag: "SignedIn", answer: { _tag: "In", name: proof.name } }
+        : { _tag: "Refused", answer: { _tag: "Out" } },
+    ),
+};
+
+/** The class `LedgerObject` gives with a sign-in, as an app writes it, for one limit, with the admission or none: the Waker and the test sign-in. */
+const connectionsClass = (limit: number, admits: boolean) =>
+  admits
+    ? LedgerObject(
+        { limits: { bytes: limit } },
+        { admissions: { list: [Quota], layer: quota }, waker: wakerOf, signIn: echoSignIn },
+      )
+    : LedgerObject({ limits: { bytes: limit } }, { waker: wakerOf, signIn: echoSignIn });
+
+/** One class for each limit and admission an object's name asks for, made once for the isolate. */
+const connectionsClasses = new Map<string, ReturnType<typeof connectionsClass>>();
+
+/**
+ * The class `LedgerObject` gives with a sign-in, for the limit and the admission the object's name asks for (`limit-<n>/...`, as the suites draw one, and
+ * `limit-<n>/admit-...`, as LedgerLaws reads them): the platform binds one class, and an app's class has one limit and one list of admissions, so this one
+ * makes the app's class for them and hands it every slot (C11 to C14). The shared laws run with no admission, since a charge is an entry of the log.
+ */
+export class LedgerConnections extends DurableObject<Env> {
+  readonly #object: Sockets;
+
+  constructor(ctx: cf.DurableObjectState, env: Env) {
+    super(ctx, env);
+
+    const limit = limitOf(ctx.id.name);
+    const admits = admitted(ctx.id.name);
+    const key = `${limit}/${admits}`;
+    const Class = connectionsClasses.get(key) ?? connectionsClass(limit, admits);
+
+    connectionsClasses.set(key, Class);
+    this.#object = new Class(ctx, env);
+  }
+
+  override fetch(request: cf.Request) {
+    return this.#object.fetch(request);
+  }
+
+  override webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer) {
+    return this.#object.webSocketMessage(ws, message);
+  }
+
+  override webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean) {
+    return this.#object.webSocketClose(ws, code, reason, wasClean);
+  }
+
+  override webSocketError(ws: cf.WebSocket, error: unknown) {
+    return this.#object.webSocketError(ws, error);
+  }
+}
+
 const encoder = new TextEncoder();
 
 /** A byte stream of these JSON lines, as a Ledger object writes a body. */
@@ -285,6 +372,7 @@ interface Env {
   readonly LEDGERS: cf.DurableObjectNamespace<LedgerLaws>;
   readonly FACTORY: cf.DurableObjectNamespace<LedgerFactoryLaws>;
   readonly OVERLIMIT: cf.DurableObjectNamespace<LedgerOverLimit>;
+  readonly CONNECTIONS: cf.DurableObjectNamespace<LedgerConnections>;
   readonly CALLERS: cf.DurableObjectNamespace<LedgerLawCallers>;
   readonly JUNK: cf.DurableObjectNamespace<LedgerLawJunk>;
   readonly THROWER: cf.DurableObjectNamespace<LedgerLawThrower>;
@@ -416,7 +504,7 @@ export class LedgerLawCallers extends DurableObject<Env> {
 }
 
 /** An answer as an HTTP response: a byte body as JSON lines, anything else as one JSON value. */
-const respond = (answer: unknown): Response =>
+const respond = (answer: unknown): cf.Response =>
   answer instanceof ReadableStream
     ? new Response(answer, { headers: { "content-type": "application/x-ndjson" } })
     : Response.json(answer);
@@ -428,7 +516,7 @@ const AT = "x-answered-at";
 const LINE = "x-line";
 
 /** A caller object's answer as an HTTP response, its place in `AT`: what it gave as `respond` writes it, or a 500 when the call threw. */
-const respondPlaced = ({ at, answer }: Placed): Response => {
+const respondPlaced = ({ at, answer }: Placed): cf.Response => {
   const response = "gave" in answer ? respond(answer.gave) : new Response(answer.threw, { status: 500 });
 
   if (at !== undefined) {
@@ -440,7 +528,7 @@ const respondPlaced = ({ at, answer }: Placed): Response => {
 
 // oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (0058)
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: cf.Request, env: Env): Promise<cf.Response> {
     const [, route, name, target, object, method] = new URL(request.url).pathname.split("/");
 
     try {
@@ -460,6 +548,8 @@ export default {
 
           return respond(await env.LEDGERS.getByName(decodeURIComponent(name ?? "")).step(spec));
         }
+        case "connect":
+          return await env.CONNECTIONS.getByName(decodeURIComponent(name ?? "")).fetch(request);
         case "hang":
           return respond(await env.HANGERS.getByName(name ?? "hanger").hang());
         case "spin":

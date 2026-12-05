@@ -8,9 +8,9 @@ parts. This page is about why.
 A page never calls a process. In the design, each output of a process is a `shown` entry on its output stream, and
 each press an entry appended to its inbox. So a page and a process meet only on the Ledger, and either can be asleep,
 restarting or in another place while the other works. A page that reconnects reads the stream again and draws the same
-thing. On main, the view entry point holds the page's half and the inbox admission. The code that writes the output
-entries ([#3226](https://github.com/kamp-us/tea-fabrika/issues/3226)) and the code that hands inbox entries to the
-process ([#2143](https://github.com/kamp-us/tea-fabrika/issues/2143)) are not on main yet.
+thing. On main, the view entry point holds the page's half and the inbox admission. `ProcessLedger.layer` hands inbox entries to the
+process. The code that writes the output entries ([#3226](https://github.com/kamp-us/tea-fabrika/issues/3226)) is not
+on main yet.
 
 ## The page mints the id
 

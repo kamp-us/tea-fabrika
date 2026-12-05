@@ -24,7 +24,7 @@ import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, failureWord, SEED, withMost, type World } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import * as CodeHostTest from "../CodeHostTest.ts";
+import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
 import * as Read from "../Read.ts";

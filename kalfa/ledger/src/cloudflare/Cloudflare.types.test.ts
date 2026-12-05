@@ -6,11 +6,12 @@
 // value: these are `type:` laws, checked by the compiler.
 import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Layer, Result, type Schema } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 import type * as Core from "../index.ts";
 import { Ledger, type RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import { defaults } from "../Settings.ts";
+import type { SignIn } from "../transport/index.ts";
 import type * as LedgerCloudflare from "./index.ts";
 import { type layer, LedgerObject, type ParkedWaits, type Reader, stub, type Waited, Waker } from "./index.ts";
 
@@ -87,4 +88,40 @@ it("C1 type: stub gives Layer<RemoteLedger | ParkedWaits, never, Reader>, so the
 it("C9 type: the core exports none of Waited, ParkedWaits, Waker or Reader: ready and parked are /cloudflare's words only", () => {
   // type: a type is one value; the compiler checks each line.
   expectTypeOf<Extract<keyof typeof Core, "Waited" | "ParkedWaits" | "Waker" | "Reader">>().toEqualTypeOf<never>();
+});
+
+/** A sign-in as an app writes one: a text challenge, a proof that echoes it, and an answer that says in or out. */
+const echo: SignIn<typeof Schema.String, typeof Schema.String, typeof Schema.Boolean> = {
+  challenge: Schema.String,
+  proof: Schema.String,
+  answer: Schema.Boolean,
+  issue: Effect.succeed("a challenge"),
+  check: (proof, challenge) =>
+    Effect.succeed(proof === challenge ? { _tag: "SignedIn", answer: true } : { _tag: "Refused", answer: false }),
+};
+
+/** An app's class that takes connections. */
+class ConnectedLedger extends LedgerObject(defaults, { waker: () => nobody, signIn: echo }) {}
+
+// T2, the class's half (ticket 2091). Plant: make `signIn` required (C1's class with no sign-in does not compile); let `check` need the Ledger (the
+// expect-error below compiles).
+it("T2 type: LedgerObject takes an optional signIn whose check needs the RemoteLedger and nothing else; a class with one or none is a LedgerClass, whose instances have the platform's four socket slots, fetch taking the platform's request and answering its response", () => {
+  // type: a type is one value; the compiler checks each line.
+  expectTypeOf(
+    LedgerObject(defaults, { waker: () => nobody, signIn: echo }),
+  ).toEqualTypeOf<LedgerCloudflare.LedgerClass>();
+  expectTypeOf<ConnectedLedger>().toExtend<LedgerCloudflare.Sockets>();
+  expectTypeOf<WorkspaceLedger>().toExtend<LedgerCloudflare.Sockets>();
+  expectTypeOf<LedgerCloudflare.Sockets["fetch"]>().toEqualTypeOf<(request: cf.Request) => Promise<cf.Response>>();
+  expectTypeOf<keyof LedgerCloudflare.Sockets>().toEqualTypeOf<
+    "fetch" | "webSocketMessage" | "webSocketClose" | "webSocketError"
+  >();
+
+  // A check that reaches the Ledger could run a transaction in the sign-in: it is no sign-in's check.
+  expectTypeOf<
+    (
+      proof: string,
+      challenge: string,
+    ) => Effect.Effect<{ readonly _tag: "Refused"; readonly answer: boolean }, never, Ledger>
+  >().not.toExtend<(typeof echo)["check"]>();
 });

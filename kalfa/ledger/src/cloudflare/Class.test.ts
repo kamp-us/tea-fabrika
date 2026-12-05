@@ -175,6 +175,38 @@ it.effect.prop(
 /** The schema's own bad limits: each dies as every provider's does. */
 const SCHEMA_BAD = [0, 1.5, Number.NaN, -1] as const;
 
+// F1 (amended for 2091). Plant: add a public `gateway` field to the class (an instance key appears); drop a socket slot from the prototype.
+it.effect(
+  "F1 scenario: the class's public members are the four calls and the platform's four socket slots, nothing else: the prototype holds those eight methods and the constructor, and an object holds no key of its own",
+  () =>
+    // scenario: the members are one shape, the class's; a drawn input says nothing more.
+    Effect.scoped(
+      Effect.gen(function* () {
+        const standIn = yield* standInScoped();
+        const made = constructed(standIn);
+        const Class = LedgerObject(defaults, { waker: () => readers().waker });
+
+        expect(Object.getOwnPropertyNames(Class.prototype).toSorted(), "the prototype's members").toEqual(
+          [
+            "append",
+            "constructor",
+            "fetch",
+            "read",
+            "streams",
+            "wait",
+            "webSocketClose",
+            "webSocketError",
+            "webSocketMessage",
+          ].toSorted(),
+        );
+        expect(
+          Object.keys(made.object).filter((key) => key !== "ctx" && key !== "env"),
+          "an object's own keys, past the platform's ctx and env",
+        ).toEqual([]);
+      }),
+    ),
+);
+
 /** What a constructor threw, as text: the message of an Error, or the value. */
 const thrownText = (thrown: unknown): string => (thrown instanceof Error ? thrown.message : String(thrown));
 
