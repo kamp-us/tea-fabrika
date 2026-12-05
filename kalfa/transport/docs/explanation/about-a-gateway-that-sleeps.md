@@ -29,9 +29,9 @@ for the class's own methods. The class is the app's: a plain `DurableObject` tha
 arguments straight to the slots. Nothing in the package names the class, extends it or wraps it.
 
 This keeps the class free to do other things: serve other routes, accept sockets of its own, use its storage. It also
-keeps the package off any framework for Workers: it reads only the platform's own types, and its peers are `effect` and
-those types. The runtime is built on the first event of each wake and needs no disposing, since the gateway's Layer
-holds no fiber and no timer, and the platform drops the whole object when it sleeps.
+keeps the package off any framework for Workers: it reads only the platform's own types. `effect` is its one required
+peer, and those types an optional one. The runtime is built on the first event of each wake and needs no disposing,
+since the gateway's Layer holds no fiber and no timer, and the platform drops the whole object when it sleeps.
 
 ## A stand-in held to the same laws
 
