@@ -5,6 +5,7 @@ import {
   type Entry,
   EntryId,
   EntryName,
+  IdReused,
   Placed,
   Position,
   RemoteLedger,
@@ -14,7 +15,20 @@ import {
 } from "@kalfa/ledger";
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, Console, Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Console,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 import { Journal } from "./Journal.ts";
@@ -61,6 +75,7 @@ const Record = Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     sourceId: Schema.optionalKey(Schema.String),
     event: Schema.optionalKey(Schema.Struct({ id: Schema.Int })),
+    count: Schema.optionalKey(Schema.Finite),
   }),
 });
 
@@ -86,6 +101,14 @@ export const expectedOf = (body: unknown): { readonly id: string; readonly type:
             : child(EntryName.make("confirmed"), EntryId.make(String(record.event.id))),
         type: "confirmed",
       };
+    case "opened":
+      return {
+        id:
+          record.count === undefined
+            ? "an open with no count"
+            : child(EntryName.make("opened"), EntryId.make(String(record.count))),
+        type: "opened",
+      };
     default:
       return { id: `an unknown record ${record._tag}`, type: record._tag };
   }
@@ -104,8 +127,9 @@ type FailureTag = "Unreachable" | "StorageFailed" | "BadRow";
  * - `Won`: the append at `at` is kept, then answered `RevisionConflict` with the head after it (w).
  * - `Fails`: the call at `at` is answered with the failure; an append is kept first when `kept` says (f).
  * - `Resent`: the append at `at` is sent to the ledger twice, and the second answer is given back (d).
- * - `Elsewhere`: the append at `at` is kept nowhere and answered with the `Placed` of the stream's last entry, as a resend whose first answer
- *   sits at an earlier revision is (e).
+ * - `Elsewhere`: the append at `at` is kept nowhere and answered with the `Placed` of the last entry at or before the revision it expected, or
+ *   of the stream's last entry when it expected none, as a resend whose first answer sits at an earlier revision is (e).
+ * - `Reused`: the append at `at` is kept nowhere and answered `IdReused`, as an id another body holds is (i).
  */
 type Trouble =
   | { readonly _tag: "Conflicts"; readonly at: number; readonly times: number }
@@ -118,7 +142,18 @@ type Trouble =
       readonly kept: boolean;
     }
   | { readonly _tag: "Resent"; readonly at: number }
-  | { readonly _tag: "Elsewhere"; readonly at: number };
+  | { readonly _tag: "Elsewhere"; readonly at: number }
+  | { readonly _tag: "Reused"; readonly at: number };
+
+/**
+ * A hold on one append, beside the trouble: the append at `at`, counted as the trouble counts, tells `held` and waits for `release` before it
+ * goes on, so a law lets another writer act between a journal's read and its append (h, o).
+ */
+interface Hold {
+  readonly at: number;
+  readonly held: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+}
 
 /** One call the stand-in saw: its kind, its stream, what it sent, the head the journal last saw on that stream before it, and the answer's tag. */
 interface Call {
@@ -146,10 +181,10 @@ const failureOf = (tag: FailureTag) => {
 };
 
 /**
- * A stand-in `RemoteLedger` over `ledger`: it notes each read and append in `calls`, does `trouble` to its one call, and keeps each failure it
- * made in `given`, so a law compares by identity.
+ * A stand-in `RemoteLedger` over `ledger`: it notes each read and append in `calls`, does `trouble` to its one call, holds one append when
+ * `hold` says, and keeps each failure it made in `given`, so a law compares by identity.
  */
-export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble) => {
+export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble, hold?: Hold) => {
   const calls: Array<Call> = [];
   const given: Array<unknown> = [];
   const seen = new Map<string, number>();
@@ -195,6 +230,17 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble) => {
 
         appends += 1;
 
+        if (hold !== undefined && hold.at === index) {
+          yield* Deferred.succeed(hold.held, undefined);
+          yield* Deferred.await(hold.release);
+        }
+
+        if (trouble?._tag === "Reused" && index === trouble.at) {
+          answered("IdReused");
+
+          return yield* new IdReused({});
+        }
+
         if (trouble?._tag === "Conflicts" && index >= trouble.at && index < trouble.at + trouble.times) {
           const head = (yield* entriesOf(ledger, stream)).length;
 
@@ -231,7 +277,9 @@ export const standIn = (ledger: RemoteLedger["Service"], trouble?: Trouble) => {
         }
 
         if (trouble?._tag === "Elsewhere" && index === trouble.at) {
-          const last = (yield* entriesOf(ledger, stream)).at(-1);
+          const last = [...(yield* entriesOf(ledger, stream))]
+            .filter((found) => expectedRevision === undefined || found.revision <= expectedRevision)
+            .at(-1);
 
           answered("Placed");
 
@@ -324,6 +372,22 @@ export const countCalls = <A>(life: (ledger: RemoteLedger["Service"]) => Effect.
 /** The entries of a stream as a law compares them: everything but the time each arrived. */
 export const shapeOf = (entries: Iterable<Entry>) =>
   [...entries].map(({ id, revision, type, body }) => ({ id, revision, type, body }));
+
+const TakenOverShape = Schema.Struct({ _tag: Schema.Literal("TakenOver"), open: Schema.Finite, newest: Schema.Finite });
+
+/**
+ * How a life ended, as the takeover laws compare it: `kept` when it ended well, the open and the newest open its `TakenOver` names, or its
+ * defect as text.
+ */
+export const takenOverOf = (exit: Exit.Exit<unknown, unknown>) => {
+  if (Exit.isSuccess(exit)) {
+    return "kept" as const;
+  }
+
+  const defect = Cause.squash(exit.cause);
+
+  return Schema.is(TakenOverShape)(defect) ? { open: defect.open, newest: defect.newest } : String(defect);
+};
 
 /** The first defect of a life, when it is a `ProgramUnavailable`. */
 export const unavailable = (defect: unknown): Option.Option<JournalLedger.ProgramUnavailable> =>

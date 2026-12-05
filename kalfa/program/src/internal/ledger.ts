@@ -54,6 +54,7 @@ const Frame = Schema.Struct({
     Schema.Struct({ _tag: Schema.Literal("message"), id: Schema.String }),
     Schema.Struct({ _tag: Schema.Literals(["applied", "receipt"]), sourceId: Schema.String }),
     Schema.Struct({ _tag: Schema.Literal("confirmed"), event: Schema.Struct({ id: Schema.Int }) }),
+    Schema.Struct({ _tag: Schema.Literal("opened"), count: Schema.Int }),
   ]),
 });
 
@@ -65,7 +66,7 @@ const decodeText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
 const BIRTH = EntryId.make("birth");
 
-/** A record's entry id: a fixed name for its kind and the record's own key, never the process's name. */
+/** A record's entry id: a fixed name for its kind and the record's own key, never the process's name. An open's key is its count (1864). */
 const idOf = (record: Record): EntryId => {
   switch (record._tag) {
     case "birth":
@@ -77,6 +78,8 @@ const idOf = (record: Record): EntryId => {
       return child(EntryName.make(record._tag), encoded(record.sourceId));
     case "confirmed":
       return child(EntryName.make("confirmed"), EntryId.make(String(record.event.id)));
+    case "opened":
+      return child(EntryName.make("opened"), EntryId.make(String(record.count)));
   }
 };
 
@@ -159,7 +162,7 @@ export const textOn = (stream: string, run: Runner, failures: Failures): FencedJ
       ),
     );
 
-    return Exit.isSuccess(exit) ? placed(exit.value, bytes, expected) : answered(exit.cause, expected);
+    return Exit.isSuccess(exit) ? placed(exit.value, bytes, expected) : answered(exit.cause, expected, record);
   };
 
   /** A kept entry: where the engine expected it, or a resend whose first answer sits elsewhere, which the engine settles by reading again. */
@@ -168,8 +171,15 @@ export const textOn = (stream: string, run: Runner, failures: Failures): FencedJ
       ? { _tag: "appended" as const, head: at.revision, entries: [{ seq: at.revision, record: bytes }] }
       : ({ _tag: "journal_conflict", expected, head: at.revision } satisfies JournalConflict);
 
-  /** A refused or failed append: a conflict the engine reads again for, a failure the guard ends the life with, a refusal that ends it as itself. */
-  const answered = (cause: Cause.Cause<Refusal | Failure>, expected: number): JournalConflict | JournalRefusal => {
+  /**
+   * A refused or failed append: a conflict the engine reads again for, a failure the guard ends the life with, a refusal that ends it as itself.
+   * An open whose id is held with another body is a conflict too: another place took that count, so the open reads again and counts again.
+   */
+  const answered = (
+    cause: Cause.Cause<Refusal | Failure>,
+    expected: number,
+    record: Record,
+  ): JournalConflict | JournalRefusal => {
     const error = Cause.findError(cause);
 
     if (Result.isFailure(error)) {
@@ -178,6 +188,10 @@ export const textOn = (stream: string, run: Runner, failures: Failures): FencedJ
 
     if (error.success._tag === "RevisionConflict") {
       return { _tag: "journal_conflict", expected, head: error.success.actual };
+    }
+
+    if (error.success._tag === "IdReused" && record._tag === "opened") {
+      return { _tag: "journal_conflict", expected, head: expected + 1 };
     }
 
     if (isFailure(error.success)) {

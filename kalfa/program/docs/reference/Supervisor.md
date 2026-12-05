@@ -1,7 +1,7 @@
 # `Supervisor`
 
-The service that records each restart and each stop of a supervised process. It decides nothing: the restart policy
-given to [`Program.supervise`](./Program.md#supervise) decides.
+The service that records each restart, each stop and each takeover of a supervised process. It decides nothing: the
+restart policy given to [`Program.supervise`](./Program.md#supervise) decides, and a takeover is never restarted.
 
 ```ts
 import { Supervisor } from "@kalfa/program";
@@ -27,18 +27,19 @@ not compile. The app picks where the records go.
 | --- | --- |
 | `Supervisor.Restart` | `restart { program, process, pid, restarts, reason, wait, at }` |
 | `Supervisor.Stop` | `stop { program, process, pid, restarts, reason, at }` |
-| `Supervisor.Entry` | `Restart \| Stop` |
+| `Supervisor.TakenOver` | `taken_over { program, process, pid, at }` |
+| `Supervisor.Entry` | `Restart \| Stop \| TakenOver` |
 | `Supervisor.Defect` | `defect { class }`: the defect case of the exit reason. |
 
 | Field | What it holds |
 | --- | --- |
 | `program` | The program's name. |
 | `process` | The process name, or the program's name for a raw run call. |
-| `pid` | The pid of the life that died. |
-| `restarts` | For a restart, its number since the policy last counted from zero: 1, 2, and on. For a stop, how many restarts came before it. |
+| `pid` | The pid of the life that died, or that was taken over. |
+| `restarts` | Not on a takeover. For a restart, its number since the policy last counted from zero: 1, 2, and on. For a stop, how many restarts came before it. |
 | `reason` | The defect, named by its class, never its message. |
 | `wait` | The Schedule's delay before the new life, in milliseconds. |
-| `at` | When the life stopped, by the app's clock. |
+| `at` | When the life stopped, by the app's clock. Never used to decide anything. |
 
 The type of one record is `typeof Supervisor.Entry.Type`.
 
@@ -51,6 +52,9 @@ The type of one record is `typeof Supervisor.Entry.Type`.
   with `deliver` keeps its delivery id across a restart.
 - **A typed error never restarts anything.** Neither does the input's own failure, typed or a defect, nor a hard stop,
   one during the Schedule's wait among them. Each ends the stream as it would with no supervision.
+- **A takeover never restarts anything.** A life whose journal was opened again elsewhere dies of
+  [`Journal.TakenOver`](./Journal.md#journaltakenover): one `taken_over` record is written, the stream fails with that
+  `Cause`, unchanged, and the Schedule is not asked. See [Takeover](./ledger.md#takeover).
 - **When the Schedule ends,** the process stops and waits for a person: the stream fails with that defect's `Cause`,
   unchanged, and no timer starts it again.
 - **Each process counts its own restarts,** and counts again from zero once a restarted process gets past the step it

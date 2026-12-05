@@ -3,9 +3,10 @@
 // `@kalfa/ledger/memory`, through the stand-in of `JournalLedger.test-support.ts`.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
-import { Cause, Context, Effect, ErrorReporter, Layer, Option, Schema } from "effect";
+import { Arbitrary, Cause, Context, DateTime, Effect, ErrorReporter, Layer, Option, Schema } from "effect";
 import { keptRecords, peek } from "./Facts.test-support.ts";
 import { Journal, Process, Program, Supervisor } from "./index.ts";
+import { Pid } from "./internal/schemas.ts";
 import { memoryLedger, standIn } from "./JournalLedger.test-support.ts";
 import { JournalLedger, SupervisorLedger } from "./ledger.ts";
 import {
@@ -22,6 +23,7 @@ import {
   untilEffect,
 } from "./Process.test-support.ts";
 import { Bump, bumps, bumpy, entriesOf, recordsFor, streamsOf, tee } from "./ProcessLedger.test-support.ts";
+import type { Entry } from "./Supervisor.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -93,7 +95,10 @@ it.effect.prop(
       }).pipe(Effect.provide(services));
 
       expect(
-        handed.records.map((record) => ({ _tag: record._tag, restarts: record.restarts })),
+        handed.records.map((record) => ({
+          _tag: record._tag,
+          restarts: "restarts" in record ? record.restarts : undefined,
+        })),
         "the run went on as with no failure: the records the policy makes",
       ).toEqual(want.records);
 
@@ -112,7 +117,9 @@ it.effect.prop(
       expect(
         entries.map((entry) => entry.id),
         "each id is the tag, the pid and the count",
-      ).toEqual(expected.map((record) => `${record._tag}:${record.pid}.${record.restarts}`));
+      ).toEqual(
+        expected.map((record) => `${record._tag}:${record.pid}.${"restarts" in record ? record.restarts : ""}`),
+      );
       expect(
         entries.map((entry) => entry.type),
         "each type is the tag",
@@ -139,5 +146,78 @@ it.effect.prop(
       Effect.scoped,
     );
   },
+  check(50),
+);
+
+/** One record a law hands the Supervisor: a restart, a stop or a takeover, with a drawn count and time. */
+const handedRecords = Arbitrary.array(
+  Arbitrary.all({
+    kind: pick(["restart", "stop", "taken_over"] as const),
+    restarts: between(0, 5),
+    at: between(0, 2_000_000_000_000),
+  }),
+  { minLength: 1, maxLength: 5 },
+);
+
+// F13. Plant: give a takeover the id of a restart, `restart:<pid>.0`, and the id line is red; leave `taken_over` out of the record schema the
+// layer writes with, and the write is refused.
+it.effect.prop(
+  "F13 property: a takeover's record on the ledger: for every drawn process name and run of restart, stop and taken_over records, each of its own pid, handed to the Supervisor on the ledger, sent once or twice, the entries on `supervisor/<process>` decode to the records handed, in order, once each; a restart's or stop's id is `<tag>:<pid>.<restarts>`, a takeover's `taken_over:<pid>`, and each type is the tag",
+  { drawn: goodNames, records: handedRecords, resent: pick([true, false]), spot: between(0, 1_000) },
+  ({ drawn, records, resent, spot }) =>
+    Effect.gen(function* () {
+      const memory = yield* memoryLedger();
+      const at = spot % records.length;
+      const ledger = standIn(memory, resent ? { _tag: "Resent", at } : undefined);
+      const supervisor = Context.get(
+        yield* Layer.build(SupervisorLedger.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger.service)))),
+        Supervisor,
+      );
+      const handed = records.map(({ kind, restarts, at: millis }, index): Entry => {
+        const common = {
+          program: "bumpy",
+          process: drawn,
+          pid: Pid.make(`pid-${index}`),
+          at: DateTime.makeUnsafe(millis),
+        };
+
+        switch (kind) {
+          case "restart":
+            return Supervisor.Restart.make({
+              ...common,
+              restarts,
+              reason: { _tag: "defect", class: "Crash" },
+              wait: 0,
+            });
+          case "stop":
+            return Supervisor.Stop.make({ ...common, restarts, reason: { _tag: "defect", class: "Crash" } });
+          case "taken_over":
+            return Supervisor.TakenOver.make(common);
+        }
+      });
+
+      for (const record of handed) {
+        yield* supervisor.record(record);
+      }
+
+      const entries = yield* entriesOf(memory, SupervisorLedger.streamOf(drawn));
+
+      expect(
+        entries.map((entry) => decodeRecord(entry.body)),
+        "the entries are the records handed, in order",
+      ).toEqual(handed);
+      expect(
+        entries.map((entry) => entry.id),
+        "a restart's or stop's id is its tag, pid and count; a takeover's, its tag and pid",
+      ).toEqual(
+        handed.map((record) =>
+          record._tag === "taken_over" ? `taken_over:${record.pid}` : `${record._tag}:${record.pid}.${record.restarts}`,
+        ),
+      );
+      expect(
+        entries.map((entry) => entry.type),
+        "each type is the tag",
+      ).toEqual(handed.map((record) => record._tag));
+    }).pipe(Effect.scoped),
   check(50),
 );

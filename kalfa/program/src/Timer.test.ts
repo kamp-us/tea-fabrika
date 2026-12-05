@@ -1,6 +1,6 @@
 // T1, T2, T4 to T9, T11 and S4: a process's own timers, started and canceled in a step or an init, kept with its state, and fired as one step on a
 // `Process.Timeout` each. They run in memory on every pull request: the memory journal, the memory records and Effect's TestClock, which every law
-// moves itself, so no law waits on real time. T3 runs in the suite every journal passes (laws/timers.test-support.ts); T7 on the ledger, in
+// moves itself, so no law waits on real time. T3 runs in the suite every journal passes (laws/timers.ts); T7 on the ledger, in
 // JournalLedger.timers.test.ts; T10 in Timer.types.test.ts.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Clock, Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
@@ -19,7 +19,7 @@ import {
   timers,
   until,
 } from "./laws/timers.test-support.ts";
-import { keyedJournal, policyOf } from "./Process.test-support.ts";
+import { policyOf } from "./Process.test-support.ts";
 import {
   badWhens,
   childKinds,
@@ -368,7 +368,7 @@ it.effect.prop(
   { length: between(2, DAY) },
   ({ length }) =>
     Effect.gen(function* () {
-      const seen = yield* childKinds(keyedJournal, length);
+      const seen = yield* childKinds(Journal.layerMemory, length);
 
       expect(seen.endedFired, "a name started again gets no timeout").toEqual([]);
       expect(seen.early, "the restarted child's timeout is not early").toEqual([]);

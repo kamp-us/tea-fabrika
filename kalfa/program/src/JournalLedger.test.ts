@@ -1,11 +1,11 @@
-// L1 to L12, L14 and L17: the journal on the ledger. A process keeps its log on the Ledger stream `journal/<name>`, one entry per record under an id
+// L1 to L12, L14, L17 and O5 to O7: the journal on the ledger. A process keeps its log on the Ledger stream `journal/<name>`, one entry per record under an id
 // built from the record's own key, each appended with the revision the journal just read. A conflict is read again and decided again, up to a bound;
 // a Ledger failure ends the life as `ProgramUnavailable`, and a refusal ends it as the refusal. They run in memory on every pull request, on
 // `@kalfa/ledger/memory`, through the stand-in of `JournalLedger.test-support.ts`.
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestConsole } from "effect/testing";
 import { Journal } from "./Journal.ts";
@@ -27,6 +27,7 @@ import {
   spots,
   standIn,
   streamsOf,
+  takenOverOf,
   unavailable,
 } from "./JournalLedger.test-support.ts";
 import {
@@ -44,6 +45,7 @@ import {
   makeWorld,
   type Move,
   pick,
+  between,
   refusals,
   runsOf,
   SEED,
@@ -54,6 +56,9 @@ import {
 } from "./laws/support.test-support.ts";
 import { JournalLedger } from "./ledger.ts";
 import { suite } from "./ProgramTest.test-support.ts";
+
+/** An open's entry body, read as far as its id. */
+const OpenBody = Schema.Struct({ record: Schema.Struct({ id: Schema.String }) });
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
 
@@ -157,9 +162,9 @@ const emptyDraw = {
 } satisfies Parameters<typeof before>[0];
 
 // L4. Plant: build the id from the name and the revision, and it is red; give every message the id `message`, and it is red (`IdReused`, the life
-// dies).
+// dies); build an open's id from a random value, and it is red.
 it.effect.prop(
-  "L4 property: each entry's id is its record's key and kind: for every drawn run under a drawn name, cut inside step k and started again, every entry on the stream has the id the plan's table gives from its own body, so none holds the process name, each id appears once, and each entry's type is its record's tag",
+  "L4 property: each entry's id is its record's key and kind: for every drawn run under a drawn name, cut inside step k and started again, every entry on the stream has the id the plan's table gives from its own body, an open's being opened:<count>, so none holds the process name, each id appears once, each entry's type is its record's tag, and each of the two lives' opens is one entry",
   { draw: draws, name: oneName },
   ({ draw, name }) =>
     Effect.scoped(
@@ -182,6 +187,10 @@ it.effect.prop(
           "each id and type the table gives",
         ).toEqual(entries.map((entry) => expectedOf(entry.body)));
         expect(new Set(entries.map((entry) => entry.id)).size, "each id once").toBe(entries.length);
+        expect(
+          entries.filter((entry) => entry.type === "opened").map((entry) => entry.id),
+          "one open for each life's build, counted from 1",
+        ).toEqual(["opened:1", "opened:2"]);
       }),
     ),
   check(30),
@@ -434,7 +443,7 @@ it.effect.prop(
 
 // L10. Plant: skip an entry the journal cannot read, and it is red: a step runs.
 it.effect.prop(
-  "L10 property: a foreign entry is found at boot: with an entry another writer put on journal/<name>, with a body that is no frame of the journal, after a drawn first life, the next life ends with a defect before its first step and never tries to append",
+  "L10 property: a foreign entry is found at boot: with an entry another writer put on journal/<name>, with a body that is no frame of the journal, after a drawn first life, the next life ends with a defect before its first step and never tries to append anything but its open",
   { draw: draws, note: Arbitrary.schema(Schema.Json) },
   ({ draw, note }) =>
     Effect.scoped(
@@ -449,7 +458,9 @@ it.effect.prop(
           .append("journal/counting", EntryId.make("foreign"), { type: "note", body: { note } })
           .pipe(Effect.orDie);
 
-        const held = (yield* entriesOf(ledger, "journal/counting")).length;
+        const saves = (entries: Iterable<{ readonly type: string }>) =>
+          [...entries].filter((entry) => entry.type !== "opened").length;
+        const held = saves(yield* entriesOf(ledger, "journal/counting"));
         const stand = standIn(ledger);
         const two = yield* live(counting(world)(), journalOn(stand.service), next);
 
@@ -458,9 +469,9 @@ it.effect.prop(
           next.map((message) => runsOf(world, "counting", message.id)),
           "before its first step",
         ).toEqual(next.map(() => 0));
-        expect((yield* entriesOf(ledger, "journal/counting")).length, "and appends nothing").toBe(held);
+        expect(saves(yield* entriesOf(ledger, "journal/counting")), "and appends nothing but its open").toBe(held);
         expect(
-          stand.calls.filter((call) => call.kind === "append"),
+          stand.calls.filter((call) => call.kind === "append" && !String(call.id).startsWith("opened:")),
           "it never tried to",
         ).toEqual([]);
       }),
@@ -468,13 +479,12 @@ it.effect.prop(
   check(30),
 );
 
-/** Opens `name` on a built journal and gives how the open ended, its scope left open in the law's. */
-const tryOpen = (journal: Journal["Service"], name: string) => Effect.exit(journal.open(name));
+/** One message, to try a save on an open. */
+const one = (id: number): ReadonlyArray<Move> => later({ ...emptyDraw, later: [[]] }, id).slice(0, 1);
 
-// L11. Plant: no lock, and it is red; never free the name, and it is red on the second case; lock across layers (a set of the module), and it is
-// red on the last case.
+// L11. Plant: keep the lock, and it is red; count the opens in the layer, not on the stream, and the other layer's open is red.
 it.effect.prop(
-  "L11 property: one name open once per layer: a second open of a name still open in the same layer dies with an Error that names journal/<name>; after the first open's scope closes the open succeeds; two names open side by side; and two layers each open the name",
+  "L11 property: a second open takes it over: for every drawn set of names, a second open of a name still open, in the same layer and then in another layer over the same ledger, succeeds; another name opens beside them; the first two opens' next saves are refused with TakenOver naming their own open and the newest, 3; the newest's save is kept; and the name beside them is not touched",
   { drawn: names },
   ({ drawn }) =>
     Effect.scoped(
@@ -483,29 +493,24 @@ it.effect.prop(
         const [name = "", other = "other"] = drawn;
         const journal = Context.get(yield* Layer.build(journalOn(ledger)), Journal);
         const elsewhere = Context.get(yield* Layer.build(journalOn(ledger)), Journal);
-
-        const firstOpen = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const one = yield* tryOpen(journal, name);
-            const two = yield* tryOpen(journal, name);
-            const side = yield* tryOpen(journal, other);
-            const away = yield* tryOpen(elsewhere, name);
-
-            return { one, two, side, away };
-          }),
-        );
-        const again = yield* tryOpen(journal, name);
-        const defect = defectOf(firstOpen.two);
-
-        expect(Exit.isSuccess(firstOpen.one), "the first open succeeds").toBe(true);
+        const world = yield* makeWorld;
+        const first = yield* journal.open(name);
+        const second = yield* journal.open(name);
+        const side = yield* journal.open(other);
+        const away = yield* elsewhere.open(name);
+        const program = counting(world, name)();
+        const besides = counting(world, other)();
+        const lives = [
+          yield* live(program, first, one(1)),
+          yield* live(program, second, one(2)),
+          yield* live(program, away, one(3)),
+          yield* live(besides, side, one(4)),
+        ];
         expect(
-          Exit.isFailure(firstOpen.two) && !Cause.hasFails(firstOpen.two.cause) && defect instanceof Error,
-          "the second dies with an Error",
-        ).toBe(true);
-        expect(defect instanceof Error ? defect.message : "", "naming the stream").toContain(`journal/${name}`);
-        expect(Exit.isSuccess(firstOpen.side), "another name opens beside it").toBe(true);
-        expect(Exit.isSuccess(firstOpen.away), "another layer opens the same name").toBe(true);
-        expect(Exit.isSuccess(again), "once its scope closed, the name opens again").toBe(true);
+          lives.map((life) => takenOverOf(life.exit)),
+          "the older opens are refused, the newest and the name beside them kept",
+        ).toEqual([{ open: 1, newest: 3 }, { open: 2, newest: 3 }, "kept", "kept"]);
+        expect(runsOf(world, name, 1) + runsOf(world, name, 2), "no refused save ran its body").toBe(0);
       }),
     ),
   check(30),
@@ -539,6 +544,220 @@ it.effect.prop(
       }),
     ),
   check(20),
+);
+
+// O5. Plant: treat every conflict as stale, and (h0) is red; skip the read after a conflict, and (h) is red: the copy is refused on a stale view,
+// or its save lands over the newer open.
+it.effect.prop(
+  "O5 property: the ledger's held save: for every drawn run whose append k is held after its read until a newer open on another layer and 0 to 2 of its saves landed (h), the held append is refused, as a moved head, as a resend of the newer open's own record kept elsewhere, or as its id held with another body, the copy reads the stream once more, writes nothing and ends with TakenOver naming open 1 and newest 2, and the stream is as the newer open left it; with a conflict and no newer open (h0), the copy reads again and its save is kept",
+  { draw: draws, spot: spots, saves: between(0, 2), none: pick([true, false]) },
+  ({ draw, spot, saves, none }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const messages = whole(draw);
+        const clean = yield* countCalls((ledger) =>
+          Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+        );
+        // Any append but the open's, which is the first.
+        const at = 1 + (spot % (clean.appends - 1));
+        const ledger = yield* memoryLedger();
+        const world = yield* makeWorld;
+
+        if (none) {
+          const stand = standIn(ledger, { _tag: "Won", at });
+          const one = yield* live(counting(world)(), journalOn(stand.service), messages);
+
+          expect(takenOverOf(one.exit), "a conflict with no newer open is read again, and the life ends well").toBe(
+            "kept",
+          );
+          expect(yield* kept(yield* placeOf(ledger, "counting")), "its saves are kept").toEqual(after(messages));
+
+          return;
+        }
+
+        const held = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const stand = standIn(ledger, undefined, { at, held, release });
+        const older = yield* live(counting(world)(), journalOn(stand.service), messages).pipe(Effect.forkScoped);
+
+        yield* Deferred.await(held);
+
+        const seen = stand.calls.length;
+        const theirs = yield* live(counting(yield* makeWorld)(), journalOn(ledger), later(draw, 100).slice(0, saves));
+        const left = shapeOf(yield* entriesOf(ledger, "journal/counting"));
+
+        yield* Deferred.succeed(release, undefined);
+
+        const one = yield* Fiber.join(older);
+
+        expect(Exit.isSuccess(theirs.exit), "the newer open's life ends well").toBe(true);
+        expect(takenOverOf(one.exit), "the held copy ends with TakenOver").toEqual({ open: 1, newest: 2 });
+        const [answer, ...rest] = stand.calls
+          .slice(seen)
+          .map((call) => (call.kind === "append" ? call.answer : call.kind));
+
+        expect(
+          ["RevisionConflict", "Placed", "IdReused"].includes(answer ?? ""),
+          `its append is refused by the newer open's records: ${answer}`,
+        ).toBe(true);
+        expect(rest, "it reads once more, and calls nothing after").toEqual(["read"]);
+        expect(
+          shapeOf(yield* entriesOf(ledger, "journal/counting")),
+          "the stream is as the newer open left it",
+        ).toEqual(left);
+      }),
+    ),
+  check(50),
+);
+
+// O6. Plant: write the open with no random id, and (o1) is red, both own one count; build the open's id from a random value, and the id line
+// is red; answer `IdReused` on an open as a defect, and (o1) is red, the second open dies.
+it.effect.prop(
+  "O6 property: two opens at once on the ledger: after 0 to 2 opens, two opens on two layers read the same head before either appends, the loser's append held until the winner's open landed and then sent plain (o1), sent twice (o2), or answered with an earlier Placed (o3); the two hold different counts, the loser counts again and is the newest, each open's entry id is opened:<count> once, and the winner's first save is refused",
+  { prior: between(0, 2), loser: pick(["plain", "resent", "elsewhere"] as const) },
+  ({ prior, loser }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+
+        for (let index = 0; index < prior; index += 1) {
+          yield* placeOf(ledger, "counting");
+        }
+
+        const held = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const trouble =
+          loser === "resent"
+            ? ({ _tag: "Resent", at: 0 } as const)
+            : loser === "elsewhere"
+              ? ({ _tag: "Elsewhere", at: 0 } as const)
+              : undefined;
+        const late = standIn(ledger, trouble, { at: 0, held, release });
+        const opening = yield* Layer.build(journalOn(late.service)).pipe(
+          Effect.flatMap((built) => Context.get(built, Journal).open("counting")),
+          Effect.forkScoped,
+        );
+
+        // A journal that never appends at its open never reaches the hold: the law goes on, and its lines say what is missing.
+        yield* Effect.raceFirst(Deferred.await(held), Effect.asVoid(Fiber.await(opening)));
+
+        const winner = yield* placeOf(ledger, "counting");
+
+        yield* Deferred.succeed(release, undefined);
+
+        const newest = yield* Fiber.join(opening);
+        const world = yield* makeWorld;
+        const first = yield* live(counting(world)(), winner, one(1));
+        const second = yield* live(counting(world)(), newest, one(2));
+        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter((entry) => entry.type === "opened");
+
+        expect(takenOverOf(first.exit), "the winner's first save is refused").toEqual({
+          open: prior + 1,
+          newest: prior + 2,
+        });
+        expect(takenOverOf(second.exit), "the loser counted again and owns").toBe("kept");
+        expect(
+          opens.map((entry) => entry.id),
+          "each open's id is opened:<count>, once each",
+        ).toEqual(Array.from({ length: prior + 2 }, (_, index) => `opened:${index + 1}`));
+      }),
+    ),
+  check(30),
+);
+
+// O6, lost answer. Plant: drop the claim's own-open lookup, so a claim called again counts its kept open a second time, and it is red: two
+// opens with one id.
+it.effect.prop(
+  "O6 property, lost answer: after 0 to 2 opens, an open whose append the Ledger kept and then answered RevisionConflict (o4) reads again, finds its own open and counts no second one: the stream holds one opened entry per open, opened:1 to opened:<n> with no id twice, and the open owns, its first save kept",
+  { prior: between(0, 2) },
+  ({ prior }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+
+        for (let index = 0; index < prior; index += 1) {
+          yield* placeOf(ledger, "counting");
+        }
+
+        const won = standIn(ledger, { _tag: "Won", at: 0 });
+        const opened = yield* Layer.build(journalOn(won.service)).pipe(
+          Effect.flatMap((built) => Context.get(built, Journal).open("counting")),
+        );
+        const world = yield* makeWorld;
+        const life = yield* live(counting(world)(), opened, one(1));
+        const opens = [...(yield* entriesOf(ledger, "journal/counting"))].filter((entry) => entry.type === "opened");
+        const ids = opens.map((entry) => Schema.decodeUnknownSync(OpenBody)(entry.body).record.id);
+
+        expect(
+          opens.map((entry) => entry.id),
+          "one opened entry per open, counted 1 to n",
+        ).toEqual(Array.from({ length: prior + 1 }, (_, index) => `opened:${index + 1}`));
+        expect(new Set(ids).size, "no open's id is counted twice").toBe(ids.length);
+        expect(takenOverOf(life.exit), "the open owns: its first save is kept").toBe("kept");
+      }),
+    ),
+  check(30),
+);
+
+// O7. Plant: skip the open's schema, and (f) is red; answer every `IdReused` as a conflict, and (i) is red, the save goes on.
+it.effect.prop(
+  "O7 property: the log's open records are checked: an entry another writer put on journal/<name> that looks like an open, with count 0, a count that is not whole, or a count the log already holds (f), ends the next life with a defect naming the stream, before its first step and with no append; and an IdReused on a save that is not an open (i), with no newer open, ends the life with IdReused as its defect, never tried again: the life reads the stream once to look for a newer open, and appends no more",
+  { draw: draws, spot: spots, bad: pick(["zero", "fraction", "repeat", "reused"] as const) },
+  ({ draw, spot, bad }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ledger = yield* memoryLedger();
+        const world = yield* makeWorld;
+        const messages = whole(draw);
+
+        if (bad === "reused") {
+          const clean = yield* countCalls((ledger) =>
+            Effect.flatMap(makeWorld, (world) => live(counting(world)(), journalOn(ledger), messages)),
+          );
+          const at = 1 + (spot % (clean.appends - 1));
+          const stand = standIn(ledger, { _tag: "Reused", at });
+          const life = yield* live(counting(world)(), journalOn(stand.service), messages);
+          const reused = stand.calls.findIndex((call) => call.answer === "IdReused");
+
+          expect(Schema.is(Schema.Struct({ _tag: Schema.Literal("IdReused") }))(defectOf(life.exit)), "IdReused").toBe(
+            true,
+          );
+          expect(
+            stand.calls.slice(reused + 1).map((call) => call.kind),
+            "one read for a newer open, and no append after it",
+          ).toEqual(["read"]);
+
+          return;
+        }
+
+        yield* live(counting(world)(), journalOn(ledger), before(draw));
+        yield* ledger
+          .append("journal/counting", EntryId.make("intruder"), {
+            type: "opened",
+            body: { record: { _tag: "opened", count: bad === "zero" ? 0 : bad === "fraction" ? 1.5 : 1, id: "x" } },
+          })
+          .pipe(Effect.orDie);
+
+        const stand = standIn(ledger);
+        const next = later(draw, 50);
+        const life = yield* live(counting(world)(), journalOn(stand.service), next);
+        const defect = defectOf(life.exit);
+
+        expect(Exit.isFailure(life.exit) && Cause.hasDies(life.exit.cause), "the life ends with a defect").toBe(true);
+        expect(defect instanceof Error ? defect.message : String(defect), "naming the stream").toContain(
+          "journal/counting",
+        );
+        expect(
+          next.map((message) => runsOf(world, "counting", message.id)),
+          "before its first step",
+        ).toEqual(next.map(() => 0));
+        expect(
+          stand.calls.filter((call) => call.kind === "append"),
+          "with no append",
+        ).toEqual([]);
+      }),
+    ),
+  check(30),
 );
 
 /** What GitHub's users API answers for a user, cut to what the law reads. */

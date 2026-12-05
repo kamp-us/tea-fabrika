@@ -1,8 +1,8 @@
-// The laws every journal passes (J1 to J6, J10, J12, U1, U2, U16 and T3), seen through a program: a process cut off and started again on the place it
+// The laws every journal passes (J1 to J6, J10, J12, U1, U2, U16, T3 and the takeover laws O1 to O4 and O10), seen through a program: a process cut off and started again on the place it
 // opened runs again only the step that was cut, never a confirmed one; a defect leaves its step unconfirmed; a saved value that no longer fits is a
 // defect at its first read; places do not mix; a recovered step's span says so; an init that did not end well runs again, once; a step run again
 // reads its first delivery; and a tool's saved answer, a typed error among them, names its tool and parameters and is given back to a step
-// run again, not done again; and T3, a timer that fell due while the process was down fires late, once (laws/timers.test-support.ts). A journal's own
+// run again, not done again; and T3, a timer that fell due while the process was down fires late, once (laws/timers.ts). A journal's own
 // test file calls `suite` with its layer. Each law builds the
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
@@ -44,6 +44,7 @@ import {
   typed,
   untouched,
 } from "./support.test-support.ts";
+import { takeoverLaws } from "./takeover.test-support.ts";
 import { timerLaws } from "./timers.test-support.ts";
 import {
   answeredLines,
@@ -565,5 +566,6 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
     );
 
     timerLaws(() => place(made), check);
+    takeoverLaws(made, options.runs);
   });
 };

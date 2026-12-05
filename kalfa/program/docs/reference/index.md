@@ -14,7 +14,7 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 | --- | --- |
 | [`Program`](./Program.md) | `make`, `inputs`, `outputs`, `init`, `supervise`, the run call, `Step`, `DeliveryId`, `Metadata`, `deliver`, `Listed` and the program types. |
 | [`State`](./State.md) | `make`, reads and writes, the JSON form, and two states of one name. |
-| [`Journal`](./Journal.md) | The journal service, `Journal.layerMemory`, what is saved and when, and recovery. |
+| [`Journal`](./Journal.md) | The journal service, `Journal.layerMemory`, `Journal.TakenOver`, what is saved and when, and recovery. |
 | [`Tool`](./Tool.md) | `make`, uses, `Key`, kept answers, and the tools the core declares. |
 | [`Process`](./Process.md) | Starting, ending, finding and sending to processes; exit reasons, links, monitors and timers. |
 | [`Supervisor`](./Supervisor.md) | The Supervisor service, its records, and what a restart does. |
@@ -23,7 +23,7 @@ import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/progr
 
 | Import | Page | Holds |
 | --- | --- | --- |
-| `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger. |
+| `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger, and [Takeover](./ledger.md#takeover). |
 | `@kalfa/program/memory` | [The memory entry point](./memory.md) | `SupervisorMemory`: the Supervisor's records in memory. |
 | `@kalfa/program/view` | [The view entry point](./view.md) | A view, a page's loop, the output entries and the inbox admission. |
 
@@ -44,7 +44,6 @@ These tickets add to the reference when they land. Each adds the page or section
 
 | Ticket | Adds |
 | --- | --- |
-| [#2142](https://github.com/kamp-us/tea-fabrika/issues/2142), takeover | A `## Takeover` section on [The ledger entry point](./ledger.md), and the `taken_over` record in [`Supervisor`](./Supervisor.md). |
 | [#2146](https://github.com/kamp-us/tea-fabrika/issues/2146), the Cloudflare runner | A new page, `cloudflare.md`, for its entry point, and a row in the table above. |
 
 ## Words
