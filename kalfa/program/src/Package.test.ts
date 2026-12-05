@@ -28,6 +28,7 @@ const Manifest = Schema.Struct({
   peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
+  scripts: Schema.Record(Schema.String, Schema.String),
 });
 
 const manifest = () =>
@@ -41,7 +42,7 @@ const LEDGER = part("@kal", "fa/ledger");
 // P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/identity` to the dependencies; drop the `./ledger` export; drop the `./memory` export; drop
 // the `./test` export; drop the `./view` export; make the package public; make `vitest` a required peer; make `effect` optional; point `./ledger`
 // at `JournalLedger.ts`.
-it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger, view and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package with the engine and the Ledger as its dependencies, effect its one required peer and the two test packages its optional peers, every outside version from the catalog and the Ledger from the workspace, no other package of this repository in any list, and the root, test, memory, ledger, view, cloudflare and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -94,6 +95,7 @@ it("P1 scenario: the manifest is a private package with the engine and the Ledge
     "./memory": "./src/SupervisorMemory.ts",
     "./ledger": "./src/ledger.ts",
     "./view": "./src/view.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./package.json": "./package.json",
   });
 
@@ -425,5 +427,108 @@ it("L15 scenario: the ledger entry point names no Ledger layer: no product file 
       `${file} imports only effect, the Ledger's root and this package's files`,
     ).toEqual([]);
     expect(entry, `${file} imports the Ledger's root`).toContain(LEDGER);
+  }
+});
+
+/** Every product file under `src/cloudflare/`, by its path from `src/`: no test, no test support. */
+const cloudflareFiles = (): ReadonlyArray<string> =>
+  readdirSync(join(root, "src", "cloudflare"), { encoding: "utf8", recursive: true })
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+    .map((file) => join("cloudflare", file))
+    .toSorted();
+
+// The platform's packages, written in pieces like the engine's words.
+const PLATFORM_TYPES = part("@cloud", "flare/workers-types");
+
+const PLATFORM_MODULE = part("cloud", "flare:workers");
+
+const DEPLOYER = part("alch", "emy");
+
+// P1's cloudflare line (ticket 2146). Plant: export `makeRunner` from the cloudflare entry; make the platform's types a dependency; drop
+// `test:integration`.
+it.effect(
+  "P1 scenario: the cloudflare entry point is `./src/cloudflare/index.ts`, the platform's types and the deployer are dev dependencies only, the manifest has `test:integration`, and the entry's values are exactly RunnerObject, start, Settings and defaults",
+  () =>
+    // scenario: the manifest and the entry at head; no generated input says what a file exports.
+    Effect.gen(function* () {
+      const found = manifest();
+      const entry = yield* Effect.promise(() => import("./cloudflare/index.ts"));
+      const elsewhere = [found.dependencies ?? {}, found.peerDependencies, found.optionalDependencies ?? {}];
+
+      expect(found.exports["./cloudflare"], "the entry").toBe("./src/cloudflare/index.ts");
+      expect(found.scripts["test:integration"], "the integration script").toBeDefined();
+
+      for (const name of [PLATFORM_TYPES, DEPLOYER, part("@", DEPLOYER, ".run/cloudflare")]) {
+        expect(found.devDependencies[name], `${name} is a dev dependency`).toBe("catalog:");
+        expect(
+          elsewhere.some((list) => name in list),
+          `${name} is in no other list`,
+        ).toBe(false);
+      }
+
+      expect(Object.keys(entry).toSorted(), "its values").toEqual(["RunnerObject", "Settings", "defaults", "start"]);
+    }),
+);
+
+// P2's cloudflare line (ticket 2146). Plant: import `@kalfa/transport` in `RunnerObject.ts`; import the platform's module in `internal/runner.ts`.
+it("P2 scenario: the cloudflare files import only effect, this package's files, the Ledger's root and its cloudflare entry, and the platform's types; the platform's module only from `internal/object.ts`; none imports the deployer or another package of this repository", () => {
+  // scenario: the sources at head; no generated input says what a file imports.
+  const files = cloudflareFiles();
+
+  expect(files, "the product files").toEqual(
+    expect.arrayContaining(["cloudflare/RunnerObject.ts", "cloudflare/index.ts", "cloudflare/internal/object.ts"]),
+  );
+
+  for (const file of files) {
+    const imported = importsOf(readFileSync(join(root, "src", file), "utf8"));
+    const allowed = (from: string) =>
+      from === "effect" ||
+      from.startsWith("effect/") ||
+      from.startsWith("./") ||
+      from.startsWith("../") ||
+      from === LEDGER ||
+      from === `${LEDGER}/cloudflare` ||
+      from === PLATFORM_TYPES ||
+      (from === PLATFORM_MODULE && file === join("cloudflare", "internal", "object.ts"));
+
+    expect(
+      imported.filter((from) => !allowed(from)),
+      `${file} imports only what the entry may`,
+    ).toEqual([]);
+  }
+
+  expect(
+    importsOf(readFileSync(join(root, "src", "cloudflare", "internal", "object.ts"), "utf8")),
+    "the platform's module, from one file",
+  ).toContain(PLATFORM_MODULE);
+});
+
+// The calls that keep something alive past a wake, written in pieces.
+const OUTLIVING = [
+  part("set", "Timeout"),
+  part("set", "Interval"),
+  part("Effect", ".sleep"),
+  part("Fiber", "Handle"),
+  part("fork", "Detach"),
+  part("fork", "In"),
+  part("fork", "Scoped"),
+  part("run", "Fork"),
+  part("Sched", "ule"),
+];
+
+// R5b (ticket 2146). Plant: add `Effect.sleep(retry)` in `internal/runner.ts`.
+it("R5b scenario: no product file of the runner names a timer, a sleep, a fiber kept past its caller or a schedule", () => {
+  // scenario: the sources at head; no generated input says what a file names.
+  const files = cloudflareFiles();
+
+  expect(files, "the runner's own files are read").toContain(join("cloudflare", "internal", "runner.ts"));
+
+  for (const file of files) {
+    const text = readFileSync(join(root, "src", file), "utf8");
+
+    expect(
+      OUTLIVING.filter((word) => text.includes(word)),
+      `${file} names none of them`,
+    ).toEqual([]);
   }
 });

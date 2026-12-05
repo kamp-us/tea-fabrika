@@ -1,0 +1,73 @@
+// R17, the types of `RunnerObject` and `start` (ticket 2146): the runner asks for the app's services exactly when its programs need services
+// beyond `Process`, refuses a supervised program, has no public member but its three calls, and `start` takes args exactly when the program
+// declares them. They are checked by the compiler (`tsc`, and the root `typecheck`), and the file also runs under vitest by path: each line that
+// must not compile sits in a thunk no one calls, with its `@ts-expect-error` above it, so a refusal that stops being a compile error fails `tsc`
+// as an unused directive. The programs are made up.
+import type * as cf from "@cloudflare/workers-types";
+import { expectTypeOf, it } from "@effect/vitest";
+import { Context, Effect, Layer, Schedule, Schema } from "effect";
+import { Process, Program } from "../index.ts";
+import { type Calls, type LedgerOf, RunnerObject, start } from "./index.ts";
+
+/** A service a program needs beyond `Process`. */
+class Desk extends Context.Service<Desk, { readonly note: Effect.Effect<void> }>()("RunnerObject.types/Desk") {}
+
+const plain = Program.make("plain").pipe(Program.inputs(Schema.Finite, () => Effect.void));
+
+const needing = Program.make("needing").pipe(
+  Program.inputs(Schema.Finite, () => Effect.flatMap(Desk, (desk) => desk.note)),
+);
+
+const sending = Program.make("sending").pipe(
+  Program.inputs(Schema.Finite, () => Effect.ignore(Process.send(Process.Name.make("other"), 1))),
+);
+
+const withArgs = Program.make("with-args", { args: Schema.Struct({ label: Schema.String }) }).pipe(
+  Program.inputs(Schema.Finite, () => Effect.void),
+);
+
+const supervised = Program.supervise(plain, { restart: Schedule.recurs(1) });
+
+declare const target: LedgerOf;
+
+const ledger = () => target;
+
+const desk = Layer.succeed(Desk, Desk.of({ note: Effect.void }));
+
+/** A runner object's start, never called: the start lines only build their Effects. */
+const runner: { readonly start: Calls["start"] } = { start: () => Promise.resolve({ _tag: "already_present" }) };
+
+// R17. Plant: type `programs` as any program at all (the supervised line compiles); make `services` always optional (the missing-services line
+// compiles).
+it("R17 type: services are asked for exactly when the programs need more than Process, a supervised program is refused, the class's public members are start, woken and alarm, and start's args follow the program", () => {
+  // type: fixed programs cover each arm.
+  const Plain = RunnerObject({ programs: [plain, sending], ledger });
+  const Needing = RunnerObject({ programs: [plain, needing], ledger, services: () => desk });
+
+  /** The members the platform's own base class has, but `alarm`, which the runner answers. */
+  type Base = Exclude<keyof cf.CloudflareWorkersModule.DurableObject<unknown>, "alarm">;
+
+  expectTypeOf<Exclude<keyof InstanceType<typeof Plain>, Base>>().toEqualTypeOf<"start" | "woken" | "alarm">();
+  expectTypeOf<Exclude<keyof InstanceType<typeof Needing>, Base>>().toEqualTypeOf<"start" | "woken" | "alarm">();
+  expectTypeOf(start(runner, { name: Process.Name.make("a"), program: plain })).toEqualTypeOf(
+    start(runner, { name: Process.Name.make("b"), program: plain }),
+  );
+  expectTypeOf(start(runner, { name: Process.Name.make("a"), program: withArgs, args: { label: "x" } })).toEqualTypeOf(
+    start(runner, { name: Process.Name.make("b"), program: plain }),
+  );
+
+  const refused = [
+    // @ts-expect-error: the programs need Desk, so services are asked for
+    () => RunnerObject({ programs: [needing], ledger }),
+    // @ts-expect-error: services that do not give what the programs need
+    () => RunnerObject({ programs: [needing], ledger, services: () => Layer.empty }),
+    // @ts-expect-error: a supervised program does not run on the runner yet
+    () => RunnerObject({ programs: [supervised], ledger }),
+    // @ts-expect-error: a program with args needs them
+    () => start(runner, { name: Process.Name.make("a"), program: withArgs }),
+    // @ts-expect-error: a program with none takes none
+    () => start(runner, { name: Process.Name.make("a"), program: plain, args: { label: "x" } }),
+  ];
+
+  expectTypeOf(refused).toBeArray();
+});
