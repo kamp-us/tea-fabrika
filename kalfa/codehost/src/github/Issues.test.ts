@@ -1,12 +1,10 @@
-// Issue reads on GitHub: the shared laws I1 to I8, once for each way GitHub may read `since` (k), each with pull requests beside the
-// issues and a run of more than 100 in one second (j), and the ties of one second in a new order on each request (l); then GI1 to GI6,
-// the GitHub-only laws over the fake of `Issues.test-support.ts`.
+// Issue reads on GitHub: GI1 to GI6, the GitHub-only laws over the fake of `Issues.test-support.ts`. The shared laws I1 to I8 run once
+// for each way GitHub may read `since` (k), in `Issues.after.test.ts` and `Issues.atOrAfter.test.ts`.
 import { expect, it } from "@effect/vitest";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { between, failureWord, path, SEED, withMost } from "../CodeHost.test-support.ts";
-import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { CodeHost, Issue, Read, type RepositoryPath } from "../index.ts";
 import {
   edited,
@@ -29,27 +27,18 @@ import {
   fromCell,
   Hosted,
   issueRow,
-  issueSubject,
   LIST,
   ONE,
   type Pull,
   pullRow,
   PULLS_FROM,
   repositoryUrl,
+  RUNS,
   type SinceMode,
 } from "./Issues.test-support.ts";
 
-const runs = 100;
-const property = { arbitrary: { runs, seed: SEED }, timeout: 120_000 };
+const property = { arbitrary: { runs: RUNS, seed: SEED }, timeout: 120_000 };
 const MODES: ReadonlyArray<SinceMode> = ["after", "atOrAfter"];
-
-for (const mode of MODES) {
-  const name = `GitHub issue reads, since read as ${mode}`;
-  CodeHostTest.issueReads(name, issueSubject(mode), { runs, timeout: 120_000 });
-  it(`scenario: GitHub ran every shared issue law, since read as ${mode}`, () => {
-    expect(CodeHostTest.lawsRun(name)).toEqual(CodeHostTest.ISSUE_LAWS);
-  });
-}
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 
