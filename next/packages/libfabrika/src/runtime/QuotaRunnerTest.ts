@@ -126,11 +126,79 @@ const call = Effect.fnUntraced(function* (
 });
 
 /** The law groups. Each runs in its own file, `QuotaRunner.<group>.test.ts`, so Vitest spreads them over workers. */
-export const groups = ["charges", "full", "replay", "timers"] as const;
+export const groups = ["charges", "edge", "full", "replay", "timers"] as const;
 
 export type Group = (typeof groups)[number];
 
 export type Open = (limits: Limits) => Effect.Effect<World, unknown, Scope.Scope>;
+
+/** Q18's walk: replays each history of accepted messages under exhausted windows, for the `replay` and `edge` groups. */
+const replayHistory = (open: Open, tape: typeof History.Type) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000);
+      const w = yield* open(defaults);
+      const messages: string[] = [];
+
+      for (const [n, c] of tape.entries()) {
+        // Beyond the measured 350: generated histories include up to 1,001 accepted messages.
+        const length = c.length;
+
+        for (let j = 0; j < length; j++) {
+          const id = `history:${n}:${j}`;
+
+          const m =
+            j === length - 1 ? Msg.cases.inc.make({ text: Str.repeat(c.amount % 256)("é😀") }) : Msg.cases.inc.make({});
+
+          expect(yield* w.input("alpha:1", id, m)).toHaveProperty("_tag", "placed");
+          messages.push(id);
+        }
+
+        yield* w.drain("alpha:1");
+        const full = yield* w.program("sample/alpha");
+        w.limits({
+          ...defaults,
+          writes: full.writes,
+          recovery: {
+            project: { ...defaults.recovery.project, writes: 16 },
+            process: { ...defaults.recovery.process, writes: 28 },
+          },
+        });
+
+        if (c.reopen) {
+          yield* w.reopen;
+        }
+
+        yield* w.restart("alpha:1", `restart:${n}`, true);
+        yield* w.drain("alpha:1");
+        expect((yield* w.local("alpha:1")).fault).toBeNull();
+        expect(yield* w.program("sample/alpha")).toEqual(full);
+        expect(yield* w.checkpoint("alpha:1")).toHaveProperty("saved.model.count", messages.length);
+        const before = yield* w.entries;
+        yield* w.restart("alpha:1", `restart:${n}`, true);
+        yield* w.drain("alpha:1");
+        expect(yield* w.entries).toEqual(before);
+        expect(yield* w.program("sample/alpha")).toEqual(full);
+        const after = yield* w.entries;
+        const stepped = new Set<unknown>();
+
+        for (const entry of after) {
+          const id = entry.id;
+
+          if (Predicate.isTagged(entry, "stepped")) {
+            stepped.add(id);
+          }
+        }
+
+        for (const id of messages) {
+          expect(stepped.has(`step:${id}`)).toBe(true);
+        }
+
+        w.limits(defaults);
+        yield* TestClock.setTime((yield* Clock.currentTimeMillis) + 60_001);
+      }
+    }),
+  );
 
 // Each law sits inside exactly one group's function, so a law runs in one group and no other.
 // `satisfies` refuses a missing group and an extra one.
@@ -464,88 +532,22 @@ const laws = {
     it.effect("pinned: Q7 fills a program with a tape of 25 cells", () => fills(WIDE_TAPE));
   },
   replay: (open) => {
-    const replay = (tape: typeof History.Type) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* TestClock.setTime(1_000);
-          const w = yield* open(defaults);
-          const messages: string[] = [];
-
-          for (const [n, c] of tape.entries()) {
-            // Beyond the measured 350: generated histories include up to 1,001 accepted messages.
-            const length = c.length;
-
-            for (let j = 0; j < length; j++) {
-              const id = `history:${n}:${j}`;
-
-              const m =
-                j === length - 1
-                  ? Msg.cases.inc.make({ text: Str.repeat(c.amount % 256)("é😀") })
-                  : Msg.cases.inc.make({});
-
-              expect(yield* w.input("alpha:1", id, m)).toHaveProperty("_tag", "placed");
-              messages.push(id);
-            }
-
-            yield* w.drain("alpha:1");
-            const full = yield* w.program("sample/alpha");
-            w.limits({
-              ...defaults,
-              writes: full.writes,
-              recovery: {
-                project: { ...defaults.recovery.project, writes: 16 },
-                process: { ...defaults.recovery.process, writes: 28 },
-              },
-            });
-
-            if (c.reopen) {
-              yield* w.reopen;
-            }
-
-            yield* w.restart("alpha:1", `restart:${n}`, true);
-            yield* w.drain("alpha:1");
-            expect((yield* w.local("alpha:1")).fault).toBeNull();
-            expect(yield* w.program("sample/alpha")).toEqual(full);
-            expect(yield* w.checkpoint("alpha:1")).toHaveProperty("saved.model.count", messages.length);
-            const before = yield* w.entries;
-            yield* w.restart("alpha:1", `restart:${n}`, true);
-            yield* w.drain("alpha:1");
-            expect(yield* w.entries).toEqual(before);
-            expect(yield* w.program("sample/alpha")).toEqual(full);
-            const after = yield* w.entries;
-            const stepped = new Set<unknown>();
-
-            for (const entry of after) {
-              const id = entry.id;
-
-              if (Predicate.isTagged(entry, "stepped")) {
-                stepped.add(id);
-              }
-            }
-
-            for (const id of messages) {
-              expect(stepped.has(`step:${id}`)).toBe(true);
-            }
-
-            w.limits(defaults);
-            yield* TestClock.setTime((yield* Clock.currentTimeMillis) + 60_001);
-          }
-        }),
-      );
-
     it.effect.prop(
       "Q18 accepted history brings replay room, independent of exhausted program and recovery windows",
       { tape: History },
-      ({ tape }) => replay(tape),
+      ({ tape }) => replayHistory(open, tape),
       options,
     );
-
+  },
+  // Q18 at the real limit: two histories of EDGE accepted messages. Its own file, so its 1,001-letter replays
+  // run beside the drawn ones instead of after them.
+  edge: (open) => {
     // Plant (run once, restored): Runner.ts's replay loop records no `step:` entry from the 1,001st letter on (`if (index >= 1000) continue`): this
     // run goes red, and the drawn histories, 60 messages at most, do not reach it.
     it.effect(
       "pinned: Q18 replays two histories of EDGE accepted messages, one with a reopen, under the same windows",
       () =>
-        replay([
+        replayHistory(open, [
           { pick: 0, amount: 255, reopen: false, length: EDGE },
           { pick: 1, amount: 3, reopen: true, length: EDGE },
         ]),

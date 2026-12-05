@@ -124,8 +124,9 @@ jobs:
         run: |-
           pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec turbo run typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-      # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
-      # It has no step limit of its own, so the job's limit (turbo_timeout_minutes) covers it.
+      # The root's check task (monorepo M4): the whole-repo tests, which read files no package owns. Turbo replays it from
+      # the cache unless one of its inputs (turbo.json) changed (ticket 3369). It has no step limit of its own, so the
+      # job's limit (turbo_timeout_minutes) covers it.
       - name: check
         if: ${{ !cancelled() }}
         run: pnpm exec turbo run check --summarize
