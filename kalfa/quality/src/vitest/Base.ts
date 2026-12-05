@@ -50,16 +50,24 @@ export const base = defineConfig({
     // Only the test files whose imports reach a change since the base (Vitest's own `--changed`, ticket 3386).
     changed,
     // A change that reaches no test file, such as a README, is green while `changed` is on; with it off, an empty run
-    // still fails.
+    // still fails. Vitest sets it with `changed` anyway, so a picked file with no test in it passes too; the full run
+    // fails it.
     passWithNoTests: changed !== false,
     // Files no import reaches that still change what a test runs: a dependency or catalog bump, a patch, compiler
-    // settings. A change to one runs every test file, as a change to a config, a setup file or a package.json does.
+    // settings, a fixture a test reads from disk, the rule files the lint and package laws read, a turbo.json. A change
+    // to one runs every test file, as a change to a config, a setup file or a package.json does. A package whose tests
+    // read other files of its own adds them in its vitest.config.ts. A law that reads every file of its package is
+    // reached only through what it imports, so between full runs it can miss a new file (ticket 3395).
     forceRerunTriggers: [
       ...configDefaults.forceRerunTriggers,
       "**/pnpm-lock.yaml",
       "**/pnpm-workspace.yaml",
       "**/patches/**",
       "**/tsconfig*.json",
+      "**/fixtures/**",
+      "**/layer-rules.json",
+      "**/boundary-rules.json",
+      "**/turbo.json",
     ],
   },
 });
