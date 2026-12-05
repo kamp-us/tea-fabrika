@@ -88,6 +88,24 @@
       ]
     },
     {
+      "name": "next-workers-readers-test-support",
+      "paths": [
+        "next/packages/libfabrika/src/cloudflare/readers.test-support.ts",
+        "next/packages/libfabrika/src/cloudflare/readers.laws.test.ts",
+        "next/packages/libfabrika/src/cloudflare/readers.origins.laws.test.ts"
+      ],
+      "imports": [
+        "next-vitest",
+        "next-workers",
+        "next-runtime",
+        "next-runtime-coordination",
+        "next-ledger",
+        "next-settings",
+        "next-telemetry",
+        "next-transport"
+      ]
+    },
+    {
       "name": "next-workers",
       "layer": 9,
       "paths": ["next/packages/libfabrika/src/cloudflare"],
