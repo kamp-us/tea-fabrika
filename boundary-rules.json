@@ -52,10 +52,6 @@
       "imports": [],
       "pure": false
     },
-    "kalfa-records": {
-      "imports": ["kalfa-config", "next-vitest"],
-      "pure": false
-    },
     "kalfa-ci": {
       "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "next-vitest"],
       "pure": false
@@ -127,7 +123,6 @@
     "kalfa/config": "kalfa-config",
     "kalfa/markdown": "kalfa-markdown",
     "kalfa/quality": "kalfa-quality",
-    "kalfa/records": "kalfa-records",
     "kalfa/ci": "kalfa-ci",
     "kalfa/diagnostics": "kalfa-diagnostics",
     "kalfa/cli": "kalfa-cli",

@@ -1,5 +1,5 @@
 /**
- * The map size check (advice, never a failure): an agent reads the root `AGENTS.md`, then the one of the
+ * The map size check (a warning, never a failure): an agent reads the root `AGENTS.md`, then the one of the
  * folder it works in, and follows a short file better than a long one. A finding comes for each of those
  * files that has more than `maxLines` lines: the root, and each tracked `AGENTS.md` one folder down.
  */

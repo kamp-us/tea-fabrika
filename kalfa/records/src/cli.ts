@@ -1,21 +1,70 @@
 /**
- * `./cli`: the `records` command, the root a future `kalfa` will find once this package exports a `subcommand`
- * made with `@kalfa/cli/Subcommand`. One subcommand so far:
+ * `./cli`: the `records` subcommand that `kalfa` finds through this package's `kalfa.cli` field. One command so far:
  *
- *   records check [map|runbook]
+ *   kalfa records check [map|runbook]
  *
- * `check` runs the map check, or the one named, in the folder it is run in (the repo's root). The runbook
- * check runs only by its name. It prints each finding as a line that starts with its place, and may go on in
- * indented lines that say what to do instead, then the count. A runbook finding fails the command, so
- * `pnpm lint` fails. A map finding is advice: its last line ends in "(advice)" and it never fails the
- * command. With nothing to say, `check` prints nothing and succeeds.
+ * `check` runs the map check, or the one named, in the folder it is run in (the repo's root). The runbook check runs
+ * only by its name. Each finding is reported through Diagnostics, in path order, then line order: a runbook finding is
+ * an error and a map finding a warning. `check` prints nothing itself and never fails for a finding: `kalfa` prints
+ * each report and ends 1 when one is an error.
  */
-import { Console, Effect, Option, Path, Schema } from "effect";
+import * as Subcommand from "@kalfa/cli/Subcommand";
+import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
+import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
+import { Effect, Option, Path, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import type { Finding } from "./Finding.ts";
-import { Finding as Findings } from "./Finding.ts";
+import { Finding as Findings, type RunbookRule } from "./Finding.ts";
 import * as MapSize from "./MapSize.ts";
 import * as Runbooks from "./Runbooks.ts";
+import { Tracked } from "./Tracked.ts";
+
+const MapTooLong = Diagnostic.make("records/map-too-long", {
+  explain:
+    "An `AGENTS.md`, at the root or one folder down, has more than 200 lines. Claude Code's memory guide says to keep each such file under 200 lines (https://code.claude.com/docs/en/memory), and a short map is followed better. A warning: it never fails the check.",
+});
+
+const NoSummary = Diagnostic.make("records/no-summary", {
+  explain:
+    "A runbook in `.kalfa/runbooks/` has no `summary` in its frontmatter. The summary says in one line what happened and when to open the file.",
+});
+
+const MissingHeading = Diagnostic.make("records/missing-heading", {
+  explain:
+    "A sev runbook, `.kalfa/runbooks/sev-*.md`, lacks one of its five level-two headings: Trigger, Roles, Steps, Exit and Comms.",
+});
+
+const UnlinkedRunbook = Diagnostic.make("records/unlinked-runbook", {
+  explain: "The sev skill, `.agents/skills/sev/SKILL.md`, does not link this sev runbook, so no one is led to it.",
+});
+
+const DanglingLink = Diagnostic.make("records/dangling-link", {
+  explain: "The sev skill links a sev runbook that is not a tracked file.",
+});
+
+/** Each runbook rule's code, and its message (without the closing period) and hint. */
+const RULES = {
+  summary: {
+    code: NoSummary,
+    message: () => "The runbook has no `summary` in its frontmatter",
+    hint: "Add a `summary` that says in one line what happened and when to open this file.",
+  },
+  heading: {
+    code: MissingHeading,
+    message: (raw: string) => `The sev runbook has no \`## ${raw}\` heading`,
+    hint: "Give it Trigger, Roles, Steps, Exit and Comms, each a level-two heading.",
+  },
+  unlinked: {
+    code: UnlinkedRunbook,
+    message: () => "The sev skill does not link this runbook",
+    hint: "Add it to the list in `.agents/skills/sev/SKILL.md`.",
+  },
+  dangling: {
+    code: DanglingLink,
+    message: (raw: string) => `The sev skill links \`${raw}\`, which is no tracked runbook`,
+    hint: "Link a runbook that is there, or write the one it names.",
+  },
+} as const satisfies Record<typeof RunbookRule.Type, unknown>;
 
 /** The checks, in the order `check` runs them. */
 const NAMES = ["map", "runbook"] as const;
@@ -23,38 +72,41 @@ const NAMES = ["map", "runbook"] as const;
 /** The checks a bare `check` runs. The runbook check runs by its name. */
 const ALL = ["map"] as const;
 
-/** `check` ran and found something. The findings are already printed. */
-class Failed extends Schema.TaggedError<Failed, { readonly brand: unique symbol }>()("Failed", {
-  count: Schema.Int,
-}) {
-  override get message(): string {
-    return `${this.count} finding${this.count === 1 ? "" : "s"}`;
-  }
-}
-
 const checks = {
   map: MapSize.check,
   runbook: Runbooks.check,
 } as const;
 
-/** The words of a finding: its place first, then what to do instead. */
-const words = (finding: Finding) =>
-  Findings.match(finding, {
-    map: ({ path, lines, max }) =>
-      `${path}  ${lines} lines, over ${max}.\n  A shorter map is followed better: move text to its home (advice)`,
-    runbook: ({ path, line, rule, raw }) => {
-      const at = `${path}:${line}  `;
+/**
+ * Where a finding points, and what its message adds. A path `Diagnostic.Place` refuses, such as one that holds a `\`,
+ * points at the whole repo instead and the message names the path, so the report is still made.
+ */
+const at = (path: string, line?: number): { readonly place: Diagnostic.Place; readonly named: string } => {
+  const place = line === undefined ? { _tag: "repo" as const, path } : { _tag: "repo" as const, path, line };
 
-      switch (rule) {
-        case "summary":
-          return `${at}the runbook has no \`summary\` in its frontmatter.\n  Say in one line what happened and when to open this file`;
-        case "heading":
-          return `${at}the sev runbook has no \`## ${raw}\` heading.\n  A sev runbook has Trigger, Roles, Steps, Exit and Comms, each a level-two heading`;
-        case "unlinked":
-          return `${at}the sev skill does not link this runbook.\n  Add it to the list in \`.agents/skills/sev/SKILL.md\``;
-        case "dangling":
-          return `${at}links ${raw}, which is no tracked runbook.\n  Link a runbook that is there, or write the one it names`;
-      }
+  return Schema.is(Diagnostic.Place)(place)
+    ? { place, named: "" }
+    : { place: { _tag: "repo", path: "." }, named: ` (in \`${path}\`)` };
+};
+
+/** Reports one finding: a map finding as a warning, a runbook finding as an error. */
+const report = (finding: Finding) =>
+  Findings.match(finding, {
+    map: ({ path, lines, max }) => {
+      const { place, named } = at(path);
+
+      return Diagnostics.report(MapTooLong, {
+        severity: "warning",
+        message: `The map has ${lines} lines, over ${max}${named}.`,
+        place,
+        hint: "Move text to its home until the map fits: a shorter map is followed better.",
+      });
+    },
+    runbook: ({ path, line, rule, raw }) => {
+      const { place, named } = at(path, line);
+      const { code, message, hint } = RULES[rule];
+
+      return Diagnostics.report(code, { severity: "error", message: `${message(raw)}${named}.`, place, hint });
     },
   });
 
@@ -72,13 +124,6 @@ const order = (a: Finding, b: Finding) => {
   return pathA < pathB ? -1 : pathA > pathB ? 1 : lineA - lineB;
 };
 
-/** The count line: only the parts that are not zero, as "3 findings, 1 advice", "3 findings" or "1 advice". */
-const count = (findings: number, advice: number) =>
-  [
-    ...(findings > 0 ? [`${findings} finding${findings === 1 ? "" : "s"}`] : []),
-    ...(advice > 0 ? [`${advice} advice`] : []),
-  ].join(", ");
-
 const check = Command.make(
   "check",
   {
@@ -93,17 +138,7 @@ const check = Command.make(
     const chosen = Option.match(name, { onNone: () => ALL, onSome: (one) => [one] });
     const found = (yield* Effect.forEach(chosen, (each) => checks[each](root), { concurrency: 1 })).flat().sort(order);
 
-    const advice = found.filter(Findings.guards.map).length;
-    const failing = found.length - advice;
-
-    if (found.length > 0) {
-      yield* Console.log(found.map(words).join("\n"));
-      yield* Console.log(count(failing, advice));
-    }
-
-    if (failing > 0) {
-      return yield* new Failed({ count: failing });
-    }
+    yield* Effect.forEach(found, report, { discard: true });
   }),
 ).pipe(Command.withDescription("Check the instruction files' size; the runbooks by name"));
 
@@ -116,3 +151,13 @@ export const records = Command.make("records").pipe(
   Command.withDescription("The checks on our records"),
   Command.withSubcommands([check]),
 );
+
+/**
+ * The `records` subcommand for `kalfa`, with the tracked files read through `git ls-files`.
+ *
+ * @category utils
+ */
+export const subcommand = Subcommand.make(records, {
+  layer: Tracked.layer,
+  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink],
+});
