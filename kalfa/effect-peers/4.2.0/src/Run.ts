@@ -90,7 +90,7 @@ const projects = (packages: ReadonlyArray<string>) => [
   ...packages.map(project),
 ];
 
-/** The run's `test` settings, which vitest.config.ts sets: its projects, and no pass with no tests. */
+/** The run's `test` settings, which vitest.config.ts sets: its projects, and no pass with no tests of its own. */
 export const run = (packages: ReadonlyArray<string>) => ({ projects: projects(packages) });
 
 /** One low-end task: one listed package's unit tests on this folder's effect, hashed on that package alone. */
