@@ -74,10 +74,12 @@ class Lab extends Context.Service<
     readonly answers: Array<{ readonly id: string; readonly answer: string }>;
     /** The delivery ids of the `hold` bodies that ran for the first time: each waits for ever after it, until cut. */
     readonly held: Array<string>;
+    /** One mark for each run of the refuser's init. */
+    readonly refused: Array<string>;
   }
 >()("@kalfa/program/cloudflare/Runner.test-support/Lab") {}
 
-const makeLab = Effect.sync(() => Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [] }));
+const makeLab = Effect.sync(() => Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [], refused: [] }));
 
 /** How often the body of delivery `id` ran. */
 export const runsOf = (lab: Lab["Service"], id: string): number => lab.runs.filter((one) => one === id).length;
@@ -235,7 +237,15 @@ const keeper = Program.make("keeper", { args: KeeperArgs }).pipe(
 /** A program whose init fails typed: its start answers `not_started`. */
 export const refuser = Program.make("refuser").pipe(
   Program.inputs(Add, () => Effect.void),
-  Program.init(() => Effect.fail(new Refused())),
+  Program.init(() =>
+    Effect.gen(function* () {
+      const lab = yield* Lab;
+
+      lab.refused.push("init");
+
+      return yield* Effect.fail(new Refused());
+    }),
+  ),
 );
 
 const PROGRAMS: ReadonlyArray<object> = [counter, keeper, refuser];

@@ -1,9 +1,9 @@
-// R7 to R12, R16 and R19 to R21: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
+// R7 to R12, R16 and R19 to R22: what the runner does when the Ledger fails, conflicts or is taken over, when a step dies, when a start races, when a
 // program has args, and what a step's `Process` gives on the runner (ticket 2146). Every law runs the runner's core in Node over the world of
 // `Runner.test-support.ts`, with Effect's TestClock: no workerd.
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
-import { Arbitrary, Cause, Clock, DateTime, Deferred, Effect, Exit, Fiber, Schema } from "effect";
+import { Arbitrary, Cause, Clock, DateTime, Deferred, Effect, Exit, Fiber, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { openLedgerJournal } from "../internal/ledger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
@@ -527,4 +527,38 @@ it.effect.prop(
       }
     }).pipe(Effect.scoped),
   check(60),
+);
+
+// R22. Plant: drop the report of a failed init that a wake's row pass found (`Effect.void` for `ErrorReporter.report`). A start the Ledger
+// failed after its row was put keeps that `starting` row, and the rows of that wake or a later one finish it, with no caller to answer.
+it.effect.prop(
+  "R22 property: a start the Ledger fails at any call, of a program whose init fails: every run of the init either answered the start's caller not_started or reached the ErrorReporter, and no row and no fact are left",
+  {
+    at: between(0, 8),
+    failure: pick<FailureTag>(["Unreachable", "StorageFailed"]),
+  },
+  ({ at, failure }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ settings: SETTINGS });
+
+      yield* w.arm(PLACE, { _tag: "Fails", at, failure });
+
+      const before = w.heard.length;
+      const answer = yield* Effect.exit(w.start(PLACE, { process: counterCall("r:0").process, program: "refuser" }));
+
+      yield* drain(w, PLACE);
+
+      const answered = Exit.isSuccess(answer) && answer.value._tag === "not_started" ? 1 : 0;
+      const reported = w.heard
+        .slice(before)
+        .filter((cause) => Predicate.isTagged(Cause.squash(cause), "Refused")).length;
+
+      expect(Exit.isSuccess(answer) ? answer.value._tag : "failed", "the start answers not_started or fails").not.toBe(
+        "started",
+      );
+      expect(answered + reported, "each run of the init answered or reported").toBe(w.lab.refused.length);
+      expect(yield* w.rows(PLACE), "no row").toEqual([]);
+      expect(yield* w.facts("r:0"), "no fact").toEqual([]);
+    }).pipe(Effect.scoped),
+  check(30),
 );
