@@ -49,6 +49,8 @@ Every provider's layer takes the list as its admissions parameter: `MemoryLedger
   before any admission runs.
 - **The handle `tx`** is a step's handle: `read`, `get`, `head` and `append`, on the log as it is without the entry, with
   the charges of the admissions before it in this append.
+  - Its `read` answers one page, as a step's does: an admission that needs a whole stream reads again after each page's
+    `next` until it is none. See [`Page`](./Ledger.md#page).
   - An admission's append runs steps 1 to 10 and no admission.
   - Each admission gets its own handle, which works only while its `admit` runs. A call after it returned throws an
     `Error` naming the call.

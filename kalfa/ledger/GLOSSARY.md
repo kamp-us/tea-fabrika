@@ -57,8 +57,8 @@ Adding entries to the end of a stream. The only way anything gets into the ledge
 _Avoid_: Write, put, insert, send (as the ledger's verb)
 
 **Read**:
-Getting a stream's entries after a given revision, oldest first, once, all of them or only those
-with given entry types.
+Getting a stream's entries after a given revision, oldest first, each once, all of them or only those with given entry
+types. A step reads one page at a time.
 _Avoid_: Fetch, load, query
 
 **Follow**:
@@ -153,10 +153,16 @@ the app, and the app's half answers it beside the app's Ledger.
 _Avoid_: Client and server (the stub's _Avoid_ line already rules out client), proxy, far ledger
 
 **Page**:
-The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
-caller pulls, and gives the log as it stood at its first page; its size follows from the entry size limit.
+What a read, or a list, takes from storage at once: at most a page size of entries after a revision, or of names, and
+where the next page starts. A plain read or a list takes one page each time its caller pulls, and gives the log as it
+stood at its first page. A step's read answers one page, with the revision to read after next, or none at the stream's
+end; a page may hold no entry of the types asked for and still have a next.
 _Avoid_: Batch (OpenTelemetry's `messaging.batch.message_count` counts the whole read), chunk (Effect's word for what a
-stream pulls), window, slice
+stream pulls), window, slice, continuation, cursor (the next page starts after a plain revision)
+
+**Page size**:
+The most entries, or names, one page holds. It follows from the entry size limit; a step may ask for fewer, never more.
+_Avoid_: Batch size, chunk size, max count
 
 **Stub**:
 What another object holds to reach the Ledger object: a remote ledger over the object call, which checks each call before
