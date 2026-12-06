@@ -152,7 +152,14 @@ words are ours. The client names no operation: each entry point declares the Git
 - **A person's pick on a merge question is a Delivery approval** of that changeset, counted by the approver setting.
   The question is Tracker's.
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
-  Delivery reads the verdict and never says build, job or check. A canceled build gives no verdict.
+  Delivery reads the verdict and never says build or check. It says job only in its job list: the jobs it asks CI
+  to count, picked by the change's reach. A canceled build gives no verdict.
+- **Reach vs triage:** a reach is Delivery's, read from a change request's paths, and picks its job list. CI's
+  triage answers a build the host started by itself, and never reads paths.
+- **Job list vs jobs that count:** Delivery's job list names the jobs it asks for; which jobs count toward a build's
+  verdict is CI's setting.
+- **Halt vs hold:** a hold comes from Incidents and still lands fixes; a halt starts inside Delivery, lands nothing,
+  and only a person's resume ends it.
 - **Priority vs precedence:** CI's priority orders builds; Configuration's precedence orders which source wins.
 - **Priority vs landing order:** landing order is Delivery's (its queue); CI's priority only orders which builds start
   first. CI never reads Delivery or Incidents: whoever asks for a build gives its priority class, such as fix, and CI's
