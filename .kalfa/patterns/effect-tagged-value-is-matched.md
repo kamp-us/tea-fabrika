@@ -36,7 +36,7 @@ export const chainName = (chain: Chain): string =>
 Every union we define is a `Schema.TaggedUnion`, and each one carries its own `match`,
 `matchOrElse`, `isAnyOf` and `guards` (`node_modules/effect/src/Schema.ts:6436-6448`). Code that
 branches on a tagged value uses them, in this order. A tea Msg is a tagged value like any other:
-since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:42`), and tea's own glossary says so
+since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:43`), and tea's own glossary says so
 (`node_modules/@demlik/tea/docs/glossary.md:196`).
 
 ## The four points
