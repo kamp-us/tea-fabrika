@@ -33,6 +33,9 @@ Esc           the sheet closes; focus back in t2
 
 - **Designed.** Six layers, low to high: workspace, sheet, float, popover, palette, tooltip. The chassis draws them in
   that order. A program says "a sheet" and the chassis places it; only the chassis sets a stacking number.
+- **Designed.** A lint holds it: a stacking number (`z-index`) anywhere but the chassis's one layer table fails. Today's
+  version tried this lint (experiment 240, [pull request 648](https://github.com/kamp-us/tea-fabrika/pull/648), closed
+  unmerged): all 4 fires on the old code were real, and none were false.
 - **Designed.** Owners: a sheet belongs to its pane; a float is a whole pane lifted, owned by that pane; a popover
   belongs to the top bar item that opened it; the palette belongs to the window; a tooltip to the part it names.
 - **Designed.** A pane that closes, folds or is hidden by a zoom takes its layers with it, and focus goes where
@@ -88,4 +91,5 @@ Esc           the sheet closes; focus back in t2
 - Whether a sheet in a small pane is cramped, and whether two ways to open a strip (a focus move and a peek) confuse,
   is untested.
 - Whether a sheet sits under or over a float: no float has been drawn beside a sheet. The lean is under.
+- Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in today's version, not `next/`.
 - Whether a side panel inside a view is a section of that view or another program's pane is not decided.
