@@ -13,7 +13,7 @@ Each folder is a level. The brand at the top drives everything under it.
 | `principles/`  | says what makes the whole family one, with no part or screen in it              |
 | `foundations/` | holds what every part uses: color, type, layers, keys, words                    |
 | `components/`  | covers one named part, of the chassis or shared, such as a popover or the palette |
-| `patterns/`    | says how several parts combine for one job, such as an area or settings         |
+| `patterns/`    | says how several parts combine for one job, such as settings or shared panes  |
 | `programs/`    | covers one program's own screens and rules, such as fabsh                       |
 | `practice/`    | covers how we work, not what a person sees                                      |
 

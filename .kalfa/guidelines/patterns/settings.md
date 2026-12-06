@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-05, 2026-10-30 and 2026-11-10, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-05, 2026-10-30 and 2026-11-10, in today's words.
 
 How a person, a repo, a test and an agent set a choice in fabrika: what is a setting and what never is, how a setting
 is declared, which source wins, and what a person sees when a value is wrong. The words are the
@@ -44,15 +44,19 @@ $ fabrika settings
 
 - **Built.** A setting is declared once, with its name, schema, default, a sentence a person reads, its file scope (the
   user configuration, the repo configuration, or both; never empty) and whether it is a live or a restart setting.
-- **Built.** The JSON Schema of each file and the reference page are made from the declarations alone (open: see
-  question W2-16).
+- **Built.** The JSON Schema of each file and the reference page are made from the declarations alone.
+- **Designed.** Each schema and the reference are committed, and a test fails when a committed copy no longer matches
+  the declarations. For a file several packages share, the committed schema is the joined one that `config schema`
+  prints (decided 2026-11-10, kept by `@kalfa/config`'s
+  [how-to](../../../kalfa/config/docs/how-to/schema-and-reference.md) of 2026-12-04). `next/` commits none yet.
 - **Built.** A key is one short word where it fits (`port`), kebab-case when it cannot (`fabrika-version`), and does
   not repeat what its type says. The environment variable is the path with `FABRIKA_` in front, constant-cased:
   `FABRIKA_INSTANCE_PORT`.
 - **Built.** A byte size is written with its unit, such as `"64 KiB"` or `"1 GB"`. A bare number is refused.
 - **Designed.** A program's settings belong to its pack, under `[pack.<name>.settings]`, declared by the pack as one
-  setting group. A program reads only its own pack's settings. The core pack's are `[pack.fabrika.settings]`
-  (open: see question W2-17).
+  setting group. A program reads only its own pack's settings. The core pack's are `[pack.fabrika.settings]`.
+  A program has no settings of its own ([decision 0114](../../decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md),
+  decided 2026-12-06).
 
 ### Which value wins
 
@@ -84,8 +88,9 @@ $ fabrika settings
   as a machine's own path.
 - **Designed.** Each new hash of the user configuration that the hands see is a ledger fact, with who wrote it, so "who
   changed it, when" is kept while the file stays the source.
-- **Designed.** An agent sets values through flags or its own home's file. It never writes the repo's `.fabrika/` or a
-  person's file (open: see question W2-9).
+- **Designed.** An agent sets values through flags or its own home's file. It has no permission to write the repo's
+  `.fabrika/` or a person's file unless its human grants it. That is a Permissions check, the same for every caller
+  ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md), decided 2026-12-06), not a rule that refuses agents.
 - **Designed.** A settings program in a pane, with search, comes when the window has programs. Every field's error is
   in text (WCAG 3.3.1).
 

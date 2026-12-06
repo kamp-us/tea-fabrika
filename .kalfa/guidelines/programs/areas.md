@@ -1,8 +1,9 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-03, 2026-11-04 and 2026-11-07, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-03, 2026-11-04 and 2026-11-07, in today's words.
 
 What an area is, how a ticket gets one, and how the tracker's list narrows to one area. An area is a label in the Area
-group, one per ticket and guessable ([labels](../foundations/labels.md)); this page holds what is Area's own. The words are the
-[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s. Each rule says **Built** when `next/` has it, or **Designed**
+group, one per ticket and guessable ([labels](./labels.md)); this page holds what is Area's own. The words are the
+[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s; "area" joins it with the labels' words, in the pull request
+that builds labels. Each rule says **Built** when `next/` has it, or **Designed**
 when it is decided with no `next/` code yet. `next/` has no tracker yet, so every rule here is designed.
 
 ```text
@@ -19,7 +20,8 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 ## Principles
 
 - **An area is a person's data on the project's ledger.** It is made, renamed and merged by a person, never a list in
-  the program, and never read from folders. The app suggests; it never sets one.
+  the program, and never read from folders. The app suggests; it never sets one. An agent has no permission to make an
+  area or choose a ticket's area unless its human grants it, a Permissions check ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
 - **A ticket's area is a guess until a person chooses, and the guess says so.**
 - **Narrowing is one filter with several ways in.** The flag, the chip, the menu and a view tab all set the same field.
 - **Don't say it twice.** A view that already names an area does not repeat it on every row.
@@ -30,11 +32,11 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 
 - **Designed.** The project's areas are worked out from its labels stream. The tracker holds no list of its own; a law
   holds that the filter menu's names are the stream's areas, for any list of facts.
-- **Designed.** Make, rename and merge are tracker inputs, so a typed fabsh word sends them, and the filter menu sends
+- **Designed.** Make, rename, merge and archive are tracker inputs, so a typed fabsh word sends them, and the filter menu sends
   them too: each area row takes `r` to rename and `m` to merge, and the last row is "New area …".
-- **Designed.** An area can be deleted as well as merged. `d` on a row asks first, with the count: "Delete Pipeline? 21
-  tickets go to No area yet." The fact stays on the ledger, so history still shows a ticket's old area (open: see
-  question W2-6).
+- **Designed.** An area is archived, never deleted, as every label is. An archived area leaves the menu and stays on
+  its tickets, and the fact stays on the ledger (decided 2026-12-06). A person who wants its tickets in another area
+  merges it instead.
 - **Designed.** Areas never route or gate a build. No pipeline step reads one.
 - **Designed.** Picking areas is a menu in the tracker, not an areas program on a pipe, until areas have a job of their
   own.
@@ -47,7 +49,8 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
   "a guess: the filer's". The "?" goes once a person chooses.
 - **Designed.** A guess may also come from a small classifier, given the title, a pull request's changed files and the
   project's areas. It is a project setting, off by default, and stays a guess with a "?". Before it is ever on by
-  default it is measured against the areas people chose (open: see question W2-8).
+  default it is measured against the areas people chose. The guess, the classifier's included, works for any group
+  made guessable, not only Area (decided 2026-11-06).
 
 ### Narrowing the list
 
@@ -57,7 +60,8 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 - **Designed.** The status bar's fabsh line follows the filter, so the line always says how to get back to what the
   list shows now, not what was typed.
 - **Designed.** A tab exists only for an area a person pinned: All open, the pinned areas, then "No area yet". Pins are
-  each person's own; "Pin as tab" and "Unpin" sit on a filter menu row.
+  each person's own; "Pin as tab" and "Unpin" sit on a filter menu row. Any label may be pinned as a tab, since a pin
+  is a person's saved filter, not Area's (decided 2026-12-06).
 - **Designed.** A saved view is a named filter, never a title search. The current tab is filled, at weight 500, and
   says it is selected; never color alone.
 - **Designed.** Display, then "Group by area", groups the filtered list. Each group heading is an `h3` holding a fold
@@ -68,7 +72,8 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 
 ### The first areas
 
-- **Designed.** When the project has tickets and no area, the tracker opens on a checklist of suggestions, each with
+- **Designed.** The first-areas checklist is Area's own, since Area is the one group the tracker ships (decided
+  2026-12-06). When the project has tickets and no area, the tracker opens on a checklist of suggestions, each with
   why ("21 titles start with Lane", "the folder apps/fabrika"), and a box to type a name. Space ticks, Enter makes the
   ticked ones, Esc skips. A skip is the person's view state, not a fact; every ticket then sits in "No area yet".
 - **Designed.** In a small pane the checklist's buttons stick to the pane's bottom edge and the rows scroll under them,

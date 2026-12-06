@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-08 (the inbox's two views) and the leans proposed the same day, in today's words. Rules marked **Lean** were proposed and never decided.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-08 (the inbox's two views) and the leans proposed the same day, in today's words. Rules marked **Lean** were proposed and never decided.
 
 Who decides where a program shows up: a program offers views, the person places them, and the chassis draws them. Its
 first case is the inbox, a program with a pane view and a small glance view in the top bar. The top bar's glance slot
@@ -29,8 +29,9 @@ Space                                   a look unfolds under the row; focus stay
 ### The inbox
 
 - **Designed.** The inbox is one list in two groups: Your turn on top (questions waiting on you, and tickets stuck on
-  you), then Messages, what an agent or a person sent you (open: see question W2-10). The glance and the pane show the
-  same rows, the same groups and one selection.
+  you), then Messages, what an agent or a person sent you (decided 2026-11-08). "Messages" is a heading a person
+  reads, in the [Chat glossary](../../../kalfa/chat/GLOSSARY.md)'s sense of a message, not a code word. The glance and the pane show the same rows, the
+  same groups and one selection.
 - **Designed.** A message is answered inline: `r` opens a reply box inside its row, and Enter sends it. Nothing opens a
   pane on its own.
 - **Designed.** Space unfolds a look at the row's thing in place, under the row, and focus stays on the list. A

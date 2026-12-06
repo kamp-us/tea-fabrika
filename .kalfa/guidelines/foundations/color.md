@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-02 and 2026-11-08, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-02 and 2026-11-08, in today's words.
 
 How fabrika uses color on screen: which kinds of color exist, which Radix step does which job, the one control that
 may wear the accent, and how a pipe is marked. Tokens, themes and what each color means are on
@@ -19,8 +19,9 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 ## Principles
 
 - **Every color is one of a few kinds, and each kind brings its own second cue.** Gray is the default. A state color
-  comes with its word, a pipe color with its letter, and an agent's color with its mark's shape and name (open: see
-  question W2-1).
+  comes with its word, a pipe color with its letter, and an agent's color with its mark's shape and name. An agent's color may reuse a pipe's hue, since it sits
+  only in the agent's small mark and name tag, never on a wash or an edge; its exact shade may differ, and the brand
+  work in the family language picks it later (decided 2026-12-06).
 - **Gray and tint climb the same ladder.** A plain pane goes from subtle gray to active gray; a pipe goes from subtle
   tint to active tint, by the same steps.
 - **Every value is a Radix step used for that step's job.** A step used for another job is a bend, written down with
@@ -42,7 +43,8 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 - **Built.** The resting pane edge is step 4, which reads about 1.3:1, so it never carries a needed fact. The title
   bar and the focus edge carry them.
 - **Designed.** A text token may name a scale and a floor instead of a fixed step, and the token build picks the
-  faintest step that passes on every background it sits on (open: see question W2-3).
+  faintest step that passes on every background it sits on. A token may still name a fixed step, as the focus token
+  does (decided 2026-11-07).
 
 ### The action waiting on you
 
@@ -63,8 +65,8 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 - **Designed.** Pipe colors are Radix alpha steps on every theme, since alpha sits on any ground. A brought theme never
   sets them.
 - **Designed.** A pipe pane's focus edge is its own color: a8 in the dark look; in the light look the lowest step from
-  a8 up that reads 3:1 on the ground and on the focused wash (pink, violet and plum a9, teal a10, sky and lime a11)
-  (open: see question W2-2).
+  a8 up that reads 3:1 on the ground and on the focused wash (pink, violet and plum a9, teal a10, sky and lime a11).
+  Pipes are the one exception to the one slate a9 focus; nothing else keeps its own focus steps (decided 2026-11-08).
 
 ## What this page cannot tell us
 

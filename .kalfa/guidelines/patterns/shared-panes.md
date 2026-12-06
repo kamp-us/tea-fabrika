@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-04, 2026-11-05, 2026-11-06 and 2026-11-07, in today's words. The wording of the five rules under "Who acts in a pane" was proposed, not decided.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-04, 2026-11-05, 2026-11-06 and 2026-11-07, in today's words. The wording of the five rules under "Who acts in a pane" was proposed, not decided.
 
 A pane a person shares with the agents they summon: who acts in it, how a person sees who is there and where an agent
 is writing, and what happens when an agent's link drops. The summon and `@` lines are on [fabsh](../programs/fabsh.md), the
@@ -12,7 +12,7 @@ one sitting, traced (designed; ticket and names made up)
 fabsh$ @scout run the pipeline for #7   scout's mark joins t1's title bar; the person's prompt stays theirs
                                         scout's line shows whole, after a "✦ scout" presence label
 the plan asks "approve plan v1?"        the ticket shows Your turn and the Approve button, in t1
-Approve                                 the fact is the person's; scout could not have sent it
+Approve                                 the fact is the person's; scout has no permission to send it
 fg %scout, then ctrl+c                  scout's turn stops; t1 says "scout stopped by you"
 scout's link drops                      its mark says "away"; about 10 minutes later, "gone"
 ```
@@ -31,9 +31,10 @@ scout's link drops                      its mark says "away"; about 10 minutes l
 
 - **Designed.** Each line's job belongs to whoever sent it, and each write has one signer. The pane has no writer of
   its own.
-- **Designed.** Whether a sender may send an input is checked on the sender, never by which pane it came from and
-  never by hiding a button. So "Your turn" is true in a shared pane, and an agent that may not answer a question gets
-  a refusal (open: see question W2-9).
+- **Designed.** Whether a sender may send an input is a Permissions check on the sender, the same for a person and an
+  agent ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md)), never by which pane it came from and never by hiding a button. So
+  "Your turn" is true in a shared pane. An agent has no permission to answer a question unless its human grants it,
+  and without it gets a refusal (decided 2026-12-06). Permissions has no relation for "may send this input" yet.
 - **Designed.** An agent sends whole lines, shown whole under its name as they begin, with no typing animation. It
   never types into the person's line.
 - **Designed.** `ctrl+c` stops the job in front, whoever's it is; `stop` stops any; `dismiss` sends the agent away. An
@@ -45,8 +46,9 @@ scout's link drops                      its mark says "away"; about 10 minutes l
 
 - **Designed.** The presence label is a small "✦ scout" tag on the exact thing an agent's job is writing now: a line
   it sent, a button it pressed. It never sits on a card that a pipeline step's own agent writes.
-- **Designed.** The label fades after the write, with a still twin under reduced motion (WCAG 2.3.3) (open: see
-  question W2-11).
+- **Designed.** The label fades after the write, with a still twin under reduced motion (WCAG 2.3.3). Once it fades,
+  the name stays as the plain writer label it replaced, so who wrote a line is always on screen and the label only
+  adds, never takes away (decided 2026-12-06).
 - **Designed.** The label replaces the writer's name on a line, so the name shows once. A pane where an agent's job
   writes, but the agent is not summoned, gets the label and no mark.
 - **Designed.** No cursor and no arrow pointer for an agent, anywhere, and no ring or glow on its mark.
@@ -57,8 +59,9 @@ scout's link drops                      its mark says "away"; about 10 minutes l
 
 - **Designed.** A message from an agent nobody summoned lands as a row in the person's inbox, answered inline there
   ([customization](./customization.md)). Nothing opens a pane on its own.
-- **Designed.** `@` works in every text box, the palette included, as it does in fabsh. There is no separate summon row
-  in the palette (open: see question W2-15).
+- **Designed.** `@` works in every text box, the palette included, as it does in fabsh, and it only talks to an agent
+  already summoned. A `@` to a name nobody summoned is refused with one guess. A `summon` line, typed in fabsh or in
+  the palette, is the one way to start an agent; there is no separate summon row (decided 2026-11-12).
 - **Designed.** When an agent's link drops it stays summoned, and its mark says "away" in words. Messages to it wait.
   After about 10 minutes it says "gone", and the person dismisses it or summons it again. Each change is said once,
   politely.

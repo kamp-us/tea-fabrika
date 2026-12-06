@@ -1,9 +1,10 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-06, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-06, in today's words.
 
 When something on a ticket is a label, and when it must be its own fact: what a label is, who may make and set one,
 how a group allows one label or many, and how a label that grows a job becomes its own concept. The words are the
-[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s; "label" and "label group" are not in it yet (open: see
-question W2-7). Area is the first label group, and its own rules are on [areas](../patterns/areas.md). Each rule says **Built**
+[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s. "Label" and "label group" are not in it yet: they go
+into it in the pull request that builds labels (decided 2026-12-06). Area is the first label group, and its own rules
+are on [areas](./areas.md). Each rule says **Built**
 when `next/` has it, or **Designed** when it is decided with no `next/` code yet. `next/` has no tracker yet, so every
 rule here is designed.
 
@@ -25,8 +26,9 @@ Enter              one fact, labeled {add: [1, 3], drop: []}, by the person
 - **What moves with the work is worked out from facts, never a label.** Status, done, whose turn, blocked: the test is
   whether it would go stale if nobody touched it.
 - **A typed value is a field or a link.** A person, a ticket, a date, a number or an ordered level is its own fact.
-- **A label is a number with a name.** People make it; an agent may only guess one when it files (open: see question
-  W2-9).
+- **A label is a number with a name.** People make and set it. An agent has no permission to make or set a label
+  unless its human grants it, and may add a guess when it files. Who may send which input is a Permissions check, the
+  same for a person and an agent ([decision 0113](../../decisions/0113-people-and-agents-are-equal-callers.md), decided 2026-12-06).
 - **A label that grows a job leaves the labels.** It becomes its own concept and keeps its numbers.
 
 ## Rules
@@ -49,8 +51,8 @@ Enter              one fact, labeled {add: [1, 3], drop: []}, by the person
   stream, with who wrote it, so a person's label and an agent's guess never look alike.
 - **Designed.** An agent that files a ticket may add a guess, for a group made guessable. A person's choice wins over
   every guess, a choice of none included. A guess shows as a guess, with a "?" and whose it is.
-- **Designed.** Archive, not delete: an archived label stays on its tickets and leaves the menu (open: see question
-  W2-6).
+- **Designed.** Archive, not delete: an archived label stays on its tickets and leaves the menu. This holds for every
+  group, Area included (decided 2026-12-06).
 - **Designed.** Every label is the project's, for everyone on it. A person's own marks are pins and saved views.
 
 ### Groups
