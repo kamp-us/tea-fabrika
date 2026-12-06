@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-six exist so
-far: Window, Keys, Tracker, Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-seven exist so
+far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -81,6 +81,9 @@ moves the line here if it does.
 - **Rooms** ([`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
   they are doing. The path waits on mapping Fabrika's own words, and may move.
+- **Packs** ([`next/packages/libfabrika/src/packs/GLOSSARY.md`](../../next/packages/libfabrika/src/packs/GLOSSARY.md)):
+  how Fabrika bundles programs: a project lists, pins and locks each pack as a dependency. Fabrika's word, never
+  kalfa's; built from Configuration's, Program's and Source control's words.
 - **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
   repository, ref, commit, push, rebase. Not GitHub.
 - **Code hosting** ([`kalfa/codehost/GLOSSARY.md`](../../kalfa/codehost/GLOSSARY.md)): what a remote host adds on top of git: a proposal
@@ -123,6 +126,10 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says changeset or verdict. A merged change request never closes a ticket by itself.
+- **Pin vs ref:** a pin (Packs) is the tag, branch or commit a remote pack's table asks for, written `ref`; a ref
+  (Source control) is a full name such as `refs/heads/main`.
+- **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
+  settings, and Fabrika is the one app.
 - **Assign vs take:** a person or agent is assigned a ticket (Tracker); hands take a task (Dispatch).
 - **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
 - **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
