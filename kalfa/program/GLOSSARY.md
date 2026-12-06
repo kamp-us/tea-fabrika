@@ -156,11 +156,6 @@ error is the answer; any other failure is tried again. The work may be done anyw
 _Avoid_: Ask, owed tool, callback; task, `Task`, `Tasks`, `Executor` (next/'s today's names for one call and its
 record)
 
-**Opened input**:
-A kind of message a program lets an agent send as a tool, named when that agent's tools are made.
-Nothing is opened by default, and a message that is not opened is one the agent cannot send.
-_Avoid_: Exposed input, allowed tool, person-only input
-
 **Open**:
 One opening of a process's journal, counted on the journal itself: 1, 2, and so on, each with a
 random id. The newest open owns the journal. A restart on the same open is no new open.
@@ -320,22 +315,18 @@ step, or at the next start when the process was not running.
 _Avoid_: Expired, elapsed, ripe
 
 **View**:
-What a page draws from one process's outputs, and the inputs it may send back, defined once per
-program with `define`. It holds no state of its own: one person's selection or scroll is the page's,
-never the program's.
-_Avoid_: Window, widget, component, tile
-
-**Page**:
-One person's open copy of a pane's view. It draws the newest `shown` entry and keeps its own presses.
-_Avoid_: Client, session, tab, viewer
+What draws one process's outputs, and the inputs it may send back, defined once per program with
+`define`. It holds no state of its own: one person's selection or scroll is never the program's.
+_Avoid_: Window, widget, component, pane (Window's), tile; page (the Ledger's), `Page` (today's name for what one
+viewer knows of a view)
 
 **Press**:
-One of the program's inputs, sent from a page and appended to the process's inbox under an id the
-page made.
+One of the program's inputs, sent from a view and appended to the process's inbox under an id the
+view made.
 _Avoid_: Action, command, event, click
 
 **Waiting press**:
-A press of this page that no `shown` or `refused` entry has answered yet.
+A press that no `shown` or `refused` entry has answered yet. Only the view that sent it shows it waiting.
 _Avoid_: Pending, in flight, optimistic
 
 **Shown entry**:
@@ -344,7 +335,7 @@ _Avoid_: Render, frame, update, snapshot
 
 **Output stream**:
 The Ledger stream `outputs/<process name>`, where the Cloudflare runner appends a process's `shown`
-and `refused` entries, one per step, and a page reads them. A `refused` whose answer was lost may be
+and `refused` entries, one per step, and a view reads them. A `refused` whose answer was lost may be
 followed by a `shown` for the same step.
 _Avoid_: Outbox, feed, render stream, channel
 
@@ -354,7 +345,7 @@ tag.
 _Avoid_: Error entry, rejection, failure
 
 **Refusal**:
-A refused entry for one of this page's presses, as the page shows it.
+A refused entry for one of a view's own presses, as the view that sent it shows it.
 _Avoid_: Error message, notice
 
 **Inbox admission**:
@@ -363,8 +354,8 @@ runs.
 _Avoid_: Gateway, validator, door, guard
 
 **Key row**:
-The keys a view binds to one of its inputs that carry no data.
-_Avoid_: Shortcut, binding, hotkey
+The keys a view suggests for one of its inputs that carry no data: the first bindings (Keys') a window loads.
+_Avoid_: Shortcut, binding (Keys'), hotkey
 
 **Inbox stream**:
 The Ledger stream that holds the messages sent to one process name, `inbox/<process name>`. Anyone

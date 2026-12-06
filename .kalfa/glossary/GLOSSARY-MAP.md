@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-four exist so
-far: Tracker, Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-six exist so
+far: Window, Keys, Tracker, Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -51,8 +51,11 @@ moves the line here if it does.
   agents read: each record kind, where it lives and what goes in it.
 - **Markdown** ([`kalfa/markdown/GLOSSARY.md`](../../kalfa/markdown/GLOSSARY.md)): a Markdown file as a
   thing code reads and writes: its frontmatter, its body, and the body as a tree.
-- **Clients and Frame** (`next/packages/tuval/GLOSSARY.md`): the app side: how clients reach the
-  brain, and the window a person sees.
+- **Window** ([`kalfa/window/GLOSSARY.md`](../../kalfa/window/GLOSSARY.md)): what a person sees and works in: a window
+  on one project, its workspaces and panes, the window manager that lays them out, and the chassis around them.
+  Fabrika's window and the ops dashboard both speak it.
+- **Keys** ([`kalfa/keys/GLOSSARY.md`](../../kalfa/keys/GLOSSARY.md)): how a key a person presses becomes one input
+  sent to one process: bindings, key tables, the prefix key, modes and the key order.
 - **Delivery** ([`kalfa/delivery/GLOSSARY.md`](../../kalfa/delivery/GLOSSARY.md)): getting a change request onto
   main safely, in an order we choose.
 - **CI** ([`kalfa/ci/GLOSSARY.md`](../../kalfa/ci/GLOSSARY.md)): one CI execution for one commit (a build), its
@@ -256,8 +259,22 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Feature vs capability:** a feature is what a Conversation provider may offer, such as starting a thread; a capability
   (Identity) is what a client can do.
 - **When work starts on a timer is Program's.** There is no Scheduling context.
-- **Clients and Frame speak to Program** over a published protocol, and show what Tracker and
-  Pipeline say.
+- **Window speaks to Program** through Program's view: a pane shows one process's view, and a press goes back as one
+  of that process's inputs. A program never knows which pane, workspace or window shows it.
+- **Pane vs view:** a pane (Window) is a rectangle of a workspace; a view (Program) is what draws one process's
+  outputs. A pane shows a view.
+- **Pane vs terminal:** a pane is the rectangle; a terminal is one fabsh with its jobs, which a pane may show.
+- **Key row vs binding:** a key row (Program) is the keys a view suggests for one of its inputs; a binding (Keys) is
+  what a window loads from it, with a person's own bindings laid over.
+- **Layer vs layer:** a layer (Window) is one level of what a window stacks; a layer in the code's lint is a module's
+  rank. Keys has no layers.
+- **Frame vs chassis:** a frame (Transport) is one piece of text on a socket; the chassis (Window) is what a window
+  draws around the panes. The window's frame is chassis's today's name.
+- **Page** is the Ledger's only: one page of a read. Program's view says "the view that sent it", not page.
+- **No command word in kalfa.** Every way to ask a program for something by name ends as one of its inputs: a binding
+  (Keys), a palette pick (Window), a typed fabsh word, or an agent's tool call. A command is CLI's only.
+- **People and agents are equal callers.** Who may send which input is a Permissions check, the same for a person and
+  for an agent. No program keeps a list of inputs open to agents only.
 - **Records talk about every context** and translate nothing.
 - **Records reads and writes a record through Markdown.** Markdown knows the file's parts; what a record's
   data means is Records'.
@@ -288,8 +305,8 @@ words are ours. The client names no operation: each entry point declares the Git
   before it signed an `added`.
 - **Session** means a harness session only. Telemetry and Identity avoid the word for a trace and for a client.
 - **Tool vs lent tool:** a tool (Program) is outside work a step uses; a lent tool (Agents) is one a harness may call.
-  Showing a program's inputs as tools is Program's, and which inputs a session may call is the program's own list of
-  opened inputs.
+  Showing a program's inputs as tools is Program's, and which inputs a session may call is a Permissions check, as for
+  any caller.
 - **Permission request vs permission:** a permission request (Agents) is a harness asking before one tool call, a
   courtesy; a permission (Permissions) is what a subject may do. Whether an agent may summon is a permission.
 - **Agents talk with Program's send and call:** one agent reaches another with a send (no wait) or a call (it waits
@@ -324,7 +341,7 @@ words are ours. The client names no operation: each entry point declares the Git
   window, to guard the gateway. A quota is Program's: a cap on what a process may spend. They are different things,
   never two names for one.
 - **Stalled vs reconnect:** Transport never opens a stalled connection again. Reconnect is the client opening a new
-  connection after one ended, and it is Clients and Frame's word, as OTP leaves reconnecting to a socket's owner.
+  connection after one ended, and it is Window's word, as OTP leaves reconnecting to a socket's owner.
 - **Answer** means two things: in Transport, the gateway's reply to a hello; in Program, what one tool use ended
   with, and what a call waits for. next/'s route `Answer` is a call's answer.
 
@@ -332,7 +349,5 @@ words are ours. The client names no operation: each entry point declares the Git
 
 Borders that are still fuzzy, one line each.
 
-- **Frame:** in Transport, one piece of text on a socket; Clients and Frame uses it for the window around
-  a program, which gets its own word (a lean: chrome) when that glossary is written.
 - **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
   message a monitor sends.
