@@ -2,9 +2,9 @@
 
 How a key a person presses becomes one input sent to one process: bindings, the prefix key, global bindings, modes,
 the key order, the keys no binding can take, the keys file and the keys editor. The words are the
-[Keys glossary](../../kalfa/keys/GLOSSARY.md)'s. A key never names an input of its own: a binding sends one input of
+[Keys glossary](../../../kalfa/keys/GLOSSARY.md)'s. A key never names an input of its own: a binding sends one input of
 one program, written `<program>.<input>`, the same input a palette pick, a fabsh word or an agent's tool call sends
-([0113](../decisions/0113-people-and-agents-are-equal-callers.md)). Each rule says **Built** when `next/` has it, or
+([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)). Each rule says **Built** when `next/` has it, or
 **Designed** when it is decided with no `next/` code yet.
 
 ```text

@@ -3,8 +3,8 @@ today's words.
 
 fabsh, the shell in `next/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
 lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
-binding, a palette pick and an agent's tool call ([0113](../decisions/0113-people-and-agents-are-equal-callers.md)).
-fabsh is a regular program ([0036](../decisions/0036-shell-is-a-regular-program.md)). Each rule says **Built** when
+binding, a palette pick and an agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
+fabsh is a regular program ([0036](../../decisions/0036-shell-is-a-regular-program.md)). Each rule says **Built** when
 `next/` has it, or **Designed** when it is decided with no `next/` code yet. fabsh is not in `next/` yet: a new pane
 shows another program until it lands.
 
@@ -42,7 +42,7 @@ fabsh$ dismiss scout
 - **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
   fabsh's own sentences are sans (2026-11-02).
 - **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
-  message per chunk, never a second unsaved lane (2026-11-11, now [0020](../decisions/0020-programs-meet-by-mail.md)).
+  message per chunk, never a second unsaved lane (2026-11-11, now [0020](../../decisions/0020-programs-meet-by-mail.md)).
 - **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
   its own (2026-11-13).
 - **Designed.** A keyword means something only in its slot: `as` after `summon`'s settings, `on` after the name, `at`
