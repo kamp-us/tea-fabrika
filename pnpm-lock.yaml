@@ -192,8 +192,8 @@ catalogs:
       specifier: 0.4.1
       version: 0.4.1
     '@demlik/tea':
-      specifier: 0.40.0
-      version: 0.40.0
+      specifier: 0.40.1
+      version: 0.40.1
     '@effect/platform-browser':
       specifier: 4.2.0
       version: 4.2.0
@@ -428,7 +428,7 @@ importers:
         version: 0.15.0(patch_hash=0124811a4b43d8fe8e4790cd6a4c1df7cc46d203df1c82667c4f0a1c9503259c)
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -1261,7 +1261,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger
@@ -1595,7 +1595,7 @@ importers:
         version: 5.20261027.1
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
@@ -1683,7 +1683,7 @@ importers:
         version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@26.6.6)(effect@4.2.0)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../../kalfa/config
@@ -1747,7 +1747,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)
@@ -1839,7 +1839,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1873,7 +1873,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1922,7 +1922,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1968,7 +1968,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1999,7 +1999,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -2042,7 +2042,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -3353,8 +3353,8 @@ packages:
       ws:
         optional: true
 
-  '@demlik/tea@0.40.0':
-    resolution: {integrity: sha512-1+LTsuOak5DW7MmudkXy5lcleUU5gbw+HDCfH+b401Fe8Lto3kHlm7HkLWzaExeQDdkVThCcc1sUHRSorELcUg==}
+  '@demlik/tea@0.40.1':
+    resolution: {integrity: sha512-dhkU4LLgPiRFLowZCD29dfat+tGJIsjqiYnnmXUZ0O7PBuUeVItKWgWJjA/LUy2GyVohlo6J24T3zMGYZXdijg==}
     peerDependencies:
       '@opentelemetry/api': ^1.9.0
       effect: ^4.2.0
@@ -8634,7 +8634,7 @@ snapshots:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.22.1
 
-  '@demlik/tea@0.40.0(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
+  '@demlik/tea@0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       fossil-delta: 2.0.0

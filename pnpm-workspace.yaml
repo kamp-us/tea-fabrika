@@ -43,7 +43,7 @@ catalog:
   # next/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
   # (demlik#1060).
-  '@demlik/tea': 0.40.0
+  '@demlik/tea': 0.40.1
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
   '@cloudflare/workers-types': 5.20261027.1
   # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
@@ -269,5 +269,5 @@ patchedDependencies:
   tsdown@0.23.8: patches/tsdown@0.23.8.patch
 
 minimumReleaseAgeExclude:
-  - '@demlik/tea@0.25.0 || 0.40.0'
+  - '@demlik/tea@0.25.0 || 0.40.1'
   - '@demlik/code-graph@0.15.0'

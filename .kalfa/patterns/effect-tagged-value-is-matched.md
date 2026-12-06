@@ -136,4 +136,4 @@ No record in `.kalfa/decisions/` holds this rule yet, and no lint rule blocks a 
 - **`isAnyOf` and `matchOrElse` stay silent when the union gains a case.** Only a full
   `Union.match` makes the compiler point at every place that must handle it.
 
-> Derived from `effect@4.2.0` and `@demlik/tea@0.40.0`; re-verify on pin bump.
+> Derived from `effect@4.2.0` and `@demlik/tea@0.40.1`; re-verify on pin bump.
