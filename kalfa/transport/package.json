@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/transport",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "description": "Move typed values over a socket: a value becomes one frame, a frame comes back as a value, and the sender's trace rides along. A format turns values into frames, and an in-memory pair of sockets stands in for a real one.",

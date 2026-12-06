@@ -1,5 +1,16 @@
 # @kalfa/codehost
 
+## 0.1.1
+
+### Patch Changes
+
+- 98c017d: npm's Homepage link goes to the package's own folder. kalfa packages depend on each other by a caret range (^0.1.x), so a patch to one no longer forces a new release of the rest.
+- Updated dependencies [98c017d]
+  - @kalfa/diagnostics@0.1.1
+  - @kalfa/git@0.1.1
+  - @kalfa/config@0.1.1
+  - @kalfa/github@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes
