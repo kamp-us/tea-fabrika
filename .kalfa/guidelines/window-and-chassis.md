@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-28, 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
 
 The window and its chassis: the top bar, the status bar, each pane's title bar, the dividers and resize mode, folded
 panes, zoom, and the project window with its welcome page. Its words are the
@@ -12,8 +12,8 @@ ctrl+b          the status bar: "prefix", the keys the next press takes, "Esc ca
 %               tezgah splits the focused pane right; the new pane opens with the word "Opening"
 ctrl+b x        "close t2? (y/n)" in the status bar and in t2's title bar, said once to a screen reader
 y               t2 closes; focus goes to the next pane in reading order
-(shrink)        a pane drawn under 220x120 folds into a strip in its place; the focused pane never folds
-Enter on strip  its pane takes focus and opens
+(shrink)        a pane drawn under 220x120 folds in its place; the focused pane never folds
+Enter on fold   its pane takes focus and opens
 ```
 
 ## Principles
@@ -69,9 +69,10 @@ Enter on strip  its pane takes focus and opens
 - **Built.** One focus per workspace. `<prefix>` with `h j k l` or the arrows moves it by direction, `<prefix> o` and F6
   move to the next pane, Shift-F6 to the one before, and `<prefix> ;` back to the pane focused before.
 - **Built.** Focus in the window manager follows DOM focus, and DOM focus follows it: a click or Tab into a pane focuses
-  it, and a move lands where that pane's view state says focus was. Whether scroll is view state too is open: see
-  question 4.
-- **Built.** After a close, focus goes to the next pane in reading order (open: see question 6).
+  it, and a move lands where that pane's view state says focus was and how far it was scrolled. The window manager keeps
+  view state for each person, so a return or a reload lands in the same place (decided 2026-12-06).
+- **Designed.** After a close, focus goes to the newest pane in the workspace's focus history that is still open, else
+  the next pane in reading order, as tmux and i3 do (decided 2026-11-03). `next/` builds reading order only today.
 - **Designed.** The focused pane's edge and title wash change and its name takes weight 500. Its body stays plain.
 - **Designed.** Hovering a pane changes nothing, and hover never moves focus.
 
@@ -85,11 +86,12 @@ Enter on strip  its pane takes focus and opens
 
 ### Folded panes
 
-- **Built.** A window folds a pane it would draw under 220x120 into a strip in the pane's place: 22px upright in a
-  row, 20px lying in a column. The focused pane never folds. A split whose panes are all folded draws as one strip
+- **Built.** A window folds a pane it would draw under 220x120 in the pane's place, a thin bar 22px upright in a
+  row, 20px lying in a column. The focused pane never folds. A split whose panes are all folded draws as one bar
   that names them all.
-- **Built.** A strip is a button named "open" and its pane's name. Enter, Space or a click focuses its pane, which
-  opens it. Tab onto a strip moves no focus (open: see question 1). A strip is no region and holds no view.
+- **Built.** A folded pane is a button named "open" and its pane's name. Enter, Space or a click focuses its pane,
+  which opens it, and so does a `<prefix>` direction move. Tab onto a folded pane only highlights it and moves no
+  focus, and F6 skips it (decided 2026-11-01). A folded pane is no region and holds no view.
 - **Designed.** A person folds a pane on purpose with `<prefix> f` or a double-click on its title bar. The fold is
   kept on the pane, and an unfold puts every size back.
 - **Designed.** There are no tabs. The last open pane cannot fold.
@@ -131,8 +133,8 @@ Enter on strip  its pane takes focus and opens
 
 ## What this page cannot tell us
 
-- No screen reader has run on the chassis. What a region's name, `aria-current`, the close question and the strips
+- No screen reader has run on the chassis. What a region's name, `aria-current`, the close question and the folded panes
   sound like in VoiceOver and NVDA is unknown.
-- The look values (edge steps, focus weight, strip widths) were judged on shots and mockups, not in daily use.
+- The look values (edge steps, focus weight, folded pane widths) were judged on shots and mockups, not in daily use.
 - Whether people fold on purpose, or close and reopen, is unknown until the person-asked fold is built.
 - The project window was designed for today's app; how `next/` opens windows on projects is not decided here.

@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-30 and 2026-11-03, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-30 and 2026-11-03, in today's words.
 
 What a window stacks over its panes, who owns each layer, who takes the keys, and how popovers, menus, sheets,
 floats, peeks and tooltips behave. The words are the [Window glossary](../../kalfa/window/GLOSSARY.md)'s: a layer is
@@ -9,7 +9,7 @@ rules are on [palette and picker](./palette-and-picker.md). Each rule says **Bui
 ```text
 one sitting, traced (designed)
 ctrl+b a      the inbox opens as a popover; it takes the keys      status bar: INBOX
-Space         the ticket strip beside unfolds in place (a peek)    focus stays on the list
+Space         the ticket beside unfolds in place (a peek)        focus stays on the list
 Enter         focus moves into the ticket pane; the popover goes
               its answer opens as a sheet on t2 only               status bar: SHEET · on t2; only t2 is inert
 cmd+k         the palette, the one window-wide modal               every pane is inert, nothing dims
@@ -48,7 +48,7 @@ Esc           the sheet closes; focus back in t2
   it. Other panes keep working.
 - **Designed.** Esc closes the top layer and nothing else, and focus goes back to what opened it.
 - **Designed.** A layer that leaves the keys below never covers the focused pane or row.
-- **Designed.** A look at another program's thing unfolds a strip beside the list, in place. Focus stays on the list
+- **Designed.** A look at another program's thing unfolds a folded pane beside the list, in place. Focus stays on the list
   and the peek follows the selection; Space or Esc folds it back, and Enter moves focus in. This is the one open that
   leaves focus where it was.
 - **Designed.** A float is the person's choice: a place rule, per program, may lift its pane. A program never asks to
@@ -88,7 +88,7 @@ Esc           the sheet closes; focus back in t2
 
 - No screen reader has run. The sheet, the inert panes and the layer words need a VoiceOver run, and whether
   VoiceOver reads a row's keys well enough is open.
-- Whether a sheet in a small pane is cramped, and whether two ways to open a strip (a focus move and a peek) confuse,
+- Whether a sheet in a small pane is cramped, and whether two ways to open a folded pane (a focus move and a peek) confuse,
   is untested.
 - Whether a sheet sits under or over a float: no float has been drawn beside a sheet. The lean is under.
 - Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in today's version, not `next/`.

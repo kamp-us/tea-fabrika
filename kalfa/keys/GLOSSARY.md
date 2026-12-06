@@ -31,7 +31,8 @@ A binding that works whatever pane has focus, such as the one that opens the pal
 _Avoid_: app key, system key
 
 **Mode**:
-A state of a program, named in words, that turns some of its bindings on. No mode is the default. **Designed.**
+A state of a pane's own machine, named in words, that turns some of its program's bindings on. It is per window and
+per person, never the shared program's. No mode is the default. **Designed.**
 _Avoid_: submode, layer, input mode
 
 **Platform key**:

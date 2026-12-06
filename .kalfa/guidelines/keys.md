@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
 
 How a key a person presses becomes one input sent to one process: bindings, the prefix key, global bindings, modes,
 the key order, the keys no binding can take, the keys file and the keys editor. The words are the
@@ -60,8 +60,9 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 - **Designed.** A mode is for several inputs in a row on one thing, where the same keys would otherwise mean
   something else: copy, select, resize, editing. One input is a binding; one choice is the prefix key or a popover. No
   held letter is a mode.
-- **Designed.** A mode is state, named in words; no mode is the default and is written as none. Nothing outside sets
-  it (open: see question 5).
+- **Designed.** A mode is state in the pane's own machine, on the window side, so it is per window and per person: one
+  person's copy mode never moves another's view (decided 2026-11-01). It is named in words; no mode is the default and
+  is written as none. Nothing outside sets it.
 - **Designed.** You always see it in words: the status bar leads with its name, its keys, then the way out; the pane's
   title bar and accessible name say it; a polite status says "Copy mode on. Escape leaves." on entering and once on
   leaving. It shows with the bars hidden. Never color alone.
@@ -86,7 +87,7 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 - **Built.** Each platform says which keys it keeps. A browser tab keeps `mod+w`, `mod+t`, `mod+n` and `mod+q`, and
   on Windows and Linux Chrome keeps F6. The Mac app keeps `cmd+q` and `cmd+h`.
 - **Built.** A row on a kept key fails the whole table's load.
-- **Designed.** That binding is off in that window only, and the keys program says so (open: see question 7).
+- **Designed.** That binding is off in that window only, and the keys program says so (decided 2026-11-01, replacing the earlier rule that the whole key table fails to load).
 - **Designed.** `cmd+q` always quits, whatever has focus. `ctrl+c` in a pane goes to the pane's program. A file that
   leaves neither `<prefix>` nor F6 is refused, since a pane would keep the keys. Screen reader keys get a warning, not
   a refusal. The keys program lists all of these in a group of their own.

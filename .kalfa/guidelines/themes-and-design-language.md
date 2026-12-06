@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-01, 2026-11-02 and 2026-11-07, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-01, 2026-11-02 and 2026-11-07, in today's words.
 
 How fabrika's look is built and named, and how a person brings their own colors: the design language's levels, the
 tokens, fonts, color meanings, and themes. The design package holds the tokens both versions read. Each rule says
@@ -27,7 +27,8 @@ the status bar, once          "Imported Nord as nord-fabrika: 3 colors changed t
 
 - **Designed.** The design language has five levels: principles; foundations (color, type, motion, icons, layering,
   words, and keys); tokens; components, the chassis's named parts; patterns and guides, how parts combine for one task.
-  A program's own page is product, outside the design language.
+  A program's own page is product, outside the design language. The principles level is the family language, the
+  brand the whole family shares (kalfa, fabrikalfa and fabrika); the levels under it follow from it.
 - **Designed.** A part's guideline lives as doc tags on the part in the design package, and a sync makes its page.
   The props table and the code example are generated, never written by hand.
 

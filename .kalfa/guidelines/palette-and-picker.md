@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-03, 2026-11-07 and 2026-11-08, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-03, 2026-11-07 and 2026-11-08, in today's words.
 
 The palette and the picker: one box that finds any input a person can send, and any thing a program can be opened
 on, by name. A palette pick is one of the four equal ways to send an input, beside a binding, a typed fabsh word and an
@@ -61,8 +61,8 @@ Enter        pick sends the row on                  the ticket pane shows #193
 - **Designed.** A program may declare a short narrowing word. That word and a space turn into a chip with the
   program's name, and the box shows only its rows; Backspace on an empty box removes the chip. `?` lists every
   narrowing word; `@` lists people and agents, `>` makes the box a fabsh line, `#` lists rooms. The load refuses two
-  programs with one word, a word that is a fabsh word, and a word that is one of the four symbols (open: see
-  question 2).
+  programs with one word, a word that is a fabsh word, and a word that is one of the four symbols. The program's
+  field for it is `prefix`; it is not the prefix key (Keys'), and the glossary map says so.
 - **Designed.** `@` and a name, then Tab, then text asks that agent, and its answer streams in the box. The plain Ask
   row, always last, asks the person's default agent only when pressed; typing never starts a run. Esc while it streams
   stops it.
@@ -83,7 +83,7 @@ Enter        pick sends the row on                  the ticket pane shows #193
 
 ### Other boxes on the same layer
 
-- **Designed.** `<prefix> ?` opens the keys program in a pane, not in this box (open: see question 3). Its rules are on
+- **Designed.** `<prefix> ?` opens the keys program in a pane, not in this box (decided 2026-11-08: the keys program, with a list view and a keyboard map view, `keys --map`). Its rules are on
   [keys](./keys.md).
 - **Designed.** The project box that `cmd+o` opens is the palette on a projects source, with "Open Folder…" as its
   last row, so `cmd+k` and `cmd+o` never stack: one replaces the other. This is a lean, about 80% sure; if the build

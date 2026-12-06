@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
+**Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
 today's words.
 
 fabsh, the shell in `next/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
@@ -72,8 +72,8 @@ fabsh$ dismiss scout
 - **Designed.** A line with several programs that draw, such as `tracker | ticket | trace`, opens their panes in the
   pane it was typed in, by the split rule, sharing its space evenly. When one would be drawn under 220x120, all but the
   first fold. One faint wash marks the line's panes.
-- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there. Open: see
-  question 8.
+- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there (decided 2026-11-06).
+  The fabsh under it is the pane's remembered program, not a second process drawn there.
 - **Designed.** Closing one pane of a line ends that one process. Upstream learns on its next send; downstream keeps
   what it last showed.
 
