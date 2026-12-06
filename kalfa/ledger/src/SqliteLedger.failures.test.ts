@@ -31,7 +31,6 @@ import {
   showsAny,
   spanText,
   take,
-  walked,
   watching,
 } from "./Ledger.test-support.ts";
 import { defaults } from "./Settings.ts";
@@ -70,6 +69,7 @@ import {
 } from "./Sqlite.test-support.ts";
 import * as SqliteLedger from "./SqliteLedger.ts";
 import { letOthersRun } from "./Wait.test-support.ts";
+import { walked } from "./Walk.test-support.ts";
 
 // ---- Q5 and Q7 (a): a fault at every call
 

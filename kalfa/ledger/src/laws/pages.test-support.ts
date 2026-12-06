@@ -15,11 +15,10 @@ import {
   send,
   settingsWithLimit,
   take,
-  pagesOf,
-  walked,
   watching,
 } from "../Ledger.test-support.ts";
 import { Ledger, type Page, RemoteLedger, type StepReadOptions, type Transaction } from "../Ledger.ts";
+import { pagesOf, walked } from "../Walk.test-support.ts";
 import {
   type RemoteSubject,
   type Subject,

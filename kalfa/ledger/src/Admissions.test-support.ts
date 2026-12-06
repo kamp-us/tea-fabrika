@@ -25,10 +25,10 @@ import {
   TYPES,
   viaRecord,
   viaText,
-  walked,
 } from "./Ledger.test-support.ts";
 import type { Transaction } from "./Ledger.ts";
 import type { Incoming, LedgerAdmission } from "./LedgerAdmission.ts";
+import { walked } from "./Walk.test-support.ts";
 
 /** What an arbitrary draws. */
 type Drawn<A> = A extends Arbitrary.Arbitrary<infer B> ? B : never;
