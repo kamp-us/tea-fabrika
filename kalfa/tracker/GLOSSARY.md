@@ -1,0 +1,178 @@
+# Tracker
+
+Tickets as a person sees them: filing, triage, statuses, assignees, parent and blocking links, criteria and done, and
+questions put to a person. Its words are Linear's, with "ticket" for Linear's "issue", the way other contexts take
+GitHub's. Plans belong to Records, and carrying a question to chat belongs to Conversation.
+
+Every word here is designed, not built yet: `next/` has no tracker code. Today's version has a tracker program, and
+its names are the "today's name" notes below.
+
+## Language
+
+### Tickets
+
+**Ticket**:
+One piece of work a person can see, with a title, a body and its criteria. Each fact about it is kept, and its status
+is worked out from those facts; nobody writes a status by hand.
+_Avoid_: issue (Code hosting's), task (Dispatch's), card, item, story
+
+**Provider**:
+The code that connects Tracker to one place tickets live, such as GitHub's issues, our own ledger or a folder of
+Markdown files. It turns that place's words into these.
+_Avoid_: backend, adapter, store, source
+
+**File**:
+To make a new ticket. A filed ticket starts in triage.
+_Avoid_: open, create, report, submit; `filed` (today's name, same word)
+
+### Statuses
+
+**Status**:
+Where a ticket is: triage, backlog, todo, in progress, done, canceled or duplicate. It is worked out from the
+ticket's facts.
+_Avoid_: state, stage, column, step; `State` with `open` and `closed` (today's name)
+
+**Triage**:
+The status of a filed ticket nobody has sorted yet, and the sorting itself: accept, decline, mark as duplicate or
+snooze.
+_Avoid_: inbox (Program's), new, needs triage, untriaged
+
+**Accept**:
+Triage's yes: the ticket moves to the default status.
+_Avoid_: approve, approve to build, ready, triaged
+
+**Default status**:
+Where accept puts a ticket, a setting. It is todo unless a team sets backlog.
+_Avoid_: initial status, start status
+
+**Decline**:
+Triage's no: the ticket moves to canceled.
+_Avoid_: reject, won't fix, not planned (Code hosting's closed-as)
+
+**Backlog**:
+The status of an accepted ticket parked for later. No agent takes work from it.
+_Avoid_: icebox, someday, later
+
+**Todo**:
+The status of an accepted ticket that nobody has started. An agent takes work from todo, and only a ticket that is
+not blocked.
+_Avoid_: ready, ready for agent, open, unstarted; `ready-for-agent` (today's label)
+
+**In progress**:
+The status of a ticket with an assignee.
+_Avoid_: started, doing, claimed, active
+
+**Done**:
+The status of a ticket whose every criterion is met or dropped, with at least one criterion. Nobody sets it by hand: a
+person who wants a ticket done drops the criteria left. A merged change request never closes a ticket by itself.
+_Avoid_: closed, completed, resolved, shipped, landed (Delivery's), merged (Code hosting's)
+
+**Canceled**:
+The status of a ticket a person declined or closed as not wanted.
+_Avoid_: closed, not planned, won't do, rejected, dropped (a criterion's)
+
+**Duplicate**:
+The status of a ticket marked as a copy of another, which it points at. Its attachments move to the other ticket.
+_Avoid_: dupe, merged, canceled
+
+**Mark as duplicate**:
+To make a ticket a duplicate of another.
+_Avoid_: merge, close as duplicate
+
+**Reopen**:
+To bring a done, canceled or duplicate ticket back. A done ticket comes back only when a criterion is opened again or a
+new one is added.
+_Avoid_: revive, restore; `reopened` (today's name, same word)
+
+**Snooze**:
+To hide a ticket in triage, or a question, until a time a person picks or until something new happens on its ticket.
+_Avoid_: later, defer, postpone, park; `later` (today's name)
+
+### Who is on it
+
+**Assignee**:
+The one person or agent on a ticket now. A ticket has at most one; with none it has no assignee.
+_Avoid_: owner, claimant, holder, worker, hands (Dispatch's)
+
+**Assign**:
+To make someone a ticket's assignee: yourself, or another person or agent.
+_Avoid_: claim, take (Dispatch's), grab, pick up; `lane-claim:` and `claiming` (today's names)
+
+**Unassign**:
+To end a ticket's assignee, whoever made it.
+_Avoid_: release, unclaim, drop
+
+### Links
+
+**Parent**:
+The ticket another ticket is part of. A parent is never done by its children alone; its own criteria decide.
+_Avoid_: epic, umbrella, map
+
+**Child**:
+A ticket that is part of a parent.
+_Avoid_: sub-issue, sub-ticket, subtask, child process (Program's)
+
+**Blocked by**:
+A ticket cannot start until another one is done. A loop of blocked-by links is refused.
+_Avoid_: depends on, waits on, after
+
+**Blocks**:
+The other side of blocked by.
+_Avoid_: blocking, prerequisite of, before
+
+**Related**:
+Two tickets a person linked with no order between them.
+_Avoid_: see also, linked, connected
+
+### Criteria and done
+
+**Criterion**:
+One line on a ticket that says what done needs. It is open, met or dropped. Rewording a criterion starts it open
+again.
+_Avoid_: acceptance criterion, checkbox, check, requirement, row; `Entry` in the criteria book (today's name)
+
+**Open** (a criterion):
+Nobody has shown it is met.
+_Avoid_: unchecked, pending, todo (a ticket's status)
+
+**Met**:
+A criterion with evidence that it is true.
+_Avoid_: checked, passed, done (a ticket's status), green; `checked` and `grade: pass` (today's names)
+
+**Dropped**:
+A criterion a person said no longer counts.
+_Avoid_: removed, waived, skipped, canceled (a ticket's status); `removed` (today's name)
+
+**Evidence**:
+What shows a criterion is met. It says its kind and points at it: a landed change for code, a resolution for a
+decision, or a person's yes for a task.
+_Avoid_: proof (Permissions', Identity's), verdict (Delivery's, CI's), check
+
+### Questions
+
+**Question**:
+What the machine puts to a person on a ticket, with picks and a rec. A builder who cannot meet a criterion as written,
+or who disputes a review, asks a question that points at that criterion. A question is open, settled, snoozed or
+withdrawn.
+_Avoid_: ask (Program's old name for call; fabrikalfa's request), prompt (Agents'), request; `Ask` and `AskIdentity`
+(today's names)
+
+**Pick**:
+One choice on a question; also the choice a person made.
+_Avoid_: option, answer (Program's, Agents', Transport's), choice, reply (Conversation's)
+
+**Rec**:
+The pick the asker recommends.
+_Avoid_: default, suggestion, recommendation
+
+**Note**:
+Free text a person adds to a pick.
+_Avoid_: comment, reason, message (Program's)
+
+**Settled**:
+A question with a pick. The first pick settles it, from the tracker's window or from chat; later picks change nothing.
+_Avoid_: answered, resolved, closed; `Answered` and `answered` (today's names)
+
+**Withdrawn**:
+A question the asker no longer needs, such as one whose ticket was canceled.
+_Avoid_: canceled (a ticket's status), dropped (a criterion's), expired

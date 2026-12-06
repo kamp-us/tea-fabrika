@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-three exist so
-far: Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-four exist so
+far: Tracker, Rooms, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -44,7 +44,9 @@ moves the line here if it does.
   they have, and each task's states.
 - **Pipeline** (`next/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
   merged.
-- **Tracker** (`next/programs/inbox/GLOSSARY.md`): tickets, plans and asks as a person sees them.
+- **Tracker** ([`kalfa/tracker/GLOSSARY.md`](../../kalfa/tracker/GLOSSARY.md)): tickets as a person sees them: triage,
+  statuses, assignees, links, criteria and done, and questions put to a person, in Linear's words. The built-in
+  tracker program speaks them.
 - **Records** ([`kalfa/records/GLOSSARY.md`](../../kalfa/records/GLOSSARY.md)): the docs a repo's
   agents read: each record kind, where it lives and what goes in it.
 - **Markdown** ([`kalfa/markdown/GLOSSARY.md`](../../kalfa/markdown/GLOSSARY.md)): a Markdown file as a
@@ -109,9 +111,24 @@ words are ours. The client names no operation: each entry point declares the Git
   changes its glossary too.
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
-- **Pipeline and Tracker are partners.** The pipeline asks; the tracker shows the ask to a person.
-- **An ask in chat and an ask in the inbox are one ask.** Conversation only carries it. The first answer from
-  either place settles it, and only a clear pick answers: other chat text is talk.
+- **Pipeline and Tracker are partners.** A pipeline asks a question; the tracker shows it to a person.
+- **A question in chat and in the tracker's window is one question.** Conversation only carries it. The first pick
+  from either place settles it, and only a clear pick counts: other chat text is talk.
+- **Ticket vs issue:** an issue is Code hosting's; `@kalfa/tracker/github` is the provider that turns a host's issue
+  into a ticket, and GitHub's assignees, sub-issues and dependencies into Tracker's assignee, children and blocked by.
+  More than one assignee is refused.
+- **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
+- **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
+  never says changeset or verdict. A merged change request never closes a ticket by itself.
+- **Assign vs take:** a person or agent is assigned a ticket (Tracker); hands take a task (Dispatch).
+- **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
+- **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
+- **Evidence vs proof:** evidence (Tracker) shows a criterion is met; a proof (Permissions, Identity) is signed and
+  checked.
+- **Child ticket vs child process:** a child (Tracker) is a ticket that is part of a parent; a child (Program) is a
+  process linked to the one that started it.
+- **Note vs note:** a note (Tracker) is a person's text on a pick; a note (Transport) is the value kept with one
+  connection.
 - **Program's deferred tool uses Dispatch.** A program sees only a tool whose answer comes later; Dispatch hands the
   work to hands and sends the answer back.
 - **Delivery uses Code hosting,** and **Code hosting uses Source control.**
@@ -132,8 +149,8 @@ words are ours. The client names no operation: each entry point declares the Git
   approve. When Delivery takes a change request out (failed, replaced, withdrawn) it only says so, with the carry
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
-- **A person's yes on a merge ask is a Delivery approval** of that changeset, counted by the approver setting. Which
-  context owns the ask is open.
+- **A person's pick on a merge question is a Delivery approval** of that changeset, counted by the approver setting.
+  The question is Tracker's.
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build, job or check. A canceled build gives no verdict.
 - **Priority vs precedence:** CI's priority orders builds; Configuration's precedence orders which source wins.
@@ -265,8 +282,8 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Permission request vs permission:** a permission request (Agents) is a harness asking before one tool call, a
   courtesy; a permission (Permissions) is what a subject may do. Whether an agent may summon is a permission.
 - **Agents talk with Program's send and call:** one agent reaches another with a send (no wait) or a call (it waits
-  for the answer), with a prompt as the message. Tell and ask were Agents' names for these. An ask in Tracker is a
-  question put to a person, not a call.
+  for the answer), with a prompt as the message. Tell and ask were Agents' names for these. A question in Tracker is
+  put to a person, and is not a call.
 - **Subagent vs child:** a subagent (Agents) is an agent another agent summoned, and its process is a child (Program)
   linked to its parent.
 - **Agents' updates are not spans.** The core makes a span per turn and per tool call with no text in it; the text is
