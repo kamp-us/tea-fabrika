@@ -8,6 +8,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/config"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/config#readme",
   "sideEffects": false,
   "scripts": {
     "build": "tsdown",
@@ -80,7 +81,7 @@
   },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.2",
-    "@kalfa/diagnostics": "workspace:*",
+    "@kalfa/diagnostics": "workspace:^",
     "ajv": "catalog:",
     "toml-eslint-parser": "catalog:"
   },

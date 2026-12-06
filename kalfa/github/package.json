@@ -8,6 +8,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/github"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/github#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
@@ -16,7 +17,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@kalfa/config": "workspace:*",
+    "@kalfa/config": "workspace:^",
     "@octokit/auth-app": "catalog:",
     "@octokit/openapi-types": "catalog:"
   },

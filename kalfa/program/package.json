@@ -9,6 +9,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/program"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/program#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
@@ -44,7 +45,7 @@
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
-    "@kalfa/ledger": "workspace:*"
+    "@kalfa/ledger": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
