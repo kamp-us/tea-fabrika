@@ -230,6 +230,21 @@ const catchUp = (memo: Memo, entries: ReadonlyArray<Entry>): Option.Option<Memo>
   return Option.some(caught);
 };
 
+/** The memo moved on by every kept entry after it, read a page at a time from its revision: none once a page holds a row it cannot take. */
+const caughtUp = (base: Memo, tx: Transaction): Option.Option<Memo> => {
+  let caught = Option.some(base);
+  let from = Option.some(LedgerRevision.make(base.held.revision));
+
+  while (Option.isSome(caught) && Option.isSome(from)) {
+    const page = tx.read(STREAM, from.value);
+
+    caught = catchUp(caught.value, page.entries);
+    from = page.next;
+  }
+
+  return caught;
+};
+
 /**
  * Identity's admission: one entry in the app's list (decision 0078). It checks every entry on `STREAM` and lets every other stream's in.
  *
@@ -252,8 +267,7 @@ export const admission: Layer.Layer<Admission> = Layer.sync(Admission, () => {
       return Result.void;
     }
 
-    const base = trusted(memo, tx) ? memo : EMPTY;
-    const caught = catchUp(base, tx.read(STREAM, LedgerRevision.make(base.held.revision)));
+    const caught = caughtUp(trusted(memo, tx) ? memo : EMPTY, tx);
 
     if (Option.isNone(caught)) {
       memo = EMPTY;

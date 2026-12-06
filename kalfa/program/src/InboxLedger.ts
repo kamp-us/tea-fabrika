@@ -18,6 +18,7 @@ import { factsIn, inboxOf, processesOf, TYPES } from "./internal/ledgerFacts.ts"
 import { Name } from "./internal/schemas.ts";
 import { SelfKey } from "./internal/self.ts";
 import { INBOX } from "./internal/streams.ts";
+import { walk } from "./internal/walk.ts";
 import { DeliveryId, Step } from "./Step.ts";
 
 /**
@@ -62,7 +63,11 @@ export const admission: Layer.Layer<LiveNameAdmission> = Layer.succeed(
       }
 
       const stream = processesOf(name);
-      const read = factsIn(tx.read(stream, Revision.make(0), { types: TYPES }), name, stream);
+      const read = factsIn(
+        walk(Revision.make(0), (after) => tx.read(stream, after, { types: TYPES })),
+        name,
+        stream,
+      );
 
       if (Result.isFailure(read)) {
         return Result.fail(`the facts of ${name} do not read`);

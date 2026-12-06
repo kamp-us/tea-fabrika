@@ -12,7 +12,7 @@ import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "eff
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
-import type { AppendOptions, ReadOptions } from "../Ledger.ts";
+import type { AppendOptions, ReadOptions, StepReadOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
 
 /** An entry that passed every check: what a provider keeps, its body and metadata as JSON text. */
@@ -99,17 +99,48 @@ export const isNames = (value: ReadonlyArray<string>): boolean =>
     () => false,
   );
 
+/** What a read says of options it cannot look at. */
+const unreadable = (options: unknown): string => `options must be a record a read can look at: got ${shown(options)}`;
+
 /**
  * The `types` a read was told, read once, as a guard's message shows it on the way out: options whose read throws, a getter or a Proxy, are options that
- * are wrong, and the message names `options`. A plain read and a step's read both ask this, so the two give the same answer. It never throws.
+ * are wrong, and the message names `options`. A step's read reads its options with `readStepOptions`, which answers the same message. It never throws.
  *
  * @category checks
  */
-export const readTypes = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
+const readTypes = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
   Result.mapError(
     Result.try(() => options?.types),
-    () => `options must be a record a read can look at: got ${shown(options)}`,
+    () => unreadable(options),
   );
+
+/** What a step's read was told, each part read once and not yet checked. */
+export interface StepAsked {
+  readonly types: StepReadOptions["types"];
+  readonly limit: StepReadOptions["limit"];
+}
+
+/**
+ * The `types` and the `limit` a step's read was told, read once, in one look: options whose read throws, a getter or a Proxy, are options that are wrong,
+ * and the message names `options`, whichever part threw. It never throws.
+ *
+ * @category checks
+ */
+export const readStepOptions = (options: StepReadOptions | undefined): Result.Result<StepAsked, string> =>
+  Result.mapError(
+    Result.try(() => ({ types: options?.types, limit: options?.limit })),
+    () => unreadable(options),
+  );
+
+/**
+ * What a step's read says of a `limit` sent past the types that is no whole number from 1, or nothing when it is one or left out.
+ *
+ * @category checks
+ */
+export const badLimit = (limit: StepReadOptions["limit"]): Option.Option<string> =>
+  limit === undefined || (Number.isSafeInteger(limit) && limit >= 1)
+    ? Option.none()
+    : Option.some(`limit must be a whole number from 1: got ${shown(limit)}`);
 
 /**
  * What a read, a wait or a step's read says of an `after` sent past the types that is no revision, or nothing when it is one. The Ledger and the stub both ask
