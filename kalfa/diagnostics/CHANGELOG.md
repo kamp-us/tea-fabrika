@@ -1,0 +1,12 @@
+# @kalfa/diagnostics
+
+## 0.1.0
+
+### Minor Changes
+
+- 3084875: First release: a diagnostic's shape, the service a package reports it to, a hidden cause, and a test layer.
+
+### Patch Changes
+
+- 0a21a82: The docs read right for someone who installs from npm: install lines and peers match each entry point, every link
+  stays inside the package or goes to a public page, and code samples compile.

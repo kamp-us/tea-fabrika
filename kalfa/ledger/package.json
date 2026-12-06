@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/ledger",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "The Ledger: an append-only log of entries kept in named streams, each appended under an id its writer makes and read back by revision. The shapes every user of the Ledger types against, and the errors it answers with.",
   "license": "MIT",

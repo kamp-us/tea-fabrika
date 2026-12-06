@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/codehost",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory for tests, and a host over GitHub.",
   "license": "MIT",
