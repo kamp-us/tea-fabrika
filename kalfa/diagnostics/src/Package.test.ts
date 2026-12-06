@@ -78,13 +78,13 @@ const FORBIDDEN = [
   [".kal", "fa/"],
 ].map((pieces) => pieces.join(""));
 
-// A file's text as D12 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
-// publishing refuses a package whose `repository.url` is not this repo, and the
-// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
-// line too.
+// A file's text as D12 reads it. Three fields name this repo by design: the manifest's `repository`, since npm's
+// trusted publishing refuses a package whose `repository.url` is not this repo; the manifest's `homepage`, so npm's
+// Homepage link opens the package's own folder; and the license's one copyright line, which names the holder. Every
+// other line of both files is read, a second copyright line too.
 const readable = (file: string, text: string): string =>
   file === "package.json"
-    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined, homepage: undefined })
     : file === "LICENSE"
       ? text
           .split("\n")
@@ -100,7 +100,7 @@ const readable = (file: string, text: string): string =>
 // D12 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take D12 off pull requests.
 it.effect(
-  "D12 scenario: no file of the package names this repo, the manifest's repository and the license's copyright aside",
+  "D12 scenario: no file of the package names this repo, the manifest's repository and homepage and the license's copyright aside",
   () =>
     Effect.gen(function* () {
       // scenario: the files git lists in the package's folder at head, tracked or new and never ignored; no

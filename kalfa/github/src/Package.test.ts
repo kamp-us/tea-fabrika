@@ -54,11 +54,12 @@ const files = (): ReadonlyArray<string> =>
 // What the package must not name, so it holds nothing specific to the repo it sits in.
 const WORDS = [part("fab", "rika"), part("kam", "pus"), part("kamp", "-us"), part(".kal", "fa/")];
 
-// A file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
-// publishing refuses a package whose `repository.url` is not this repo, and the license's one copyright line, which
-// names the holder. Every other line of both files is read, a second copyright line too.
+// A file's text as P2 reads it. Three fields name this repo by design: the manifest's `repository`, since npm's trusted
+// publishing refuses a package whose `repository.url` is not this repo; the manifest's `homepage`, so npm's Homepage
+// link opens the package's own folder; and the license's one copyright line, which names the holder. Every other line of both files is read, a second copyright line too.
 const textOf = (file: string, text: string): string => {
-  if (file === "package.json") return JSON.stringify({ ...JSON.parse(text), repository: undefined });
+  if (file === "package.json")
+    return JSON.stringify({ ...JSON.parse(text), repository: undefined, homepage: undefined });
   if (file !== "LICENSE") return text;
   const lines = text.split("\n");
   const copyright = lines.indexOf(part("Copyright (c) 2026 kamp", "-us"));
@@ -72,7 +73,7 @@ const textOf = (file: string, text: string): string => {
 // drop `--exclude-standard`, and node_modules is in the list.
 // P2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take P2 off pull requests.
-it("P2 scenario: no file of the package names this repo or its records, in any letter case, the manifest's repository and the license's copyright aside", () => {
+it("P2 scenario: no file of the package names this repo or its records, in any letter case, the manifest's repository and homepage and the license's copyright aside", () => {
   // scenario: the package's own files at head; no generated input says what a file holds.
   const found = files();
 
