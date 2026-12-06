@@ -2,8 +2,8 @@
 
 When something on a ticket is a label, and when it must be its own fact: what a label is, who may make and set one,
 how a group allows one label or many, and how a label that grows a job becomes its own concept. The words are the
-[Tracker glossary](../../kalfa/tracker/GLOSSARY.md)'s; "label" and "label group" are not in it yet (open: see
-question W2-7). Area is the first label group, and its own rules are on [areas](./areas.md). Each rule says **Built**
+[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s; "label" and "label group" are not in it yet (open: see
+question W2-7). Area is the first label group, and its own rules are on [areas](../patterns/areas.md). Each rule says **Built**
 when `next/` has it, or **Designed** when it is decided with no `next/` code yet. `next/` has no tracker yet, so every
 rule here is designed.
 

@@ -1,8 +1,8 @@
 **Proposed 2026-12-06.** Carries the design approved on 2026-11-03, 2026-11-04 and 2026-11-07, in today's words.
 
 What an area is, how a ticket gets one, and how the tracker's list narrows to one area. An area is a label in the Area
-group, one per ticket and guessable ([labels](./labels.md)); this page holds what is Area's own. The words are the
-[Tracker glossary](../../kalfa/tracker/GLOSSARY.md)'s. Each rule says **Built** when `next/` has it, or **Designed**
+group, one per ticket and guessable ([labels](../foundations/labels.md)); this page holds what is Area's own. The words are the
+[Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s. Each rule says **Built** when `next/` has it, or **Designed**
 when it is decided with no `next/` code yet. `next/` has no tracker yet, so every rule here is designed.
 
 ```text

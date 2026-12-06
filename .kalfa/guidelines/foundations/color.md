@@ -3,7 +3,7 @@
 How fabrika uses color on screen: which kinds of color exist, which Radix step does which job, the one control that
 may wear the accent, and how a pipe is marked. Tokens, themes and what each color means are on
 [themes and design language](./themes-and-design-language.md); the pane's title bar and its mark slot are on
-[window and chassis](./window-and-chassis.md). This page does not repeat them. It also leans on two of the family
+[window and chassis](../components/window-and-chassis.md). This page does not repeat them. It also leans on two of the family
 language's principles, "quiet is about attention" and "color is never the only cue", and does not restate them. Each
 rule says **Built** when `next/` or the design package it reads has it, or **Designed** when it is decided with no code
 yet.

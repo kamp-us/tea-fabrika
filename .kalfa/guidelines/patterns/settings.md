@@ -2,9 +2,9 @@
 
 How a person, a repo, a test and an agent set a choice in fabrika: what is a setting and what never is, how a setting
 is declared, which source wins, and what a person sees when a value is wrong. The words are the
-[Configuration glossary](../../kalfa/config/GLOSSARY.md)'s; `@kalfa/config` holds the engine, and `next/` declares
-fabrika's settings on it. Keys and themes have their own files, on [keys](./keys.md) and
-[themes and design language](./themes-and-design-language.md). Each rule says **Built** when `next/`, or the
+[Configuration glossary](../../../kalfa/config/GLOSSARY.md)'s; `@kalfa/config` holds the engine, and `next/` declares
+fabrika's settings on it. Keys and themes have their own files, on [keys](../foundations/keys.md) and
+[themes and design language](../foundations/themes-and-design-language.md). Each rule says **Built** when `next/`, or the
 `@kalfa/config` package it reads, has it, or **Designed** when it is decided with no code yet.
 
 ```text
