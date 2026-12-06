@@ -1,0 +1,104 @@
+**Proposed 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-06 and 2026-11-07, in today's words.
+
+fabsh, the shell in `next/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
+lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
+binding, a palette pick and an agent's tool call ([0113](../decisions/0113-people-and-agents-are-equal-callers.md)).
+fabsh is a regular program ([0036](../decisions/0036-shell-is-a-regular-program.md)). Each rule says **Built** when
+`next/` has it, or **Designed** when it is decided with no `next/` code yet. fabsh is not in `next/` yet: a new pane
+shows another program until it lands.
+
+```text
+a sitting, traced (designed)
+fabsh$ tracker | ticket | trace          three panes open in the pane it was typed in, side by side
+fabsh$ split right                       the same input as <prefix> %, sent by its word
+fabsh$ summon claude haiku high as scout
+  scout · claude haiku · high · on this machine · ready
+fabsh$ @scout why does post print #7 twice?    [1] scout: runs behind you; "#7 twice?" reaches scout as typed
+fabsh$ git log -3                        the prompt is yours
+  [1]+ done  @scout  (fg %scout to read the answer)
+fabsh$ dismiss scout
+```
+
+## Principles
+
+- **fabsh is a shell first.** A plain line is a program line; only a leading `@name` or `#room` makes it a message.
+- **One grammar, and every view reads it.** Colors, Tab, refusals and did-you-mean all read the same parse.
+- **Every input a person can send has a word.** Losing a key never loses an input.
+- **The prompt is the person's.** An agent never types into it, and nothing takes it over.
+- **Say where it runs, and never claim a place it is not.**
+
+## Rules
+
+### Lines and the grammar
+
+- **Designed.** fabsh is an ordinary process with its line editor state in its model. The window draws a typed letter
+  at once and the process confirms it. A submitted line is a saved input; keys typed mid-line are not. A real terminal
+  program in a pane streams its bytes through and never saves them.
+- **Designed.** The parse gives every span of a line a role: a verb, a keyword, an agent, a setting, a new name, a
+  name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
+  did-you-mean all read that one list; nothing reads the line with a pattern of its own.
+- **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
+- **Designed.** A keyword means something only in its slot: `as` after `summon`'s settings, `on` after the name, `at`
+  after `fork`'s room. Elsewhere it is a plain word.
+
+### An input typed by name
+
+- **Designed.** Each input a person can send has a fabsh word, the same word its binding row carries, such as
+  `split right`. Typing it sends the same input a key or a palette pick would, with how it was given recorded as a
+  word.
+- **Designed.** A word for a mode's input, typed while its pane is not in that mode, is refused in words, such as
+  "done works while editing; t3 is reading".
+- **Designed.** An input that carries a value takes it after the word, checked by the input's own schema before
+  anything is sent.
+
+### Completion
+
+- **Designed.** Tab completes by what the cursor expects: a program or a verb, a setting the agent offers now, a name
+  that exists, a room. A new name gets no completion, only a hint.
+- **Designed.** Names complete from the same index rows the palette reads, so the shell and the palette never
+  disagree.
+- **Designed.** A name must match exactly, never by prefix, since a turn costs money: `@Scout` and `@scuot` are each
+  refused with one guess.
+
+### A line opens in place
+
+- **Designed.** A line with several programs that draw, such as `tracker | ticket | trace`, opens their panes in the
+  pane it was typed in, by the split rule, sharing its space evenly. When one would be drawn under 220x120, all but the
+  first fold. One faint wash marks the line's panes.
+- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there.
+- **Designed.** Closing one pane of a line ends that one process. Upstream learns on its next send; downstream keeps
+  what it last showed.
+
+### Summon lines
+
+- **Designed.** `summon <agent> [model] [effort] as <name> [on <place>]` starts an agent, keeps it running between
+  turns, and records who summoned it, the model the alias meant then, the effort and the name. `dismiss <name>` ends
+  it, cancelling a turn first and saying so. `agents` lists each name with its agent, model, effort, state, since when
+  and its cost so far.
+- **Designed.** A name is lower case, as a writer id is, unique per person among people, agents and connectors. A
+  taken name is refused in words with what holds it. `all`, `here`, `everyone` and `me` are kept back.
+- **Designed.** The shell owns the slots; each agent owns its words. A model or effort is checked against what that
+  agent offers now, at the summon, before any paid turn, and refused in words with its list. There is never a silent
+  fallback.
+- **Designed.** `on <place>` is refused in words until the place can run the agent; the summon's answer and `agents`
+  say where it runs.
+- **Designed.** A line that starts with `@name` sends the rest of the line to that agent exactly as typed: `#`, quotes,
+  `|`, `&` and `;` are text. The first `@name` answers; every later `@name` is a target that agent may use. To ask two
+  agents, write two lines.
+- **Designed.** An `@` line runs in the background, as if it ended in `&`, and lands in the name's inbox; a busy agent
+  queues it. One line prints when it ends, before the next prompt. `fg %scout` waits on it; `ctrl+c` then cancels the
+  turn, not the agent; `ctrl+z` holds the turn at the agent's next ask. An ask that needs a person holds the turn and
+  says so.
+- **Designed.** A line that starts with `#room` says where: `#bug-17 @scout why did this stall?` asks scout there, for
+  everyone in the room. `join #bug-17` only makes you a member; the prompt stays `fabsh$`. `@scout` alone talks in your
+  room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding those
+  words, and records where it came from.
+- **Designed.** A turn's progress is a polite status outside the terminal, updated at most every few seconds, and its
+  reply is said once, when whole, never each piece.
+
+## What this page cannot tell us
+
+- Nobody has typed a summon or a room line in fabsh; the grammar's roles and keywords are reasoned, not tried.
+- Whether a grammar past a few keywords pays for itself waits on a second keyword-heavy line.
+- No screen reader has run on the status and reply regions.
+- How a line in a long room talk feels with the `#room` prefix on every line is untested.
