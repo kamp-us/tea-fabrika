@@ -16,6 +16,7 @@ import {
   RuleTwo,
   STOP_TYPE,
 } from "../Admissions.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
 import type * as Errors from "../Errors.ts";
 import {
   asId,
@@ -25,7 +26,6 @@ import {
   settingsWithLimit,
   needles,
   recording,
-  SEED,
   type Service,
   send,
   showsAny,
@@ -39,7 +39,7 @@ import { type SuiteOptions, ROOMY, REQUESTS } from "./common.test-support.ts";
 import { answerTexts } from "./stamp-kit.test-support.ts";
 
 export const admissionSpans = <E>(name: string, subject: AdmissionSubject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
 
   /** The subject's ledger under a list of admissions, with their layers. */
   const under = (rules: ReadonlyArray<Rule | Given>): Layer.Layer<Ledger, E> => {

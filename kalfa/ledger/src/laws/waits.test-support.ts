@@ -1,13 +1,13 @@
 // The wait laws (W1 to W5), through the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Inspectable, Scheduler } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import {
   BAD_AFTERS,
   countBytes,
   defectText,
   answered,
   refusedStreams,
-  SEED,
   said,
   answerKind,
 } from "../Ledger.test-support.ts";
@@ -104,7 +104,7 @@ const stillOpen = <A>(
   });
 
 export const waits = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
   const fresh = onFreshRemote(subject);
 
   describe(`${name}: the wait laws of a Ledger`, () => {

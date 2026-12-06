@@ -3,10 +3,11 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Cause, Effect, Exit, Fiber, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
-import { answerKind, defectText, SEED } from "../Ledger.test-support.ts";
+import { answerKind, defectText } from "../Ledger.test-support.ts";
 import type { RemoteLedger } from "../Ledger.ts";
 import type { Answer } from "./internal/wire.ts";
 import {
@@ -25,8 +26,6 @@ import {
 } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The command's half on `app`, against a stand-in app end, for the scope. */
 const standIn = Effect.gen(function* () {
   const [client, gateway] = yield* MemorySocket.pair;
@@ -160,7 +159,7 @@ it.effect.prop(
         ).toEqual([]);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 /** A nested record of a JSON value, by key, for a law that breaks one place of a value the wire wrote. */
@@ -335,5 +334,5 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

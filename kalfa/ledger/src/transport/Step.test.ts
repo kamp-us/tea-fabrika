@@ -4,7 +4,8 @@
 import { expect, it } from "@effect/vitest";
 import { Format } from "@kalfa/transport";
 import { Arbitrary, Cause, Effect, Exit, Option, Schema } from "effect";
-import { between, defectText, NAME_CHARS, SEED, textBetween } from "../Ledger.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
+import { between, defectText, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { decide, type Step } from "./internal/step.ts";
 import { Refd, Sent, type Log } from "./internal/wire.ts";
 
@@ -202,5 +203,5 @@ it.effect.prop(
         "Stop",
       ]);
     }).pipe(Effect.provide(Format.layerJsonRpc)),
-  { arbitrary: { runs: 100, seed: SEED } },
+  draw({ fast: 5, full: 100 }),
 );

@@ -15,6 +15,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { draw } from "./Draw.test-support.ts";
 import * as Errors from "./Errors.ts";
 import {
   type AnyError,
@@ -28,7 +29,6 @@ import {
   READ_TAGS,
   REFUSAL_TAGS,
   reachable,
-  SEED,
   secretTexture,
   shape,
   showsAny,
@@ -163,7 +163,7 @@ it.effect.prop(
         ).toBe(family === "failure");
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  draw({ fast: 10, full: 200 }),
 );
 
 /** Every text a failure shows, written every way an error is written: its message, its stack, its text, its JSON, a formatter's, Node's, the pretty cause of each ending, and every property it reaches. */
@@ -236,7 +236,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );
 
 /** Every text an attempt to write a failure as JSON shows, alone and as the failure of an outcome: the JSON text it wrote, or each rendering of the refusal it met. */
@@ -281,7 +281,7 @@ it.effect.prop(
         ).toEqual([]);
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );
 
 // F3. Plant: change a word of the text; leave the text out (the message is empty); make the text depend on a field; write the text in another
@@ -316,5 +316,5 @@ it.effect.prop(
         );
       }
     }),
-  { arbitrary: { runs: 200, seed: SEED } },
+  draw({ fast: 10, full: 200 }),
 );

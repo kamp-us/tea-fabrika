@@ -2,6 +2,7 @@
 // carries L1 and L2, `spans` carries L3 and `transactions` carries L4, so every runner of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Result, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry } from "../Entry.ts";
 import { PAGE_MOST, pageSize } from "../internal/pages.ts";
 import {
@@ -10,7 +11,6 @@ import {
   between,
   failedWith,
   ledgerAttributes,
-  SEED,
   send,
   settingsWithLimit,
   take,
@@ -105,13 +105,11 @@ const write = (ledger: RemoteLedger["Service"], stream: string, from: number, le
     { concurrency: 1, discard: true },
   );
 
-const runOf = (options: SuiteOptions) => ({ arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout });
-
 // ---- L1 and L2, in `suite`
 
 export const readPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const fresh = onFreshRemote(subject);
-  const run = runOf(options);
+  const run = draw(options.runs, options.timeout);
 
   // Plant: move the cursor by the last entry given, not the last row taken (c); stop after the first page (a); end on a page shorter than p counted after the
   // type filter (a, c); bind `after + 1` in ENTRIES (b); slice the memory ledger's page from `after + 1` (a, d).
@@ -211,7 +209,7 @@ const COUNT = "messaging.batch.message_count";
 
 export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): void => {
   const fresh = onFresh(subject);
-  const run = runOf(options);
+  const run = draw(options.runs, options.timeout);
 
   // Plant: collect every page before giving the first (the stopped read counts the whole stream); give each page its own `Effect.fn("ledger.read")`; set the count
   // from the last page alone (a); keep today's span that ends before the stream is pulled (the count is 0).
@@ -299,7 +297,7 @@ const LONG = "pages/long";
 
 export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void => {
   const fresh = onFresh(subject);
-  const run = runOf(options);
+  const run = draw(options.runs, options.timeout);
 
   // Plant: pass the page size as the step's read's count (only the first page); cap the step's read at PAGE_MOST (the long stream).
   it.effect.prop(

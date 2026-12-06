@@ -20,6 +20,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
@@ -31,7 +32,6 @@ import {
   needles,
   quoting,
   recording,
-  SEED,
   send,
   type Service,
   showsAny,
@@ -60,8 +60,6 @@ import * as LedgerObject from "./LedgerObject.ts";
 import { type BreakPoint, objectServices, type StandIn, standInScoped } from "./Storage.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The Ledger object's layer on a new stand-in storage, with these settings and admissions. */
 const onStandIn = <const A extends ReadonlyArray<AnyAdmission> = readonly []>(settings: Settings, admissions?: A) =>
   Layer.unwrap(
@@ -82,13 +80,13 @@ const wrapped: LedgerTest.Subject<StorageFailed> = {
 const admitted: LedgerTest.AdmissionSubject<StorageFailed> = {
   ledger: (settings, admissions) => onStandIn(settings, admissions),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("O1 the Ledger object", object, suiteOptions);
 LedgerTest.transactions("O1 the Ledger object", object, suiteOptions);
 LedgerTest.spans("O1 the Ledger object", object, suiteOptions);
 LedgerTest.waits("O1 the Ledger object", object, suiteOptions);
-LedgerTest.follows("O1 the Ledger object", object, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("O1 the Ledger object", object, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
 LedgerTest.streams("O1 the Ledger object", object, suiteOptions);
 LedgerTest.stamps("O1 the Ledger object", object, suiteOptions);
 LedgerTest.admissions("O1 and O3 the Ledger object", admitted, suiteOptions);
@@ -291,7 +289,7 @@ it.effect.prop(
       ).toEqual([]);
     }),
   // 20, not the plan's 100: each run plays every break point of all eight operations (hundreds of builds), about 2 s a run.
-  run(20),
+  draw({ fast: 3, full: 20 }, 120_000),
 );
 
 // ---- O4: the row limit
@@ -362,7 +360,7 @@ it.effect.prop(
         expect(table, `${limit}: no table was made`).toBe(false);
       }
     }),
-  run(30),
+  draw({ fast: 3, full: 30 }, 120_000),
 );
 
 // ---- O6: the text encoding, without a pragma
@@ -668,7 +666,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // O5, a failure. Plant: write the failure's cause as it came (its text crosses).

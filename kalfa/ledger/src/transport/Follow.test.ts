@@ -17,6 +17,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Placed, Position, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import * as Errors from "../Errors.ts";
@@ -28,7 +29,6 @@ import {
   between,
   NAME_CHARS,
   refusedStreams,
-  SEED,
   shapeTexture,
   textBetween,
 } from "../Ledger.test-support.ts";
@@ -37,8 +37,6 @@ import type { Answer, Sent } from "./internal/wire.ts";
 import { answerValue, asSent, CLOSE_CODES, commandOver, rawEnd, type RawEnd } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** How long a law waits for a follow that must give or end: one that stalls runs past it and fails the law. */
 const NO_HANG = "2 seconds";
 
@@ -221,7 +219,7 @@ it.live.prop(
         expect(interrupts.length, "at most the one Interrupt of its stop").toBeLessThanOrEqual(1);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- J2: answers no follow gets
@@ -327,7 +325,7 @@ it.live.prop(
         );
       }
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- J3: endings, and nothing while idle
@@ -420,5 +418,5 @@ it.effect.prop(
         expect(endedAs(later), "a later follow fails Unreachable at once").toEqual(Option.some("Unreachable"));
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );

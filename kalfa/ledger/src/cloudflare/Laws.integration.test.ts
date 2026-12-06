@@ -28,10 +28,11 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
-import { answerKind, answered, between, said, SEED } from "../Ledger.test-support.ts";
+import { answerKind, answered, between, said } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
 import { layer as commandLayer } from "../transport/Remote.ts";
@@ -112,8 +113,6 @@ const post = (path: string, body: unknown) =>
     }),
   ).pipe(Effect.orDie);
 
-const run = (runs: number, timeout = 180_000) => ({ arbitrary: { runs, seed: SEED }, timeout });
-
 // ---- C2: the suites through the stub inside workerd
 
 // C2. Plant: return Effect's default `ReadableStream` from `serve` (workerd refuses to send it, so every read fails Unreachable); send `BEGIN` through
@@ -124,7 +123,7 @@ const throughWorkerd: LedgerTest.RemoteSubject<Failure> = {
       Effect.map(remote(fresh(settings.limits.bytes, "c2")), (ledger) => Layer.succeed(RemoteLedger, ledger)),
     ),
 };
-const suiteOptions = { runs: 3, timeout: 180_000 };
+const suiteOptions = { runs: { fast: 3, full: 3 }, timeout: 180_000 };
 
 LedgerTest.suite("C2 the stub inside workerd", throughWorkerd, suiteOptions);
 LedgerTest.waits("C2 the stub inside workerd", throughWorkerd, suiteOptions);
@@ -172,7 +171,7 @@ it.live.prop(
         "both revisions",
       ).toBe(said.conflict(history, history + 1));
     }),
-  run(20),
+  draw({ fast: 3, full: 20 }, 180_000),
 );
 
 // ---- C4: junk and a thrower
@@ -236,7 +235,7 @@ it.live.prop(
       );
       expect(yield* entries("quota/refused/x"), "its charge is not kept").toBe(0);
     }),
-  run(5),
+  draw({ fast: 3, full: 5 }, 180_000),
 );
 
 // ---- C6: the row limit on the platform
@@ -524,7 +523,7 @@ it.live.prop(
         ).toEqual([]);
       }),
     ),
-  run(3),
+  draw({ fast: 3, full: 3 }, 180_000),
 );
 
 // C14. Plant: keep a connection's waits in a Map in memory in place of parked rows (the object sleeps and forgets it: no Wake, and the recheck is an hour

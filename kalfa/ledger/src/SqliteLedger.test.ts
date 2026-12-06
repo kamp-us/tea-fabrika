@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "./Draw.test-support.ts";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { pageSize } from "./internal/pages.ts";
@@ -51,7 +52,6 @@ import {
   SHARED_STREAMS,
   subject,
   twoTexture,
-  run,
   upTo,
   charged,
   on,
@@ -135,7 +135,7 @@ it.effect.prop(
         }),
       );
     }),
-  run(20),
+  draw({ fast: 3, full: 20 }, 60_000),
 );
 
 // Q13. Plant: no check of the database's text encoding, so a UTF-16 database builds and lists no stream.
@@ -162,7 +162,7 @@ it.effect.prop(
         "UTF-8 builds",
       ).toBe("ok");
     }),
-  run(20),
+  draw({ fast: 3, full: 20 }, 60_000),
 );
 
 // ---- Q8: a file closed and opened again
@@ -298,7 +298,7 @@ it.effect.prop(
         }),
       );
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 60_000),
 );
 
 // ---- Q9: two databases in one app
@@ -399,7 +399,7 @@ it.effect.prop(
         }
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 // ---- Q10: odd text, on the memory ledger and both drivers
@@ -458,7 +458,7 @@ it.effect.prop(
         }).pipe(Effect.provide(odd.subject.ledger(defaults)));
       }
     }),
-  run(200),
+  draw({ fast: 10, full: 200 }, 60_000),
 );
 
 // ---- Q11: one transaction for each call that writes
@@ -542,7 +542,7 @@ it.effect.prop(
         );
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 60_000),
 );
 
 // ---- Q14 and Q15: a read takes one page at a time
@@ -607,7 +607,7 @@ it.effect.prop(
         ),
       { concurrency: 1, discard: true },
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 60_000),
 );
 
 // Q15. Plant: end only when the cursor reaches the head (the tail case pulls empty pages forever, and the law times out); move the cursor by `at + count`
@@ -672,7 +672,7 @@ it.effect.prop(
         ),
       { concurrency: 1, discard: true },
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 60_000),
 );
 
 // ---- Q16: a list takes one page of names at a time
@@ -732,5 +732,5 @@ it.effect.prop(
         ),
       { concurrency: 1, discard: true },
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 60_000),
 );

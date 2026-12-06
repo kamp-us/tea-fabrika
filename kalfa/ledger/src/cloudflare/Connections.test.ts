@@ -22,19 +22,11 @@ import {
 } from "effect";
 import { Socket } from "effect/socket";
 import { RuleOne } from "../Admissions.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { Failure } from "../Errors.ts";
-import {
-  answered,
-  between,
-  defectText,
-  NAME_CHARS,
-  SEED,
-  send,
-  textBetween,
-  watching,
-} from "../Ledger.test-support.ts";
+import { answered, between, defectText, NAME_CHARS, send, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -62,8 +54,6 @@ import { type StandIn, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** A word for names, streams and ids. */
 const word = textBetween(NAME_CHARS, 1, 10);
 
@@ -205,7 +195,7 @@ it.live.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 /** A raw client end that has read the challenge. */
@@ -245,12 +235,12 @@ it.live.prop(
         ).toEqual(issued);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S5: the suites through the class
 
-// S5. Plant: a read ignores its after (A3 is red); push no Wake (the waits laws hang: the suite's clock never reaches a recheck). 40 runs, not 100: B4
+// S5. Plant: a read ignores its after (A3 is red); push no Wake (the waits laws hang: the suite's clock never reaches a recheck). 40 runs at full, not 100: B4
 // through the gateway takes about 220 s at 100 runs on a busy laptop.
 const throughClass: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
@@ -264,7 +254,7 @@ const throughClass: LedgerTest.RemoteSubject<Failure> = {
       }),
     ),
 };
-const suiteOptions = { runs: 40, timeout: 300_000 };
+const suiteOptions = { runs: { fast: 3, full: 40 }, timeout: 300_000 };
 
 LedgerTest.suite("S5 the class through a signed-in connection", throughClass, suiteOptions);
 LedgerTest.waits("S5 the class through a signed-in connection", throughClass, suiteOptions);
@@ -272,7 +262,10 @@ LedgerTest.streams("S5 the class through a signed-in connection", throughClass, 
 
 // U1 to U6 through the class (3224). Plant: take a follow's row out on its first delivery (U1, U2 and U6 never get the later entries: the law's timeout
 // fires). A delivery that pushes one page only stays green here, since each later append carries the rest; S16 holds that one.
-LedgerTest.follows("S5 the class through a signed-in connection", throughClass, { runs: 30, timeout: 300_000 });
+LedgerTest.follows("S5 the class through a signed-in connection", throughClass, {
+  runs: { fast: 3, full: 30 },
+  timeout: 300_000,
+});
 
 // ---- S6: admissions
 
@@ -344,7 +337,7 @@ it.live.prop(
         layer: Layer.merge(refusesLayer, admits),
       });
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S7: a far wait holds nothing
@@ -435,7 +428,7 @@ it.live.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S8, S9: the pushed wake
@@ -486,7 +479,7 @@ it.live.prop(
         ).toBe(head + 1);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 /** Whether a raw client read a `Wake` for this stream. */
@@ -538,7 +531,7 @@ it.live.prop(
         ).toEqual([reader]);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S10: the reserved reader
@@ -591,7 +584,7 @@ it.effect.prop(
         ).toEqual([]);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S11: a connection's rows go when it ends
@@ -686,7 +679,7 @@ it.live.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- S12: stopping a far call
@@ -739,7 +732,7 @@ it.live.prop(
         expect(raw.ended(), "the connection still serves").toEqual(Option.none());
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- S13, S14: spans and the span log
@@ -815,7 +808,7 @@ it.live.prop(
         }
       }
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // S14. Plant: serve the span log from the app's ledger (the append after the Open is kept).
@@ -850,7 +843,7 @@ it.live.prop(
         "one refused event",
       ).toEqual(["ledger.serve.refused"]);
     }),
-  run(20),
+  draw({ fast: 3, full: 20 }, 120_000),
 );
 
 // ---- S15: the class's fetch
@@ -917,5 +910,5 @@ it.effect.prop(
         expect(signing.accepted, "a sign-in: no socket accepted").toEqual([]);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );

@@ -3,10 +3,11 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Effect, Exit, Fiber, Layer, Option, Schema, Stream, Tracer } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { errorTypeOf } from "../internal/spans.ts";
-import { NAME_CHARS, SEED, spanText, textBetween, watching } from "../Ledger.test-support.ts";
+import { NAME_CHARS, spanText, textBetween, watching } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
 import * as MemoryLedger from "../MemoryLedger.ts";
@@ -28,8 +29,6 @@ import {
 } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** A stamp that writes the trace id of the span its append runs under, as an app's own stamp reads the caller's trace. */
 class TraceId extends LedgerMiddleware.Service<TraceId>()("@kalfa/ledger/test/TraceId", { slot: "traceId" }) {}
 
@@ -169,7 +168,7 @@ it.effect.prop(
         }),
       );
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // F10. Plant: run the app's calls with the tracer on, whatever the opening said; send the span log's calls with their trace.
@@ -248,7 +247,7 @@ it.effect.prop(
         );
       }
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 /** The span attributes every client span has. */
@@ -346,5 +345,5 @@ it.effect.prop(
         }),
       ).pipe(Effect.withTracer(watch.tracer));
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
