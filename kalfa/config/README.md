@@ -44,8 +44,8 @@ Its runtime dependencies are `@kalfa/diagnostics`, the TOML parser and serialize
 | `@kalfa/config/JsonSchema` | `rule`, a check written as JSON Schema, for a rule no Effect check says. |
 
 The package also exports older modules: `App`, `Setting`, `Sources`, `Toml`, `TomlParser`, `Codec`, `Files`,
-`Reference`, `Print`, `Snapshot` and `Load`, and `JsonSchema`'s `make` and `format`. They serve this repo's own app
-while its callers move to the root entry, and are not meant for outside use. `internal/` and test files are private.
+`Reference`, `Print`, `Snapshot` and `Load`, and `JsonSchema`'s `make` and `format`. They serve older callers while
+those move to the root entry, and are not meant for outside use. `internal/` and test files are private.
 
 ## Documentation
 

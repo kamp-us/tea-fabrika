@@ -26,7 +26,7 @@ ask is frozen. Its members:
 | `repository` | The repository path. |
 | `actions` | The asked actions, an `Actions`. |
 | `object` | `repository:` and the path: what a proof must name. |
-| `attributes` | `{ "kalfa.codehost.repository", "kalfa.codehost.grant.asked" }`, safe to record. |
+| `attributes` | An `AskAttributes`: `{ "kalfa.codehost.repository": string, "kalfa.codehost.grant.asked": ReadonlyArray<Action> }`, safe to record. |
 
 An ask does not give its proof key back: only the app that made the key can fill it.
 

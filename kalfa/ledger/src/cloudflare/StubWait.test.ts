@@ -4,9 +4,10 @@
 import { expect, it } from "@effect/vitest";
 import { Context, type Duration, Effect, Exit, Fiber, Inspectable, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { answerKind, between, defectText, NAME_CHARS, SEED, textBetween } from "../Ledger.test-support.ts";
+import { answerKind, between, defectText, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { answerTexture, junkAppends } from "./Answers.test-support.ts";
 import { channel, readers } from "./Channel.test-support.ts";
@@ -17,8 +18,6 @@ import { standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The reader every stub here parks its waits as. */
 const READER = "program-1";
 
@@ -93,7 +92,7 @@ it.effect.prop(
         );
       }
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- K3: a missed wake is caught by the recheck
@@ -122,7 +121,7 @@ it.effect.prop(
         expect(wire.reached.wait, "one more call than parks").toBe(2);
       }),
     ),
-  run(30),
+  draw({ fast: 3, full: 30 }, 120_000),
 );
 
 // ---- K4: a wake is a hint
@@ -173,7 +172,7 @@ it.effect.prop(
         expect(yield* Fiber.join(waiting), "the new head, never a forged one").toBe(history + 1);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- K5: the stub's ParkedWaits
@@ -214,7 +213,7 @@ it.effect.prop(
         ).toBe("Unreachable");
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- K6: a reader's name
@@ -242,5 +241,5 @@ it.effect.prop(
 
       expect(built, "a good name builds").toBe(name);
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

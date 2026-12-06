@@ -17,12 +17,12 @@ The providers that run where the log is, the memory ledger, SQLite and the Ledge
 
 ## An expected revision, everywhere else
 
-On Cloudflare the Ledger lives in a Durable Object of its own, apart from every program (decision 0076). A program in
+On Cloudflare the Ledger lives in a Durable Object of its own, apart from every program. A program in
 its own object cannot hand a function across the call between objects: a step is code, and only data crosses. And the
 Ledger object must not run a program's code, or it is no longer apart from them.
 
 So a program there reads, decides in its own object, and then makes one conditional append:
-`append(stream, id, entry, { expectedRevision })` (decision 0090). The Ledger keeps the entry only while the stream's
+`append(stream, id, entry, { expectedRevision })`. The Ledger keeps the entry only while the stream's
 head is still at that revision. If someone else appended in between, the append fails `RevisionConflict`, and the
 program reads again, decides again and tries again.
 

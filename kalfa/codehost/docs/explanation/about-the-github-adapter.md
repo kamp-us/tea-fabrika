@@ -31,6 +31,8 @@ the item after it slides back into a page already read, out of sight. The adapte
 update time it has seen, keeping by number the rows of that second it gets twice. It follows page numbers only while
 one second fills a whole GitHub page. The repository's comment list is read by the same loop. `Issue.Since` and
 `Comment.Since` carry the same idea to the caller: a time, and the numbers or ids of that second already given.
+A host lists the items of one second in no promised order. The next page repeats none and skips none only if it knows
+which items of that second it already gave. A count to skip could skip an item the host never gave.
 
 ## A commit with no clone
 

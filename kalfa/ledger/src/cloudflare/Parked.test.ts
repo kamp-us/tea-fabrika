@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Exit, Fiber, Inspectable, Layer, Scheduler, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import {
@@ -17,7 +18,6 @@ import {
   quoting,
   recording,
   secretTexture,
-  SEED,
   showsAny,
   spanText,
   textBetween,
@@ -52,8 +52,6 @@ import { type BreakPoint, type StandIn, standInScoped } from "./Storage.test-sup
 import * as Waker from "./Waker.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** A Ledger object on `standIn` whose history is played and whose parks of (a) are made, beside the model of the rows they leave. */
 const parkedWorld = (standIn: StandIn, texture: ParksTexture, waker?: Layer.Layer<Waker.Waker>) =>
   Effect.gen(function* () {
@@ -117,7 +115,7 @@ it.effect.prop(
         }
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- P2: the served wait returns at once
@@ -158,7 +156,7 @@ it.effect.prop(
         }
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- P3: a parked wait outlives the object's memory
@@ -209,7 +207,7 @@ it.effect.prop(
         expect(parkedIn(standIn), "the rows left").toEqual(model.held());
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- P4: each parked reader gets exactly one wake
@@ -245,7 +243,7 @@ it.effect.prop(
         }
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- P5: a wake runs only after its entry is kept
@@ -411,7 +409,7 @@ it.effect.prop(
       ).toEqual([]);
     }),
   // 20, not 100: each run builds a world for every break point of every write class, about 80 builds a run.
-  run(20),
+  draw({ fast: 3, full: 20 }, 120_000),
 );
 
 // ---- P6: a failed wake is dropped
@@ -568,7 +566,7 @@ it.effect.prop(
         ).pipe(Effect.withTracer(watch.tracer));
       }
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- P7: the Waker's timeout is read
@@ -603,7 +601,7 @@ it.effect.prop(
         }),
       ).pipe(Effect.withTracer(watch.tracer));
     }),
-  run(30),
+  draw({ fast: 3, full: 30 }, 120_000),
 );
 
 // ---- P8: spans
@@ -714,7 +712,7 @@ it.effect.prop(
         "the tracer off: no span",
       ).toEqual([]);
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- P9: guards
@@ -816,7 +814,7 @@ it.effect.prop(
         ]);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- P10: a row that does not read back
@@ -891,5 +889,5 @@ it.effect.prop(
         }),
       ).pipe(Effect.withTracer(watch.tracer));
     }),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );

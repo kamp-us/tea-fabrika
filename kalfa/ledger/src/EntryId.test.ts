@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
+import { draw } from "./Draw.test-support.ts";
 import * as EntryId from "./EntryId.ts";
 import {
   ACCEPTED_ID_CLASSES,
@@ -21,7 +22,6 @@ import {
   pairs,
   refusedIds,
   refusedNames,
-  SEED,
 } from "./Ledger.test-support.ts";
 
 const takes = <A, I>(schema: Schema.Codec<A, I>, candidate: string): boolean =>
@@ -84,7 +84,7 @@ it.effect.prop(
         );
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );
 
 /** A text's SHA-256, in base64url with no padding: what a hashed id holds, written by Node's own crypto. */
@@ -155,7 +155,7 @@ it.effect.prop(
       ).toEqual([]);
       expect(plainKinds.size > 0 && hashedKinds.size > 0, "both forms were reached").toBe(true);
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );
 
 // I3. Plant: delete the check of the name in `child` (a name with a bad character, a dot or a colon comes back as an id: `child("a.b", "p")` is `a.b:p`, and
@@ -187,5 +187,5 @@ it.effect.prop(
         ).toSatisfy(Result.isFailure);
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  draw({ fast: 15, full: 300 }),
 );

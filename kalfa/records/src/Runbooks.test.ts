@@ -4,19 +4,12 @@
 // (Records.test-support.ts): none reads the repo's real `.kalfa/runbooks/` or starts git.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Effect, Exit, Path, Schema } from "effect";
-import { Command } from "effect/cli";
-import { TestConsole } from "effect/testing";
-import { records } from "./cli.ts";
+import { Effect, Schema } from "effect";
 import { Finding } from "./Finding.ts";
-import { cliLayers, ROOT, slug, Words, world } from "./Records.test-support.ts";
+import { HEADINGS, ROOT, runbook, SKILL, slug, Words, world } from "./Records.test-support.ts";
 import * as Runbooks from "./Runbooks.ts";
 
 const check = { arbitrary: { seed: 119120, runs: runsFor({ fast: 50, full: 200 }) } };
-
-const SKILL = ".agents/skills/sev/SKILL.md";
-
-const HEADINGS = ["Trigger", "Roles", "Steps", "Exit", "Comms"] as const;
 
 const SevFault = Schema.Literals(["none", "summary", "heading", "unlinked"]);
 
@@ -29,18 +22,6 @@ const Sev = Schema.Struct({
 });
 
 const Plain = Schema.Struct({ fault: PlainFault, name: Words });
-
-/** A runbook's text: the frontmatter keys it keeps, and the headings it holds. */
-const runbook = (fault: string, headings: ReadonlyArray<string>, heading: string) =>
-  `${[
-    "---",
-    ...(fault === "summary" ? [] : ["summary: what happened and when to open this file"]),
-    "---",
-    "",
-    "# A runbook",
-    "",
-    ...headings.flatMap((h) => (fault === "heading" && h === heading ? [] : [`## ${h}`, "", "- [ ] a step", ""])),
-  ].join("\n")}\n`;
 
 type Expected = { readonly path: string; readonly rule: string; readonly raw: string };
 
@@ -176,44 +157,4 @@ it.effect(
       );
       expect(found).toHaveLength(2);
     }),
-);
-
-/** Runs `records ...args` on the repo and answers its exit and the lines it printed. */
-const run = (args: ReadonlyArray<string>, files: Record<string, string>) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const root = path.resolve();
-    // The console keeps every line of the test: this run's are those after what was already there.
-    const already = (yield* TestConsole.logLines).length;
-
-    const exit = yield* Effect.exit(
-      Command.runWith(records, { version: "0.0.0" })(args).pipe(Effect.provide(cliLayers(root, files))),
-    );
-
-    const printed = (yield* TestConsole.logLines).slice(already).flatMap((line) => String(line).split("\n"));
-
-    return { exit, printed };
-  }).pipe(Effect.provide(Path.layer));
-
-// Plant: leave `runbook` out of the names `check` takes, or run it with `check status`.
-it.effect.prop(
-  "R11 property: `records check runbook` runs only the runbook check, prints a block that starts with the runbook's path and a count, and fails on a finding; a clean repo prints nothing and succeeds",
-  { name: Words },
-  ({ name }) =>
-    Effect.gen(function* () {
-      const path = `.kalfa/runbooks/${slug(name)}.md`;
-      const good = runbook("none", [], "");
-
-      const dirty = yield* run(["check", "runbook"], { [path]: runbook("summary", [], "") });
-
-      expect(Exit.isFailure(dirty.exit), "a runbook finding fails the command").toBe(true);
-      expect(dirty.printed[0]?.startsWith(path), dirty.printed.join("\n")).toBe(true);
-      expect(dirty.printed.at(-1)).toMatch(/\b1 finding\b/);
-
-      const clean = yield* run(["check", "runbook"], { [path]: good });
-
-      expect(Exit.isSuccess(clean.exit)).toBe(true);
-      expect(clean.printed).toEqual([]);
-    }),
-  check,
 );

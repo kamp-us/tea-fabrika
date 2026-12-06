@@ -22,22 +22,18 @@ const adopt = Effect.gen(function* () {
 ## Install
 
 ```sh
-npm install @kalfa/git effect @effect/platform-node
+npm install @kalfa/git effect
 ```
 
 The package needs `effect` as a peer, 4.2 or newer. It imports only `effect`, never a Node module, and its build checks
-that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, such as
-`@effect/platform-node`'s `NodeServices.layer`, and git 2.38 or newer on the machine, 2.40 to merge.
-
-It is not on npm yet. Until its first release, pack it from a checkout of its source repository with pnpm, and install
-the archive:
+that. To run git, `@kalfa/git/process` needs your platform's Effect `ChildProcessSpawner` and `FileSystem`, and git 2.38
+or newer on the machine, 2.40 to merge. On Node, add `@effect/platform-node` and provide its `NodeServices.layer`:
 
 ```sh
-pnpm --filter @kalfa/git pack --pack-destination ~/kalfa-packs
-npm install ~/kalfa-packs/kalfa-git-0.0.0.tgz effect @effect/platform-node
+npm install @effect/platform-node
 ```
 
-The archive holds the built JavaScript, its types, and the source its maps point into.
+The other entry points need nothing more.
 
 ## Entry points meant for outside use
 
@@ -64,5 +60,3 @@ The laws every adapter passes are not published. `internal/` and test files are 
   the two adapters differ.
 - [Explanation](docs/explanation/index.md): why one service with two adapters, how the git adapter pins git, and how
   rebase and squash differ from `git rebase`.
-
-The words the package uses are in [GLOSSARY.md](GLOSSARY.md).

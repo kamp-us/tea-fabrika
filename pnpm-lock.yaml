@@ -448,6 +448,12 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/cli':
+        specifier: workspace:*
+        version: link:kalfa/cli
+      '@kalfa/records':
+        specifier: workspace:*
+        version: link:kalfa/records
       '@stryker-mutator/core':
         specifier: 'catalog:'
         version: 10.1.1(@types/node@26.6.6)
@@ -1342,6 +1348,12 @@ importers:
 
   kalfa/records:
     dependencies:
+      '@kalfa/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       mdast-util-from-markdown:
         specifier: 'catalog:'
         version: 2.1.0(supports-color@10.2.2)
@@ -1435,6 +1447,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/quality':
+        specifier: workspace:*
+        version: link:../quality
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6

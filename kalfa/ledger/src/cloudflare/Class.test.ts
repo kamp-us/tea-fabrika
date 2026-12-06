@@ -4,9 +4,10 @@
 // runs the same class in `Laws.integration.test.ts` (C10).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema, Stream } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
-import { answered, between, NAME_CHARS, SEED, send, textBetween } from "../Ledger.test-support.ts";
+import { answered, between, NAME_CHARS, send, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -20,8 +21,6 @@ import { type StandIn, standInScoped } from "./Storage.test-support.ts";
 import { stub } from "./Stub.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 /** The name the stub is handed. */
 const NAME = "app";
 
@@ -69,12 +68,12 @@ const throughClass: LedgerTest.RemoteSubject<Failure> = {
       Effect.map(standInScoped(), (standIn) => Layer.effect(RemoteLedger, remoteOf(constructed(standIn, settings)))),
     ),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.waits("F1 the class through the stub", throughClass, suiteOptions);
 LedgerTest.streams("F1 the class through the stub", throughClass, suiteOptions);
-LedgerTest.follows("F1 the class through the stub", throughClass, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("F1 the class through the stub", throughClass, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
 
 /** A test admission that refuses every entry of a stream under `refused/`, with a reason. */
 class Refuses extends Context.Service<Refuses, LedgerAdmission>()("@kalfa/ledger/cloudflare/Class.test/Refuses") {}
@@ -168,7 +167,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F2: the constructor
@@ -297,7 +296,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F3: what the class sends
@@ -427,5 +426,5 @@ it.effect.prop(
         ).toEqual(["Failure"]);
       }),
     ),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );

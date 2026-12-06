@@ -20,8 +20,4 @@ The facts of the package, for looking up while you work. Each page mirrors one e
 
 ## Not for outside use
 
-| Import | What it is |
-|---|---|
-| The law suite files | [The laws](laws.md) every adapter passes. Not published. |
-
-`internal/` and test files are private: they are not entry points.
+The laws every adapter passes, `internal/` and test files are private: they are not entry points.

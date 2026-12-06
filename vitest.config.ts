@@ -9,8 +9,16 @@ import { join } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import { base } from "./kalfa/quality/src/vitest/index.ts";
 
-// The base's reporters are a package run's; a run from here prints to the console alone, as Vitest's default.
-const { reporters: _reporters, outputFile: _outputFile, ...shared } = base.test ?? {};
+// The base's reporters are a package run's; a run from here prints to the console alone, as Vitest's default. Its
+// changed-tests setting is a package run's too: the `repo` project reads the whole repository with `fs`, which no import
+// graph reaches, and Stryker reads this config.
+const {
+  reporters: _reporters,
+  outputFile: _outputFile,
+  changed: _changed,
+  passWithNoTests: _passWithNoTests,
+  ...shared
+} = base.test ?? {};
 
 export default defineConfig({
   test: {

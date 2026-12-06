@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * The edge: runs `kalfa` in the folder it is called from, on Node's platform.
  *

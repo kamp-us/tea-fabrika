@@ -1,4 +1,5 @@
 // What every group of laws shares: the subjects a runner gives, the options, and the small helpers more than one group uses.
+import type { Runs } from "@kalfa/quality/vitest";
 import type { Layer } from "effect";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -29,8 +30,8 @@ export interface RemoteSubject<E> {
 }
 
 export interface SuiteOptions {
-  /** How many drawn textures each law checks. */
-  readonly runs: number;
+  /** How many drawn textures each law checks: `fast` on a pull request and the merge queue, `full` on main's scheduled run. */
+  readonly runs: Runs;
   /** The most one law may take, in milliseconds. */
   readonly timeout: number;
 }

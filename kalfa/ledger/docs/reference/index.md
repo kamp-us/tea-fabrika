@@ -12,7 +12,7 @@ import { EntryId, Ledger, LedgerAdmission, LedgerMiddleware, RemoteLedger, Revis
 
 | Page | Covers |
 | --- | --- |
-| [`Ledger`](./Ledger.md) | `RemoteLedger`, `Ledger`, `AppendOptions`, `ReadOptions`, `Head`, `Transaction`, `Step`, and the rules of each call. |
+| [`Ledger`](./Ledger.md) | `RemoteLedger`, `Ledger`, `AppendOptions`, `ReadOptions`, `Head`, `Transaction`, `Step`, the rules of each call, and `followByWaiting`. |
 | [Values](./values.md) | `EntryId`, `EntryName`, `child`, `Revision`, `Position`, `Metadata`, `NewEntry`, `Entry`, `Placed`, `Settings`, `defaults`. |
 | [Errors](./errors.md) | The five refusals, `EmptyTypes`, the three failures, and the unions `Refusal` and `Failure`. |
 | [`LedgerMiddleware`](./LedgerMiddleware.md) | Stamps: `Service`, `layer`, `wrap`, `wrapRemote`, `stamp`, and their types. |
@@ -40,4 +40,4 @@ that read the manifest.
 ## Words
 
 The words the package uses, such as stream, revision, position, head, stamp and admission, are in
-[GLOSSARY.md](../../GLOSSARY.md).
+[the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/ledger/GLOSSARY.md).

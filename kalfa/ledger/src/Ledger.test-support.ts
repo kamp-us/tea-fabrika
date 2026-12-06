@@ -29,9 +29,6 @@ import type * as Ledger from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import type * as Settings from "./Settings.ts";
 
-/** The shared seed: a fixed seed makes a red run repeat. */
-export const SEED = 119120;
-
 // ---- the small tools the generators are built from
 
 /** A whole number from `minimum` to `maximum`. */

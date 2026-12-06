@@ -1,1 +1,1 @@
-{ "type": "kalfa-ledger", "imports": ["kalfa-diagnostics", "kalfa-transport"], "pure": false }
+{ "type": "kalfa-ledger", "imports": ["kalfa-diagnostics", "kalfa-quality", "kalfa-transport"], "pure": false }

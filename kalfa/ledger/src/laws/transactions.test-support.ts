@@ -1,6 +1,7 @@
 // The transaction laws (T2 to T7, T10, T12, and L4 from `pages.test-support.ts`) and G1, one ledger under both keys: they need the Ledger itself, not the RemoteLedger alone.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Option, Redacted, Result, Schema } from "effect";
+import { draw } from "../Draw.test-support.ts";
 import type { Entry, Placed } from "../Entry.ts";
 import * as Errors from "../Errors.ts";
 import {
@@ -47,7 +48,6 @@ import {
   defectText,
   ledgerAttributes,
   answered,
-  SEED,
   said,
   type Service,
   send,
@@ -111,7 +111,7 @@ export const sendOp = (ledger: Service, op: Op) =>
   sendRaw(ledger, { stream: op.stream, id: op.entryId, entry: op.entry });
 
 export const transactions = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
-  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const run = draw(options.runs, options.timeout);
   const fresh = onFresh(subject);
 
   describe(`${name}: the transaction laws of a Ledger`, () => {

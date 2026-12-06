@@ -2,7 +2,7 @@
 
 `@kalfa/ledger/cloudflare` runs the Ledger in a Durable Object of its own, the Ledger object, and gives the stub every
 other object reaches it through. It reaches the platform through the platform's own module, `cloudflare:workers`, and
-the types of `@cloudflare/workers-types`, and nothing of Alchemy (decision 0110).
+the types of `@cloudflare/workers-types`, and nothing of Alchemy.
 
 ```ts
 import { LedgerObject, ParkedWaits, Reader, stub, Waker } from "@kalfa/ledger/cloudflare";
@@ -76,7 +76,7 @@ calls, and follows.
   refused hello gets the app's refusal answer, then a close with 1000. A hello that does not fit closes with 4000 and
   the error's name. A check that dies closes with 1011. The challenge and the opened log live in the socket's note, so
   they outlive a sleep. A request with no `Upgrade: websocket` gets 426. `@kalfa/identity/ledger`'s `signIn` refuses
-  `hands` (decisions 0076 and 0079).
+  `hands`.
 - **Only the app's log.** The class serves `"app"`. An `Open` of the span log ends the connection with a
   `ledger.serve.refused` event.
 - **A far wait holds nothing.** One that is not ready parks a row under the connection's own reader,
@@ -98,10 +98,6 @@ calls, and follows.
 - **Spans.** Each frame runs in Transport's `transport.serve` span, and a call's `ledger.<call>` span is its child, in
   the command's trace. A push runs in Transport's `transport.push` span. Each delivery of a follow is one `ledger.push`
   span; see [Spans](./spans.md).
-
-The connection laws run in Node on Transport's stand-in object (`Connections.test.ts`, and Identity's
-`LedgerObject.test.ts` with its real sign-in check, and `Following.test.ts`, S16 to S23, for follows); C11 to C17 run
-them on workerd through a real WebSocket.
 
 ### `ROW_LIMIT`
 

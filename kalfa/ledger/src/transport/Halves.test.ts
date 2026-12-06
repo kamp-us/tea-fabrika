@@ -4,11 +4,12 @@ import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Context, Effect, Exit, Fiber, Layer, Result, Stream } from "effect";
 import { RuleOne, RuleTwo } from "../Admissions.test-support.ts";
+import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { Placed, Position } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { upTo } from "../laws/common.test-support.ts";
-import { answered, between, NAME_CHARS, SEED, take, textBetween } from "../Ledger.test-support.ts";
+import { answered, between, NAME_CHARS, take, textBetween } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -17,8 +18,6 @@ import { defaults } from "../Settings.ts";
 import { answerValue, halves, logsOf, nextCall, rawEnd, commandOver, atOnceTexture } from "./Wire.test-support.ts";
 
 /** The runs of the drawn laws here. */
-const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 120_000 });
-
 // ---- F1: the suites through the two halves
 
 // F1. Plant: send `after` as `after + 1`; end a read at its first page with no `Ended`; forget to run the read's guards (the guard laws see a far
@@ -34,7 +33,7 @@ const throughHalves: LedgerTest.RemoteSubject<unknown> = {
       }),
     ),
 };
-const suiteOptions = { runs: 100, timeout: 120_000 };
+const suiteOptions = { runs: { fast: 5, full: 100 }, timeout: 120_000 };
 
 LedgerTest.suite("F1 the two halves over a connection", throughHalves, suiteOptions);
 LedgerTest.waits("F1 the two halves over a connection", throughHalves, suiteOptions);
@@ -42,7 +41,10 @@ LedgerTest.streams("F1 the two halves over a connection", throughHalves, suiteOp
 
 // U1 to U6 through the two halves (3224). Plant: serve a Follow as a read that ends (its clean Ended fails the follow BadRow: U1 is red); keep
 // one `last` for every follow of the command's half (U6's later follows drop what an earlier one gave: the law's timeout fires).
-LedgerTest.follows("F1 the two halves over a connection", throughHalves, { runs: 50, timeout: 120_000 });
+LedgerTest.follows("F1 the two halves over a connection", throughHalves, {
+  runs: { fast: 3, full: 50 },
+  timeout: 120_000,
+});
 
 // ---- F2: admissions through the halves
 
@@ -114,7 +116,7 @@ it.effect.prop(
         );
       }
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F6: calls at once
@@ -218,7 +220,7 @@ it.live.prop(
         }),
       );
     }),
-  run(100),
+  draw({ fast: 5, full: 100 }, 120_000),
 );
 
 // ---- F8: direct writes from two commands
@@ -257,7 +259,7 @@ it.effect.prop(
         expect((yield* take(logs.app, stream, 0)).length, "both kept").toBe(texture.history + 2);
       }),
     ),
-  run(50),
+  draw({ fast: 3, full: 50 }, 120_000),
 );
 
 // ---- F13: one Logs, many connections

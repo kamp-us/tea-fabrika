@@ -23,10 +23,10 @@ The package has no other entry point. `@kalfa/transport/package.json` is exporte
 
 ## The rules every entry point shares
 
-- [Errors and close codes](./errors.md): `FormatError`, `NoSharedVersion` and `NoteError`, the socket's own
+- [Errors and close codes](./errors.md): `FormatError`, `NoSharedVersion`, `Stalled` and `NoteError`, the socket's own
   `SocketError`, and every close code the package sends.
 - [Spans](./spans.md): each span the package makes and its attributes.
 
 ## Words
 
-The words the package uses, such as connection, note, gateway and hello, are in [GLOSSARY.md](../../GLOSSARY.md).
+The words the package uses, such as connection, note, gateway and hello, are in [the glossary](https://github.com/kamp-us/tea-fabrika/blob/main/kalfa/transport/GLOSSARY.md).

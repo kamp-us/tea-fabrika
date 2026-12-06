@@ -55,12 +55,8 @@ const first = catchUp(Issue.Since.from(DateTime.makeUnsafe("2026-01-01T00:00:00Z
   number, as the map does.
 - To catch up later, call `catchUp` again with the `next` you kept. It gives the issues of that last second again, so
   key what you store by issue number. Save `next` with `Schema.encodeSync(Issue.Since)` if it must outlive the process.
-
-## Why `Since` holds numbers
-
-A host lists the issues of one second in no promised order. `Since` holds a time and the numbers of the issues of that
-very second a page already gave, so the next page neither repeats nor skips one. A count to skip could skip an issue
-the host never gave.
+- Keep `Since` whole, numbers and all:
+  [About the GitHub adapter](../explanation/about-the-github-adapter.md#keyset-paging-for-issues) says why it holds them.
 
 ## Filter the read
 

@@ -9,7 +9,7 @@ checked. Check it once, where it comes in.
 import * as CommitId from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import * as Tree from "@kalfa/git/Tree";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 // Text from outside: a request body, a flag, a file.
 const input = { sha: "d944ba0024149807151b00b4f819c9d16f454bc1", branch: "feature/login", path: "config/app.toml" };

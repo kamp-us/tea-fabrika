@@ -1,18 +1,29 @@
 /**
  * The test settings a package's vitest.config.ts merges with `mergeConfig(base, ...)`: the global setup (main Vitest
  * makes the run folder and removes it when the run ends), the setup file (a fresh home inside the run folder and one
- * seed for both property engines), one time limit for every test and every hook, and the integration split: the
+ * seed for both property engines), one time limit for every test and every hook, only the test files a change reaches
+ * inside a turbo run below full depth, and the integration split: the
  * default config never collects a `*.integration.test.*` file, and `integration(config)` is the config that collects
  * only those. Importing it runs nothing.
  */
 import { join } from "node:path";
 import { configDefaults, defineConfig, type ViteUserConfig } from "vitest/config";
+import { depth } from "./Depth.ts";
 
 /**
  * An integration law's file name: it starts a real thing (a process, a port, workerd, the network) or writes to disk,
  * so it runs in CI's scheduled integration leg and never in a plain run.
  */
 const INTEGRATION_GLOB = "**/*.integration.test.?(c|m)[jt]s?(x)";
+
+/**
+ * The commit a run compares against, so it runs only the test files whose imports reach a file changed since then, or
+ * false for every file. A full-depth run (main's schedule) runs everything. CI gives its base in `TURBO_SCM_BASE`, the
+ * same base turbo's `--affected` reads. Any other turbo run (turbo sets `TURBO_HASH` in every task) compares against
+ * where the branch left `origin/main`. A hand `vitest run <file>` runs every file it was given.
+ */
+const changed: string | false =
+  depth === "full" ? false : process.env.TURBO_SCM_BASE || (process.env.TURBO_HASH ? "origin/main" : false);
 
 /**
  * The shared settings. The setup paths are absolute, so a config whose root is its own folder reaches the same files.
@@ -36,6 +47,28 @@ export const base = defineConfig({
     // test` and share the remote cache: turbo hashes the arguments after `--`.
     reporters: ["default", "json"],
     outputFile: { json: ".turbo/test-report.json" },
+    // Only the test files whose imports reach a change since the base (Vitest's own `--changed`, ticket 3386).
+    changed,
+    // A change that reaches no test file, such as a README, is green while `changed` is on; with it off, an empty run
+    // still fails. Vitest sets it with `changed` anyway, so a picked file with no test in it passes too; the full run
+    // fails it.
+    passWithNoTests: changed !== false,
+    // Files no import reaches that still change what a test runs: a dependency or catalog bump, a patch, compiler
+    // settings, a fixture a test reads from disk, the rule files the lint and package laws read, a turbo.json. A change
+    // to one runs every test file, as a change to a config, a setup file or a package.json does. A package whose tests
+    // read other files of its own adds them in its vitest.config.ts. A law that reads every file of its package is
+    // reached only through what it imports, so between full runs it can miss a new file (ticket 3395).
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      "**/pnpm-lock.yaml",
+      "**/pnpm-workspace.yaml",
+      "**/patches/**",
+      "**/tsconfig*.json",
+      "**/fixtures/**",
+      "**/layer-rules.json",
+      "**/boundary-rules.json",
+      "**/turbo.json",
+    ],
   },
 });
 
