@@ -43,7 +43,7 @@ Every design, prototype and page in the study follows them.
   emits, whether it pipes, and what a person can do in it. Add the real pipes found in tests or
   docs. Every later step draws from this list.
 - **Name the scope in one line:** which program or part the study changes. The chassis (the top
-  bar, the bottom line, each tile's title bar, the desk) stays as it is unless the study is about
+  bar, the status bar, each pane's title bar, the workspace) stays as it is unless the study is about
   the chassis. A change the study seems to need outside its scope becomes a question for the owner.
 
 **Done when** the scope line is written, the baseline's strengths are listed with their shots, the

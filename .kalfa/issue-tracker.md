@@ -45,7 +45,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open children (`gh api 'repos/{owner}/{repo}/issues/<map>/sub_issues?per_page=100' --jq '[.[] | select(.state == "open") | {number, title, assignees: [.assignees[].login]}]'`, or the map's task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh api 'repos/{owner}/{repo}/issues/<n>/assignees' -f "assignees[]=$(gh api user --jq .login)"`, the session's first write.
-- **Resolve**: comment the answer and close the issue (see **Comment on an issue** and **Close**), then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Resolve**: comment the answer and close the issue (see **Comment on an issue** and **Close**), then append a context pointer (gist + link) to the map's Decisions-so-far. Other sessions edit the same map, so read its body again right before you write it.
 
 ## Build tickets
 
