@@ -7,11 +7,11 @@ What someone may do is not here; that belongs to Permissions.
 
 **Project**:
 What a created entry starts: the humans who belong together, their agents and every key. Its roles (one owner, admins and members) are Permissions'; who invited and who granted each human is recorded from the start.
-_Avoid_: fabrika, team, workspace, organization
+_Avoid_: fabrika, team, workspace, organization; `Access` (next/'s today's name for a project as read)
 
 **Human**:
 One person who belongs to a project, acting through keys of kind `human`.
-_Avoid_: person, user, account, member
+_Avoid_: person, user, account, member; person (next/'s today's name, as an id and as a key's rank)
 
 **Client**:
 A browser tab, app window, agent bridge, a machine that runs tasks, or the `kalfa` command on a device, signed in
@@ -23,8 +23,8 @@ The key pair one client signs in with; Secrets keeps its private key, and only i
 _Avoid_: identity, credential
 
 **Kind**:
-What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `hands` or `command` (sign in as a client), `passkey` (approves one message and nothing else), or `recovery` (the sheet).
-_Avoid_: rank, role, as, type, person key, device key, root key
+What a key acts as: `human` (lets keys in and removes them), `window`, `agent`, `hands` or `command` (sign in as a client), `passkey` (approves one message and nothing else), `recovery` (the sheet), or `email` (the app's own key, which signs an `added` only after a right email code).
+_Avoid_: rank, role, as, type, person key, device key, root key; `Rank`, `as`, `Role` (next/'s today's names)
 
 **Device**:
 One machine a human owns, holding a key of kind `human`; every device is an equal root, so dropping one never drops another.
@@ -56,15 +56,15 @@ _Avoid_: owner, summoner, supervisor (Program's)
 
 **Created**:
 The first entry of a project, naming its first human, that human's first device key and the public key of that human's printed recovery sheet. Every later entry is checked against what it set up.
-_Avoid_: founding, founded, init, setup, bootstrap
+_Avoid_: founding, founded, init, setup, bootstrap; `founded`, `Founder` (next/'s today's names)
 
 **Change**:
 One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added, rotated, joined, left or linked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
-_Avoid_: event, entry (the Ledger's), operation, fold
+_Avoid_: event, entry (the Ledger's), operation, fold; `MemberEvent` (next/'s today's name). A refused try is no change: next/'s `denied` goes to telemetry
 
 **Membership**:
 The one service an app reads a project from and submits signed changes to.
-_Avoid_: registry, directory, roster, members
+_Avoid_: registry, directory, roster, members; `ClientManager` (next/'s today's name)
 
 **Membership log**:
 Where a project's accepted changes are kept, in order, one per revision. It checks the revision, and what is in it was accepted; a log with admissions, as on the Ledger, may also refuse a change `NotAdmitted`.
@@ -72,7 +72,7 @@ _Avoid_: history, journal, event store, stream (the Ledger's)
 
 **Membership stream**:
 The one Ledger stream, `identity/membership`, that a membership log on the Ledger keeps a project's changes on, one entry per change, its revision the change's.
-_Avoid_: identity stream, log stream, the log (the log is the port)
+_Avoid_: identity stream, log stream, the log (the log is the port); `gateway/access` (next/'s today's name)
 
 **Revision**:
 A change's place in the membership log, counting up from 1 with no gaps, as the Ledger's word means. A project's revision is its newest change's.
@@ -112,7 +112,7 @@ _Avoid_: stored, saved, entry (the Ledger's), record
 
 **Join**:
 A human or agent coming into a project. A human joins when the key from their accepted invite is granted; an agent joins when a human summons it, in one step. When an agent summons one, the join carries the brain's stamp and no signature, since a summoned agent holds no key. Joining a talk is Conversation's, not this.
-_Avoid_: enroll, onboard, sign up
+_Avoid_: enroll, onboard, sign up; enrollment (next/'s today's name)
 
 **Leave**:
 A summoned agent going out of a project: its human dismisses it, its parent dismisses it or leaves, or the key that summoned it is revoked. No other human can make it leave. Its name is free again, and its id is never used again. An agent whose harness ended has not left.
@@ -120,7 +120,7 @@ _Avoid_: remove, revoke (a key's), drop, dismiss (Agents')
 
 **Grant**:
 A signed entry, made by a key of kind `human`, that lets one new key in. A grant of kind `agent` names the agent's id and name. A grant may name an invite: it then lets in the key that accepted it.
-_Avoid_: approval, admission, invite
+_Avoid_: approval, admission, invite; `under` (next/'s today's name for the key that granted a key)
 
 **Rotate**:
 A client replacing its own key with a new one in one signed entry. The new key keeps the old one's kind, its human and who granted it, so a key can replace only itself. Making the new key is Secrets' rotate; this is the entry that tells the project.
@@ -130,16 +130,22 @@ _Avoid_: renew, roll, re-key
 A signed entry that takes a key out, together with every client key (of kind window, agent, hands or command) it let in and every agent it summoned. A key of kind human it let in stays: the human's own keys are equal roots.
 _Avoid_: drop, remove, delete, ban
 
+**Ceremony**:
+How a human signed a grant, revoke or `added`: the way it was done (a match code, a link or the command), the check (a touch or a click), and where. It is recorded with the change and decides nothing.
+_Avoid_: saw (too near **Seen**), context, method alone; `Saw`, `Took`, `AddSaw` (next/'s today's names)
+
 **Sender**:
 The client or summoned agent an input came from, stamped by the gateway or the brain and never claimed by the input itself.
 On a direct entry no gateway ran: the command names itself as the sender and signs the entry with its client key.
 It is one of four kinds, `window`, `hands`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
 agent its `id`, its `name` and, when it signs in with one, its `key`.
-_Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`)
+_Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`); `Writer`, `Who`,
+`Session` (next/'s today's names; next/'s `person` case is a `window` sender). Filling it in is Identity's stamp
+(the Ledger's word), so next/'s `SessionManager` is that stamp, not a session
 
 **Sign-in**:
 A client proving its key to the gateway, which admits it or refuses it.
-_Avoid_: hello, initialize, knock, handshake, login
+_Avoid_: hello, initialize, knock, handshake, login; knock, `Admission`, `Admissions` (next/'s today's names)
 
 **Sign-in proof**:
 A client key and its signature over the sign-in text for one challenge. It claims no sender: the check finds the sender. In
@@ -151,12 +157,16 @@ A key that proved itself at sign-in and that the project never had, in or out. T
 that is out is no unknown key.
 _Avoid_: stranger, pending, new key, waiting (Transport's: the connection waits)
 
+**Match code**:
+The short code an unknown key's screen and the granting human's screen both show, so the human grants the right key.
+_Avoid_: pairing code, device code, safety number, verification code
+
 **Acts for**:
 The human a sender acts for, whose permissions bound what it may do. The field is `actsFor`.
 _Avoid_: for, owner, on behalf of, principal
 
 **Recovery**:
-A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. By the sheet, every key of that human that was in goes out (`recovered`), and one new device and the next sheet come in. The invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
+A human getting back in after losing every device: by the printed sheet, by an email code sent to their recovery email, or by an invite as the same human from someone above them. By the sheet, every key of that human that was in goes out (`recovered`), and one new device and the next sheet come in. The invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
@@ -167,8 +177,16 @@ _Avoid_: WebAuthn key, security key
 The printed words that are a key of kind `recovery`, used once. Its 12 words become the key by HKDF-SHA256 under the app's label. Each human always has one live sheet of their own: using it lets one device in and makes the next. A key of kind `human` can make a new one, which replaces it. It is the last way back, and the owner's only one.
 _Avoid_: seed phrase, backup codes, mnemonic
 
+**Recovery email**:
+The one email address a human sets up to get back in by. It is kept secret, and it is used only to send an email code.
+_Avoid_: email alone (a message), contact email, address
+
+**Email code**:
+The 6-digit code sent to a human's recovery email. It lasts minutes and allows a few tries, and a right one lets the key of kind `email` sign one `added`.
+_Avoid_: challenge (Transport's, for sign-in), OTP, token, PIN; `Challenge` (next/'s today's name)
+
 **Added**:
-A change signed by a human's live sheet that lets one new device in and brings the next sheet, or by a key of kind `human` that brings a new sheet in place of the live one. It carries the revision the device read. The field is `added`; the key it lets in has origin `added { addedBy }`.
+A change signed by a human's live sheet or, after a right email code, by the key of kind `email`, that lets one new device in and brings the next sheet; or by a key of kind `human` that brings a new sheet in place of the live one. It carries the revision the device read. The field is `added`; the key it lets in has origin `added { addedBy }`.
 _Avoid_: recovered (a key state), reset, restore, enrolled
 
 **Seen**:
