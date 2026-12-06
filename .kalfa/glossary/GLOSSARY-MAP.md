@@ -275,6 +275,10 @@ words are ours. The client names no operation: each entry point declares the Git
   message to an agent's process becomes a prompt.
 - **Stop reason vs exit reason:** a stop reason (Agents) says why a turn ended; an exit reason (Program) says why a
   process ended.
+- **Email code vs challenge:** an email code (Identity) is the 6-digit code sent to a recovery email; a challenge
+  (Transport) is what a client signs to sign in.
+- **Ceremony vs seen:** a ceremony (Identity) is how a human signed a change; seen is the revision a device read
+  before it signed an `added`.
 - **Session** means a harness session only. Telemetry and Identity avoid the word for a trace and for a client.
 - **Tool vs lent tool:** a tool (Program) is outside work a step uses; a lent tool (Agents) is one a harness may call.
   Showing a program's inputs as tools is Program's, and which inputs a session may call is the program's own list of
