@@ -2,7 +2,7 @@
 
 The palette and the picker: one box that finds any input a person can send, and any thing a program can be opened
 on, by name. A palette pick is one of the four equal ways to send an input, beside a binding, a typed fabsh word and an
-agent's tool call ([0113](../decisions/0113-people-and-agents-are-equal-callers.md)). Its layer is on
+agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)). Its layer is on
 [layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `next/` has it, or **Designed** when it
 is decided with no `next/` code yet. `next/` has no palette yet.
 
@@ -84,7 +84,7 @@ Enter        pick sends the row on                  the ticket pane shows #193
 ### Other boxes on the same layer
 
 - **Designed.** `<prefix> ?` opens the keys program in a pane, not in this box (decided 2026-11-08: the keys program, with a list view and a keyboard map view, `keys --map`). Its rules are on
-  [keys](./keys.md).
+  [keys](../foundations/keys.md).
 - **Designed.** The project box that `cmd+o` opens is the palette on a projects source, with "Open Folder…" as its
   last row, so `cmd+k` and `cmd+o` never stack: one replaces the other. This is a lean, about 80% sure; if the build
   finds it must be a second modal, the layers rules change first.

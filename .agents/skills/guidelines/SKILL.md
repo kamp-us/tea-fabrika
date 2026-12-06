@@ -157,7 +157,7 @@ and you pressed each tab end to end.
 
 ### 8. Write the guideline page
 
-Write `<area>.md` at the `guidelines` record's path, or for a visual area `<area>/README.md` with
+Write `<area>.md` in the level folder at the `guidelines` record's path whose test in its README fits the area, or for a visual area `<area>/README.md` with
 its shots in `shots/`, in the shape of [the guideline page](references/guideline-page.md).
 
 - **Line one is the status:** **Proposed DATE.** It becomes **Approved DATE.** on the owner's yes

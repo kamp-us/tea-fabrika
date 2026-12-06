@@ -6,7 +6,7 @@ Plancheck-Version: 3
 This is our tooling (`kalfa/`, `.agents/`, the root `package.json`) and the records both versions
 read (`.decisions/`, `AGENTS.md`, `next/AGENTS.md`, `docs/plan/`). No product code changes, in
 today's app or in `next/`. It builds the approved
-[rules and records guidelines](../../guidelines/rules-and-records.md)
+[rules and records guidelines](../guidelines/practice/rules-and-records.md)
  and its four lint
 decisions: (R2, no record patches
 another) (R4, two statuses,

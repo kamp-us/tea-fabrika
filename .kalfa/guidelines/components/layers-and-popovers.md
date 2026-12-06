@@ -1,7 +1,7 @@
 **Approved 2026-12-06.** Carries the design approved on 2026-10-30 and 2026-11-03, in today's words.
 
 What a window stacks over its panes, who owns each layer, who takes the keys, and how popovers, menus, sheets,
-floats, peeks and tooltips behave. The words are the [Window glossary](../../kalfa/window/GLOSSARY.md)'s: a layer is
+floats, peeks and tooltips behave. The words are the [Window glossary](../../../kalfa/window/GLOSSARY.md)'s: a layer is
 one level of what a window stacks, low to high, workspace, sheet, float, popover, palette, tooltip. The palette's own
 rules are on [palette and picker](./palette-and-picker.md). Each rule says **Built** when `next/` has it, or
 **Designed** when it is decided with no `next/` code yet. `next/` has no layer above the workspace yet.

@@ -2,7 +2,7 @@
 
 The window and its chassis: the top bar, the status bar, each pane's title bar, the dividers and resize mode, folded
 panes, zoom, and the project window with its welcome page. Its words are the
-[Window glossary](../../kalfa/window/GLOSSARY.md)'s; how a key reaches an input is [keys](./keys.md), and what opens
+[Window glossary](../../../kalfa/window/GLOSSARY.md)'s; how a key reaches an input is [keys](../foundations/keys.md), and what opens
 over the panes is [layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `next/` has it, or
 **Designed** when it is decided with no `next/` code yet.
 
