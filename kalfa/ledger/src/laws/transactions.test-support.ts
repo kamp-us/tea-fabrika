@@ -44,6 +44,9 @@ import {
   walk,
   asRevision,
   BAD_AFTERS,
+  badLimits,
+  limitTexture,
+  type Sample,
   conditionTexture,
   defectText,
   ledgerAttributes,
@@ -106,8 +109,11 @@ const sentPast = (
 /** The first stream the transaction laws write to. */
 const FIRST = REQUESTS;
 
-/** (m) The limits a step's read refuses, sent past the types: none is a whole number from 1. */
-const BAD_LIMITS: ReadonlyArray<unknown> = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "2", null];
+/** (m) The limits a step's read refuses, sent past the types: the settings' bad limits, drawn, and `null`. None is a whole number from 1. */
+const badStepLimits = (texture: Parameters<typeof badLimits>[0]): ReadonlyArray<Sample<unknown>> => [
+  ...badLimits(texture),
+  { id: "null", value: null },
+];
 
 /** (m) Options whose `types` reads as none and whose `limit` throws when it is read: the one read of the options meets it. */
 const limitSprung: unknown = {
@@ -510,8 +516,8 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
     // read `options.types` with no guard around the read (h); drop the id check before the map's lookup in `get` (h); check a list of types with no guard around the check (h).
     it.effect.prop(
       "T6 a read's guards inside a step: a call with a bad after, types, limit or options throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
-      { texture: guardTexture },
-      ({ texture }) =>
+      { texture: guardTexture, limits: limitTexture },
+      ({ texture, limits }) =>
         Effect.gen(function* () {
           const refused = refusedCalls(texture);
 
@@ -528,8 +534,8 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
             })),
             { id: "options whose every read throws", part: "options", args: [FIRST, 0, sprung] },
             // (m) A limit that is no whole number from 1, past a good after and no types, so it reaches the limit's check.
-            ...BAD_LIMITS.map((value, at) => ({
-              id: `a limit through a cast, ${at}: ${Inspectable.toStringUnknown(value)}`,
+            ...badStepLimits(limits).map(({ id, value }) => ({
+              id: `a limit through a cast, ${id}: ${Inspectable.toStringUnknown(value)}`,
               part: "limit",
               args: [FIRST, 0, { limit: value }],
             })),

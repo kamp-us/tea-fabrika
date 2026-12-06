@@ -104,10 +104,11 @@ export const writeFacts = (ledger: Service, name: string, facts: Facts) =>
 export const DEFAULT_PAGE = 2;
 
 /**
- * (p) Writes `lives` started and exited facts of `stranger` to `processes/<name>`, two pages or more under the default limit, then one `started` of `newest`:
- * the newest `started` lies past the first page.
+ * (p) Writes `lives` started and exited facts of `stranger` to `processes/<name>`, then `quiet` rows that are no `started` (an `ended` of the last life, under
+ * `quiet` ids), then one `started` of `newest`. The quiet run after the last `exited` is at least two pages less one long, so a walk that asks for `started`
+ * meets at least one whole page with no entry and a `next`; the newest `started` lies past the first page.
  */
-export const writeLongFacts = (ledger: Service, name: string, lives: number, newest: FactProgram) =>
+export const writeLongFacts = (ledger: Service, name: string, lives: number, quiet: number, newest: FactProgram) =>
   Effect.gen(function* () {
     const stream = `processes/${name}`;
     const write = (id: string, fact: typeof ProcessLedger.Fact.Type) =>
@@ -127,6 +128,10 @@ export const writeLongFacts = (ledger: Service, name: string, lives: number, new
         `e-${n}`,
         ProcessLedger.Exited.make({ pid: Process.Pid.make(`pid-${n}`), reason: { _tag: "normal" } }),
       );
+    }
+
+    for (let n = 1; n <= quiet; n += 1) {
+      yield* write(`q-${n}`, ProcessLedger.Ended.make({ pid: Process.Pid.make(`pid-${lives}`) }));
     }
 
     yield* write(`s-${lives + 1}`, started(lives + 1, newest));

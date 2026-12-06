@@ -153,13 +153,14 @@ it.effect(
 );
 
 // V17. Plant: read the first page of the facts stream only (drop `next`), and an older `started`, of a program no list holds, decides: the fitting
-// body is refused.
+// body is refused; end the walk on a page with no entry (the quiet run), and the same older `started` decides.
 it.effect.prop(
-  "V17 property: on the memory ledger with `admissions(programs)` at the default limit, over a facts stream whose newest `started` lies past its first page, an append of every body kind (b) to the name's inbox is placed exactly when the newest `started`'s program reads it and it is no timeout",
+  "V17 property: on the memory ledger with `admissions(programs)` at the default limit, over a facts stream whose newest `started` lies past its first page and past at least one whole page that holds no `started`, an append of every body kind (b) to the name's inbox is placed exactly when the newest `started`'s program reads it and it is no timeout",
   {
     drawn: Arbitrary.all({
       newest: pick(["board", "watch"] as const),
       lives: between(DEFAULT_PAGE, 2 * DEFAULT_PAGE),
+      quiet: between(2 * DEFAULT_PAGE - 1, 3 * DEFAULT_PAGE),
     }).pipe(
       Arbitrary.flatMap((drawn) =>
         fittingBodies(drawn.newest).pipe(Arbitrary.map((fitting) => ({ ...drawn, fitting }))),
@@ -171,7 +172,7 @@ it.effect.prop(
       const ledger = yield* ledgerOf(admittedLedger([board, watch, quiet]));
       const name = "board-1";
 
-      yield* writeLongFacts(ledger, name, drawn.lives, drawn.newest);
+      yield* writeLongFacts(ledger, name, drawn.lives, drawn.quiet, drawn.newest);
 
       for (const [n, body] of bodiesOf(drawn.fitting).entries()) {
         const exit = yield* Effect.exit(
@@ -180,7 +181,7 @@ it.effect.prop(
 
         expect(
           Exit.isSuccess(exit),
-          `${drawn.lives} lives before ${drawn.newest}, ${body.kind} ${JSON.stringify(body.json)}`,
+          `${drawn.lives} lives and ${drawn.quiet} quiet rows before ${drawn.newest}, ${body.kind} ${JSON.stringify(body.json)}`,
         ).toBe(readsBody(drawn.newest, body.json));
       }
     }).pipe(Effect.scoped),
