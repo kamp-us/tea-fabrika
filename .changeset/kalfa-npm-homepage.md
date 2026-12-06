@@ -10,4 +10,4 @@
 "@kalfa/program": patch
 ---
 
-npm's Homepage link goes to the package's own folder.
+npm's Homepage link goes to the package's own folder. kalfa packages depend on each other by a caret range (^0.1.x), so a patch to one no longer forces a new release of the rest.

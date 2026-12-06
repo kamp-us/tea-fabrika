@@ -81,7 +81,7 @@
   },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.2",
-    "@kalfa/diagnostics": "workspace:*",
+    "@kalfa/diagnostics": "workspace:^",
     "ajv": "catalog:",
     "toml-eslint-parser": "catalog:"
   },

@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@kalfa/config": "workspace:*",
+    "@kalfa/config": "workspace:^",
     "@octokit/auth-app": "catalog:",
     "@octokit/openapi-types": "catalog:"
   },

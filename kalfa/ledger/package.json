@@ -45,7 +45,7 @@
     }
   },
   "dependencies": {
-    "@kalfa/diagnostics": "workspace:*",
+    "@kalfa/diagnostics": "workspace:^",
     "fast-sha256": "catalog:"
   },
   "peerDependencies": {

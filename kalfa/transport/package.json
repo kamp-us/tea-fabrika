@@ -45,8 +45,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@kalfa/config": "workspace:*",
-    "@kalfa/diagnostics": "workspace:*"
+    "@kalfa/config": "workspace:^",
+    "@kalfa/diagnostics": "workspace:^"
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",

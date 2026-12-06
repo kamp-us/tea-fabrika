@@ -799,13 +799,13 @@ importers:
   kalfa/codehost:
     dependencies:
       '@kalfa/config':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../config
       '@kalfa/diagnostics':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../diagnostics
       '@kalfa/git':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../git
     devDependencies:
       '@arethetypeswrong/core':
@@ -848,7 +848,7 @@ importers:
         specifier: 3.3.2
         version: 3.3.2
       '@kalfa/diagnostics':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../diagnostics
       ajv:
         specifier: 'catalog:'
@@ -1033,7 +1033,7 @@ importers:
   kalfa/github:
     dependencies:
       '@kalfa/config':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../config
       '@octokit/auth-app':
         specifier: 'catalog:'
@@ -1122,7 +1122,7 @@ importers:
   kalfa/ledger:
     dependencies:
       '@kalfa/diagnostics':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../diagnostics
       fast-sha256:
         specifier: 'catalog:'
@@ -1263,7 +1263,7 @@ importers:
         specifier: 'catalog:'
         version: 0.40.1(@opentelemetry/api@1.9.1)(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kalfa/ledger':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../ledger
     devDependencies:
       '@alchemy.run/cloudflare':
@@ -1469,10 +1469,10 @@ importers:
   kalfa/transport:
     dependencies:
       '@kalfa/config':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../config
       '@kalfa/diagnostics':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../diagnostics
     devDependencies:
       '@alchemy.run/cloudflare':
