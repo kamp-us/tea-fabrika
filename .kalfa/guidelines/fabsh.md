@@ -1,4 +1,5 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-06 and 2026-11-07, in today's words.
+**Proposed 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
+today's words.
 
 fabsh, the shell in `next/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
 lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
@@ -38,6 +39,12 @@ fabsh$ dismiss scout
   name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
   did-you-mean all read that one list; nothing reads the line with a pattern of its own.
 - **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
+- **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
+  fabsh's own sentences are sans (2026-11-02).
+- **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
+  message per chunk, never a second unsaved lane (2026-11-11, now [0020](../decisions/0020-programs-meet-by-mail.md)).
+- **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
+  its own (2026-11-13).
 - **Designed.** A keyword means something only in its slot: `as` after `summon`'s settings, `on` after the name, `at`
   after `fork`'s room. Elsewhere it is a plain word.
 
@@ -65,12 +72,15 @@ fabsh$ dismiss scout
 - **Designed.** A line with several programs that draw, such as `tracker | ticket | trace`, opens their panes in the
   pane it was typed in, by the split rule, sharing its space evenly. When one would be drawn under 220x120, all but the
   first fold. One faint wash marks the line's panes.
-- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there.
+- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there. Open: see
+  question 8.
 - **Designed.** Closing one pane of a line ends that one process. Upstream learns on its next send; downstream keeps
   what it last showed.
 
 ### Summon lines
 
+- **Designed.** `summon` is the one way to start an agent, and `@name` only talks to a name that already exists
+  (2026-11-12).
 - **Designed.** `summon <agent> [model] [effort] as <name> [on <place>]` starts an agent, keeps it running between
   turns, and records who summoned it, the model the alias meant then, the effort and the name. `dismiss <name>` ends
   it, cancelling a turn first and saying so. `agents` lists each name with its agent, model, effort, state, since when
@@ -101,4 +111,7 @@ fabsh$ dismiss scout
 - Nobody has typed a summon or a room line in fabsh; the grammar's roles and keywords are reasoned, not tried.
 - Whether a grammar past a few keywords pays for itself waits on a second keyword-heavy line.
 - No screen reader has run on the status and reply regions.
+- How fabsh looks (where the line sits, what an answer and a running line show) has a proposal with four drawn
+  designs, never picked ([pull request 1254](https://github.com/kamp-us/tea-fabrika/pull/1254), closed). Its rules
+  are not carried here.
 - How a line in a long room talk feels with the `#room` prefix on every line is untested.
