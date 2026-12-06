@@ -28,13 +28,13 @@ const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--
 // A word this package must not hold is built from parts, so this file does not hold it either.
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// A file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's trusted
-// publishing refuses a package whose `repository.url` is not this repo, and the
-// license's one copyright line, which names the holder. Every other line of both files is read, a second copyright
-// line too.
+// A file's text as P2 reads it. Three fields name this repo by design: the manifest's `repository`, since npm's
+// trusted publishing refuses a package whose `repository.url` is not this repo; the manifest's `homepage`, so npm's
+// Homepage link opens the package's own folder; and the license's one copyright line, which names the holder. Every
+// other line of both files is read, a second copyright line too.
 const readable = (path: string, text: string): string =>
   path === "package.json"
-    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined, homepage: undefined })
     : path === "LICENSE"
       ? text
           .split("\n")
@@ -48,7 +48,7 @@ const readable = (path: string, text: string): string =>
 // delete LICENSE, and the list lacks it.
 // P2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take P2 off pull requests.
-it("scenario: P2 nothing of this repo: no file names it, the manifest's repository and the license's copyright aside, and no source file holds a word that is Records' or a decision's", () => {
+it("scenario: P2 nothing of this repo: no file names it, the manifest's repository and homepage and the license's copyright aside, and no source file holds a word that is Records' or a decision's", () => {
   expect(files).toContain("package.json");
   // The license ships, so the arm of `readable` that skips its copyright line is read on every run.
   expect(files).toContain("LICENSE");

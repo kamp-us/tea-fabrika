@@ -8,6 +8,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/markdown"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/markdown#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",

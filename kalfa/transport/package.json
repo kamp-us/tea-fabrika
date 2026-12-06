@@ -9,6 +9,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/transport"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/transport#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",

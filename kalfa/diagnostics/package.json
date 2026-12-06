@@ -8,6 +8,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/diagnostics"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/diagnostics#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",

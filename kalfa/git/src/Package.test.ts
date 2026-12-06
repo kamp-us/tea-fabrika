@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 // K2 to K7: what the package's own files say. It stands alone (decision on small libraries usable alone): no file in
-// it names the repository, the manifest's `repository` field aside. K5 holds its code free of a fixed limit: every
+// it names the repository, the manifest's `repository` and `homepage` fields aside. K5 holds its code free of a fixed limit: every
 // limit is a setting. K6 holds the memory run of the shared laws whole: one file per group. K7 holds where each
 // group's laws are written: in the file named for the group. What the package publishes, and that it imports no other
 // package of this repository, is held by its build (tsdown.config.ts) and the layer rules, not here.
@@ -29,11 +29,12 @@ const listedBy = (root: string): ReadonlyArray<string> =>
 const filesUnder = (root: URL): ReadonlyArray<string> =>
   listedBy(fileURLToPath(root)).map((file) => fileURLToPath(new URL(file, root)));
 
-// The text K2 reads from a file. Two lines name this repository on purpose: the manifest's `repository` field (npm's
-// trusted publishing checks it) and the license's copyright line, which names the holder. Every other line is read.
+// The text K2 reads from a file. Three fields name this repository on purpose: the manifest's `repository` field (npm's
+// trusted publishing checks it), its `homepage` (npm's Homepage link opens the package's own folder) and the license's
+// copyright line, which names the holder. Every other line is read.
 const textOf = (file: string, text: string): string =>
   file.endsWith("/package.json")
-    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined, homepage: undefined })
     : file.endsWith("/LICENSE")
       ? text
           .split("\n")
@@ -45,7 +46,7 @@ const textOf = (file: string, text: string): string =>
 // and node_modules is in the list; skip the whole manifest, and the description plant passes.
 // K2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
 // checkout the law reads anyway, and an integration file would take K2 off pull requests.
-it("K2 scenario: no file of the package names this repository or its records, in any letter case, the manifest's repository and the license's copyright line aside", () => {
+it("K2 scenario: no file of the package names this repository or its records, in any letter case, the manifest's repository and homepage and the license's copyright line aside", () => {
   const root = new URL("../", import.meta.url);
   const files = filesUnder(root);
   expect(files.length, "the package has files").toBeGreaterThan(5);

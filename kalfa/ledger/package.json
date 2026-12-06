@@ -9,6 +9,7 @@
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/ledger"
   },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/ledger#readme",
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
