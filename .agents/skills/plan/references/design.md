@@ -117,7 +117,9 @@ or plan, search `.kalfa/decisions/`, each context's `GLOSSARY.md`, `experiments/
 topic. Start with `rg -il "<words>"` over those folders (and `.kalfa/patterns/`, `.kalfa/runbooks/`),
 in two or three wordings, then read every hit and look for what a word search cannot see: the plan, long note bodies, and other wordings. For a name read off code, search the name and a plain wording of what it does, in every glossary,
 not only the one its folder suggests; when a hit says a thing was dropped or moved and names a ticket, read that ticket
-for the reason. That holds for a question an agent's plan raises and for a pull request you walk: compare its
+for the reason. Search what the record cleanups deleted too: a short decision or a missing glossary word often had a
+long, worked-out version once. `git log --diff-filter=D --name-only --format= -- '*.md' | sort -u | rg -i "<words>"`
+finds the files, and `git show <commit>^:<path>` reads one from the commit that deleted it. That holds for a question an agent's plan raises and for a pull request you walk: compare its
 shape with the note it says it builds, and name any place it walks a decision back. A claim about
 how a piece runs comes from reading that piece's note now, never from a summary. A settled note is
 evidence, not a tiebreaker: nothing from before experiment 107 (the first run on a repo other than
