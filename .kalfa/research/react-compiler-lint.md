@@ -64,7 +64,7 @@ and the React Compiler check pass").
   https://oxc.rs/docs/guide/usage/linter/rules/react/purity.html ("Powered by the React Compiler ... Port of
   react-hooks/purity").
 - **Source.** The crate is the same one `oxc-transform-react` wraps. Its README: "oxc integration for the Rust port of the
-  React Compiler ... `lint` — report diagnostics only, without emitting code; each finding is tagged with its
+  React Compiler ... `lint`: report diagnostics only, without emitting code; each finding is tagged with its
   `ErrorCategory`":
   https://github.com/oxc-project/oxc/blob/main/crates/oxc_react_compiler/README.md. The same README and the npm package
   README call the port experimental.
