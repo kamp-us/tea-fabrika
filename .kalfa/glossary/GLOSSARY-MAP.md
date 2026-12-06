@@ -270,6 +270,8 @@ words are ours. The client names no operation: each entry point declares the Git
   rank. Keys has no layers.
 - **Frame vs chassis:** a frame (Transport) is one piece of text on a socket; the chassis (Window) is what a window
   draws around the panes. The window's frame is chassis's today's name.
+- **Prefix vs prefix key:** a picker's prefix (Window) is the short word that narrows the palette, as `t `; the
+  prefix key (Keys) hands the next key to the window manager, as `ctrl+b`.
 - **Page** is the Ledger's only: one page of a read. Program's view says "the view that sent it", not page.
 - **No command word in kalfa.** Every way to ask a program for something by name ends as one of its inputs: a binding
   (Keys), a palette pick (Window), a typed fabsh word, or an agent's tool call. A command is CLI's only.

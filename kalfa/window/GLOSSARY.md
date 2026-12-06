@@ -73,8 +73,8 @@ Whether a pane stays after its process ends: never, when it failed, or always. A
 _Avoid_: keep, persist, sticky; `Keep` (today's name)
 
 **View state**:
-What a pane remembers of its view for one person, such as where focus was, so a return or a reload lands there. The
-window manager keeps it.
+What a pane remembers of its view for one person, where focus was and how far it was scrolled, so a return or a
+reload lands there. The window manager keeps it.
 _Avoid_: cursor (a text caret), scroll position, page; `cursor`, `CursorKey` (today's names)
 
 ### The window manager
