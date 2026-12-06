@@ -79,7 +79,7 @@ _Avoid_: connect timeout, handshake timeout, deadline
 
 **Stalled**:
 A connection whose gateway stopped answering: no pong by the next ping, or no challenge or answer within the connect wait. The client closes it with the refusal close code, and never connects again by itself.
-_Avoid_: timeout, dead, hung, reconnect (Clients and Frame's: the app opening a new connection)
+_Avoid_: timeout, dead, hung, reconnect (Window's: a window opening a new connection)
 
 **Relay**:
 Passing frames along for two places that cannot reach each other directly.

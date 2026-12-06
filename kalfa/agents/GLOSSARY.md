@@ -95,11 +95,6 @@ A summoned agent whose harness would not open, or ended. It keeps its name and i
 only a dismiss ends it.
 _Avoid_: down (today's name; "down" is only Program's monitor message), dead, crashed, offline, stopped
 
-**Opened input**:
-An input (Program) of a program that a session's harness may send as a lent tool, named by the program when the
-session opens. An input only a human may send is never opened.
-_Avoid_: exposed input, tool input, door
-
 **Subagent**:
 An agent another agent summoned: its child (Program), linked to it, named under it and acting for the same human. A
 harness's own built-in helpers are not these.
