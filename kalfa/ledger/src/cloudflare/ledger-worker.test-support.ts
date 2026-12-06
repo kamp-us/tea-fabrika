@@ -1,9 +1,9 @@
-// The Worker the Ledger object's laws C2 to C10 run against on real workerd (tickets 2088, 2089 and 3221): plain classes on `cloudflare:workers`, in a
+// The Worker the Ledger object's laws C2 to C18 run against on real workerd (tickets 2088, 2089 and 3221): plain classes on `cloudflare:workers`, in a
 // plain module Worker that Alchemy bundles as it is and binds in `env` (`Laws.integration.test.ts`). An Effect-style Alchemy Worker cannot host a plain
 // class: its bundle entry exports only the bridge classes it generates. It imports packages and the Ledger's own files only.
 //
-//   LedgerLaws          the app's class as an app may write it from `layer` and `serve`, with one fixture method (`step`, a transaction run in the
-//                       object) no app's class has. Its limit and admission come from its name: `limit-<n>/...` sets limits.bytes to n, and
+//   LedgerLaws          the app's class as an app may write it from `layer` and `serve`, with two fixture methods (`step`, a transaction run in the
+//                       object, and `walk`, a step that reads a stream page by page) no app's class has. Its limit and admission come from its name: `limit-<n>/...` sets limits.bytes to n, and
 //                       `limit-<n>/admit-...` adds an admission that charges every entry into `quota/<stream>`, then refuses it when its stream is under
 //                       `refused/`. A limit above the row limit makes the object refuse to start. Its Waker reaches a reader by its name's prefix
 //                       (`thrower`, `hanger`, `spinner`, else a caller object), as `wakerOf` routes it.
@@ -21,12 +21,12 @@
 //   LedgerLawSpinner    a class that holds its thread for as many loops as it is told, and about a second when woken (the third).
 //
 // The routes: `/call/<caller>/<target>/<object>/<method>` (a POST of the wire's call; target is ledgers, factory, overlimit, junk or thrower; method is a
-// call of `Calls`, or `park`, a parked wait for the reader the call names), `/step/<object>` (a POST of a step's spec), `/hang/<name>`, `/spin/<name>` (a
+// call of `Calls`, or `park`, a parked wait for the reader the call names), `/step/<object>` (a POST of a step's spec), `/walk/<object>` (a POST of `{ stream }`), `/hang/<name>`, `/spin/<name>` (a
 // POST of `{ loops, rounds }`), `/connect/<object>` (a WebSocket upgrade, handed to that LedgerConnections object's `fetch`), and anything else 404.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
-import { Context, Effect, Exit, Layer, Random, Result, Scheduler, Schema, Scope } from "effect";
-import type { Revision } from "../Entry.ts";
+import { Context, Effect, Exit, Layer, Option, Random, Result, Scheduler, Schema, Scope } from "effect";
+import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { Ledger, RemoteLedger } from "../Ledger.ts";
 import type { LedgerAdmission } from "../LedgerAdmission.ts";
@@ -51,6 +51,12 @@ declare const Response: typeof cf.Response;
 
 /** A step a law runs in a LedgerLaws object: appends to `stream` under `ids`, and a throw after them when told. */
 const StepSpec = Schema.Struct({ stream: Schema.String, ids: Schema.Array(Schema.String), throws: Schema.Boolean });
+
+/** A walk a law runs in a LedgerLaws object: a step reads `stream` page by page from its start, along each page's `next`. */
+const WalkSpec = Schema.Struct({ stream: Schema.String });
+
+/** The most pages the fixture's walk takes: past it, `next` never ends, and the walk answers that it threw. */
+const MOST_PAGES = 10_000;
 
 const SpinSpec = Schema.Struct({ loops: Schema.Int, rounds: Schema.Int });
 
@@ -185,6 +191,31 @@ export class LedgerLaws extends DurableObject<Env> {
     );
 
     return Exit.isSuccess(exit) ? { kept: exit.value } : { threw: true };
+  }
+
+  walk(spec: typeof WalkSpec.Encoded) {
+    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the fixture's step is the platform's call, and a transaction is synchronous
+    const exit = Effect.runSyncExit(
+      this.#built.ledger.transaction((tx) => {
+        const pages: Array<ReadonlyArray<number>> = [];
+        let from = Option.some(Revision.make(0));
+
+        while (Option.isSome(from)) {
+          if (pages.length >= MOST_PAGES) {
+            throw new Error(`a walk of ${spec.stream} took more than ${MOST_PAGES} pages`);
+          }
+
+          const page = tx.read(spec.stream, from.value);
+
+          pages.push(page.entries.map((entry) => entry.revision));
+          from = page.next;
+        }
+
+        return pages;
+      }),
+    );
+
+    return Exit.isSuccess(exit) ? { pages: exit.value } : { threw: true };
   }
 }
 
@@ -547,6 +578,11 @@ export default {
           const spec = Schema.decodeUnknownSync(StepSpec)(await request.json());
 
           return respond(await env.LEDGERS.getByName(decodeURIComponent(name ?? "")).step(spec));
+        }
+        case "walk": {
+          const spec = Schema.decodeUnknownSync(WalkSpec)(await request.json());
+
+          return respond(await env.LEDGERS.getByName(decodeURIComponent(name ?? "")).walk(spec));
         }
         case "connect":
           return await env.CONNECTIONS.getByName(decodeURIComponent(name ?? "")).fetch(request);

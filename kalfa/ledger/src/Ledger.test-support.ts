@@ -28,6 +28,7 @@ import * as Errors from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import type * as Settings from "./Settings.ts";
+import { walked } from "./Walk.test-support.ts";
 
 // ---- the small tools the generators are built from
 
@@ -2141,7 +2142,7 @@ export const walk = (
 
       seen.push({
         label,
-        got: tx.read(stream, asRevision(after), types === undefined ? undefined : { types }),
+        got: walked(tx, stream, asRevision(after), types === undefined ? undefined : { types }),
         expected,
       });
 

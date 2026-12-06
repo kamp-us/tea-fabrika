@@ -4,7 +4,7 @@ The two services every provider gives, and the types their calls take.
 
 ```ts
 import { followByWaiting, Ledger, RemoteLedger } from "@kalfa/ledger";
-import type { AppendOptions, Head, ReadOptions, Step, Transaction } from "@kalfa/ledger";
+import type { AppendOptions, Head, Page, ReadOptions, Step, StepReadOptions, Transaction } from "@kalfa/ledger";
 ```
 
 ## `RemoteLedger`
@@ -113,6 +113,22 @@ The memory ledger, the SQLite ledger and the Ledger object's own `layer` give it
 
 `{ readonly types?: NonEmptyReadonlyArray<string> }`.
 
+## `StepReadOptions`
+
+`{ readonly types?: NonEmptyReadonlyArray<string>; readonly limit?: number }`: what a step's read may be told. `types`
+is a read's. `limit` is the most rows the read takes from storage, a whole number from 1. Left out, the read takes one
+page; above a page, it still takes one page. A plain read's `ReadOptions` has no `limit`.
+
+## `Page`
+
+`{ readonly entries: ReadonlyArray<Entry>; readonly next: Option<Revision> }`: what a step's read answers.
+
+- `entries` holds at most one page of the stream's entries after the revision asked for, of the types asked for,
+  oldest first. A page is the same size as a page of a plain read: 2 entries at the default limit.
+- `next` is the revision to read after next, or none once the page reaches the stream's head.
+- `limit` counts the rows the read takes before it keeps the types asked for. So a page may hold no entries and still
+  have a `next`, when none of the rows it took has one of those types.
+
 ## `Head`
 
 `{ readonly revision: Revision; readonly position: Position }`: a stream's newest entry's revision and its position in
@@ -125,7 +141,7 @@ appends.
 
 | Call | Type | Answers |
 | --- | --- | --- |
-| `read(stream, after, options?)` | `(string, Revision, ReadOptions?) => ReadonlyArray<Entry>` | A plain list of entries, as a read gives them. |
+| `read(stream, after, options?)` | `(string, Revision, StepReadOptions?) => Page` | One page of entries, and where the next page starts. |
 | `get(stream, id)` | `(string, EntryId) => Option<Entry>` | The entry with that id, or none. |
 | `head(stream)` | `(string) => Head` | The stream's head. |
 | `append(stream, id, entry)` | `(string, EntryId, NewEntry) => Result<Placed, BadEntry \| TooBig \| IdReused>` | The append's answer as a value. |
@@ -133,8 +149,12 @@ appends.
 - `tx.append` takes no `expectedRevision`. A resend inside answers the first `Placed`, also of an entry the same step
   appended.
 - The handle works only while the step runs. A call after the step returned throws an `Error` naming the call.
-- A `read` with an `after` that is no revision, or a `types` that is no non-empty list of text, throws an `Error` naming
-  `after` or `types`, so the transaction dies naming it.
+- A `read` answers one page. A step that needs the rest reads again after the page's `next`, until it is none. Each
+  read sees the stream as the step has left it, its appends made between two pages included. See
+  [Run a transaction](../how-to/run-a-transaction.md#read-a-long-stream-in-a-step).
+- A `read` with an `after` that is no revision, a `types` that is no non-empty list of text, or a `limit` that is no
+  whole number from 1 throws an `Error` naming `after`, `types` or `limit`, so the transaction dies naming it. Options
+  that cannot be read throw an `Error` naming `options`.
 - A stream name or id the checks refuse reads nothing: `get` answers none and `head` `{ revision: 0, position: 0 }`.
 - A refused admission inside `tx.append` throws the `AdmissionRefused` itself. It is never a value of the `Result`. See
   [`LedgerAdmission`](./LedgerAdmission.md).

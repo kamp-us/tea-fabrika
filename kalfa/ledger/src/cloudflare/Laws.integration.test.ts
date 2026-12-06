@@ -1,9 +1,9 @@
-// C2 to C17, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221, 2091 and 3224), through Alchemy's local dev, with the plain module Worker of
+// C2 to C18, the Ledger object's laws on real workerd (tickets 2088, 2089, 3221, 2091, 3224 and 2900), through Alchemy's local dev, with the plain module Worker of
 // `ledger-worker.test-support.ts`, its classes bound in `env`. Since 2089 a wait runs whole inside a caller object, parked as that object's reader, and only
 // a wake that crossed two real object calls ends it. The Node side holds `stub` itself, handed a namespace that posts the wire to a caller object of the
 // Worker (`http-calls.test-support.ts`), which answers over its own stub of a Ledger object: so every call crosses a real object call inside workerd, and
 // the shared suites run unchanged. Since 2091 the class also takes a real WebSocket from Node, signs it in and serves the remote ledger's wire on it
-// (C11 to C14), and pushes a follow's entries on it (C15 to C17). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
+// (C11 to C14), and pushes a follow's entries on it (C15 to C17). Since 2900 a step in the object walks a stream page by page (C18). Each run has a Ledger object of its own, told apart by name. It starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run,
 // on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -32,6 +32,7 @@ import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { AdmissionRefused, type Failure } from "../Errors.ts";
+import { pageSize } from "../internal/pages.ts";
 import { answerKind, answered, between, said } from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -664,4 +665,40 @@ it.live(
       }),
     ),
   180_000,
+);
+
+// ---- C18: a step's read takes one page at a time, on the platform
+
+/** What the fixture's walk answers: the revisions of each page it read, in order. */
+const Walked = Schema.Struct({ pages: Schema.Array(Schema.Array(Schema.Int)) });
+
+// C18. Plant: default a step's read's limit to `head - after` (the walk's first page holds the whole stream).
+it.live.prop(
+  "C18 on workerd, a step inside a LedgerLaws object walks a stream of whole pages and one at the object's limit, page by page along each page's next: each page holds at most one page of entries, and the walk gives every entry once, in order",
+  { times: between(2, 3) },
+  ({ times }) =>
+    Effect.gen(function* () {
+      const object = fresh(ROW_LIMIT, "c18");
+      const ledger = yield* remote(object);
+      const p = pageSize({ limits: { bytes: ROW_LIMIT } });
+      const length = times * p + 1;
+      const revisions = Array.from({ length }, (_, at) => at + 1);
+
+      yield* Effect.forEach(
+        revisions,
+        (revision) => ledger.append("c18/s", EntryId.make(`w-${revision}`), { type: "T", body: { revision } }),
+        { concurrency: 1, discard: true },
+      );
+
+      const walked = Schema.decodeUnknownSync(Walked)(
+        yield* post(`/walk/${encodeURIComponent(object)}`, { stream: "c18/s" }),
+      );
+
+      expect(
+        walked.pages.every((page) => page.length <= p),
+        `a page of ${p}, ${length} entries: each page holds at most one page`,
+      ).toBe(true);
+      expect(walked.pages.flat(), `a page of ${p}, ${length} entries: the walk gives every entry`).toEqual(revisions);
+    }),
+  draw({ fast: 3, full: 5 }, 180_000),
 );

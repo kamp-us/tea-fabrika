@@ -12,7 +12,7 @@ import { EntryId, Ledger, LedgerAdmission, LedgerMiddleware, RemoteLedger, Revis
 
 | Page | Covers |
 | --- | --- |
-| [`Ledger`](./Ledger.md) | `RemoteLedger`, `Ledger`, `AppendOptions`, `ReadOptions`, `Head`, `Transaction`, `Step`, the rules of each call, and `followByWaiting`. |
+| [`Ledger`](./Ledger.md) | `RemoteLedger`, `Ledger`, `AppendOptions`, `ReadOptions`, `StepReadOptions`, `Page`, `Head`, `Transaction`, `Step`, the rules of each call, and `followByWaiting`. |
 | [Values](./values.md) | `EntryId`, `EntryName`, `child`, `Revision`, `Position`, `Metadata`, `NewEntry`, `Entry`, `Placed`, `Settings`, `defaults`. |
 | [Errors](./errors.md) | The five refusals, `EmptyTypes`, the three failures, and the unions `Refusal` and `Failure`. |
 | [`LedgerMiddleware`](./LedgerMiddleware.md) | Stamps: `Service`, `layer`, `wrap`, `wrapRemote`, `stamp`, and their types. |

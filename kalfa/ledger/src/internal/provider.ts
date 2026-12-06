@@ -21,6 +21,7 @@ import {
   type AppendOptions,
   type Head,
   Ledger,
+  type Page,
   type ReadOptions,
   RemoteLedger,
   type Step,
@@ -205,48 +206,58 @@ const entryOf = (draft: Draft, stream: string, id: EntryId): Entry | undefined =
 const ofTypes = (entries: ReadonlyArray<Entry>, types: ReadonlyArray<string> | undefined): ReadonlyArray<Entry> =>
   types === undefined ? entries : entries.filter((each) => types.includes(each.type));
 
-/** What a step's read gives: the whole rest of the stream after a revision, in one call, kept by type. */
-const rest = (
+/**
+ * One page on the draft: at most `size` rows of the stream after `after`, never past `head`, and the revision to read after next while the last row taken is
+ * below the head. `next` moves by the last row taken, never by the last entry given, so a page whose rows hold no type asked for still moves it. A page that
+ * took nothing ends the read, which only a row removed outside the ledger leads to.
+ */
+const page = (draft: Draft, stream: string, after: Revision, head: Revision, size: number): Page => {
+  const count = Math.min(size, head - after);
+  const entries = count > 0 ? draft.entries(stream, after, count) : [];
+  const at = entries.at(-1)?.revision;
+
+  return { entries, next: at === undefined || at >= head ? Option.none() : Option.some(at) };
+};
+
+/**
+ * What a step's read gives: one page after `after`, at most `limit` rows and never more than a page, kept by type. The head is read at each call, as the step
+ * has left it, so a later page sees the step's own appends.
+ */
+const stepPage = (
   draft: Draft,
   stream: string,
   after: Revision,
   types: ReadonlyArray<string> | undefined,
-): ReadonlyArray<Entry> => {
+  limit: number,
+): Page => {
   if (!Checks.isName(stream)) {
-    return [];
+    return { entries: [], next: Option.none() };
   }
 
-  const count = draft.head(stream).revision - after;
+  const found = page(draft, stream, after, draft.head(stream).revision, limit);
 
-  return count > 0 ? ofTypes(draft.entries(stream, after, count), types) : [];
+  return { entries: ofTypes(found.entries, types), next: found.next };
 };
 
-/** Where a read stands: the last revision it took from storage, and, from its second page on, the head it saw with its first. */
+/** Where a plain read stands: the last revision it took from storage, and, from its second page on, the head it saw with its first. */
 type Cursor =
   | { readonly _tag: "Start"; readonly at: Revision }
   | { readonly _tag: "Next"; readonly at: Revision; readonly head: Revision };
 
-/** One page of a read: the rows it took from storage, and where the next page starts, when there is one. */
-interface Page {
-  readonly rows: ReadonlyArray<Entry>;
-  readonly next: Option.Option<Cursor>;
-}
-
 /**
- * One page of a read, on the draft: at most `size` entries after the cursor, never past the head. The head is read once, with the first page, so a read gives
- * the stream as it stood then. The read ends at that head, or on a page that took nothing, which only a row removed outside the ledger leads to.
+ * One page of a plain read, on the draft, and where the next starts. The head is read once, with the first page, so a read gives the stream as it stood then;
+ * the cursor carries it from then on.
  */
-const page = (draft: Draft, stream: string, cursor: Cursor, size: number): Page => {
+const readPage = (
+  draft: Draft,
+  stream: string,
+  cursor: Cursor,
+  size: number,
+): readonly [ReadonlyArray<Entry>, Option.Option<Cursor>] => {
   const head = cursor._tag === "Start" ? draft.head(stream).revision : cursor.head;
-  const count = Math.min(size, head - cursor.at);
-  const rows = count > 0 ? draft.entries(stream, cursor.at, count) : [];
-  // The cursor moves by the last row taken, never by the last entry given, so a page with no type asked for still moves it.
-  const at = rows.at(-1)?.revision;
+  const { entries, next } = page(draft, stream, cursor.at, head, size);
 
-  return {
-    rows,
-    next: at === undefined || at >= head ? Option.none() : Option.some({ _tag: "Next", at, head }),
-  };
+  return [entries, Option.map(next, (at): Cursor => ({ _tag: "Next", at, head }))];
 };
 
 /** Where a list stands: from its second page on, the last name it gave and the log's last position at its first page. */
@@ -419,6 +430,7 @@ const handle = (
   closed: string,
 ): { readonly tx: Transaction; readonly close: () => void } => {
   let open = true;
+  const size = Pages.pageSize(settings);
 
   const guard = (call: string) => {
     if (!open) {
@@ -436,19 +448,25 @@ const handle = (
         throw new Error(wrongAfter.value);
       }
 
-      const told = Checks.readTypes(options);
+      const told = Checks.readStepOptions(options);
 
       if (Result.isFailure(told)) {
         throw new Error(told.failure);
       }
 
-      const types = told.success;
+      const { types, limit } = told.success;
 
       if (types !== undefined && (!Checks.isNames(types) || types.length === 0)) {
         throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
       }
 
-      return rest(draft, stream, after, types);
+      const wrongLimit = Checks.badLimit(limit);
+
+      if (Option.isSome(wrongLimit)) {
+        throw new Error(wrongLimit.value);
+      }
+
+      return stepPage(draft, stream, after, types, Math.min(limit ?? size, size));
     },
     get: (stream, id) => {
       guard("get");
@@ -791,9 +809,9 @@ export const make = (
     let given = 0;
 
     return Stream.paginate<Cursor, Entry, Failure>({ _tag: "Start", at: after }, (cursor) =>
-      look(book, (draft) => page(draft, stream, cursor, size)).pipe(
-        Effect.flatMap(({ rows, next }) => {
-          const kept = ofTypes(rows, types);
+      look(book, (draft) => readPage(draft, stream, cursor, size)).pipe(
+        Effect.flatMap(([entries, next]) => {
+          const kept = ofTypes(entries, types);
 
           given += kept.length;
 

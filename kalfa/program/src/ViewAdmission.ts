@@ -15,6 +15,7 @@ import { type Parts, runnableOf } from "./internal/parts.ts";
 import { INBOX, PROCESSES } from "./internal/streams.ts";
 import { Timeout } from "./internal/timers.ts";
 import { inputCodec } from "./internal/view.ts";
+import { walk } from "./internal/walk.ts";
 import type { Any } from "./Program.ts";
 
 /**
@@ -35,10 +36,10 @@ const isTimeout = Schema.is(Timeout);
 
 /** The program each name names, by the newest `started` on its facts stream, or why none can be read. */
 const programOf = (name: string, tx: Transaction): Result.Result<string, string> => {
-  const started = tx.read(`${PROCESSES}${name}`, start, { types: ["started"] });
+  const stream = `${PROCESSES}${name}`;
   let newest: string | undefined;
 
-  for (const entry of started) {
+  for (const entry of walk(start, (after) => tx.read(stream, after, { types: ["started"] }))) {
     const fact = readFact(entry.body);
 
     if (Result.isFailure(fact)) {

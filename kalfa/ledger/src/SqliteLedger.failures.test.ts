@@ -69,6 +69,7 @@ import {
 } from "./Sqlite.test-support.ts";
 import * as SqliteLedger from "./SqliteLedger.ts";
 import { letOthersRun } from "./Wait.test-support.ts";
+import { walked } from "./Walk.test-support.ts";
 
 // ---- Q5 and Q7 (a): a fault at every call
 
@@ -444,11 +445,11 @@ const badWorld = <A, E>(
 /** The calls that decode a bad row, each by what reaches it, and the healthy calls beside them. */
 const badCalls = (ledger: Service, secret: string) => ({
   read: Effect.exit(take(ledger, BAD_STREAM, 0)),
-  "tx.read": Effect.exit(ledger.transaction((tx) => tx.read(BAD_STREAM, asRevision(0)).length)),
+  "tx.read": Effect.exit(ledger.transaction((tx) => walked(tx, BAD_STREAM, asRevision(0)).length)),
   "tx.read, caught": Effect.exit(
     ledger.transaction((tx) => {
       try {
-        return tx.read(BAD_STREAM, asRevision(0)).length;
+        return walked(tx, BAD_STREAM, asRevision(0)).length;
       } catch {
         return -1;
       }

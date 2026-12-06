@@ -60,6 +60,45 @@ grace { founded: false }
 Throw. Nothing the step appended is kept. A thrown `Refusal` fails the transaction with that refusal; anything else
 thrown is a defect, and the transaction dies with it.
 
+## Read a long stream in a step
+
+`tx.read` answers one page, `{ entries, next }`, never the whole stream: a step that read a long stream of big entries
+at once could fill the memory it runs in. To read all of it, read again after each page's `next` until it is none:
+
+```ts
+import { Effect, Option } from "effect";
+import { Ledger, Revision } from "@kalfa/ledger";
+
+const orderIds = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+
+  return yield* ledger.transaction((tx) => {
+    const ids: Array<string> = [];
+    let after = Option.some(Revision.make(0));
+
+    while (Option.isSome(after)) {
+      const page = tx.read("orders", after.value, { types: ["Ordered"] });
+
+      for (const entry of page.entries) {
+        ids.push(entry.id);
+      }
+
+      after = page.next;
+    }
+
+    return ids;
+  });
+});
+```
+
+- Hold on to what you need from each page, not the pages: then only one page is in memory at a time.
+- A page may hold no entries and still have a `next`, when none of the rows it took has a type you asked for. Keep
+  reading; only a `next` of none ends the stream.
+- Each read sees the stream as the step has left it, so an entry the step appends between two pages is in a later page.
+- `{ limit }` asks for fewer rows than a page. It never gives more than one page.
+- The walk still runs inside the one transaction, so a step over a very long stream holds the log for every page it
+  reads.
+
 ## Keep the step synchronous
 
 - Never make the step `async`, and never answer an `Effect` from it: either dies, keeping nothing. Do the slow work
@@ -86,4 +125,5 @@ const logged = <A>(step: Step<A>) =>
 ## See also
 
 - [About read, decide, append](../explanation/about-read-decide-append.md): when a transaction fits, and when it cannot.
-- [`transaction`](../reference/Ledger.md#transaction) and [`Transaction`](../reference/Ledger.md#transaction-a-steps-handle).
+- [`transaction`](../reference/Ledger.md#transaction), [`Transaction`](../reference/Ledger.md#transaction-a-steps-handle)
+  and [`Page`](../reference/Ledger.md#page).

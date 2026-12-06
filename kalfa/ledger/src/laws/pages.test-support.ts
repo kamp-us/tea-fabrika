@@ -1,5 +1,6 @@
-// The page laws (L1 to L4): a read takes its stream from storage one page at a time, and still gives the whole stream, once, in order, under one span. `suite`
-// carries L1 and L2, `spans` carries L3 and `transactions` carries L4, so every runner of those groups runs them with no change.
+// The page laws (L1 to L4 and L6): a read takes its stream from storage one page at a time, and still gives the whole stream, once, in order, under one span; a
+// step's read answers one page and where the next starts. `suite` carries L1 and L2, `spans` carries L3 and `transactions` carries L4 and L6, so every runner
+// of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Result, Stream } from "effect";
 import { draw } from "../Draw.test-support.ts";
@@ -16,7 +17,8 @@ import {
   take,
   watching,
 } from "../Ledger.test-support.ts";
-import { Ledger, RemoteLedger } from "../Ledger.ts";
+import { Ledger, type Page, RemoteLedger, type StepReadOptions, type Transaction } from "../Ledger.ts";
+import { pagesOf, walked } from "../Walk.test-support.ts";
 import {
   type RemoteSubject,
   type Subject,
@@ -27,7 +29,7 @@ import {
   upTo,
 } from "./common.test-support.ts";
 
-// ---- the generators: the plan's classes (a) to (d), (f) and (g), one value made for every class in each run
+// ---- the generators: the plan's classes (a) to (d), (f), (g), (l) and (s), one value made for every class in each run
 
 /** The two limits the page laws run under (d): the default, and a quarter of it. Both are at or under the platform's row limit, so they run on workerd too. */
 const PAGE_LIMITS = [2_000_000, 500_000] as const;
@@ -75,7 +77,10 @@ const MIDDLE = "Middle";
 const typeAt = (revision: number, p: number): string => (revision > p && revision <= 2 * p ? MIDDLE : MOST);
 
 /** (c) The types a read asks for, each class once: none, ones every entry has, one a whole middle page lacks, one no entry has. */
-const TYPE_CLASSES: ReadonlyArray<{ readonly id: string; readonly types: ReadonlyArray<string> | undefined }> = [
+const TYPE_CLASSES: ReadonlyArray<{
+  readonly id: string;
+  readonly types: Arr.NonEmptyReadonlyArray<string> | undefined;
+}> = [
   { id: "no types", types: undefined },
   { id: "every entry's types", types: [MOST, MIDDLE] },
   { id: "a type the middle page lacks", types: [MOST] },
@@ -290,18 +295,72 @@ export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): vo
   );
 };
 
-// ---- L4, in `transactions`
+// ---- L4 and L6, in `transactions`
 
-/** The stream L4 writes past the most entries a page ever holds. */
+/** The stream L4 and L6 write past the most entries a page ever holds. */
 const LONG = "pages/long";
+
+/** A step's read's options: the types asked for and the limit, each only when given, and none at all when neither is. */
+const stepOptions = (
+  types: Arr.NonEmptyReadonlyArray<string> | undefined,
+  limit?: number,
+): StepReadOptions | undefined =>
+  types === undefined && limit === undefined
+    ? undefined
+    : { ...(types === undefined ? {} : { types }), ...(limit === undefined ? {} : { limit }) };
+
+/** (l) The limits a step's read asks for, each class once: none, 1, one drawn from 1 to `p`, `p`, `p + 1`, and 10,000. */
+export const limitsOf = (texture: PageTexture, p: number): ReadonlyArray<number | undefined> => [
+  undefined,
+  1,
+  1 + (texture.inside % p),
+  p,
+  p + 1,
+  10_000,
+];
+
+/**
+ * What one page of a step's read must be, after `after` on a stream whose head is `head`, laid out by `typeAt`: the entries among `types` of the next
+ * `min(limit ?? p, p, head - after)` revisions, and the last of those revisions as `next` while it is below the head.
+ */
+const pageExpected = (
+  head: number,
+  p: number,
+  after: number,
+  types: ReadonlyArray<string> | undefined,
+  limit: number | undefined,
+) => {
+  const taken = upTo(Math.max(0, Math.min(limit ?? p, p, head - after))).map((n) => after + n);
+  const last = taken.at(-1);
+
+  return {
+    entries: expectedOf(head, p, after, types).filter(([revision]) => taken.includes(revision)),
+    next: last === undefined || last >= head ? Option.none() : Option.some(last),
+  };
+};
+
+/** One page as the laws compare it. */
+const pageSeen = (page: Page) => ({ entries: page.entries.map(seen), next: page.next });
+
+/** Appends `count` entries to `stream` inside a step, from revision `from + 1`, laid out by `typeAt`. A refused append throws, so the step keeps none. */
+const appendIn = (tx: Transaction, stream: string, from: number, count: number, p: number): void => {
+  for (const revision of upTo(count).map((n) => from + n)) {
+    const placed = tx.append(stream, asId(`e${revision}`), entryAt(revision, p));
+
+    if (Result.isFailure(placed)) {
+      throw new Error(`the step's append was refused: ${placed.failure._tag}`);
+    }
+  }
+};
 
 export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void => {
   const fresh = onFresh(subject);
   const run = draw(options.runs, options.timeout);
 
-  // Plant: pass the page size as the step's read's count (only the first page); cap the step's read at PAGE_MOST (the long stream).
+  // Plant: take `next` from the last entry given, not the last row taken (c: a page with no entry asked for ends the walk); answer `next` none when a page
+  // holds fewer entries than its limit after the type filter (c); keep the head read before the step's appends for the walk's later pages (s).
   it.effect.prop(
-    "L4 a step reads past one page: under either page size, a step's read of a stream of any length by pages, from any after, after the step appended to it, gives every entry after it, its own appends included, oldest first, and so does a step's read of a stream longer than the most a page holds",
+    "L4 a step walks past one page: under either page size, walking a step's read from any after along each page's next until none gives exactly the stream's entries after it, of the types asked for, oldest first, each once, the step's own appends included, whether made before the walk or between its pages; and so does a walk of a stream longer than the most a page holds",
     { texture: pageTexture },
     ({ texture }) =>
       Effect.forEach(
@@ -319,50 +378,138 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
               });
 
               for (const [at, each] of lengths.entries()) {
+                const stream = streamOf(at);
                 const head = each.length + texture.landing;
-                const afters = aftersOf(texture, p, head);
+                const asked = aftersOf(texture, p, head).flatMap((after) =>
+                  TYPE_CLASSES.map((types) => ({ after, types })),
+                );
 
+                // The step appends first, then walks from every after, asking for every class of types.
                 const read = yield* ledger.transaction((tx) => {
-                  for (const revision of upTo(texture.landing).map((n) => each.length + n)) {
-                    const placed = tx.append(streamOf(at), asId(`e${revision}`), entryAt(revision, p));
+                  appendIn(tx, stream, each.length, texture.landing, p);
 
-                    if (Result.isFailure(placed)) {
-                      throw new Error(`the step's append was refused: ${placed.failure._tag}`);
-                    }
-                  }
-
-                  return afters.map((after) => tx.read(streamOf(at), asRevision(after)).map(seen));
+                  return asked.map(({ after, types }) =>
+                    walked(tx, stream, asRevision(after), stepOptions(types.types)).map(seen),
+                  );
                 });
 
-                for (const [index, after] of afters.entries()) {
+                for (const [index, { after, types }] of asked.entries()) {
                   expect(
                     read[index],
-                    `a page of ${p}, ${each.id} and ${texture.landing} in the step, after ${after}`,
-                  ).toEqual(expectedOf(head, p, after, undefined));
+                    `a page of ${p}, ${each.id} and ${texture.landing} in the step, after ${after}, ${types.id}`,
+                  ).toEqual(expectedOf(head, p, after, types.types));
+                }
+
+                // (s) The step appends between the first page of its walk and the rest: the walk gives them too.
+                if (head > p) {
+                  const landed = yield* ledger.transaction((tx) => {
+                    let appended = false;
+
+                    return pagesOf(tx, stream, asRevision(0), undefined, () => {
+                      if (!appended) {
+                        appended = true;
+                        appendIn(tx, stream, head, texture.landing, p);
+                      }
+                    }).flatMap((page) => page.entries.map(seen));
+                  });
+
+                  expect(
+                    landed,
+                    `a page of ${p}, ${each.id}: ${texture.landing} appended between the walk's pages`,
+                  ).toEqual(expectedOf(head + texture.landing, p, 0, undefined));
                 }
               }
 
-              // A stream longer than the most a page ever holds, under the default limit only: one step writes it, and one step reads it whole.
+              // (e) A stream longer than the most a page ever holds, under the default limit only: one step writes it, and walks it.
               if (bytes === PAGE_LIMITS[0]) {
                 const long = PAGE_MOST + texture.times;
-                const afters = [0, belowPage(texture.inside, p), PAGE_MOST - 1, long - 1];
+                const asked = [0, belowPage(texture.inside, p), PAGE_MOST - 1, long - 1].flatMap((after) =>
+                  TYPE_CLASSES.map((types) => ({ after, types })),
+                );
 
                 const read = yield* ledger.transaction((tx) => {
-                  for (const revision of upTo(long)) {
-                    const placed = tx.append(LONG, asId(`e${revision}`), entryAt(revision, p));
+                  appendIn(tx, LONG, 0, long, p);
 
-                    if (Result.isFailure(placed)) {
-                      throw new Error(`the step's append was refused: ${placed.failure._tag}`);
-                    }
-                  }
-
-                  return afters.map((after) => tx.read(LONG, asRevision(after)).map(seen));
+                  return asked.map(({ after, types }) =>
+                    walked(tx, LONG, asRevision(after), stepOptions(types.types)).map(seen),
+                  );
                 });
 
-                for (const [index, after] of afters.entries()) {
-                  expect(read[index], `a step's read of ${long} entries, after ${after}`).toEqual(
-                    expectedOf(long, p, after, undefined),
+                for (const [index, { after, types }] of asked.entries()) {
+                  expect(read[index], `a step's walk of ${long} entries, after ${after}, ${types.id}`).toEqual(
+                    expectedOf(long, p, after, types.types),
                   );
+                }
+              }
+            }),
+            bytes,
+          ),
+        { concurrency: 1, discard: true },
+      ),
+    run,
+  );
+
+  // Plant: default the limit to `head - after`, today's whole rest (a: one page and one gives p + 1); honor a limit above a page (l: p + 1 and 10,000);
+  // cap a page at PAGE_MOST, not p (e with 10,000); answer `next` some at the head (b: the head minus 1).
+  it.effect.prop(
+    "L6 a step's read holds one page: under either page size, each step's read takes at most min(limit or p, p) rows: its entries are those of the types asked for among the next min(limit or p, p, head - after) entries after it, in order, and its next is the last of those revisions exactly when it is below the head, else none; and so on a stream longer than the most a page holds",
+    { texture: pageTexture },
+    ({ texture }) =>
+      Effect.forEach(
+        PAGE_LIMITS,
+        (bytes) =>
+          fresh(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+              const p = pageOf(bytes);
+              const lengths = lengthsOf(texture, p);
+              const limits = limitsOf(texture, p);
+
+              yield* Effect.forEach(lengths, (each, at) => write(ledger, streamOf(at), 0, each.length, p), {
+                concurrency: 1,
+                discard: true,
+              });
+
+              for (const [at, each] of lengths.entries()) {
+                const asked = aftersOf(texture, p, each.length).flatMap((after) =>
+                  limits.flatMap((limit) => TYPE_CLASSES.map((types) => ({ after, limit, types }))),
+                );
+
+                const read = yield* ledger.transaction((tx) =>
+                  asked.map(({ after, limit, types }) =>
+                    pageSeen(tx.read(streamOf(at), asRevision(after), stepOptions(types.types, limit))),
+                  ),
+                );
+
+                for (const [index, { after, limit, types }] of asked.entries()) {
+                  expect(
+                    read[index],
+                    `a page of ${p}, ${each.id} (${each.length}), after ${after}, limit ${String(limit)}, ${types.id}`,
+                  ).toEqual(pageExpected(each.length, p, after, types.types, limit));
+                }
+              }
+
+              // (e) A stream longer than the most a page ever holds: a page is still at most p, whatever the limit.
+              if (bytes === PAGE_LIMITS[0]) {
+                const long = PAGE_MOST + texture.times;
+
+                yield* write(ledger, LONG, 0, long, p);
+
+                const asked = [0, PAGE_MOST - 1, long - 1].flatMap((after) =>
+                  limits.map((limit) => ({ after, limit })),
+                );
+
+                const read = yield* ledger.transaction((tx) =>
+                  asked.map(({ after, limit }) =>
+                    pageSeen(tx.read(LONG, asRevision(after), stepOptions(undefined, limit))),
+                  ),
+                );
+
+                for (const [index, { after, limit }] of asked.entries()) {
+                  expect(
+                    read[index],
+                    `a step's read of ${long} entries, after ${after}, limit ${String(limit)}`,
+                  ).toEqual(pageExpected(long, p, after, undefined, limit));
                 }
               }
             }),

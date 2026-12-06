@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Option, Redacted, Result, Schema } from "effect";
 import { draw } from "../Draw.test-support.ts";
-import type { Entry, Placed } from "../Entry.ts";
+import type { Placed } from "../Entry.ts";
 import * as Errors from "../Errors.ts";
 import {
   abandonStep,
@@ -44,6 +44,9 @@ import {
   walk,
   asRevision,
   BAD_AFTERS,
+  badLimits,
+  limitTexture,
+  type Sample,
   conditionTexture,
   defectText,
   ledgerAttributes,
@@ -56,7 +59,7 @@ import {
   take,
   watching,
 } from "../Ledger.test-support.ts";
-import { Ledger, RemoteLedger, type Step, type Transaction } from "../Ledger.ts";
+import { Ledger, type Page, RemoteLedger, type Step, type Transaction } from "../Ledger.ts";
 import { handlesTexture, listRaw, sorted } from "../Streams.test-support.ts";
 import {
   ELSEWHERE,
@@ -105,6 +108,19 @@ const sentPast = (
 
 /** The first stream the transaction laws write to. */
 const FIRST = REQUESTS;
+
+/** (m) The limits a step's read refuses, sent past the types: the settings' bad limits, drawn, and `null`. None is a whole number from 1. */
+const badStepLimits = (texture: Parameters<typeof badLimits>[0]): ReadonlyArray<Sample<unknown>> => [
+  ...badLimits(texture),
+  { id: "null", value: null },
+];
+
+/** (m) Options whose `types` reads as none and whose `limit` throws when it is read: the one read of the options meets it. */
+const limitSprung: unknown = {
+  get limit(): never {
+    throw new Error("the limit sprang");
+  },
+};
 
 /** An append of a twin law, sent as written past the types. */
 export const sendOp = (ledger: Service, op: Op) =>
@@ -493,13 +509,15 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
       run,
     );
 
+    // Plant: no check of the limit, so a limit of 0 answers an empty page and the step goes on (m); read `options.limit` a second time outside the guard, so
+    // the throwing getter throws its own error, not one naming options (m).
     // Plant: clamp a bad `after` to 0 (h); delete the `after` guard (h); treat an empty `types` as every type (h); delete the `types` guard that reads each item (h); throw on a
     // stream name the checks refuse in `head` (h); write a bad `after` or `types` into the Error with `String` (h); drop the name check before the map's lookup (h);
     // read `options.types` with no guard around the read (h); drop the id check before the map's lookup in `get` (h); check a list of types with no guard around the check (h).
     it.effect.prop(
-      "T6 a read's guards inside a step: a call with a bad after, types or options throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
-      { texture: guardTexture },
-      ({ texture }) =>
+      "T6 a read's guards inside a step: a call with a bad after, types, limit or options throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
+      { texture: guardTexture, limits: limitTexture },
+      ({ texture, limits }) =>
         Effect.gen(function* () {
           const refused = refusedCalls(texture);
 
@@ -515,10 +533,16 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               args: [FIRST, 0, { types: value }],
             })),
             { id: "options whose every read throws", part: "options", args: [FIRST, 0, sprung] },
+            // (m) A limit that is no whole number from 1, past a good after and no types, so it reaches the limit's check.
+            ...badStepLimits(limits).map(({ id, value }) => ({
+              id: `a limit through a cast, ${id}: ${Inspectable.toStringUnknown(value)}`,
+              part: "limit",
+              args: [FIRST, 0, { limit: value }],
+            })),
+            { id: "options whose limit throws when it is read", part: "options", args: [FIRST, 0, limitSprung] },
           ];
 
-          const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): ReadonlyArray<Entry> =>
-            Reflect.apply(tx.read, tx, args);
+          const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): Page => Reflect.apply(tx.read, tx, args);
 
           for (const each of bad) {
             yield* fresh(
@@ -590,7 +614,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               expect(answer.ids.length, "the generator reaches every id class").toBeGreaterThan(0);
 
               for (const each of answer.streams) {
-                expect(each.read, `a read of ${each.id}: nothing`).toEqual({ threw: false, value: [] });
+                expect(each.read, `a read of ${each.id}: nothing`).toEqual({
+                  threw: false,
+                  value: { entries: [], next: Option.none() },
+                });
                 expect(each.get, `a get under ${each.id}: none`).toEqual({ threw: false, value: Option.none() });
                 expect(each.head, `a head of ${each.id}: { 0, 0 }`).toEqual({
                   threw: false,
