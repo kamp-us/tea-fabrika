@@ -1,9 +1,9 @@
-// V7 to V9: the inbox admission. They run in memory on every pull request, on `@kalfa/ledger/memory` with the admission in its list, which runs
+// V7 to V9 and V17: the inbox admission. They run in memory on every pull request, on `@kalfa/ledger/memory` with the admission in its list, which runs
 // the same step 11 code as the Ledger object; V8 runs one real registry over the same ledger.
 import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, defaults, EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import { Process } from "./index.ts";
 import { JournalLedger, ProcessLedger } from "./ledger.ts";
 import * as ProgramView from "./view.ts";
@@ -11,14 +11,27 @@ import {
   bodiesOf,
   cases,
   countOf,
+  DEFAULT_PAGE,
+  fittingBodies,
   newestProgram,
   readsBody,
   STREAMS,
   type StreamKind,
   streamOf,
   writeFacts,
+  writeLongFacts,
 } from "./ViewAdmission.test-support.ts";
-import { board, check, otherBoard, PROGRAMS, quiet, supervisedBoard, watch } from "./ViewPrograms.test-support.ts";
+import {
+  between,
+  board,
+  check,
+  otherBoard,
+  pick,
+  PROGRAMS,
+  quiet,
+  supervisedBoard,
+  watch,
+} from "./ViewPrograms.test-support.ts";
 
 const KEY = "@kalfa/program/view/InboxAdmission";
 
@@ -137,4 +150,39 @@ it.effect(
       expect(defect instanceof Error && defect.message, "the defect names the name").toContain("board");
       expect(Exit.isSuccess(twice), "one program listed twice builds").toBe(true);
     }).pipe(Effect.scoped),
+);
+
+// V17. Plant: read the first page of the facts stream only (drop `next`), and an older `started`, of a program no list holds, decides: the fitting
+// body is refused.
+it.effect.prop(
+  "V17 property: on the memory ledger with `admissions(programs)` at the default limit, over a facts stream whose newest `started` lies past its first page, an append of every body kind (b) to the name's inbox is placed exactly when the newest `started`'s program reads it and it is no timeout",
+  {
+    drawn: Arbitrary.all({
+      newest: pick(["board", "watch"] as const),
+      lives: between(DEFAULT_PAGE, 2 * DEFAULT_PAGE),
+    }).pipe(
+      Arbitrary.flatMap((drawn) =>
+        fittingBodies(drawn.newest).pipe(Arbitrary.map((fitting) => ({ ...drawn, fitting }))),
+      ),
+    ),
+  },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const ledger = yield* ledgerOf(admittedLedger([board, watch, quiet]));
+      const name = "board-1";
+
+      yield* writeLongFacts(ledger, name, drawn.lives, drawn.newest);
+
+      for (const [n, body] of bodiesOf(drawn.fitting).entries()) {
+        const exit = yield* Effect.exit(
+          ledger.append(`inbox/${name}`, EntryId.make(`press-${n}`), { type: "press", body: body.json }),
+        );
+
+        expect(
+          Exit.isSuccess(exit),
+          `${drawn.lives} lives before ${drawn.newest}, ${body.kind} ${JSON.stringify(body.json)}`,
+        ).toBe(readsBody(drawn.newest, body.json));
+      }
+    }).pipe(Effect.scoped),
+  check(50),
 );

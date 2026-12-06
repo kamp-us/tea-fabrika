@@ -168,7 +168,7 @@ const handleTypes = (
   // The four calls and nothing else: no `end`, and nothing named turn.
   expectTypeOf<keyof Ledger.Transaction>().toEqualTypeOf<"read" | "get" | "head" | "append">();
 
-  expectTypeOf(tx.read(stream, after)).toEqualTypeOf<ReadonlyArray<Entry>>();
+  expectTypeOf(tx.read(stream, after)).toEqualTypeOf<Ledger.Page>();
   expectTypeOf(tx.get(stream, id)).toEqualTypeOf<Option.Option<Entry>>();
   expectTypeOf(tx.head(stream)).toEqualTypeOf<Ledger.Head>();
   expectTypeOf(tx.append(stream, id, entry)).toEqualTypeOf<Result.Result<Placed, BadEntry | TooBig | IdReused>>();
@@ -181,7 +181,7 @@ const handleTypes = (
     [stream: string, id: EntryId, entry: NewEntry]
   >();
   expectTypeOf<Parameters<Ledger.Transaction["read"]>>().toEqualTypeOf<
-    [stream: string, after: Revision, options?: Ledger.ReadOptions | undefined]
+    [stream: string, after: Revision, options?: Ledger.StepReadOptions | undefined]
   >();
   expectTypeOf<Parameters<Ledger.Transaction["get"]>>().toEqualTypeOf<[stream: string, id: EntryId]>();
   expectTypeOf<Parameters<Ledger.Transaction["head"]>>().toEqualTypeOf<[stream: string]>();
@@ -201,6 +201,33 @@ const handleTypes = (
 
   return [textId, textAppend, numberAfter, asyncStep];
 };
+
+// T13, a step's read answers one page (ticket 2900). Plant: type `next` as `Option<Position>` (the page line fails, and a position is a next); put `limit` on
+// `ReadOptions` (the plain read's options line fails).
+const pageTypes = (tx: Ledger.Transaction, stream: string, after: Revision, at: Option.Option<Position>) => {
+  // A page is the entries it gives and the revision to read after next: no more, and a revision, never a position.
+  expectTypeOf<Ledger.Page>().toEqualTypeOf<{
+    readonly entries: ReadonlyArray<Entry>;
+    readonly next: Option.Option<Revision>;
+  }>();
+  // A step's read may be told the types and a limit; a plain read's options have no limit.
+  expectTypeOf<Ledger.StepReadOptions>().toEqualTypeOf<{
+    readonly types?: Arr.NonEmptyReadonlyArray<string>;
+    readonly limit?: number;
+  }>();
+  expectTypeOf<keyof Ledger.ReadOptions>().toEqualTypeOf<"types">();
+
+  const page = tx.read(stream, after, { limit: 1 });
+  // @ts-expect-error a position is a place in the whole log, never where a stream's next page starts
+  const positionNext: Ledger.Page = { entries: page.entries, next: at };
+
+  return [page, positionNext];
+};
+
+it("T13 type: a step's read answers exactly a Page, whose next is a revision and never a position, it takes StepReadOptions, and a plain read's ReadOptions have no limit", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(pageTypes).toBeFunction();
+});
 
 it("T1 type: a transaction's handle has exactly read, get, head and append, with their parameters and answers, a head is a revision and a position, and a plain-text id, a plain-number after and a step that answers a Promise are no call", () => {
   // These compile-time laws need tsc, which the lead runs after build.

@@ -1,5 +1,5 @@
-// What the inbox admission's laws share: (b) inbox bodies for a program, (c) facts histories for a name, (d) the streams an append may
-// name, and a plain model of the admission's answer that reads the drawn kinds, not the admission's code. Every helper runs on the memory
+// What the inbox admission's laws share: (b) inbox bodies for a program, (c) facts histories for a name, (p) a facts stream longer than
+// one page, (d) the streams an append may name, and a plain model of the admission's answer that reads the drawn kinds, not the admission's code. Every helper runs on the memory
 // ledger.
 import { EntryId, type RemoteLedger, Revision } from "@kalfa/ledger";
 import { Arbitrary, Effect, Option, Schema, Stream } from "effect";
@@ -98,6 +98,40 @@ export const writeFacts = (ledger: Service, name: string, facts: Facts) =>
     }
   }).pipe(Effect.orDie);
 
+// ---- (p) a facts stream longer than one page
+
+/** How many entries a page holds under the default limit: the Ledger's page is 4,000,000 counted bytes over `limits.bytes`, 2,000,000. */
+export const DEFAULT_PAGE = 2;
+
+/**
+ * (p) Writes `lives` started and exited facts of `stranger` to `processes/<name>`, two pages or more under the default limit, then one `started` of `newest`:
+ * the newest `started` lies past the first page.
+ */
+export const writeLongFacts = (ledger: Service, name: string, lives: number, newest: FactProgram) =>
+  Effect.gen(function* () {
+    const stream = `processes/${name}`;
+    const write = (id: string, fact: typeof ProcessLedger.Fact.Type) =>
+      ledger.append(stream, EntryId.make(id), { type: fact._tag, body: encodeFact(fact) });
+    const started = (n: number, program: string) =>
+      ProcessLedger.Started.make({
+        pid: Process.Pid.make(`pid-${n}`),
+        process: Process.Name.make(name),
+        program,
+        place: Process.Place.make("a"),
+        journal: `j-${n}`,
+      });
+
+    for (let n = 1; n <= lives; n += 1) {
+      yield* write(`s-${n}`, started(n, "stranger"));
+      yield* write(
+        `e-${n}`,
+        ProcessLedger.Exited.make({ pid: Process.Pid.make(`pid-${n}`), reason: { _tag: "normal" } }),
+      );
+    }
+
+    yield* write(`s-${lives + 1}`, started(lives + 1, newest));
+  }).pipe(Effect.orDie);
+
 // ---- (d) streams
 
 /** (d) The names a history is kept under: plain, with `/` and `:` in them, and the empty name. */
@@ -158,7 +192,7 @@ const fixedBody = (kind: Exclude<BodyKind, "fitting">): Schema.Json => {
 const inputsOf = (program: FactProgram) => PROGRAMS.find((one) => one.name === program)?.inputs;
 
 /** (b) A fitting body for a listed program that reads: one of its own inputs, drawn, in its JSON form. */
-const fittingBodies = (program: ListedName): Arbitrary.Arbitrary<Schema.Json> => {
+export const fittingBodies = (program: ListedName): Arbitrary.Arbitrary<Schema.Json> => {
   const inputs = inputsOf(program);
 
   return inputs === undefined

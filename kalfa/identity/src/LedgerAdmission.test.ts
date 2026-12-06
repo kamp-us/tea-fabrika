@@ -1,4 +1,4 @@
-// LG6 to LG9 and LG11, Identity's admission: inside the append, it lets a membership entry in exactly when the door would take it, its cache never answers
+// LG6 to LG9, LG11 and LG14 to LG16, Identity's admission: inside the append, it lets a membership entry in exactly when the door would take it, its cache never answers
 // other than a cold project would, a broken stream refuses every new entry, it leaves other streams alone, and a sender claimed in metadata is no stamp.
 // It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -472,10 +472,10 @@ it.effect.prop(
           const answer = identity.admit(incomingOf(kept), {
             ...tx,
             read: (on, after, options) => {
-              const entries = tx.read(on, after, options);
-              read += on === MembershipLedger.STREAM ? entries.length : 0;
+              const page = tx.read(on, after, options);
+              read += on === MembershipLedger.STREAM ? page.entries.length : 0;
 
-              return entries;
+              return page;
             },
           });
 
@@ -554,4 +554,54 @@ it.effect.prop(
       expect(claimed > 0, "a stamped rotated is reached").toBe(true);
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+);
+
+/** How many entries a page holds under the default limit: the Ledger's page is 4,000,000 counted bytes over `limits.bytes`, 2,000,000. */
+const DEFAULT_PAGE = 2;
+
+// LG16. Plant: the admission reads the first page of the membership stream only (drops `next`): it misses the later grants, so a grant already kept past
+// the first page is let in again.
+it.effect.prop(
+  "LG16 a cold admit over a stream longer than one page: under the default limit, over a membership stream of a created and 2 to 3 pages of grants, a new build of the admission answers a valid next grant and a grant kept past the first page as the door does on every kept change: the first let in, the second refused",
+  { scene: sceneTexture, pages: between(2, 3) },
+  ({ scene, pages }) =>
+    Effect.gen(function* () {
+      const ctx = contextFor(scene);
+      const sent = (signed: Signed) => new Kept({ signed, keptAt: 0 });
+      const count = pages * DEFAULT_PAGE;
+      const grants = validGrants(modelCreated, count + 1, scene.picks[0] ?? 0).map((move) =>
+        sent(signedMove(ctx, move)),
+      );
+      const values = [sent(createdSigned(ctx)), ...grants.slice(0, count)];
+      const built = yield* Layer.build(MemoryLedger.layer());
+      const remote = Context.get(built, RemoteLedger);
+      const ledger = Context.get(built, Ledger);
+
+      for (const value of values) {
+        yield* rawAppend(remote, value);
+      }
+
+      const held = heldOf(values);
+      const candidates = [
+        { id: "the next valid grant", value: grants[count], kept: true },
+        { id: "the last grant again, kept past the first page", value: grants[count - 1], kept: false },
+      ];
+
+      for (const { id, value, kept } of candidates) {
+        if (value === undefined) {
+          return expect.fail(`${id}: a grant to send`);
+        }
+
+        // A new build each time, so each admit starts cold and reads the whole stream.
+        const identity = Context.get(yield* Layer.build(MembershipLedger.admission), MembershipLedger.Admission);
+        const answer = yield* ledger.transaction((tx) => identity.admit(incomingOf(value), tx));
+        const [door] = doorStep(held, value);
+
+        expect(door === "kept", `${id}: the door ${kept ? "takes" : "refuses"} it`).toBe(kept);
+        expect(answer, `${values.length} changes, ${id}: the admission answers as the door`).toEqual(
+          door === "kept" ? Result.void : Result.fail(door),
+        );
+      }
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
 );

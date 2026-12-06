@@ -1,5 +1,5 @@
-// Q4, Q8 to Q11, Q13 to Q16, the SQLite ledger's own laws (tickets 2087, 2832 and 2901) but its failures: a port past its types, a database in UTF-16, a file closed and opened
-// again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832), and a list that takes one page of names at a time (2901). The failures (Q5, Q6, Q7 and Q12) are
+// Q4, Q8 to Q11, Q13 to Q17, the SQLite ledger's own laws (tickets 2087, 2832, 2900 and 2901) but its failures: a port past its types, a database in UTF-16, a file closed and opened
+// again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832), a step's read that takes one page at a time (2900), and a list that takes one page of names at a time (2901). The failures (Q5, Q6, Q7 and Q12) are
 // `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `LedgerTest.test-support.ts` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
 // files run side by side. Only Q8 writes to disk, inside a temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -16,7 +16,7 @@ import {
   namePageTexture,
   writeStreams,
 } from "./laws/name-pages.test-support.ts";
-import { lengthsOf, pageTexture } from "./laws/pages.test-support.ts";
+import { lengthsOf, limitsOf, pageTexture } from "./laws/pages.test-support.ts";
 import {
   answered,
   answerKind,
@@ -26,6 +26,7 @@ import {
   type Service,
   settingsWithLimit,
   take,
+  walked,
 } from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
 import * as LedgerTest from "./LedgerTest.test-support.ts";
@@ -665,6 +666,74 @@ it.effect.prop(
                     given.map((entry) => entry.revision),
                     `a page of ${p}, ${each.id}, ${each.removed} removed`,
                   ).toEqual(upTo(each.length).filter((revision) => revision <= p || !each.gone(revision)));
+                }
+              }),
+            );
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    ),
+  draw({ fast: 3, full: 50 }, 60_000),
+);
+
+// ---- Q17: a step's read takes one page at a time
+
+// Q17. Plant: the core asks the draft for `head - after` rows and slices the page itself. L6 stays green under it: only the port sees the rows.
+it.effect.prop(
+  "Q17 a step's read takes one page from the database: on either driver, under either page size, no run of the database during a step's walk of a stream of any length by pages, asking for any limit, answers more rows than one page, and the walk gives the whole stream",
+  { driver: driverTexture, texture: pageTexture },
+  ({ driver, texture }) =>
+    Effect.forEach(
+      PAGE_LIMITS,
+      (bytes) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* opened(driver);
+            const p = pageSize(settingsWithLimit(bytes));
+            const counting = { reading: false, most: 0 };
+            const port: SqliteLedger.Database = {
+              run: (query, params) => {
+                const rows = db.port.run(query, params);
+
+                if (counting.reading) {
+                  counting.most = Math.max(counting.most, rows.length);
+                }
+
+                return rows;
+              },
+              transaction: (body) => db.port.transaction(body),
+            };
+
+            yield* on(SqliteLedger.layer(port, settingsWithLimit(bytes)), (ledger) =>
+              Effect.gen(function* () {
+                for (const [at, each] of lengthsOf(texture, p).entries()) {
+                  const stream = `q17/${at}`;
+
+                  yield* writeAll(ledger, stream, each.length);
+
+                  for (const limit of limitsOf(texture, p)) {
+                    counting.most = 0;
+
+                    // Only the step's own runs are counted: the walk is all the step does.
+                    const given = yield* ledger.transaction((tx) => {
+                      counting.reading = true;
+
+                      try {
+                        return walked(tx, stream, asRevision(0), limit === undefined ? undefined : { limit });
+                      } finally {
+                        counting.reading = false;
+                      }
+                    });
+
+                    expect(
+                      given.map((entry) => entry.revision),
+                      `a page of ${p}, ${each.id}, limit ${String(limit)}: the whole stream`,
+                    ).toEqual(upTo(each.length));
+                    expect(
+                      counting.most,
+                      `a page of ${p}, ${each.id}, limit ${String(limit)}: at most one page from the database`,
+                    ).toBeLessThanOrEqual(p);
+                  }
                 }
               }),
             );

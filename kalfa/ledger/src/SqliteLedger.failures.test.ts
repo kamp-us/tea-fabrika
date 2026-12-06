@@ -31,6 +31,7 @@ import {
   showsAny,
   spanText,
   take,
+  walked,
   watching,
 } from "./Ledger.test-support.ts";
 import { defaults } from "./Settings.ts";
@@ -444,11 +445,11 @@ const badWorld = <A, E>(
 /** The calls that decode a bad row, each by what reaches it, and the healthy calls beside them. */
 const badCalls = (ledger: Service, secret: string) => ({
   read: Effect.exit(take(ledger, BAD_STREAM, 0)),
-  "tx.read": Effect.exit(ledger.transaction((tx) => tx.read(BAD_STREAM, asRevision(0)).length)),
+  "tx.read": Effect.exit(ledger.transaction((tx) => walked(tx, BAD_STREAM, asRevision(0)).length)),
   "tx.read, caught": Effect.exit(
     ledger.transaction((tx) => {
       try {
-        return tx.read(BAD_STREAM, asRevision(0)).length;
+        return walked(tx, BAD_STREAM, asRevision(0)).length;
       } catch {
         return -1;
       }

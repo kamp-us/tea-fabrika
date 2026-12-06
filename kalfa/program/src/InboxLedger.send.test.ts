@@ -1,4 +1,4 @@
-// I3 to I7: a send on the ledger, split from `InboxLedger.test.ts` to keep each file short. An in-step send is one entry under the sender and
+// I3 to I7 and I20: a send on the ledger, split from `InboxLedger.test.ts` to keep each file short. An in-step send is one entry under the sender and
 // the key, an id outside a program is the caller's own, an end during the send keeps nothing, and a send and any writer follow the name's
 // fate. Every law runs in memory, as in `InboxLedger.test.ts`.
 import { expect, it } from "@effect/vitest";
@@ -6,6 +6,7 @@ import { AdmissionRefused, EntryId } from "@kalfa/ledger";
 import { Arbitrary, Cause, Context, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  admittingLedger,
   appSend,
   check,
   errorOf,
@@ -23,6 +24,7 @@ import {
   untilHeard,
 } from "./InboxLedger.test-support.ts";
 import { Process, Program } from "./index.ts";
+import { between } from "./laws/support.test-support.ts";
 import { InboxLedger, ProcessLedger } from "./ledger.ts";
 import { calm, kid, nameOf, notesOf, Poke, pick, policyOf, send, settle, until } from "./Process.test-support.ts";
 import { Relay, relaySupervised, sending } from "./Send.test-support.ts";
@@ -396,4 +398,60 @@ it.effect.prop(
       expect(isRefused(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined), "as AdmissionRefused").toBe(true);
     }).pipe(Effect.scoped),
   check(60),
+);
+
+// ---- I20: the admission reads a facts stream past its first page
+
+/** How many entries a page holds under the default limit: the Ledger's page is 4,000,000 counted bytes over `limits.bytes`, 2,000,000. */
+const DEFAULT_PAGE = 2;
+
+// I20. Plant: read the first page of the facts stream only (drop `next`), and the name reads as the first life left it, gone: a down name is refused
+// `no process` and a live one is refused.
+it.effect.prop(
+  "I20 property: the live-name admission reads a facts stream past its first page: at the default limit, over 2 to 4 lives that each started and exited, then a life past the first page that is live or down, an append to the name's inbox is kept when it is live and refused `down` when it is down",
+  { lives: between(DEFAULT_PAGE, 2 * DEFAULT_PAGE), last: pick(["live", "down"] as const) },
+  ({ lives, last }) =>
+    Effect.gen(function* () {
+      const ledger = yield* admittingLedger;
+      const name = "t:0";
+      const facts = ProcessLedger.streamOf(nameOf(name));
+      const append = (id: string, body: Schema.Json, type: string) =>
+        Effect.orDie(ledger.append(facts, EntryId.make(id), { type, body }));
+      const started = (pid: string) =>
+        append(
+          `started:${pid}`,
+          { _tag: "started", pid, process: name, program: "kid", place: "a", journal: `j-${pid}` },
+          "started",
+        );
+
+      for (let n = 1; n <= lives; n += 1) {
+        yield* started(`p-${n}`);
+        yield* append(`exited:p-${n}`, exitedBody(`p-${n}`, { _tag: "normal" }), "exited");
+      }
+
+      const pid = `p-${lives + 1}`;
+
+      yield* started(pid);
+
+      if (last === "down") {
+        yield* append(
+          `exited:${pid}`,
+          { ...exitedBody(pid, { _tag: "defect", class: "Crash" }), down: true },
+          "exited",
+        );
+      }
+
+      const exit = yield* Effect.exit(press(ledger, name, "pressed"));
+
+      if (last === "live") {
+        expect(Exit.isSuccess(exit), `${lives} lives, then a live one: kept`).toBe(true);
+
+        return;
+      }
+
+      expect(errorOf(exit), `${lives} lives, then a down one: refused down`).toEqual(
+        new AdmissionRefused({ admission: InboxLedger.LiveNameAdmission.key, reason: "down" }),
+      );
+    }).pipe(Effect.scoped),
+  check(40),
 );

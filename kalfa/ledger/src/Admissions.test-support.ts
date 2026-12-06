@@ -25,6 +25,7 @@ import {
   TYPES,
   viaRecord,
   viaText,
+  walked,
 } from "./Ledger.test-support.ts";
 import type { Transaction } from "./Ledger.ts";
 import type { Incoming, LedgerAdmission } from "./LedgerAdmission.ts";
@@ -97,7 +98,7 @@ export type Rule =
 /** Whether the watched stream shows the blocker, by the look the rule takes. */
 const blocked = (look: Look, tx: Transaction): boolean => {
   if (look === "read") {
-    return tx.read(BLOCK, asRevision(0)).some((each) => each.type === BLOCK_TYPE);
+    return walked(tx, BLOCK, asRevision(0)).some((each) => each.type === BLOCK_TYPE);
   }
 
   if (look === "get") {
@@ -244,9 +245,12 @@ export const admitting = (
 
 // ---- the model: the plan's step 11 on a list of entries, with the same rules
 
-/** The model's handle over a draft of the log: what a step's handle answers, as the plan says it must. */
+/** The model's handle over a draft of the log: what a step's handle answers, as the plan says it must. Its read answers the whole rest as one page. */
 const modelTx = (draft: Log, now: number): Transaction => ({
-  read: (stream, after) => draft.filter((each) => each.stream === stream && each.revision > after),
+  read: (stream, after) => ({
+    entries: draft.filter((each) => each.stream === stream && each.revision > after),
+    next: Option.none(),
+  }),
   get: (stream, id) => Option.fromUndefinedOr(draft.find((each) => each.stream === stream && each.id === id)),
   head: (stream) => {
     const newest = draft.findLast((each) => each.stream === stream);
