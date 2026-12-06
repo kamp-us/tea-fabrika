@@ -1,5 +1,5 @@
 import { StoreRefusedError } from "@demlik/tea";
-import { answerOf, run, type StoreFailed } from "@demlik/tea/effect";
+import { Cmd, run, type StoreFailed } from "@demlik/tea/effect";
 import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
@@ -217,14 +217,14 @@ export const bootLife = (
     };
 
     /**
-     * A step's tool uses: answers are kept on the log through the cell's `answerOf`, and a step run again at boot gets the answers its
+     * A step's tool uses: answers are kept on the log through the cell's `Cmd.answers`, and a step run again at boot gets the answers its
      * earlier runs kept, read from the place's committed Model: boot folds every kept answer before it runs a step again. A new step has
-     * none, so it reads nothing. Every run is logged, so a cell with no `answerOf` is a defect.
+     * none, so it reads nothing. Every run is logged, so a cell with no `Cmd.answers` is a defect.
      */
     const usesFor = (id: DeliveryId, ctx: unknown): Effect.Effect<Uses> => {
-      const keep = answerOf<Answered>(ctx);
+      const answers = Cmd.answers<Answered>(ctx);
 
-      if (keep === undefined) {
+      if (answers === undefined) {
         return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
       }
 
@@ -243,7 +243,10 @@ export const bootLife = (
           )
         : Effect.succeed<ReadonlyArray<Answered>>([]);
 
-      return Effect.map(saved, (found) => new Uses(parts.name, id, found, (answered) => keep(answered, answered.use)));
+      return Effect.map(
+        saved,
+        (found) => new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)),
+      );
     };
 
     /**

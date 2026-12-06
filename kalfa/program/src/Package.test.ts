@@ -1,6 +1,6 @@
 // P2 to P6, K13 and L15: what the package's own files say. P2 reads the source and the root entry point, P3 the workspace file, L15 the ledger
 // entry point's imports. They run in memory on every pull request. The core stands alone (decision 0047): only the ledger entry point imports the
-// Ledger, and each patch of the engine names its upstream issue (decision 0046). What the package publishes (its dependencies, peers and exports)
+// Ledger, and no patch of the engine program ships on (decision 0046: the bump that takes the fix deletes the patch). What the package publishes (its dependencies, peers and exports)
 // is held by its build: tsdown.config.ts fails on a built import the manifest does not list, and publint and attw read the tarball pnpm packs
 // (ticket 3207; the readiness bar drops manifest tests). The words P2 looks for are written in pieces, so this file does not hold them whole.
 import { readdirSync, readFileSync } from "node:fs";
@@ -220,35 +220,33 @@ const workspace = () => {
   return sections;
 };
 
-// P3. Plant: drop the issue link from the comment above the engine's patch entry; put the entry first under its key, with no comment above it.
-it("P3 scenario: every patch of the engine names its upstream issue: each entry for the engine in the workspace file's patched dependencies has, in the comment lines right above it, a link to a kamp-us/demlik issue", () => {
-  // scenario: the workspace file at head; no generated input says what a file says.
-  const lines = workspace().get("patchedDependencies") ?? [];
+/** The one value a key of the default catalog gives, as the workspace file writes it. */
+const catalogValue = (name: string): string | undefined =>
+  (workspace().get("catalog") ?? []).flatMap((line) => {
+    const found = /^\s+'?([^':\s]+)'?:\s*(\S+)/.exec(line);
+
+    return found?.[1] === name && found[2] !== undefined ? [found[2]] : [];
+  })[0];
+
+// P3. Plant: add an entry for the engine at the catalog's version under the patched dependencies, with a comment that
+// links a demlik issue above it.
+it("P3 scenario: program ships on no patch of the engine: the workspace file's patched dependencies hold no entry for the engine at the version the default catalog gives program, while an entry for another version of it, today's version's, is allowed", () => {
+  // scenario: the workspace file at head; no generated input says what a file says. Both classes are live in it: the
+  // engine at the catalog's version, and today's version's engine at another.
   const tea = part("@dem", "lik/tea");
-  const entries = lines.flatMap((line, index) => {
+  const version = catalogValue(tea);
+  const keys = (workspace().get("patchedDependencies") ?? []).flatMap((line) => {
     const key = /^\s+'?([^':\s]+)'?:/.exec(line)?.[1];
 
-    return key === undefined ? [] : [{ key, index }];
+    return key === undefined ? [] : [key];
   });
 
-  expect(entries.length, "the patched dependencies are read").toBeGreaterThan(0);
-
-  const engine = entries.filter((entry) => entry.key.startsWith(`${tea}@`));
-
-  expect(engine.length, "the engine has a patch").toBeGreaterThan(0);
-
-  for (const entry of engine) {
-    const above: Array<string> = [];
-
-    for (let index = entry.index - 1; index >= 0 && /^\s+#/.test(lines[index] ?? ""); index -= 1) {
-      above.unshift(lines[index] ?? "");
-    }
-
-    expect(
-      /(https:\/\/github\.com\/kamp-us\/demlik\/issues\/\d+|\bdemlik#\d+)/.test(above.join("\n")),
-      `${entry.key}: the comment above it links a kamp-us/demlik issue`,
-    ).toBe(true);
-  }
+  expect(version, "the default catalog gives the engine a version").toMatch(/^\d+\.\d+\.\d+$/);
+  expect(keys.length, "the patched dependencies are read").toBeGreaterThan(0);
+  expect(
+    keys.filter((key) => key === `${tea}@${version}`),
+    `no patch of the engine at ${version}`,
+  ).toEqual([]);
 });
 
 /** The modules a source file names, `import x from "y"`, a bare `import "y"` and a re-export `export * as x from "y"` alike. */

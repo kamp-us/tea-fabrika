@@ -10,8 +10,7 @@ It skips options and the reasons behind each step: the [how-to guides](../how-to
 numbers. You write a program with one input, one state and one output, run it on a stream, and see an output after each
 step. Then you keep its steps on a ledger, run it again, and see it pick up where it left off.
 
-It takes about fifteen minutes, and needs Node 26 or newer and npm. Until the package's first release, it also needs
-pnpm and a checkout of the package's source repository.
+It takes about fifteen minutes, and needs Node 26 or newer and npm.
 
 ## After the tutorial
 

@@ -125,12 +125,19 @@ const guarded = (store: FencedLog, guard: Guard, check: () => void): FencedLog =
 
 /**
  * One life's store over the place, and whether the life found any of the engine's records on the log when it read it at boot: work run at boot
- * on a log that held records is work run again. The life sees the log through its open (`owned`), so a write after a newer open is refused.
+ * on a log that held records is work run again. Boot is every read before the life's first write: the engine reads the log again later, and
+ * then finds the life's own records. The life sees the log through its open (`owned`), so a write after a newer open is refused.
  */
 export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly found: () => boolean } => {
   const log = logOf(opened);
   const journal = owned(log.journal, log.key, log.name, log.open);
   let found = false;
+  let wrote = false;
+  const writing = <A>(write: () => Promise<A>): Promise<A> => {
+    wrote = true;
+
+    return write();
+  };
 
   const store = fencedStore(
     {
@@ -138,12 +145,12 @@ export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly
       read: async (stream, after) => {
         const answer = await journal.read(stream, after);
 
-        found ||= answer._tag === "read" && answer.entries.length > 0;
+        found ||= !wrote && answer._tag === "read" && answer.entries.length > 0;
 
         return answer;
       },
-      append: (stream, records) => journal.append(stream, records),
-      appendFenced: (stream, records, expected) => journal.appendFenced(stream, records, expected),
+      append: (stream, records) => writing(() => journal.append(stream, records)),
+      appendFenced: (stream, records, expected) => writing(() => journal.appendFenced(stream, records, expected)),
       close: () => journal.close(),
     },
     log.key,

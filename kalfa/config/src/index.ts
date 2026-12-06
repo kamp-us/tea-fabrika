@@ -1,5 +1,5 @@
 /**
- * The root entry of `@kalfa/config`: declare a setting with a pipe, group it, and read it through the group's layer. The twelve older modules keep their own entries beside this one.
+ * The root entry of `@kalfa/config`: declare a setting with a pipe, group it, and read it through the group's layer. The thirteen older modules keep their own entries beside this one.
  */
 /**
  * Declares one setting: its name, its schema and, in a pipe, a default, a description, the files that may set it and the live mark.

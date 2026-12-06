@@ -36,8 +36,8 @@ const shown = Stream.make(Add.make({ n: 1 }), Add.make({ n: 2 })).pipe(
 npm install @kalfa/program effect
 ```
 
-The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`. It ships JavaScript, its type
-files and its source. Any package manager installs it, npm too.
+The package needs `effect` as a peer, 4.2 or newer. It depends on `@kalfa/ledger`, and on `@demlik/tea`, its engine,
+at one exact version. It ships JavaScript, its type files and its source. Any package manager installs it, npm too.
 
 Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kalfa/ledger/cloudflare`, so install
 `@kalfa/transport` beside the package, and `@cloudflare/workers-types`, an optional peer, for its types:
@@ -46,9 +46,6 @@ Only `@kalfa/program/cloudflare` needs more. It runs in a Worker and loads `@kal
 npm install @kalfa/transport
 npm install --save-dev @cloudflare/workers-types
 ```
-
-Its engine, `@demlik/tea`, is bundled inside the package, with tea's license beside it, until tea ships
-https://github.com/kamp-us/demlik/issues/1059 and https://github.com/kamp-us/demlik/issues/1060.
 
 ## Entry points meant for outside use
 

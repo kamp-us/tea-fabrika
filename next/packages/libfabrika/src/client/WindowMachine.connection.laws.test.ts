@@ -422,11 +422,13 @@ describe("L8: the window parent's connection", () => {
           const tileMachine = tileFor(before.name)!;
 
           // SAFETY: a tile Msg is stepped only by its own tile's machine, so `before.own` is that machine's
-          // model and `m.msg` its Msg; a tile machine's step answers its model and a list of Cmds.
-          const [own, out] = applyCell(tileMachine, before.own as never, m.msg as never) as readonly [
-            unknown,
-            ReadonlyArray<Cmd>,
-          ];
+          // model and `m.msg` its Msg; a tile machine's step answers its model and a list of Cmds. The tiles' machines differ, so the step
+          // reads only the update table: tea 0.40.0's CellTable would tie the machine's `identity` to one Msg type, and no tile keys one.
+          const [own, out] = applyCell(
+            { update: tileMachine.update },
+            before.own as never,
+            m.msg as never,
+          ) as readonly [unknown, ReadonlyArray<Cmd>];
 
           seen.stepped++;
           const blockedPress = before.reach._tag !== "open" && Arr.some(out, (c) => c._tag === "press");
