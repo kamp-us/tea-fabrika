@@ -69,7 +69,8 @@ Enter on strip  its pane takes focus and opens
 - **Built.** One focus per workspace. `<prefix>` with `h j k l` or the arrows moves it by direction, `<prefix> o` and F6
   move to the next pane, Shift-F6 to the one before, and `<prefix> ;` back to the pane focused before.
 - **Built.** Focus in the window manager follows DOM focus, and DOM focus follows it: a click or Tab into a pane focuses
-  it, and a move lands where that pane's view state says focus was.
+  it, and a move lands where that pane's view state says focus was. Whether scroll is view state too is open: see
+  question 4.
 - **Built.** After a close, focus goes to the next pane in reading order (open: see question 6).
 - **Designed.** The focused pane's edge and title wash change and its name takes weight 500. Its body stays plain.
 - **Designed.** Hovering a pane changes nothing, and hover never moves focus.
