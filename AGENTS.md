@@ -50,6 +50,7 @@ Every machine runs these same commands; its limits and its cache come from its o
 `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
+A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
 Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, since the
 other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
