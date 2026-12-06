@@ -1,5 +1,11 @@
 # @kalfa/markdown
 
+## 0.1.1
+
+### Patch Changes
+
+- 98c017d: npm's Homepage link goes to the package's own folder. kalfa packages depend on each other by a caret range (^0.1.x), so a patch to one no longer forces a new release of the rest.
+
 ## 0.1.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/git",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Read commits and refs from a git repository with no working copy: one service, an in-memory adapter and an adapter that runs the git binary, and the laws both pass.",
   "license": "MIT",
