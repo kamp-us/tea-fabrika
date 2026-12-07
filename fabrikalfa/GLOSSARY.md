@@ -1,17 +1,26 @@
 # fabrikalfa
 
-The app that runs this repo's own work, and the name it goes by on GitHub.
+The brand for this repo's own work: its GitHub bot, its service and its pack.
 
 ## Language
 
 **fabrikalfa**:
-The app we deploy to run this repo's own work: a Cloudflare Worker and its Durable Objects, put together from kalfa
-packages, doing the nine jobs.
-_Avoid_: the bot, kalfa, Fabrika
+The brand for this repo's own work. It names three things: its GitHub bot, its service and its pack.
+_Avoid_: kalfa, Fabrika
 
-**fabrikalfa GitHub App**:
-The identity fabrikalfa acts as on GitHub. Its pushes and comments show as `fabrikalfa[bot]`.
-_Avoid_: fabrikalfa (bare, when the identity is meant), the bot account
+**GitHub bot**:
+The identity fabrikalfa acts as on GitHub. Its pushes and comments show as `fabrikalfa[bot]`. It logs in as a GitHub
+App.
+_Avoid_: fabrikalfa (bare, when the identity is meant), the bot account, fabrikalfa GitHub App
+
+**Service**:
+The fabrikalfa we deploy: a Cloudflare Worker and its Durable Objects that run this repo's own work.
+_Avoid_: the app, the bot
+
+**fabrikalfa pack**:
+The programs for agent pipelines (the pipeline, the codehost process, CI's verdict, the agent's
+writing). A project that wants them lists the pack; Fabrika runs it and stays out of that layer.
+_Avoid_: plugin, Fabrika's core
 
 **Health check**:
 `GET /health` on the fabrikalfa Worker: it answers that the Worker is up and the commit it runs. It is read-only and
