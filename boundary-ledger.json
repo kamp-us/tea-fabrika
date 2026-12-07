@@ -3,7 +3,7 @@
     {
       "from": "fabrikalfa/app/src/ConfigVariable.ts",
       "kind": "relative-import-crosses-workspace",
-      "reason": "The app checks a CI config value before it sets the repository variable, with the same `resolve` that CI reads the config with (`.github/ci/config-value.mjs`), so a value the app sets is one CI accepts. `.github/ci` is tooling, not a package the app can depend on. The import was there before ticket 3505 moved the app into `fabrikalfa/app`; the check sees it now because `fabrikalfa` is a library root.",
+      "reason": "The app checks a CI config value before it sets the repository variable, with the same `resolve` that CI reads the config with (`.github/ci/config-value.mjs`), so a value the app sets is one CI accepts. `.github/ci` is the workspace package `@tea-fabrika/ci`, but it has no `exports`, so the app cannot import the file by package name. The import was there before ticket 3505 moved the app into `fabrikalfa/app`; the check sees it now because `fabrikalfa` is a library root.",
       "scope": "fabrikalfa/app",
       "specifier": "../../../.github/ci/config-value.mjs",
       "to": ".github/ci"
