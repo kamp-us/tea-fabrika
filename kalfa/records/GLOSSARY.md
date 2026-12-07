@@ -21,6 +21,11 @@ A record's one line in its kind's list, so an agent can pick a record without op
 its kind names, or, when the kind names none, the first level-one heading of its body.
 _Avoid_: gist, title, description
 
+**Listing**:
+What `kalfa records <kind>` prints: the kind's prompt, then one line per record with its path and summary. `kalfa
+records` alone prints the list of kinds.
+_Avoid_: index, catalog, table of contents
+
 **Data**:
 The facts a record holds for code to read, such as a decision's status. They sit in the record's frontmatter, and
 the rest of the record is free text for people.
