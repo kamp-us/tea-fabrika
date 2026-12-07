@@ -9,8 +9,7 @@ A page never calls a process. Each output of a process is a `shown` entry on its
 each press an entry appended to its inbox. So a page and a process meet only on the Ledger, and either can be asleep,
 restarting or in another place while the other works. A page that reconnects reads the stream again and draws the same
 thing. The view entry point holds the page's half and the inbox admission. The Cloudflare runner hands inbox entries to the
-process and appends its output entries to `outputs/<process name>`, one per step, but a `refused` whose answer was lost
-may be followed by a `shown` for the same step.
+process and appends its output entries to `outputs/<process name>`, one per step.
 
 ## The page mints the id
 

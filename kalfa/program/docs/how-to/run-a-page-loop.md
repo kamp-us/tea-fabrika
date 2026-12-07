@@ -3,8 +3,7 @@
 Use this to wire a page to one process: turn a key into a press, send it to the process's inbox, fold each output entry
 the page hears, and draw. It starts from a view, as in [How to define a view](./define-a-view.md).
 
-On the Cloudflare runner, a process's output entries are on `ProgramView.outputStream(name)`, one per step (a
-`refused` whose answer was lost may be followed by a `shown` for the same step, which the fold below takes). The
+On the Cloudflare runner, a process's output entries are on `ProgramView.outputStream(name)`, one per step. The
 example below has no runner, so it writes the entries by hand, as a test would.
 
 ## Keep one page per process

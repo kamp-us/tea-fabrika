@@ -436,7 +436,7 @@ const shower = Program.make("shower").pipe(
 
 const readOutput = decodeEntry(define(shower, { render: () => null }));
 
-// C9. Plant: drop the write in `lifeOnce` (the stream stays empty).
+// C9. Plants: drop the write in `lifeOnce` (the stream stays empty); per-tag ids (red on the ids).
 it.live(
   "C9 scenario: a shower in a runner object, three presses appended through the Ledger, add, fail and add, with a reset after the first: its output stream holds shown, refused and shown, in order, each decoding and answering its press",
   () =>
@@ -463,6 +463,10 @@ it.live(
         entries.map((entry) => entry.type),
         "shown, refused, shown",
       ).toEqual(["shown", "refused", "shown"]);
+      expect(
+        entries.map((entry) => entry.id),
+        "each is kept under end:<its press>",
+      ).toEqual(["end:press-1", "end:press-2", "end:press-3"]);
       expect(read, "each decodes and answers its press").toEqual([
         { _tag: "shown", answers: ["press-1"], value: { total: 2 } },
         { _tag: "refused", answers: "press-2", error: "Refused" },
