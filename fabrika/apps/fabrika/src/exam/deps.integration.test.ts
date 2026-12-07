@@ -34,7 +34,7 @@ type Package = {
 
 const readManifest = Schema.decodeUnknownSync(Manifest);
 
-/** Every package under `next`: a child folder of a group that holds a `package.json`. */
+/** Every package under `fabrika/`: a child folder of a group that holds a `package.json`. */
 const packagesIn = (next: string): ReadonlyArray<Package> =>
   Arr.flatMap(GROUPS, (group) => {
     const folder = join(next, group);
@@ -292,7 +292,7 @@ const bundleFaults = Effect.fnUntraced(function* (next: string) {
   return all.flat();
 });
 
-/** What a browser bundle of `file` loads, and what its output keeps, each relative to `next`. Tree
+/** What a browser bundle of `file` loads, and what its output keeps, each relative to `fabrika/`. Tree
  *  shaking drops a module from the output, never from the loaded list. A bundle that fails fails. */
 const bundleContents = Effect.fnUntraced(function* (next: string, file: string) {
   const loaded: Array<string> = [];

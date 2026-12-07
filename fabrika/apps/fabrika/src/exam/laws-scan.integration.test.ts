@@ -45,7 +45,7 @@ const importsInFile = (file: string): ReadonlyArray<string> =>
     (m) => (m[1] === undefined ? [] : [m[1]]),
   );
 
-/** Each machine under `next`, with the laws files beside it: `<name>.laws.test.ts` and the like. */
+/** Each machine under `fabrika/`, with the laws files beside it: `<name>.laws.test.ts` and the like. */
 const machines = (next: string): ReadonlyArray<{ readonly path: string; readonly laws: ReadonlyArray<string> }> => {
   const files = codeFiles(next);
 
@@ -72,7 +72,7 @@ const machines = (next: string): ReadonlyArray<{ readonly path: string; readonly
 
 const hasPbt = (laws: ReadonlyArray<string>) => Arr.some(laws, (file) => importsInFile(file).includes(PBT));
 
-/** Each file under `next` that makes a machine and has no laws file beside it using tea's pbt. */
+/** Each file under `fabrika/` that makes a machine and has no laws file beside it using tea's pbt. */
 const lawless = (next: string): ReadonlyArray<string> =>
   pipe(
     machines(next),
@@ -85,7 +85,7 @@ const SYNC_TEST = "syncTest(";
 const LEFT_OUT = /\/\/[ \t]*sync test left out:[ \t]*\S/;
 
 /**
- * Each machine under `next` whose laws are there but none of whose laws files runs the sync test or
+ * Each machine under `fabrika/` whose laws are there but none of whose laws files runs the sync test or
  * names its reason for leaving it out. A machine with no laws is `lawless`'s, not this list's.
  */
 const unsynced = (next: string): ReadonlyArray<string> =>
