@@ -1,6 +1,6 @@
 # Every dependency version lives in the workspace catalog
 
-Every dependency the repo uses gets its version in one place: the catalog in `pnpm-workspace.yaml`. A `package.json` names a dependency with `catalog:`, or `catalog:<name>` for a named catalog such as the one the frozen today's version runs on, and never with a version of its own. So bumping a dependency is one line, and two packages cannot drift onto different versions of the same thing.
+Every dependency the repo uses gets its version in one place: the catalog in `pnpm-workspace.yaml`. A `package.json` names a dependency with `catalog:`, or `catalog:<name>` for a named catalog such as the one today's frozen version runs on (its own workspace's, ADR-0119), and never with a version of its own. So bumping a dependency is one line, and two packages cannot drift onto different versions of the same thing.
 
 ## Considered Options
 
