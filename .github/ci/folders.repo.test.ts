@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import { expect, it } from "vitest";
-import { readers } from "./folders.test-support.ts";
-import { heads, missing } from "./folders.ts";
+import { MATCHED_FIELDS, readers } from "./folders.test-support.ts";
+import { heads, missing, unmatched } from "./folders.ts";
 
 // Today's CI, serving both versions. A repo law over ticket 3503's lesson: a folder that moves leaves every glob that
 // still names its old place matching nothing, and no tool reports it (oxlint's `overrides`, a TypeScript plugin's
@@ -62,4 +62,16 @@ it("a change to any file the folder law reads runs `turbo run check`, since turb
     ),
     "each file read that is no input of //#check and no global dependency",
   ).toEqual([]);
+});
+
+it("every glob of the nine rule fields that move with a package matches a tracked file or folder, not only its first folder", () => {
+  expect(
+    MATCHED_FIELDS.filter((name) => fields[name] === undefined),
+    "each named field is one the folder law reads",
+  ).toEqual([]);
+
+  const all = MATCHED_FIELDS.flatMap((name) => fields[name]?.rules ?? []);
+
+  expect(all.length, "the nine fields hold globs").toBeGreaterThan(50);
+  expect(unmatched(all, tracked), "each glob that matches nothing, with the file that holds it").toEqual([]);
 });
