@@ -1,6 +1,6 @@
 // O1 to O4, O6 and O7: the runner writes each step's end to the process's output stream (ticket 3226). A `shown` entry for a step that ended
-// well, a `refused` entry for one that failed typed, one per step, timers included, under `child(tag, delivery id)`; a step whose end never
-// reached the stream is caught up by the next life; an output append the Ledger refuses ends the process. Every law runs the runner's core in
+// well, a `refused` entry for one that failed typed, one per step, timers included, under one id, `child("end", delivery id)`, whatever its
+// tag (ticket 3529); a step whose end never reached the stream is caught up by the next life; an output append the Ledger refuses ends the process. Every law runs the runner's core in
 // Node over the world of `Runner.test-support.ts`, with Effect's TestClock: no workerd. The stream is named as text here, `outputs/<name>`, so
 // these laws read what the runner wrote without the code that names it (O8 holds that).
 import { expect, it } from "@effect/vitest";
@@ -44,8 +44,8 @@ const decode = decodeEntry(view);
 /** The output stream of `name`, as text. */
 const streamOf = (name: string) => `outputs/${name}`;
 
-/** The entry id an end of `tag` answering `id` is kept under. */
-const idOf = (tag: "shown" | "refused", id: string) => child(EntryName.make(tag), EntryId.make(id));
+/** The entry id an end answering `id` is kept under, a `shown` or a `refused` alike: `end:<id>`, named here, not by the code that writes it. */
+const idOf = (id: string) => child(EntryName.make("end"), EntryId.make(id));
 
 const oneOf = <A>(choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arbitrary<A> =>
   Arbitrary.flatMap(pick(choices), (choice) => choice);
@@ -54,9 +54,9 @@ const oneOf = <A>(choices: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arb
 
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-"];
 
-/** (d) 1 to 255 characters of an entry id's alphabet, with the lengths at the edges of `child`'s hashing, 1, 249, 250 and 255, drawn often. */
+/** (d) 1 to 255 characters of an entry id's alphabet, with the lengths at the edges of `child`'s hashing, 1, 251, 252 and 255, drawn often. */
 const ids: Arbitrary.Arbitrary<string> = Arbitrary.flatMap(
-  oneOf([pick([1, 249, 250, 255]), between(1, 255)]),
+  oneOf([pick([1, 251, 252, 255]), between(1, 255)]),
   (length) =>
     Arbitrary.map(Arbitrary.array(pick(ALPHABET), { minLength: length, maxLength: length }), (chars) => chars.join("")),
 );
@@ -93,6 +93,7 @@ type Move =
   | { readonly _tag: "advance"; readonly millis: number }
   | { readonly _tag: "reset" }
   | { readonly _tag: "cut"; readonly to: number; readonly id: string; readonly fails: boolean }
+  | { readonly _tag: "lostRefusal"; readonly to: number; readonly id: string }
   | { readonly _tag: "trouble"; readonly trouble: Trouble };
 
 /** (a) the moves of R1's scripts, with `fail` beside `add` and `arm`, each press under a drawn id (d). */
@@ -119,6 +120,15 @@ const baseMoves: ReadonlyArray<Arbitrary.Arbitrary<Move>> = [
 ];
 
 /**
+ * (r) a lost refusal: the next append to `outputs/`, most often the `refused` of the press this move makes, is kept and its answer lost. It
+ * reaches the Ledger's same-id check at the next boot's catch-up (3360, 3529).
+ */
+const lostRefusals: Arbitrary.Arbitrary<Move> = Arbitrary.map(
+  Arbitrary.all({ to: between(0, 2), id: ids }),
+  (drawn): Move => ({ _tag: "lostRefusal", ...drawn }),
+);
+
+/**
  * (b) one trouble, armed at a drawn point of the script: the k-th append to `outputs/` fails, is kept and its answer lost, or is held until
  * the wake is cut; or the world's failure at any call. `BadRow` is left out: it never heals, so it ends the process (R7 holds that).
  */
@@ -142,7 +152,7 @@ const scriptsOf = (moves: ReadonlyArray<Arbitrary.Arbitrary<Move>>) =>
 
 const scripts = scriptsOf(baseMoves);
 
-const troubled = scriptsOf([...baseMoves, troubles, troubles]);
+const troubled = scriptsOf([...baseMoves, troubles, troubles, lostRefusals, lostRefusals]);
 
 type Script = typeof scripts extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -244,6 +254,17 @@ const play = (w: World, script: Script) =>
           });
           break;
         }
+        case "lostRefusal": {
+          const name = NAMES[move.to % script.hosted] ?? "p:0";
+          const id = uniqueOf(move.id, taken);
+          const body = Fail.make({});
+
+          yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "lose" });
+          yield* Effect.orDie(w.append(name, body, id));
+          folds.get(name)?.presses.push({ id, message: "fail", value: 0, same: false, fails: true, body });
+          yield* w.guarded(PLACE, w.deliver());
+          break;
+        }
         case "trouble":
           yield* w.arm(PLACE, move.trouble);
           break;
@@ -283,9 +304,9 @@ const answerOf = (entry: Entry): string => {
 };
 
 // O1. Plants: write only inbox steps' ends (drop `fireDue`'s); write the batch's last end alone listing every id; write `value` without
-// `showCodec` (red on the `DateTimeUtc` field); build the id as `shown:${id}` (red at 250+ characters).
+// `showCodec` (red on the `DateTimeUtc` field); build the id as `end:${id}` text (red at 252+ characters); name the id by the entry's tag, `child(tag, id)` (red: a `refused`'s id).
 it.effect.prop(
-  "O1 property: with no Ledger trouble, after a final drain each shower's output stream holds one entry per step in step order: a shown listing only its press when it ended well, a refused naming its press and Refused when it failed typed, one entry answering timer:<ref> per timer; each shown decodes to the output of the plain fold up to its step; each entry's type is its tag and its id child(tag, id); a cut step's entry is written once",
+  "O1 property: with no Ledger trouble, after a final drain each shower's output stream holds one entry per step in step order: a shown listing only its press when it ended well, a refused naming its press and Refused when it failed typed, one entry answering timer:<ref> per timer; each shown decodes to the output of the plain fold up to its step; each entry's type is its tag and its id end:<id>, a shown's and a refused's alike; a cut step's entry is written once",
   { script: scripts },
   ({ script }) =>
     Effect.gen(function* () {
@@ -327,7 +348,7 @@ it.effect.prop(
           }
 
           expect(entry.type, `${name}: the type of ${id} is its tag`).toBe(read._tag);
-          expect(entry.id, `${name}: the id of ${id}`).toBe(idOf(read._tag, id));
+          expect(entry.id, `${name}: the id of ${id}`).toBe(idOf(id));
 
           if (read._tag === "refused") {
             expect(press?.fails, `${name}: only a step that fails typed is refused`).toBe(true);
@@ -353,7 +374,8 @@ it.effect.prop(
 );
 
 // O1, pinned: the plan's catch-up read every step past the row's cursor as one whose end never reached the stream, and a wake cut after a
-// refused step wrote a second entry, `shown:<id>`, for it. Plant: put the row's cursor only once the life returns, not after each step.
+// refused step wrote a second entry, a `shown`, for it. Under one id per step the Ledger now answers that `shown` `IdReused`, so the old plants
+// (put the row's cursor only once the life returns) stay green: the ids are what this law holds. Plant: per-tag ids (`shown:held`, not `end:held`).
 it.effect(
   "O1 pinned: a fail and then a hold cut inside its step, in one wake: after the next wakes the stream holds one entry per step, refused then shown",
   () =>
@@ -371,13 +393,14 @@ it.effect(
       expect(
         (yield* w.entries(streamOf(name))).map((entry) => entry.id),
         "one entry per step",
-      ).toEqual([idOf("refused", "failed"), idOf("shown", "held")]);
+      ).toEqual([idOf("failed"), idOf("held")]);
     }).pipe(Effect.scoped),
 );
 
 // O1, pinned: two cut steps in a row that each fail typed when they run again. The second cut's wake boots with the first as its recovered
-// step, writes its `refused`, then holds on the second. Plants: drop the `answered` filter in `catchUp` (the boot's gap holds the recovered
-// step, and it gets a `shown` too); drop the row put after boot (the next boot's gap holds the first, and it gets a `shown`).
+// step, writes its `refused`, then holds on the second. Under one id per step a `shown` the catch-up adds for a recovered step is `IdReused`,
+// so the old plants (drop the `answered` filter; drop the row put after boot) stay green: the ids are what this law holds. Plant: per-tag
+// ids (`refused:first`, not `end:first`).
 it.effect(
   "O1 pinned: two holds cut in a row, each failing typed when it runs again: after the next wakes the stream holds one refused for each, and nothing else",
   () =>
@@ -394,17 +417,19 @@ it.effect(
       expect(
         (yield* w.entries(streamOf(name))).map((entry) => entry.id),
         "one refused for each",
-      ).toEqual([idOf("refused", "first"), idOf("refused", "second")]);
+      ).toEqual([idOf("first"), idOf("second")]);
     }).pipe(Effect.scoped),
 );
 
-// O3, pinned: the one case where a step gets two entries. A `refused` kept with its answer lost ends the life before the row is put, so the
-// next boot's catch-up adds a `shown` for the same step. Pages take no harm: the `refused` answers the press, and the `shown` answers no
-// waiting press, so the refusal stays. Plant: no catch-up for a one-step gap (the stream holds the `refused` alone).
+// O3, pinned: a `refused` kept with its answer lost (ticket 3360) ends the life before the row is put, so the next boot's catch-up appends a
+// `shown` for the same step. Both go under `end:<id>`, so the Ledger answers that `shown` `IdReused`: the step keeps its one entry, the
+// `refused`, and the row moves on. This replaces the old bound, a `shown` after the `refused`. Plants: per-tag ids (two entries, red on the
+// ids); treat `IdReused` as a defect (red: an `exited` fact); treat `IdReused` as `ProgramUnavailable` (red: the row never moves, so every
+// wake tries again and the log grows past `["lost", "IdReused"]`).
 it.effect(
-  "O3 pinned: a refused kept with its answer lost is followed by one shown for the same step and nothing more; a page that sent the press keeps the refusal and waits on nothing",
+  "O3 pinned: a refused kept with its answer lost stays the step's one entry after any number of wakes; the catch-up's shown is IdReused; a page that sent the press keeps the refusal and waits on nothing",
   () =>
-    // pinned: the bound the docs state; a later change must not make it worse without a red.
+    // pinned: the case ticket 3360 names; O2's property with (r) draws the general one.
     Effect.gen(function* () {
       const w = yield* world({ settings: SETTINGS });
       const name = "p:0";
@@ -414,6 +439,7 @@ it.effect(
       yield* w.arm(PLACE, { _tag: "Outputs", at: 0, how: "lose" });
       yield* Effect.orDie(w.append(name, body, "failed"));
       yield* w.deliver();
+      yield* drain(w);
       yield* drain(w);
 
       const entries = yield* w.entries(streamOf(name));
@@ -428,9 +454,18 @@ it.effect(
       }
 
       expect(
-        entries.map((entry) => entry.id),
-        "the refused, then one shown",
-      ).toEqual([idOf("refused", "failed"), idOf("shown", "failed")]);
+        entries.map((entry) => [entry.id, entry.type]),
+        "the refused alone",
+      ).toEqual([[idOf("failed"), "refused"]]);
+      expect(
+        w.outputs.filter((one) => one.id === idOf("failed")).map((one) => one.answer),
+        "the refused lost, the catch-up's shown IdReused, and nothing after",
+      ).toEqual(["lost", "IdReused"]);
+      expect(
+        (yield* w.facts(name)).filter((fact) => fact._tag === "exited"),
+        "still live",
+      ).toEqual([]);
+      expect(yield* w.rows(PLACE), "still hosted").toHaveLength(1);
       expect(seen.waiting, "nothing waits").toEqual([]);
       expect(
         Option.map(seen.refusal, (refusal) => refusal.error),
@@ -439,7 +474,7 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// O2. Plants: no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the
+// O2. Plants: per-tag ids (red on (r): a kept `refused` gets a second `shown`); no `catchUp`; `catchUp` from the Model's cursor instead of the row's (the gap is always empty); put the row's cursor before the
 // writes. A timer's end lost in a gap is not caught up (the gap is counted in inbox revisions, and no page waits on a timer), so the page
 // presses once more after the drain, as a page that opens presses refresh, and the data is read after that press.
 it.effect.prop(
@@ -515,6 +550,25 @@ it.effect.prop(
           }
         }
 
+        // One id per step: no delivery id is named by two entries (timers included), and each entry is kept under `end:<the last id it names>`.
+        const named = new Map<string, number>();
+
+        for (const entry of entries) {
+          const read = Result.getOrThrow(decode(entry.body));
+          const ids = read._tag === "refused" ? [read.answers] : read.answers;
+
+          for (const id of ids) {
+            named.set(id, (named.get(id) ?? 0) + 1);
+          }
+
+          expect(entry.id, `${name}: the entry is kept under the last id it names`).toBe(idOf(ids.at(-1) ?? ""));
+        }
+
+        expect(
+          [...named].filter(([, count]) => count > 1).map(([id]) => id),
+          `${name}: no step has two entries`,
+        ).toEqual([]);
+
         const total = fold.presses.reduce((sum, press) => sum + (press.message === "add" ? press.value : 0), 0);
         const fired = fold.presses.filter((press) => press.message === "arm").length;
 
@@ -563,11 +617,11 @@ for (const reused of [false, true]) {
         const entries = yield* w.entries(streamOf(name));
         const answers = (id: string) => w.outputs.filter((one) => one.id === id).map((one) => one.answer);
 
-        expect(answers(idOf("shown", "press")), "the press, lost or kept, then caught up").toEqual(
+        expect(answers(idOf("press")), "the press, lost or kept, then caught up").toEqual(
           reused ? ["Placed", "IdReused"] : ["lost", "Placed"],
         );
         expect(
-          entries.map((entry) => entry.id).filter((id) => id === idOf("shown", "press")),
+          entries.map((entry) => entry.id).filter((id) => id === idOf("press")),
           "one entry under the press's id",
         ).toHaveLength(1);
         expect(entries.length, "one entry per step").toBe(reused ? 2 : 1);
@@ -621,7 +675,7 @@ it.effect.prop(
       expect(
         entries.map((entry) => entry.id),
         "no entry under that step's id, the ones before it kept",
-      ).toEqual(Array.from({ length: fine }, (_, index) => idOf("shown", `fine-${index}`)));
+      ).toEqual(Array.from({ length: fine }, (_, index) => idOf(`fine-${index}`)));
     }).pipe(Effect.scoped),
   check(20),
 );
