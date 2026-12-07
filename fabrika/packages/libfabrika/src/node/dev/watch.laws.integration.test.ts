@@ -204,11 +204,8 @@ const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, "package.json"), '{"type":"module"}');
   yield* fs.makeDirectory(path.join(home, "node_modules/@p15"), { recursive: true });
 
-  for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run"]) {
-    yield* fs.symlink(
-      path.join(ROOT, "fabrika/apps/fabrika/node_modules", name),
-      path.join(home, "node_modules", name),
-    );
+  for (const dep of ["effect", "@demlik", "@kampus", "@alchemy.run"]) {
+    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep), path.join(home, "node_modules", dep));
   }
 
   yield* fs.makeDirectory(path.join(home, "shared"), { recursive: true });

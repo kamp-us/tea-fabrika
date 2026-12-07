@@ -1365,11 +1365,8 @@ const p40Home = Effect.fn("p40.home")(function* () {
   yield* fs.makeDirectory(path.join(home, "node_modules/@p40"), { recursive: true });
   yield* fs.makeDirectory(path.join(home, "programs"));
 
-  for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    yield* fs.symlink(
-      path.join(ROOT, "fabrika/apps/fabrika/node_modules", name),
-      path.join(home, "node_modules", name),
-    );
+  for (const dep of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
+    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep), path.join(home, "node_modules", dep));
   }
 
   yield* fs.symlink(

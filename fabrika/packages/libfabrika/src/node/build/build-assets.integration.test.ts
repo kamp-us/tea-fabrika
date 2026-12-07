@@ -587,20 +587,19 @@ describe("P16 assets and Compiler", () => {
     fc.assert(
       fc.property(names, values, (name, value) => {
         const clean = `export const ${name}=(p:{text:string})=><b>{p.text+${JSON.stringify(value)}}</b>`;
-        expect(check(new Map([["fabrika/view.tsx", clean]]), [])).toEqual([]);
+        const file = "fabrika/view.tsx";
+
+        expect(check(new Map([[file, clean]]), [])).toEqual([]);
 
         for (const source of [
           `export const ${name}=()=> <b>{Date.now()}</b>`,
           `export const ${name}=()=>{'use no memo';return <b>x</b>}`,
           `import {useRef} from 'react';export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
         ]) {
-          expect(check(new Map([["fabrika/view.tsx", source]]), []).length).toBeGreaterThan(0);
+          expect(check(new Map([[file, source]]), []).length).toBeGreaterThan(0);
         }
 
-        expect(
-          check(new Map([["fabrika/view.tsx", clean]]), [{ file: "fabrika/view.tsx", fn: name, reason: "plant" }])
-            .length,
-        ).toBeGreaterThan(0);
+        expect(check(new Map([[file, clean]]), [{ file, fn: name, reason: "plant" }]).length).toBeGreaterThan(0);
       }),
       { ...runs, numRuns: 12 },
     );
