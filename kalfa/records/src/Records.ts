@@ -45,9 +45,21 @@ const readRecord = (fs: FileSystem.FileSystem, file: string) =>
     Effect.orDie,
   );
 
+/**
+ * The file system the folder walk runs on: `fs`, but a folder whose listing is refused dies. Effect's `glob` skips such
+ * a folder found while walking, and a record list that leaves records out without a word is wrong.
+ */
+const strictWalk = (fs: FileSystem.FileSystem): FileSystem.FileSystem =>
+  FileSystem.make({
+    ...fs,
+    readDirectoryEntries: (folder) =>
+      fs.readDirectoryEntries(folder).pipe(Effect.catchReason("PlatformError", "PermissionDenied", Effect.die)),
+  });
+
 const make = (repo: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+    const walk = strictWalk(fs);
     const path = yield* Path.Path;
     const { kinds: settings } = yield* Settings.group;
 
@@ -71,7 +83,7 @@ const make = (repo: string) =>
       }
 
       // A folder that is not there, or is a file, holds no record: the walk gives none.
-      const found = yield* fs.glob(RecordKind.files, { root: path.join(repo, kind.path) }).pipe(Effect.orDie);
+      const found = yield* walk.glob(RecordKind.files, { root: path.join(repo, kind.path) }).pipe(Effect.orDie);
 
       const records = yield* Effect.forEach(
         found,

@@ -15,6 +15,10 @@ in our tooling. The package is private. It imports no product code, and it reads
 A record is every `.md` file under its kind's folder, at any depth and dot names too, but the folder's own
 `README.md`. Its summary is the frontmatter value its kind names when that value is text that is not blank, or, when
 the kind names none, the text of the body's first level-one heading. Anything else gives no summary, never an error.
+The heading is found by parsing only the body through its first line that may be one, so a long record costs little;
+the whole body is parsed only when that part holds no level-one heading or a link or footnote definition comes after
+it. A folder that is not there lists nothing, but a folder inside it that cannot be listed, or a record that cannot be
+read, stops `list` with a defect: the list is never shorter than the folder.
 Files are read through Effect's `FileSystem`, never git. `Records.layer({ version, repo })` needs only `FileSystem`
 and `Path`, and stops with `SettingsError` when the setting is wrong. Each call makes one span, `records.kinds` or
 `records.list` (with `kalfa.records.kind`), and no file text, prompt or summary goes in a span.

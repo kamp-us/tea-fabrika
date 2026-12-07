@@ -72,8 +72,67 @@ const value = (text: string, field: string): Effect.Effect<Option.Option<Summary
     Effect.catchTags({ NoFrontmatter: () => Effect.succeedNone, BadFrontmatter: () => Effect.succeedNone }),
   );
 
-/** The text of the body's first level-one heading among the root's own parts. */
-const heading = (text: string): Option.Option<Summary> =>
-  Option.fromNullishOr(Markdown.parse(Frontmatter.split(text).body).children.find(isTitle)).pipe(
-    Option.flatMap((title) => said(toString(title).trim())),
-  );
+// A line that may be a level-one heading at the root: an ATX `#` with up to three spaces before it, or a setext `=`
+// underline. A line that matches may still be no heading (it may sit in a list item or an HTML block): the parse says.
+const MAY_BE_TITLE = /^ {0,3}(?:#(?:[ \t\r]|$)|=+[ \t\r]*$)/u;
+
+// A line that opens a fenced code block, and the fence it opens with. A backtick fence's info has no backtick.
+const OPENS_FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/u;
+
+// A line that closes a fence: only the fence's own character, at least as many, and nothing after.
+const FENCE_ONLY = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/u;
+
+// A link reference or footnote definition, which may change the text of a heading written before it.
+const DEFINITION = /^ {0,3}\[[^\]]*\]:/mu;
+
+/** The body through the end of its first line, outside a fenced code block, that may be a level-one heading. */
+const throughFirstTitle = (body: string): string | undefined => {
+  let fence: string | undefined;
+
+  for (let start = 0; start < body.length;) {
+    const end = body.indexOf("\n", start);
+    const next = end === -1 ? body.length : end + 1;
+    const line = body.slice(start, end === -1 ? body.length : end);
+
+    if (fence === undefined) {
+      fence = OPENS_FENCE.exec(line)?.[1];
+
+      if (fence === undefined && MAY_BE_TITLE.test(line)) {
+        return body.slice(0, next);
+      }
+    } else {
+      const closing = FENCE_ONLY.exec(line)?.[1];
+
+      if (closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length) {
+        fence = undefined;
+      }
+    }
+
+    start = next;
+  }
+
+  return undefined;
+};
+
+/** The first level-one heading among the root's own parts of a body. */
+const firstTitle = (body: string): Option.Option<Heading> =>
+  Option.fromNullishOr(Markdown.parse(body).children.find(isTitle));
+
+/**
+ * The text of the body's first level-one heading among the root's own parts.
+ *
+ * **Details**
+ *
+ * Markdown is read top down, so the parts before a line, and an ATX or setext heading that ends on it, read the same
+ * in the body cut after that line as in the whole body. So the parser is first handed only the body through its first
+ * line that may be a level-one heading, which for a long record is a small part of it. The whole body is parsed when
+ * that part holds no such heading, and when a definition after it could change a heading's text.
+ */
+const heading = (text: string): Option.Option<Summary> => {
+  const { body } = Frontmatter.split(text);
+  const part = throughFirstTitle(body);
+  const early =
+    part === undefined || DEFINITION.test(body.slice(part.length)) ? Option.none<Heading>() : firstTitle(part);
+
+  return Option.orElse(early, () => firstTitle(body)).pipe(Option.flatMap((title) => said(toString(title).trim())));
+};
