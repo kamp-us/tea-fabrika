@@ -25,6 +25,8 @@ interface Where {
 /** A source that knows where it stands, as a person is told: the place of a value it holds. Kept beside `Source`, which is public and names a file by text only. */
 interface Placed extends Source {
   readonly place: (origin: Origin) => Diagnostic.Place | undefined;
+  /** For a repo file: the folder that holds its `.<app>/`, `fabrikalfa/app/`, or an empty text at the root. None for every other source. */
+  readonly folder?: string;
 }
 
 /** What a start and each later change share: the group, how its files are read, and the sources that are not files. The repo has one file in each folder from its root down to the folder the program ran in, the root's first. */
@@ -87,8 +89,9 @@ const supported = Effect.fnUntraced(function* (setup: Setup, repo: Loaded) {
 });
 
 /** A file's source with the place of a value it holds: its file's kind, name and the value's line. A line of 0 is no line. */
-const inFiles = (file: Setting.File, source: Source): Placed => ({
+const inFiles = (file: Setting.File, source: Source, folder?: string): Placed => ({
   ...source,
+  ...(folder === undefined ? {} : { folder }),
   place: (origin) =>
     Origin.matchOrElse(
       origin,
@@ -128,10 +131,17 @@ interface Files {
   readonly repo: ReadonlyArray<Filed>;
 }
 
-const filed = (file: Setting.File, loaded: Loaded): Filed => ({
+/** The folder a repo file's values are written from: its name from the repo's root less the app's own `.<app>/<app>.<extension>`, so `fabrikalfa/app/` or nothing at the root. */
+const folderOf = (names: Names, loaded: Loaded): string => loaded.name.slice(0, loaded.name.length - names.repo.length);
+
+const filed = (names: Names, file: Setting.File, loaded: Loaded): Filed => ({
   file,
   loaded,
-  source: inFiles(file, Sources.file(loaded.name, loaded.document)),
+  source: inFiles(
+    file,
+    Sources.file(loaded.name, loaded.document),
+    file === "repo" ? folderOf(names, loaded) : undefined,
+  ),
 });
 
 /** The files that hold a joined setting, the user's first, then the root's, then each nearer file's. */
@@ -158,8 +168,23 @@ const decodeFrom = (setup: Setup, s: Setting.Any, source: Placed) => {
     );
 };
 
+/** A value from a repo file, counted from the repo's root by the setting's own rebase. Any other source's value, and a setting that is not relative, stay as written. */
+const counted = (s: Setting.Any, source: Placed, value: unknown): unknown =>
+  Option.match(s.relative, {
+    onNone: () => value,
+    onSome: (rebase) => (source.folder === undefined ? value : rebase(value, source.folder)),
+  });
+
+/** A value's type checked again, after a rebase made it a new value: a refusal is placed where the source says. */
+const rechecked = (setup: Setup, s: Setting.Any, source: Placed, value: unknown) =>
+  Schema.decodeUnknownEffect(Schema.toType(s.schema))(value).pipe(
+    Effect.mapError((error) =>
+      refused(setup.group.app, s, source.place(source.origin(segments(s.name))), error.issue, setup.closing),
+    ),
+  );
+
 /**
- * A joined list: each file that holds it is decoded alone, as the setting's schema reads it (an array, or whatever text the schema takes), the lists are put together, the user's first, then the root's, then each nearer file's, and the whole list is checked against what the schema holds of a list. Its origin and place are the nearest file that holds it, so a fault of the whole list is placed there. None when no file holds it.
+ * A joined list: each file that holds it is decoded alone, as the setting's schema reads it (an array, or whatever text the schema takes), counted from the root if the setting is relative, the lists are put together, the user's first, then the root's, then each nearer file's, and the whole list is checked against what the schema holds of a list. Its origin and place are the nearest file that holds it, so a fault of the whole list is placed there. None when no file holds it.
  */
 const joined = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files: Files) {
   const found = holding(s, files);
@@ -169,7 +194,11 @@ const joined = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files:
     return Option.none<{ readonly value: unknown; readonly origin: Origin }>();
   }
 
-  const lists = yield* Effect.forEach(found, (each) => decodeFrom(setup, s, each.source), { concurrency: 1 });
+  const lists = yield* Effect.forEach(
+    found,
+    (each) => Effect.map(decodeFrom(setup, s, each.source), (list) => counted(s, each.source, list)),
+    { concurrency: 1 },
+  );
 
   // Only a cast schema lies about being a list: the program's author made that, and no user can fix it.
   if (!lists.every(Arr.isArray)) {
@@ -274,7 +303,13 @@ const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files
   const origin = first.value.origin(segments(s.name));
 
   // The value is decoded from the source that holds it and no other: a table that source holds comes whole, and a key it leaves out is not filled from a weaker one.
-  const value = yield* decodeFrom(setup, s, first.value);
+  const decoded = yield* decodeFrom(setup, s, first.value);
+  // A relative setting's value from a repo file is counted from the root, and what that makes is checked as a value of its type.
+  const rebased = counted(s, first.value, decoded);
+  const value =
+    Option.isSome(s.relative) && first.value.folder !== undefined
+      ? yield* rechecked(setup, s, first.value, rebased)
+      : decoded;
 
   return { value, origin };
 });
@@ -309,7 +344,10 @@ export const readUser = Effect.fnUntraced(function* (setup: Setup) {
 
 /** Resolves every setting, in the group's order, from the files as they are. */
 export const settle = Effect.fnUntraced(function* (setup: Setup, repo: ReadonlyArray<Loaded>, user: Loaded) {
-  const files: Files = { repo: repo.map((loaded) => filed("repo", loaded)), user: filed("user", user) };
+  const files: Files = {
+    repo: repo.map((loaded) => filed(setup.names, "repo", loaded)),
+    user: filed(setup.names, "user", user),
+  };
 
   // One at a time, in the group's order: the first fault is the one that is reported.
   return yield* Effect.forEach(

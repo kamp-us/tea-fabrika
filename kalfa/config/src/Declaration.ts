@@ -1,5 +1,5 @@
 /**
- * Declares one setting with a pipe: its name, its schema and, beside them, a default, a description, the files that may set it, whether a running process sees a change, and whether a list is joined across the repo's nested files.
+ * Declares one setting with a pipe: its name, its schema and, beside them, a default, a description, the files that may set it, whether a running process sees a change, whether a list is joined across the repo's nested files, and how a value written in a nested repo file is counted from the repo's root.
  *
  * **Details**
  *
@@ -41,7 +41,7 @@ export type Files = readonly [File, ...Array<File>];
  *
  * **Details**
  *
- * `name` is the dotted name a person writes, as `instance.port`. `default` is none for a required setting. `description` is the sentence a person reads, empty until `withDescription` gives one, and a group refuses a setting with an empty one. `files` is the file scope, both files unless `files` says less. `fileOnly` marks a setting that only a file may set. `joined` marks a list that is every file's list put together, not the nearest file's alone.
+ * `name` is the dotted name a person writes, as `instance.port`. `default` is none for a required setting. `description` is the sentence a person reads, empty until `withDescription` gives one, and a group refuses a setting with an empty one. `files` is the file scope, both files unless `files` says less. `fileOnly` marks a setting that only a file may set. `joined` marks a list that is every file's list put together, not the nearest file's alone. `relative` is how a value written in a repo file is counted from the repo's root, or none.
  *
  * @category models
  */
@@ -54,6 +54,7 @@ export interface Setting<N extends string, A, L extends boolean = false, F exten
   readonly live: L;
   readonly fileOnly: F;
   readonly joined: boolean;
+  readonly relative: Option.Option<(value: A, folder: string) => A>;
 }
 
 /**
@@ -147,6 +148,7 @@ export function make(name: string, schema: Schema.Codec<any, unknown>): Setting<
     live: false,
     fileOnly: false,
     joined: false,
+    relative: Option.none(),
   });
 }
 
@@ -221,3 +223,17 @@ export const live = <N extends string, A, F extends boolean>(self: Setting<N, A,
 export const joined = <N extends string, A extends ReadonlyArray<unknown>, L extends boolean, F extends boolean>(
   self: Setting<N, A, L, F>,
 ): Setting<N, A, L, F> => build(self, { joined: true });
+
+/**
+ * Marks a setting whose value, in a repo file, is written from that file's folder: the folder that holds its `.<app>/`, as `fabrikalfa/app/`, or an empty text at the root. The group counts it from the repo's root with `rebase` before the value is used or joined.
+ *
+ * **Details**
+ *
+ * `rebase` gets the value as the file wrote it and that folder, which ends in `/` and is never an absolute path, and gives the value counted from the root. What it gives is checked again against the setting's type, so a faulty result stops the start at the file that held the value. A joined list is rebased file by file, then put together and checked whole. A flag, a variable and the user file set the value as written, with no rebase. It keeps the setting's type and marks.
+ *
+ * @category combinators
+ */
+export const relative =
+  <A>(rebase: (value: A, folder: string) => A) =>
+  <N extends string, L extends boolean, F extends boolean>(self: Setting<N, A, L, F>): Setting<N, A, L, F> =>
+    build(self, { relative: Option.some(rebase) });

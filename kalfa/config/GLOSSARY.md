@@ -55,6 +55,11 @@ A list setting whose value is every file's list put together: the user configura
 each nearer file's. A flag or a variable still sets it whole.
 _Avoid_: merged, appended, accumulated
 
+**Relative setting**:
+A setting whose value, in a repo file, is written from that file's folder, the folder that holds its `.<app>/`. The
+program counts it from the repo root before using it. A flag, a variable or the user configuration sets it as written.
+_Avoid_: config-relative path, local setting, rebased setting
+
 **User configuration**:
 The app's settings file in a person's config home. User means the person whose config home it is. Every package of the
 app shares it.

@@ -56,6 +56,12 @@ files may set a value. A flag and a variable may set any setting that is not fil
   [`joined`](setting.md#combinators) takes every file's list instead, the user configuration's first, then the root's,
   then each nearer file's. Each file's list is read as the setting's schema reads it, an array or text alike, and the
   joined list is checked whole too: a fault only the whole list has is placed at the nearest file that holds it.
+- A setting declared [`relative`](setting.md#combinators) is written from the folder that holds the file, such as a path
+  to a folder next to it. The group hands each repo file's value and that folder, `fabrikalfa/app/` or an empty text at
+  the root, to the setting's `rebase`, and uses what it gives: the value counted from the repo's root. The result is
+  checked against the setting's type again, so a fault it has is placed at the file that held the value. A joined list is
+  rebased file by file, then put together and checked whole. A flag, a variable and the user configuration set the value
+  as written. No absolute path reaches `rebase`.
 - Every repo file is checked whole, and its `<app>-version` checked, before any value is resolved, so a bad value in a
   parent file stops the start though a nearer file holds a good one. The fault names its own file and line.
 - Each file is checked whole before any value is resolved, so a bad value stops the start even when a higher source
