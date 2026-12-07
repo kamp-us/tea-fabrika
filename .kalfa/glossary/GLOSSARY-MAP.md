@@ -125,7 +125,7 @@ words are ours. The client names no operation: each entry point declares the Git
   More than one assignee is refused.
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
-  never says changeset or verdict. A merged change request never closes a ticket by itself.
+  never says patch set or verdict. A merged change request never closes a ticket by itself.
 - **Pin vs ref:** a pin (Packs) is the tag, branch or commit a remote pack's table asks for, written `ref`; a ref
   (Source control) is a full name such as `refs/heads/main`.
 - **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
@@ -159,7 +159,7 @@ words are ours. The client names no operation: each entry point declares the Git
   approve. When Delivery takes a change request out (failed, replaced, withdrawn) it only says so, with the carry
   answer for a replaced one; Pipeline decides what is next: a kept one goes back to ready at once, a stale one back to
   review, a failed one to a fix round.
-- **A person's pick on a merge question is a Delivery approval** of that changeset, counted by the approver setting.
+- **A person's pick on a merge question is a Delivery approval** of that patch set, counted by the approver setting.
   The question is Tracker's.
 - **Delivery uses CI.** A change candidate lands only on a passing verdict: the verdict of the candidate's build.
   Delivery reads the verdict and never says build or check. It says job only in its job list: the jobs it asks CI
@@ -174,9 +174,9 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Priority vs landing order:** landing order is Delivery's (its queue); CI's priority only orders which builds start
   first. CI never reads Delivery or Incidents: whoever asks for a build gives its priority class, such as fix, and CI's
   setting ranks the classes. A build the host starts by itself gets its class from CI's triage.
-- **Revision and head** are the Ledger's. Delivery says changeset and latest changeset.
+- **Revision and head** are the Ledger's. Delivery says patch set and latest patch set.
 - **HEAD** (Source control) is what a working copy has checked out; **head** (Ledger) is a stream's newest entry.
-- **A changeset is a commit** seen from Delivery, and a build runs on a commit. Delivery builds a change candidate
+- **A patch set is a commit** seen from Delivery, and a build runs on a commit. Delivery builds a change candidate
   with Source control's rebase, squash or a merge commit; which one is Delivery's landing style, a setting.
 - **Land vs merge commit:** landing is Delivery's word; a merge commit is only a commit with two parents.
 - **Delivery obeys Incidents.** An open incident's severity has a response, such as a hold; Delivery
@@ -213,7 +213,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Host** is Code hosting's word: a remote that adds change requests, reviews, checks, rules and access grants.
   Shared names' platform and Identity's device avoid "host" because they mean other things.
 - **Change request** is one word for one thing in Delivery and Code hosting. Code hosting knows its source and target
-  branches and its state; Delivery adds changesets, approvals and the queue.
+  branches and its state; Delivery adds patch sets, approvals and the queue.
 - **Merge** means three things, and none is bare: Delivery lands; Source control makes a merge commit; Code hosting
   reports a change request merged when the host shows it so. Delivery lands with git and never asks the host to
   merge (decision 0060). For a landing by rebase or squash it moves the change request's branch first, so the host
@@ -221,7 +221,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Approve vs approval:** approving is a Code hosting review; Delivery's approval is read from one or handed in by a
   caller such as Pipeline. Delivery's approver setting says whose yes counts, and its carry rule alone says how long
   it covers.
-- **Approval vs passkey proof:** an approval is Delivery's word, a yes on one changeset. A passkey signing one message
+- **Approval vs passkey proof:** an approval is Delivery's word, a yes on one patch set. A passkey signing one message
   gives Identity's passkey proof. Decisions 0073 and 0085 say a passkey approves a message in the everyday sense; that
   is a passkey proof, never an approval, and Identity's grant is not one either.
 - **Presence vs passkey proof:** presence is Transport's word, read at the gateway: whether a person or agent is

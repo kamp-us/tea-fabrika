@@ -6,16 +6,18 @@ setting in the project's kalfa config, not a word.
 ## Language
 
 **Change request**:
-One piece of work on its way to main. It lives through many changesets.
+One piece of work on its way to main. It lives through many patch sets.
 _Avoid_: pull request, PR, merge request, proposal, diff; `change` (next/'s today's name)
 
-**Changeset**:
-One fixed state of a change request. A new one comes each time the author pushes; the latest one is the one that lands.
-_Avoid_: revision, version, patch set, head, commit; `head` (next/'s today's name)
+**Patch set**:
+A commit, numbered in one change request's history: a new one comes each time the author pushes, and the latest
+one is the one that lands. Gerrit's word, since GitHub has none.
+_Avoid_: changeset (the release tool's word, and Mercurial's for a commit), revision, version, head; `head` (next/'s
+today's name)
 
 **Approval**:
-A yes given on one changeset. Whose yes counts, a person's or an agent's, is the approver setting. Which later
-changesets it still covers is the carry rule.
+A yes given on one patch set. Whose yes counts, a person's or an agent's, is the approver setting. Which later
+patch sets it still covers is the carry rule.
 _Avoid_: LGTM, sign-off, vote
 
 **Approver setting**:
@@ -28,27 +30,27 @@ An approval given by the change request's own author. Whether it counts is part 
 _Avoid_: own approval, self-review
 
 **Carry rule**:
-The setting that says which later changesets an approval still covers: always, by kept or stale, or never.
+The setting that says which later patch sets an approval still covers: always, by kept or stale, or never.
 _Avoid_: sticky approval, dismiss stale reviews
 
 **Kept**:
-A carry answer: the approval still covers the new changeset. Either it is the same changeset, the approved changes
+A carry answer: the approval still covers the new patch set. Either it is the same patch set, the approved changes
 apply to the base unchanged, or only the project's formatter moved them.
 _Avoid_: still valid, carried over
 
 **Stale**:
-A carry answer: the approval no longer covers the new changeset, so it is asked for again. Any new changeset that is
+A carry answer: the approval no longer covers the new patch set, so it is asked for again. Any new patch set that is
 not kept is stale; there is no answer in between.
 _Avoid_: dismissed, outdated, invalid, glance, partial
 
 **Override**:
-A written reason for landing a changeset with no approval. It is recorded on the changeset's head, never counts as an
+A written reason for landing a patch set with no approval. It is recorded on the patch set's head, never counts as an
 approval, and makes the landing loud and attributable.
 _Avoid_: bypass, waiver, skip, force, exception
 
 **Change candidate**:
-The commit main would become if the change requests in it land: the newest main plus one or more changesets. How many
-it holds is a setting. Delivery builds candidates and never changes what a changeset holds. Candidates are made
+The commit main would become if the change requests in it land: the newest main plus one or more patch sets. How many
+it holds is a setting. Delivery builds candidates and never changes what a patch set holds. Candidates are made
 in one of two styles, also a setting: a batch, where one candidate holds several change requests and a failed one is
 split and built again; or stacked, where each change request gets its own candidate built on the ones ahead.
 _Avoid_: train, speculative merge, merge commit
@@ -59,18 +61,18 @@ how its change request left: landed, failed, replaced or withdrawn.
 _Avoid_: merger, lander, worker; `merger` (next/'s today's name)
 
 **Landing style**:
-How a change request's changesets become commits on main, a setting: a merge commit joins them to main as they are;
+How a change request's patch sets become commits on main, a setting: a merge commit joins them to main as they are;
 a rebase puts each on main as a new commit; a squash puts them on main as one new commit.
 _Avoid_: merge method, merge strategy
 
 **Land**:
-Main moves to a change candidate that passed, so it now holds those changesets.
+Main moves to a change candidate that passed, so it now holds those patch sets.
 _Avoid_: merge, ship, submit
 
 **Landing**:
 One time main moved to a change candidate, kept as a record: which candidate, and which change requests it held. With
 the rebase and squash styles Delivery first moves each change request's branch to the commit that lands, so the host
-shows it merged; that move is Delivery's own and is not a new changeset.
+shows it merged; that move is Delivery's own and is not a new patch set.
 _Avoid_: merge, deploy, release
 
 **Queue**:
@@ -131,7 +133,7 @@ Delivery has taken the change request into the queue.
 _Avoid_: enqueued, admitted, scheduled
 
 **Landed**:
-Main holds the change request's changeset.
+Main holds the change request's patch set.
 _Avoid_: merged, shipped, done; `merged` (next/'s today's name)
 
 **Failed**:
@@ -139,7 +141,7 @@ Taken out of the queue because its change candidate failed, or could not be buil
 _Avoid_: rejected, kicked, ejected, dropped; `red`, `conflict` and `behind` (next/'s today's names)
 
 **Replaced**:
-Taken out of the queue, or out of the wait for an approval, because a new changeset came. Delivery says whether its
+Taken out of the queue, or out of the wait for an approval, because a new patch set came. Delivery says whether its
 approval is kept or stale when it had one, and does
 not put it back by itself: it comes back through Ready.
 _Avoid_: superseded, outdated, stale, dropped; `moved` (next/'s today's name)
