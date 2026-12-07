@@ -11,7 +11,8 @@
 // - Effect's `Path`.
 //
 // `cliLayers` adds what `Command.runWith` asks of its host: a terminal, the standard streams and a process spawner, none of
-// which the command may use.
+// which the command may use, and the folders `kalfa` gives every subcommand, the repo's root as both.
+import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Effect, FileSystem, Layer, Path, PlatformError, Schema, Stdio, Terminal } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { Tracked } from "./Tracked.ts";
@@ -78,7 +79,8 @@ export const host = Layer.mergeAll(
   ),
 );
 
-export const cliLayers = (root: string, files: Files) => Layer.merge(world(root, files), host);
+export const cliLayers = (root: string, files: Files) =>
+  Layer.mergeAll(world(root, files), host, Layer.succeed(Subcommand.Folders)({ root, here: root }));
 
 /** Words for a name or a line of prose. */
 const WORDS = [

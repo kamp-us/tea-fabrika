@@ -67,7 +67,7 @@ const make = (repo: string) =>
       (kind) =>
         new RecordKind({
           name: kind.name,
-          path: kind.path,
+          path: Settings.KindPath.make(kind.path),
           prompt: kind.prompt,
           summary: Option.fromUndefinedOr(kind.summary),
         }),
@@ -126,12 +126,14 @@ export class Records extends Context.Service<
   }
 >()("@kalfa/records/Records") {
   /**
-   * Starts Records: reads its setting group from `<repo>/.kalfa/kalfa.toml`, `repo` being the current folder by
-   * default, with `version` the running app's version, and stops with the group's `SettingsError` on a fault.
+   * Starts Records: reads its setting group from `<repo>/.kalfa/kalfa.toml` and from the same file in each folder down
+   * to `here`, `repo` being the current folder by default and `here` being `repo`, with `version` the running app's
+   * version, and stops with the group's `SettingsError` on a fault.
    */
   static readonly layer = (options: {
     readonly version: string;
     readonly repo?: string;
+    readonly here?: string;
   }): Layer.Layer<Records, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path> =>
     Layer.effect(Records, make(options.repo ?? ".")).pipe(Layer.provide(SettingGroup.layer(Settings.group, options)));
 }

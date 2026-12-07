@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import * as Subcommand from "@kalfa/cli/Subcommand";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { ConfigProvider, Effect, Exit, Layer, Path } from "effect";
 import { Command } from "effect/cli";
@@ -28,6 +29,8 @@ const layer = Layer.mergeAll(
   // Only `check` reads the tracked files, and this law runs no check.
   Layer.succeed(Tracked, { files: Effect.die("the listing reads no tracked files") }),
   ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: join(repo, ".kalfa", "no-home") })),
+  // The folders `kalfa` gives every subcommand: this run is at the repo's root.
+  Layer.succeed(Subcommand.Folders)({ root: repo, here: repo }),
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 /** Runs `records ...args` on this repo: its exit, its lines on standard output, and what it reported. */

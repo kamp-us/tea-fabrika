@@ -5,7 +5,9 @@ How a repo keeps the docs its agents read: what kinds there are, where each kind
 ## Language
 
 **Record kind**:
-One kind of record a repo keeps, with its name, the folder it lives in, its prompt, and where its records' summaries come from.
+One kind of record a repo keeps, named in the root's `.kalfa/kalfa.toml` or in a folder's own, with its name, the folder it
+lives in, its prompt, and where its records' summaries come from. Its folder is written from the folder that holds that
+`.kalfa/`. Seen from a folder, the kinds are the root's and those of each file down to it, and no two share a name.
 _Avoid_: record type, collection, folder
 
 **Record**:

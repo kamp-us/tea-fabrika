@@ -2,9 +2,10 @@
 // .kalfa/quests/records-list-2272-PLAN.md): the repo held in memory, so no law reads a disk, starts git or reads the
 // environment.
 //
-// `listLayers(disk)` is what `kalfa` gives the `records` command, on one disk (Records.files.test-support.ts): its file
+// `listLayers(disk, here)` is what `kalfa` gives the `records` command, on one disk (Records.files.test-support.ts): its file
 // system, a `Path` whose relative paths start at the repo root, as `kalfa` roots a subcommand's, the user's folder at
 // `HOME`, the tracked files (every file of the disk under the root) and the host `Command.runWith` asks for.
+import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Arbitrary, ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 import { type Disk, fileSystem, HOME, type KindText, pick, ROOT, WORDS } from "./Records.files.test-support.ts";
 import { host } from "./Records.test-support.ts";
@@ -19,7 +20,7 @@ const rooted = Layer.effect(
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** What `kalfa` gives the `records` command, on one disk. */
-export const listLayers = (disk: Disk) => {
+export const listLayers = (disk: Disk, here: string = ROOT) => {
   const tracked = Object.keys(disk.files)
     .filter((path) => !path.startsWith("/"))
     .sort(byCodeUnits)
@@ -30,6 +31,8 @@ export const listLayers = (disk: Disk) => {
     rooted,
     ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: HOME })),
     Layer.succeed(Tracked, { files: Effect.succeed(tracked) }),
+    // The folders `kalfa` gives every subcommand: the repo's root, and the folder it ran in.
+    Layer.succeed(Subcommand.Folders)({ root: ROOT, here }),
     host,
   );
 };

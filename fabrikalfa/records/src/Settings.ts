@@ -41,17 +41,21 @@ const isFolder = (path: string): boolean => {
   return path.endsWith("/") && !NOT_A_REPO_START.test(parts[0] ?? "") && parts.every(isSegment);
 };
 
+/** A folder written from the folder of the file that names it, ending in `/`, as `.kalfa/runbooks/`. */
+const Folder = Schema.String.check(
+  Schema.makeFilter(
+    (path: string) =>
+      isFolder(path) || "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`",
+  ),
+);
+
 /**
- * A kind's folder from the repo root, ending in `/`, as `.kalfa/runbooks/`.
+ * A kind's folder from the repo root, ending in `/`, as `.kalfa/runbooks/`. In a nested settings file it is written
+ * from that file's folder, and Records counts it from the root.
  *
  * @category models
  */
-export const KindPath = Schema.String.check(
-  Schema.makeFilter(
-    (path: string) =>
-      isFolder(path) || "Expected a folder from the repo root that ends in `/`, such as `.kalfa/runbooks/`",
-  ),
-).pipe(Schema.brand("@kalfa/records/KindPath"));
+export const KindPath = Folder.pipe(Schema.brand("@kalfa/records/KindPath"));
 
 /** Text that is trimmed and not blank. */
 const Said = Schema.Trimmed.check(Schema.isNonEmpty());
@@ -59,7 +63,8 @@ const Said = Schema.Trimmed.check(Schema.isNonEmpty());
 /** One kind as the settings file writes it. A key it does not name stops the start. */
 const KindSetting = Schema.Struct({
   name: KindName,
-  path: KindPath,
+  // Not branded: a nested file's folder is added to it, and what that makes is checked as a folder again.
+  path: Folder,
   prompt: Said,
   summary: Schema.optionalKey(Said),
 });
@@ -67,7 +72,8 @@ const KindSetting = Schema.Struct({
 type KindSetting = typeof KindSetting.Type;
 
 const distinctNames = (list: ReadonlyArray<KindSetting>) =>
-  new Set(list.map((kind) => kind.name)).size === list.length || "Expected record kinds of different names";
+  new Set(list.map((kind) => kind.name)).size === list.length ||
+  "Expected record kinds of different names here and in the files above it";
 
 const apart = (list: ReadonlyArray<KindSetting>) =>
   list.every((kind, n) => list.every((other, m) => n === m || !other.path.startsWith(kind.path))) ||
@@ -87,6 +93,9 @@ export const kinds = Setting.make(
   ),
   Setting.files(["repo"]),
   Setting.fileOnly,
+  Setting.joined,
+  // A nested file writes a kind's folder from its own folder: `fabrikalfa/app/` plus `.kalfa/notes/`.
+  Setting.relative((list, folder) => list.map((kind) => ({ ...kind, path: `${folder}${kind.path}` }))),
 );
 
 /**
