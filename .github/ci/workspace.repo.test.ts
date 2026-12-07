@@ -1,8 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { join } from "node:path";
+import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
+
+/** Case-sensitive like CI's Linux: `node:path`'s `matchesGlob` ignores case on a Mac. */
+const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(path);
 
 // Today's CI, serving both versions. Repo laws over ticket 3505's move: a package that falls out of the root workspace
 // stops being installed, tested and type-checked with no error (W1), and fabrikalfa's records check is the turbo task

@@ -3,7 +3,7 @@
 // after a folder moves, each such glob is checked here for its first folder, the one part no wildcard hides. A move
 // inside a top folder (`fabrikalfa/src` to `fabrikalfa/app/src`) keeps that first folder, so `unmatched` also asks a
 // whole glob for one tracked path it matches.
-import { matchesGlob } from "node:path";
+import picomatch from "picomatch/posix.js";
 
 /** One glob a rule file holds, with the file that holds it, so a miss can name both. */
 export type Rule = { readonly file: string; readonly glob: string };
@@ -97,9 +97,12 @@ const pattern = (glob: string): string | undefined => {
   return bare === "" || bare.includes("$") ? undefined : bare;
 };
 
+/** Case-sensitive on every machine, which `node:path`'s `matchesGlob` is not on a Mac: a glob `*Test.ts` must not reach `x.test.ts`. */
+const matches = (place: string, glob: string): boolean => picomatch(glob, { dot: true })(place);
+
 /** A glob with no slash names a file or folder at any depth, as CODEOWNERS, .gitignore and oxlint read it. */
 const reaches = (bare: string, place: string): boolean =>
-  matchesGlob(place, bare) || (!bare.includes("/") && matchesGlob(place, `**/${bare}`));
+  matches(place, bare) || (!bare.includes("/") && matches(place, `**/${bare}`));
 
 /** Each rule whose whole glob matches no tracked file or folder, a negation's included. */
 export const unmatched = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<string>): ReadonlyArray<Rule> => {

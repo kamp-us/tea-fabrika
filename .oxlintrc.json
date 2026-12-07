@@ -435,7 +435,6 @@
       "files": [
         "fabrika/apps/fabrika/**/*.test.*",
         "fabrika/apps/fabrika/**/*.test-support.ts",
-        "fabrika/apps/fabrika/**/*Test.ts",
         "fabrika/apps/fabrika/**/*.fixture.ts"
       ],
       "excludeFiles": [

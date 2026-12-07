@@ -1,9 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { join } from "node:path";
+import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
 import { MATCHED_FIELDS, readers } from "./folders.test-support.ts";
 import { heads, missing, unmatched } from "./folders.ts";
+
+/** Case-sensitive like CI's Linux: `node:path`'s `matchesGlob` ignores case on a Mac. */
+const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(path);
 
 // Today's CI, serving both versions. A repo law over ticket 3503's lesson: a folder that moves leaves every glob that
 // still names its old place matching nothing, and no tool reports it (oxlint's `overrides`, a TypeScript plugin's
