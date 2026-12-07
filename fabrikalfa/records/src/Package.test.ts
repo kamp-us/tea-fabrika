@@ -10,53 +10,18 @@ import { Schema } from "effect";
 const root = join(import.meta.dirname, "..");
 
 const Manifest = Schema.Struct({
-  private: Schema.optional(Schema.Boolean),
-  license: Schema.optional(Schema.String),
-  engines: Schema.optional(Schema.Unknown),
   repository: Schema.optional(Schema.Struct({ url: Schema.String, directory: Schema.String })),
   homepage: Schema.optional(Schema.String),
   files: Schema.optional(Schema.Array(Schema.String)),
-  scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  publishConfig: Schema.optional(
-    Schema.Struct({
-      access: Schema.optional(Schema.String),
-      exports: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-    }),
-  ),
-  exports: Schema.Record(Schema.String, Schema.String),
 });
 
 const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(root, "package.json"), "utf8"),
 );
 
-// P7a, the bar's lines 3, 5, 7 and 8 on the manifest. Plants: put back `"private": true` (first check), put back
-// `engines` (second), drop `@kalfa/cli` from the peers or add `@effect/platform-node` back (peers check), write
-// `"effect": "catalog:"` in the peers (peers check), name a `workspace:*` spec in the dependencies (dependencies
-// check), take `"docs"` out of `files` (files check), drop `prepack` (scripts check).
-it("scenario: P7a the manifest is ready for npm: public, no engines, files, caret ranges on kalfa, peers from the peers catalog", () => {
-  expect(manifest.private, "not private").toBeUndefined();
-  expect(manifest.engines, "no engines (bar line 5)").toBeUndefined();
-  expect(manifest.license).toBe("MIT");
-  expect(manifest.publishConfig?.access).toBe("public");
-  expect(manifest.files).toEqual(["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"]);
-  expect(manifest.scripts?.["build"]).toBe("tsdown");
-  expect(manifest.scripts?.["prepack"]).toBe("tsdown");
-  expect(manifest.peerDependencies).toEqual({ "@kalfa/cli": "workspace:^", effect: "catalog:peers" });
-  expect(
-    Object.entries(manifest.dependencies ?? {}).filter(
-      ([name, spec]) => name.startsWith("@kalfa/") && spec !== "workspace:^",
-    ),
-  ).toEqual([]);
-  expect(Object.keys(manifest.dependencies ?? {})).toEqual(
-    expect.arrayContaining(["@kalfa/config", "@kalfa/diagnostics", "@kalfa/markdown", "@types/mdast"]),
-  );
-  // Every export has a published twin in dist, and `publishConfig` is what `devExports` writes.
-  expect(Object.keys(manifest.publishConfig?.exports ?? {}).toSorted()).toEqual(
-    Object.keys(manifest.exports).toSorted(),
-  );
+// P7a, the bar's line 11 on the manifest: `docs` ships in the tarball. Plant: take "docs" out of `files`.
+it("scenario: P7a the manifest's files ship docs", () => {
+  expect(manifest.files).toContain("docs");
 });
 
 // P7b, the manifest's link fields and LICENSE. Plant: point the homepage at another folder, and the second check

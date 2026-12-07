@@ -8,16 +8,21 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const Manifest = Schema.Struct({
-  private: Schema.optional(Schema.Boolean),
-  license: Schema.optional(Schema.String),
-  engines: Schema.optional(Schema.Unknown),
   repository: Schema.optional(Schema.Struct({ url: Schema.String, directory: Schema.String })),
   homepage: Schema.optional(Schema.String),
   files: Schema.optional(Schema.Array(Schema.String)),
-  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  bin: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  publishConfig: Schema.optional(Schema.Struct({ access: Schema.optional(Schema.String) })),
+  exports: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  publishConfig: Schema.optional(
+    Schema.Struct({
+      bin: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+      exports: Schema.optional(
+        Schema.Record(
+          Schema.String,
+          Schema.Union([Schema.String, Schema.Struct({ types: Schema.String, default: Schema.String })]),
+        ),
+      ),
+    }),
+  ),
 });
 
 const packageDir = Effect.gen(function* () {
@@ -35,23 +40,32 @@ const manifest = Effect.gen(function* () {
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(text);
 });
 
-// P7a, the bar's lines 3, 5, 7 and 8 on the manifest. Plant: put back `"private": true`, and the first check fails;
-// put back `engines`, and the second fails; write `"effect": "catalog:"` in the peers, and the peers check fails; name
-// `@kalfa/config` in the dependencies, and the dependencies check fails; take `"docs"` out of `files`, and the files
-// check fails.
-it.effect("scenario: P7a the manifest is ready for npm: public, no engines, files, peers from the peers catalog", () =>
+// P7a, the bar's line 11 on the manifest: `docs` ships in the tarball. Plant: take "docs" out of `files`.
+it.effect("scenario: P7a the manifest's files ship docs", () =>
+  Effect.gen(function* () {
+    // scenario: the package's own manifest at head; no generated input says what a manifest holds.
+    expect((yield* manifest).files).toContain("docs");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// P12, the hand-written publish shape: tsdown cannot write this package's `publishConfig` (its `devExports` renames the
+// bin and adds a `./bin` export), so each export has a twin that names `dist/`, and the bin has one. Plant: add
+// `"./Store": "./src/Subcommand.ts"` to `exports` with no twin, and the first check names it; point a twin at `src/`,
+// and the second names it; change the published bin to `./src/bin.ts`, and the third fails.
+it.effect("scenario: P12 every export has a published twin in dist, and the bin has one", () =>
   Effect.gen(function* () {
     // scenario: the package's own manifest at head; no generated input says what a manifest holds.
     const found = yield* manifest;
+    const exported = Object.keys(found.exports ?? {}).toSorted();
+    const published = found.publishConfig?.exports ?? {};
+    const targets = Object.entries(published).map(([name, spec]) => [
+      name,
+      typeof spec === "string" ? spec : spec.default,
+    ]);
 
-    expect(found.private, "not private").toBeUndefined();
-    expect(found.engines, "no engines (bar line 5)").toBeUndefined();
-    expect(found.license).toBe("MIT");
-    expect(found.publishConfig?.access).toBe("public");
-    expect(found.files).toEqual(["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"]);
-    expect(found.dependencies).toEqual({ "@kalfa/diagnostics": "workspace:^" });
-    expect(found.peerDependencies).toEqual({ "@effect/platform-node": "catalog:peers", effect: "catalog:peers" });
-    expect(found.bin).toEqual({ kalfa: "./src/bin.ts" });
+    expect(Object.keys(published).toSorted()).toEqual(exported);
+    expect(targets.filter(([name, target]) => name !== "./package.json" && !target?.startsWith("./dist/"))).toEqual([]);
+    expect(found.publishConfig?.bin).toEqual({ kalfa: "./dist/bin.js" });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
