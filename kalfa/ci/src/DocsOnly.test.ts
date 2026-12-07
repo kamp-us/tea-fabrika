@@ -148,9 +148,17 @@ it("property: a GLOSSARY.md outside the read trees is docs in any folder, since 
   );
 });
 
-// Plant: put "kalfa/" back among the read trees, so a kalfa/ README or GLOSSARY.md is code.
+// Plant: put "kalfa/" back among the read trees, so a kalfa/ README or GLOSSARY.md is code. Plant: name "fabrika" with no slash
+// in the read trees, so a fabrikalfa/ README is code. Plant: name "next/" there, so a fabrika/ README is docs.
 it("property: Markdown that no reader names is docs, under kalfa/ and anywhere else outside the read trees", () => {
-  const top = fc.constantFrom<readonly string[]>([], ["kalfa"], ["docs"], [".kalfa", "glossary"]);
+  const top = fc.constantFrom<readonly string[]>(
+    [],
+    ["kalfa"],
+    ["docs"],
+    [".kalfa", "glossary"],
+    ["fabrikalfa"],
+    ["next"],
+  );
 
   const name = fc.oneof(
     word.map((file) => `${file}.md`),

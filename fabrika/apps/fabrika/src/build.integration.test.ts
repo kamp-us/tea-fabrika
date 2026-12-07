@@ -5,7 +5,17 @@
 // with its `reason`.
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
-import { Effect, FileSystem, Layer, Path, PlatformError, Array as Arr, String as Str, Record as Rec } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  PathFilter,
+  PlatformError,
+  Array as Arr,
+  String as Str,
+  Record as Rec,
+} from "effect";
 
 import { Digest } from "effect/crypto";
 import { Base64 } from "effect/encoding";
@@ -30,15 +40,16 @@ const disk = <A>(step: Effect.Effect<A, PlatformError.PlatformError>) => Effect.
 
 const { join, relative, resolve } = path;
 
-const discovery = (files: Array<string>, seen?: { calls: number }) =>
+const discovery = (files: Array<string>, seen?: { calls: number; asked?: Array<PathFilter.Input> }) =>
   Layer.effect(
     FileSystem.FileSystem,
     Effect.map(FileSystem.FileSystem, (fs) => ({
       ...fs,
-      glob: () =>
+      glob: (input: PathFilter.Input) =>
         Effect.sync(() => {
           if (seen !== undefined) {
             seen.calls++;
+            seen.asked?.push(input);
           }
 
           return files;
@@ -367,6 +378,41 @@ describe("P12 Rolldown build", () => {
     );
 
     expect(failed).toMatchObject(refused("compiler"));
+  });
+  law("discovery asks for the files the compiler lint reads, so the two never name different folders", async () => {
+    const { build } = await import("./build.ts");
+    const { sourceFiles } = await import("./exam/compiler.ts");
+
+    const folder = await home(),
+      seen: { calls: number; asked: Array<PathFilter.Input> } = { calls: 0, asked: [] };
+
+    await runNode(build({ out: join(folder, "dist"), ledger: [] }).pipe(Effect.provide(discovery([], seen))));
+
+    expect(seen.asked, "default discovery asked once").toHaveLength(1);
+
+    const asked = PathFilter.fromInput(seen.asked[0] ?? []);
+    // Folders of this repo, its look-alikes, the old name, and the two kinds of folder the lint skips.
+    const folderName = fc.constantFrom(
+      "fabrika",
+      "kalfa",
+      "next",
+      "fabrikalfa",
+      "fabrikas",
+      "node_modules",
+      ".hidden",
+      "src",
+    );
+    const file = fc.constantFrom("a.tsx", "a.ts", ".a.tsx", "a.test.tsx", "a.tsx.map");
+    const drawn = fc.tuple(folderName, fc.array(folderName, { maxLength: 3 }), file);
+
+    fc.assert(
+      fc.property(drawn, ([top, below, name]) => {
+        const path = [top, ...below, name].join("/");
+
+        expect(PathFilter.excludes(asked, path), path).toBe(PathFilter.excludes(sourceFiles, path));
+      }),
+      { seed: 3503, numRuns: runsFor({ fast: 300, full: 1500 }) },
+    );
   });
   law("discovery plant: a disk failure is a typed BuildError and preserves the last good file", async ({ label }) => {
     const { build } = await import("./build.ts");
