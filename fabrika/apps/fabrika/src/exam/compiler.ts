@@ -1,9 +1,12 @@
 // The exam command and the build share one Compiler check in libfabrika.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { check, Row } from "@kampus/libfabrika/compiler";
-import { String as Str, pipe, Array as Arr, Console, Effect, FileSystem, Path, PathFilter, Schema } from "effect";
+import { String as Str, pipe, Array as Arr, Console, Effect, FileSystem, Path, Schema } from "effect";
+
+import { sourceFiles } from "../sources.ts";
 
 export { check, compile, Row, type Finding } from "@kampus/libfabrika/compiler";
+export { sourceFiles };
 
 class Unread extends Schema.TaggedError<Unread, { readonly brand: unique symbol }>()("Unread", {
   path: Schema.String,
@@ -12,10 +15,6 @@ class Unread extends Schema.TaggedError<Unread, { readonly brand: unique symbol 
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   findings: Schema.Finite,
 }) {}
-
-/** The files `pnpm lint:compiler` reads, from the repo's root: every `.tsx` under `fabrika/`, below no dot-named folder
- *  and no `node_modules`. Its wildcards skip a name that starts with a dot, as `glob`'s did before effect 4.2. */
-export const sourceFiles = PathFilter.select(["fabrika/**/*.tsx", "!**/node_modules/**"]);
 
 /** `pnpm lint:compiler`: every `.tsx` file in `fabrika/`, tests left out, against the ledger. */
 const lint = Effect.gen(function* () {

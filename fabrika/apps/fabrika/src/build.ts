@@ -6,6 +6,7 @@ import { BuildError, build as buildOne, type Selection } from "@kampus/libfabrik
 import type { Row } from "@kampus/libfabrika/compiler";
 import { Array as Arr, String as Str, Effect, FileSystem, Path, Record as Rec } from "effect";
 
+import { sourceFiles } from "./sources.ts";
 import { programs as selected } from "./table.ts";
 
 export type {
@@ -58,7 +59,7 @@ export const build = Effect.fn("build.app")(function* (options: Options) {
 
   const files =
     options.files ??
-    (yield* fs.glob("fabrika/**/*.tsx", { root: ROOT }).pipe(
+    (yield* fs.glob(sourceFiles, { root: ROOT }).pipe(
       Effect.mapBoth({
         onFailure: (cause) => new BuildError({ reason: "read", cause }),
         onSuccess: (found) => Arr.filter(found, (p) => !Str.includes("node_modules")(p) && !Str.includes(".test.")(p)),

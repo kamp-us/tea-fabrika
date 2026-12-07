@@ -14,7 +14,7 @@
           // (E8), preferUnsafeConstructor (E16), effectSucceedWithVoid (E20),
           // catchConditionalRefailToCatchIf (E22), runOfExitToRunExit (E25).
           {
-            "include": ["**/*.ts", "**/*.tsx", "../../../fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts"],
+            "include": ["**/*.ts", "**/*.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "schemaNumber": "error",
@@ -90,7 +90,11 @@
     // The package commands use plain Node, which strips types without transforming them.
     "erasableSyntaxOnly": true
   },
-  // The P19 host check bundles this fixture as the small brain that exits normally, so it is checked
-  // here with the code that runs it. The root tsconfig is for editors only and no typecheck reads it.
-  "include": ["**/*.ts", "**/*.tsx", "../../../fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts"]
+  // The fixtures are inputs a test reads or bundles, so only one is checked here: the P19 host check bundles
+  // p19-launchd/brain.ts as the small brain that exits normally, so it is checked with the code that runs it.
+  // (A `files` entry stays in the program though `exclude` names its folder.) The root tsconfig is for editors only
+  // and no typecheck reads it.
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["fixtures/**"],
+  "files": ["fixtures/p19-launchd/brain.ts"]
 }

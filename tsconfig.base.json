@@ -157,7 +157,6 @@
               "kalfa/**/*.ts",
               "fabrika/**/*.tsx",
               "kalfa/**/*.tsx",
-              "fabrika/apps/fabrika/fixtures/**/*.ts",
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
