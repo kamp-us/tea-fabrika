@@ -13,7 +13,7 @@ not the source text. This is one pull request for [#3051](https://github.com/kam
   installed Effect source, `Schema.isPattern` delegates to `SchemaAST.isPattern`, which keeps the caller's filter
   annotations. `SchemaIssue.ts`'s `defaultCheckHook` and `getFilterMessage` use the declared message before falling back
   to the expected form. `makeFormatterStandardSchemaV1()` exposes each rendered message without an error stack.
-- The repository's [product rules](../../.agents/skills/guidelines/references/changing-the-product.md) apply to what a
+- The repository's [product rules](../guidelines/practice/changing-the-product.md) apply to what a
   person sees. The [diagnostic writing guidance](../../kalfa/diagnostics/README.md#write-a-message-and-a-hint) says the
   message states the fact without quoting private input. Keep the existing wording and examples and finish each
   sentence. No screen, new hint, or new diagnostic code is needed.

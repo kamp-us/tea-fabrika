@@ -108,6 +108,3 @@ Every ticket is a GitHub issue on this repo, as `.kalfa/issue-tracker.md` says. 
 URLs when a step starts, on a finding that matters, when blocked, and when done. Something wrong outside your task is
 a finding with proof; the lead files it the same day.
 
-## Money
-
-Before a paid model run, estimate the cost, try a handful of cases, then scale. Record each run's cost in dollars.

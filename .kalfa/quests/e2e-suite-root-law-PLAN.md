@@ -57,7 +57,7 @@ The rule, as the brief puts it: lint is the line if a built-in oxlint rule can h
 | `SuiteRoot.spawn` notes before it returns and forgets only after the stop | No: order in time across a scope. | test (R6) |
 
 A test that parses the three files with oxc-parser would hold the same thing, but it is a check on the shape of code,
-which [the design reference](../../.agents/skills/plan/references/design.md) ("Checks a plan picks") says is lint;
+which [the design reference](../guidelines/practice/designing.md) ("Checks a plan picks") says is lint;
 a custom oxlint plugin is ruled out by the brief. 85%.
 
 Why only three files: 53 files under `next/apps/fabrika` make bare temp folders today
