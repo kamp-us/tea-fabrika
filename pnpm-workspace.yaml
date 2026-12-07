@@ -203,6 +203,8 @@ patchedDependencies:
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
   # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
   # belong to another file.
+  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
+  # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
   '@demlik/code-graph@0.15.0': patches/@demlik__code-graph@0.15.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the
