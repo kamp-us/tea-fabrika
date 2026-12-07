@@ -49,7 +49,7 @@ catalog:
   # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
   '@effect/platform-browser': 4.2.0
   '@effect/platform-node': 4.2.0
-  '@effect/tsgo': 0.63.0
+  '@effect/tsgo': 0.74.2
   '@effect/vitest': 4.2.0
   # MCP's official TypeScript SDK, v2's split packages: the host serves programs as tools (@kampus/fabrika-old/mcp).
   '@modelcontextprotocol/client': 2.4.0
@@ -278,3 +278,11 @@ minimumReleaseAgeExclude:
   - '@turbo/windows-64@2.11.14'
   - '@turbo/windows-arm64@2.11.14'
   - turbo@2.11.14
+  - '@effect/tsgo-darwin-arm64@0.74.2'
+  - '@effect/tsgo-darwin-x64@0.74.2'
+  - '@effect/tsgo-linux-arm64@0.74.2'
+  - '@effect/tsgo-linux-arm@0.74.2'
+  - '@effect/tsgo-linux-x64@0.74.2'
+  - '@effect/tsgo-win32-arm64@0.74.2'
+  - '@effect/tsgo-win32-x64@0.74.2'
+  - '@effect/tsgo@0.74.2'
