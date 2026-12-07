@@ -60,7 +60,7 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **Product code,** `next/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in the pull request of the work it belongs to.
-- **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally and admin merge on zero findings.
+- **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.
 - **A pull request body** is written with [the pr skill](../pr/SKILL.md). It ends with the Claude Code credit line and
   carries no session link.
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
