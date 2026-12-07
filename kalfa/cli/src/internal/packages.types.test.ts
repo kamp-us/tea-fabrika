@@ -23,7 +23,10 @@ const seamContract = () => {
 
   // The other calls of the seam refuse with a `Refused`, as before.
   expectTypeOf<Effect.Error<ReturnType<Seam["manifest"]>>>().toEqualTypeOf<Refused>();
-  expectTypeOf<Effect.Error<Seam["root"]>>().toEqualTypeOf<Refused>();
+
+  // Looking for the installed copy of `@kalfa/cli` never fails: no copy is an answer, and a copy that cannot be read is none.
+  expectTypeOf<Effect.Error<Seam["copy"]>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Error<Seam["nearest"]>>().toEqualTypeOf<Refused>();
 };
 
 it("K25 type: the seam's load fails with an Unloaded and never with a Refused", () => {

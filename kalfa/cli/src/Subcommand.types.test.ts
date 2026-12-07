@@ -174,3 +174,36 @@ it("K10 type: make gives a Subcommand named by its command and refuses what its 
   expectTypeOf(shapeContract).toBeFunction();
   expectTypeOf(guardContract).toBeFunction();
 });
+
+// R3, ticket 3504: `Folders` is something `kalfa` gives, so a command and a Layer may need it, and a service `kalfa` does
+// not give is still named.
+const needsFolders = Command.make("leak", {}, () => Effect.flatMap(Subcommand.Folders, () => Effect.void));
+
+const fromFolders = Layer.effect(
+  Probe,
+  Effect.map(Subcommand.Folders, (folders) => ({ value: folders.root })),
+);
+
+const foldersContract = () => {
+  // R3 plant: leave `Folders` out of `Platform`, and these three calls fail to compile.
+  const folders = [
+    Subcommand.make(needsFolders, { layer: Layer.empty, diagnostics }),
+    Subcommand.make(needsProbe, { layer: fromFolders, diagnostics }),
+  ];
+
+  expectTypeOf(folders).toEqualTypeOf<Array<Subcommand.Subcommand<"leak">>>();
+  expectTypeOf(Subcommand.make).toExtend<Takes<Layer.Layer<Probe, never, Subcommand.Folders>>>();
+  expectTypeOf(Subcommand.make).not.toExtend<Takes<Layer.Layer<Probe, never, Subcommand.Folders | Other>>>();
+
+  // What a handler reads from it: the repo's root and the run folder, as text.
+  expectTypeOf<Subcommand.Folders["Service"]>().toEqualTypeOf<{ readonly root: string; readonly here: string }>();
+
+  // @ts-expect-error a service `kalfa` does not give is still refused beside `Folders`
+  const missing = Subcommand.make(needsOther, { layer: Layer.empty, diagnostics });
+
+  expectTypeOf(missing).toBeObject();
+};
+
+it("R3 type: a command and a Layer may need Subcommand.Folders, and a service kalfa does not give is still refused", () => {
+  expectTypeOf(foldersContract).toBeFunction();
+});

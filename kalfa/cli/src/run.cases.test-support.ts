@@ -595,7 +595,7 @@ export const refusals = (seed: Seed): Effect.Effect<ReadonlyArray<Refusal>> =>
       buildRepo(folder, [good, { name: bad, installed: options.installed ?? true, ...dep }]);
 
     add("no-manifest", buildRepo(folder, [good], { root: undefined }), true, {
-      message: "There is no package.json in this folder. Run kalfa from the repo's root.",
+      message: "There is no package.json in this folder or above it, up to the repo's root.",
     });
 
     for (const text of unreadable(seed)) {
