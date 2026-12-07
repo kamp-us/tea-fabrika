@@ -67,15 +67,15 @@ catalog:
   '@manti-ui/styles': 0.13.0
   # Lint and format. Held exact: oxlint's JS plugins are alpha,
   # oxfmt is 0.x, and a new version can change what fires or how a file prints.
-  oxfmt: 0.75.0
-  oxlint: 1.90.0
+  oxfmt: 0.81.0
+  oxlint: 1.96.0
   stylelint: 18.0.0
   postcss-value-parser: 4.2.0
-  '@oxlint/plugins': 1.90.0
+  '@oxlint/plugins': 1.96.0
   # The React Compiler without Babel, for next/'s compile step (next/apps/fabrika/src/exam/compiler.ts). oxc's Rust port and its parser, from oxlint's own repository.
   # Held exact: 0.x and weekly, and the port is "experimental".
-  oxc-parser: 0.157.0
-  oxc-transform-react: 0.157.0
+  oxc-parser: 0.161.0
+  oxc-transform-react: 0.158.0
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
