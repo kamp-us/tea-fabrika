@@ -150,7 +150,7 @@ catalog:
   smol-toml: 1.9.1
   toml-eslint-parser: 1.0.3
   # Runs each package's test, lint and typecheck tasks and caches them (the monorepo plan, M1). MIT.
-  turbo: 2.11.13
+  turbo: 2.11.14
   typescript: 7.0.2
   vitest: 5.1.2
   # The YAML parser. vite's optional peer, so already in the lockfile.
@@ -271,3 +271,10 @@ patchedDependencies:
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.25.0 || 0.40.1'
   - '@demlik/code-graph@0.15.0'
+  - '@turbo/darwin-64@2.11.14'
+  - '@turbo/darwin-arm64@2.11.14'
+  - '@turbo/linux-64@2.11.14'
+  - '@turbo/linux-arm64@2.11.14'
+  - '@turbo/windows-64@2.11.14'
+  - '@turbo/windows-arm64@2.11.14'
+  - turbo@2.11.14
