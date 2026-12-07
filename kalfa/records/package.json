@@ -3,21 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The checks on our records: the map of instruction files fits its readers' limit, and each runbook has its shape.",
+  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, and the checks on the map of instruction files and the runbooks.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     "./Finding": "./src/Finding.ts",
+    "./RecordKind": "./src/RecordKind.ts",
+    "./Records": "./src/Records.ts",
+    "./Settings": "./src/Settings.ts",
     "./cli": "./src/cli.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@kalfa/cli": "workspace:*",
+    "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
+    "@kalfa/markdown": "workspace:*",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
+    "mdast-util-to-string": "catalog:",
     "micromark-extension-gfm": "catalog:",
     "yaml": "catalog:"
   },

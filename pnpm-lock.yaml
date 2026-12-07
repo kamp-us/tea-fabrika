@@ -311,6 +311,9 @@ catalogs:
     mdast-util-gfm:
       specifier: 3.1.0
       version: 3.1.0
+    mdast-util-to-string:
+      specifier: 4.0.0
+      version: 4.0.0
     micromark-extension-gfm:
       specifier: 3.0.0
       version: 3.0.0
@@ -1351,15 +1354,24 @@ importers:
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../cli
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../config
       '@kalfa/diagnostics':
         specifier: workspace:*
         version: link:../diagnostics
+      '@kalfa/markdown':
+        specifier: workspace:*
+        version: link:../markdown
       mdast-util-from-markdown:
         specifier: 'catalog:'
         version: 2.1.0(supports-color@10.2.2)
       mdast-util-gfm:
         specifier: 'catalog:'
         version: 3.1.0(supports-color@10.2.2)
+      mdast-util-to-string:
+        specifier: 'catalog:'
+        version: 4.0.0
       micromark-extension-gfm:
         specifier: 'catalog:'
         version: 3.0.0
