@@ -7,6 +7,7 @@
   "scripts": {
     "test": "vitest run --project @kalfa/effect-peers-4.2.0 --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p .",
+    "low-end:cli": "vitest run --project '@kalfa/cli on effect 4.2.0' --outputFile.json=.turbo/low-end/cli/test-report.json",
     "low-end:codehost": "vitest run --project '@kalfa/codehost on effect 4.2.0' --outputFile.json=.turbo/low-end/codehost/test-report.json",
     "low-end:config": "vitest run --project '@kalfa/config on effect 4.2.0' --outputFile.json=.turbo/low-end/config/test-report.json",
     "low-end:diagnostics": "vitest run --project '@kalfa/diagnostics on effect 4.2.0' --outputFile.json=.turbo/low-end/diagnostics/test-report.json",
@@ -15,6 +16,7 @@
     "low-end:ledger": "vitest run --project '@kalfa/ledger on effect 4.2.0' --outputFile.json=.turbo/low-end/ledger/test-report.json",
     "low-end:markdown": "vitest run --project '@kalfa/markdown on effect 4.2.0' --outputFile.json=.turbo/low-end/markdown/test-report.json",
     "low-end:program": "vitest run --project '@kalfa/program on effect 4.2.0' --outputFile.json=.turbo/low-end/program/test-report.json",
+    "low-end:records": "vitest run --project '@kalfa/records on effect 4.2.0' --outputFile.json=.turbo/low-end/records/test-report.json",
     "low-end:transport": "vitest run --project '@kalfa/transport on effect 4.2.0' --outputFile.json=.turbo/low-end/transport/test-report.json"
   },
   "dependencies": {
@@ -23,6 +25,7 @@
     "effect": "catalog:effect-4.2.0"
   },
   "devDependencies": {
+    "@kalfa/cli": "workspace:*",
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
@@ -32,6 +35,7 @@
     "@kalfa/markdown": "workspace:*",
     "@kalfa/program": "workspace:*",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/records": "workspace:*",
     "@kalfa/transport": "workspace:*",
     "@types/node": "catalog:",
     "fast-check": "catalog:",

@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, matchesGlob, relative } from "node:path";
 import { Schema } from "effect";
 import { afterAll, expect, it } from "vitest";
+import { parse } from "yaml";
 
 // Today's tooling. Covers Changesets under this repo's real `.changeset/config.json` (ticket 3198): which packages a
 // release note can version (C1), which changes need a note (C2), which notes and trees every command refuses (C3), the
@@ -251,8 +252,9 @@ const listed = () => {
 };
 
 it("C4: under the real config, the real notes plan releases of published kalfa packages alone", () => {
-  // Plant: add `"@kalfa/codehost": minor` to the diagnostics note (a mixed note, exit 1), or set `privatePackages` to
-  // `{ "version": true }`.
+  // Plant: add `"@kalfa/codehost": minor` to the diagnostics note (a mixed note, exit 1), set `privatePackages` to
+  // `{ "version": true }`, or narrow `published` to packages under kalfa/ alone (P4: the records note is named; a note for a private package is
+  // held untouched, so naming one is no plant).
   const packages = listed();
   const files: Record<string, string> = {
     "pnpm-workspace.yaml": readFileSync(join(repo, "pnpm-workspace.yaml"), "utf8"),
@@ -268,20 +270,38 @@ it("C4: under the real config, the real notes plan releases of published kalfa p
   }
 
   const root = workspace(files, {});
-  const published = new Set(
-    packages.filter((entry) => !entry.private && relative(repo, entry.path).startsWith("kalfa/")).map((e) => e.name),
-  );
+  const published = new Set(packages.filter((entry) => !entry.private).map((entry) => entry.name));
   const names = released(root);
 
   expect(names.filter((name) => !published.has(name))).toEqual([]);
 });
 
-it("C5: every workspace package that is not private lives under kalfa/", () => {
-  // Plant: drop `private: true` from a fabrika/packages/<any>/package.json.
-  const outside = listed()
-    .filter((entry) => !entry.private)
-    .map((entry) => relative(repo, entry.path))
-    .filter((path) => !path.startsWith("kalfa/"));
+// The globs a workflow file names, read from the file: publish.yaml's push paths, and the folders the one pkg-pr-new
+// step packs. The law below holds no list of its own.
+const publishPaths = (): readonly string[] => {
+  const workflow = parse(readFileSync(join(repo, ".github/workflows/publish.yaml"), "utf8"));
 
-  expect(outside).toEqual([]);
+  return Schema.decodeUnknownSync(Schema.Array(Schema.String))(workflow.on.push.paths);
+};
+
+const packedFolders = (): readonly string[] => {
+  const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
+  const steps: ReadonlyArray<{ readonly run?: string }> = workflow.jobs.release.steps;
+  const run = steps.find((step) => step.run?.includes("pkg-pr-new"))?.run ?? "";
+
+  return [...run.matchAll(/'\.\/([^']+)'/g)].map(([, glob = ""]) => glob);
+};
+
+it("C5: every workspace package that is not private is named by publish.yaml's paths and by pkg-pr-new's folders", () => {
+  // Plant: leave publish.yaml's `paths` or the pkg-pr-new globs at `kalfa/*` (records is named), or drop `private`
+  // from a fabrika/packages/<any>/package.json (it is named). (P3)
+  const published = listed()
+    .filter((entry) => !entry.private)
+    .map((entry) => relative(repo, entry.path));
+  const paths = publishPaths();
+  const folders = packedFolders();
+
+  expect(published.length).toBeGreaterThan(0);
+  expect(published.filter((folder) => !paths.some((glob) => matchesGlob(`${folder}/package.json`, glob)))).toEqual([]);
+  expect(published.filter((folder) => !folders.some((glob) => matchesGlob(folder, glob)))).toEqual([]);
 });

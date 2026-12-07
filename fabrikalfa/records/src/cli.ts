@@ -13,6 +13,7 @@
  * prints a diagnostic itself or fails for one: `kalfa` prints each report and ends 1 when one is an error.
  */
 import * as Subcommand from "@kalfa/cli/Subcommand";
+import type { SettingGroup } from "@kalfa/config";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
@@ -257,7 +258,11 @@ const showKind = Effect.fnUntraced(function* (name: string) {
  * resolves a relative path, and the folder it ran in, from which Records reads each nested settings file down to it.
  * Started with Records' own version, since `kalfa` hands a subcommand no version of its own.
  */
-const recordsLayer = Layer.unwrap(
+const recordsLayer: Layer.Layer<
+  Records,
+  SettingGroup.SettingsError,
+  FileSystem.FileSystem | Path.Path | Subcommand.Folders
+> = Layer.unwrap(
   Effect.map(Subcommand.Folders, ({ root, here }) => Records.layer({ version: pkg.version, repo: root, here })),
 );
 

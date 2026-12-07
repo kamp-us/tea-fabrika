@@ -2,7 +2,7 @@
  * The files git tracks, read through a service, so a check never starts git itself and a law hands in
  * a list. `layer` answers `git ls-files -s` run in the working folder.
  */
-import { Context, Effect, FileSystem, Layer, Path, Schema, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Path, type PlatformError, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 /**
@@ -74,6 +74,14 @@ export class Tracked extends Context.Service<
     }),
   );
 }
+
+/**
+ * What a check fails with: git could not list the files, or a file could not be read. Named here so a check's declared
+ * type can write it, since the error class itself is private to this file.
+ *
+ * @category errors
+ */
+export type Failure = Effect.Error<Tracked["Service"]["files"]> | PlatformError.PlatformError;
 
 /**
  * Reads tracked files, a few at a time. A file git lists but the folder no longer holds (deleted, not yet committed) is left out.

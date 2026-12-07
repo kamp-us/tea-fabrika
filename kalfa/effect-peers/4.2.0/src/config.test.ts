@@ -17,6 +17,7 @@ const here = join(import.meta.dirname, "..");
 const runs = { numRuns: runsFor({ fast: 100, full: 1000 }) };
 
 const LISTED = [
+  "@kalfa/cli",
   "@kalfa/codehost",
   "@kalfa/config",
   "@kalfa/diagnostics",
@@ -25,6 +26,7 @@ const LISTED = [
   "@kalfa/ledger",
   "@kalfa/markdown",
   "@kalfa/program",
+  "@kalfa/records",
   "@kalfa/transport",
 ];
 

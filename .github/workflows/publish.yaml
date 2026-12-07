@@ -1,4 +1,4 @@
-# Publishes each published kalfa package whose package.json version is not on npm yet (ticket 3198). Changesets asks
+# Publishes each published package (under kalfa/ or fabrikalfa/) whose package.json version is not on npm yet (ticket 3198). Changesets asks
 # npm for each package that is not `private`, skips a version npm already has (and reads npm's "cannot publish over"
 # as that skip), and runs `pnpm publish` for the rest, which packs through each package's prepack (tsdown and its
 # checks). pnpm 12 does npm trusted publishing (OIDC) itself, with provenance, so the repository holds no npm token.
@@ -16,6 +16,7 @@ on:
       - main
     paths:
       - kalfa/*/package.json
+      - fabrikalfa/*/package.json
   workflow_dispatch:
 
 # Nothing at the workflow level: the one job asks for what it needs.

@@ -1,6 +1,6 @@
 # Release notes
 
-Changesets reads this folder to version and publish the published kalfa packages (each kalfa package without
+Changesets reads this folder to version and publish the published packages (each package under `kalfa/` or `fabrikalfa/` without
 `private: true`). Each other `.md` file here is a **release note**: it names one or
 more packages, the bump each gets (`patch`, `minor`, `major`) and the text its changelog entry gets.
 
