@@ -54,7 +54,8 @@ One file per operation done by hand, ...
 `kalfa records` prints one line per kind, in the settings file's order: its name, its folder and its prompt.
 `kalfa records <kind>` prints the kind's prompt, then one line per record, in path order: its path and its summary.
 Fields are joined by a tab. Each field is escaped as JSON escapes a string's insides (a control, format or surrogate
-character, U+2028, U+2029 and `\`), so no text breaks its line or adds a field, and `JSON.parse` undoes it. A record
+character, U+2028, U+2029 and `\`), so no text breaks its line or adds a field. A `"` is left as it is, so to undo the
+escape, write each `"` as `\"` and read the field as a JSON string's insides. A record
 with no summary keeps its line, with an empty summary, and is reported. Both verbs only read, through the Records
 service, and run on the repo `kalfa` runs in.
 

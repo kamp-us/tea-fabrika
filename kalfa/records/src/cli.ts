@@ -42,7 +42,7 @@ const NoFolder = Diagnostic.make("records/no-folder", {
     "A record kind's folder, the `path` its `[[records.kinds]]` block names in `.kalfa/kalfa.toml`, is not there, or names a file. Its kind can hold no record until the folder is made, or the block names the folder its records are in.",
 });
 
-const UnknownKind = Diagnostic.make("records/unknown-kind", {
+const UnknownKindCode = Diagnostic.make("records/unknown-kind", {
   explain:
     "`kalfa records <kind>` was given a name no record kind has. The names are the `name` of each `[[records.kinds]]` block in `.kalfa/kalfa.toml`, matched exactly, case too; `kalfa records` lists them.",
 });
@@ -165,7 +165,7 @@ const named = (kinds: ReadonlyArray<RecordKind>) => kinds.map((kind) => `\`${kin
 
 /** Reports a name no kind has, at the whole repo, since no file is wrong. */
 const unknown = (name: string, kinds: ReadonlyArray<RecordKind>) =>
-  Diagnostics.report(UnknownKind, {
+  Diagnostics.report(UnknownKindCode, {
     severity: "error",
     message: `No record kind is named \`${name}\`.`,
     place: { _tag: "repo", path: "." },
@@ -287,5 +287,5 @@ export const records = Command.make(
  */
 export const subcommand = Subcommand.make(records, {
   layer: Tracked.layer,
-  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink, NoFolder, UnknownKind],
+  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink, NoFolder, UnknownKindCode],
 });
