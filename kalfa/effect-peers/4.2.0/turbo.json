@@ -5,6 +5,7 @@
     "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
+        "low-end:cli",
         "low-end:codehost",
         "low-end:config",
         "low-end:diagnostics",
@@ -13,8 +14,14 @@
         "low-end:ledger",
         "low-end:markdown",
         "low-end:program",
+        "low-end:records",
         "low-end:transport"
       ]
+    },
+    "low-end:cli": {
+      "dependsOn": ["@kalfa/cli#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/cli/test-report.json"]
     },
     "low-end:codehost": {
       "dependsOn": ["@kalfa/codehost#transit", "@kalfa/quality#transit"],
@@ -55,6 +62,11 @@
       "dependsOn": ["@kalfa/program#transit", "@kalfa/quality#transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/pnpm-workspace.yaml"],
       "outputs": [".turbo/low-end/program/test-report.json"]
+    },
+    "low-end:records": {
+      "dependsOn": ["@kalfa/records#transit", "@kalfa/quality#transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/low-end/records/test-report.json"]
     },
     "low-end:transport": {
       "dependsOn": ["@kalfa/transport#transit", "@kalfa/quality#transit"],

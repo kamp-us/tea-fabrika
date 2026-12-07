@@ -138,6 +138,7 @@ catalogs:
   # effect, `^` on the `.0` of the build pin's minor, as Effect's own packages ask for effect; vitest is the range
   # @effect/vitest at that `.0` accepts. For any other peer, `^` on the version the package builds against.
   peers:
+    '@effect/platform-node': ^4.2.0
     '@effect/vitest': ^4.2.0
     effect: ^4.2.0
     vitest: ^5.0.0

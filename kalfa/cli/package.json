@@ -1,8 +1,14 @@
 {
   "name": "@kalfa/cli",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/cli"
+  },
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/cli#readme",
   "description": "The kalfa command, and the shape a package exports to give it a subcommand.",
   "bin": {
     "kalfa": "./src/bin.ts"
@@ -15,7 +21,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@kalfa/diagnostics": "workspace:*"
+    "@kalfa/diagnostics": "workspace:^"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -30,11 +36,12 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "engines": {
-    "node": ">=26"
-  },
   "files": [
-    "dist"
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
   ],
   "exports": {
     "./Subcommand": "./src/Subcommand.ts",
@@ -50,10 +57,11 @@
     },
     "bin": {
       "kalfa": "./dist/bin.js"
-    }
+    },
+    "access": "public"
   },
   "peerDependencies": {
-    "@effect/platform-node": "catalog:",
-    "effect": "catalog:"
+    "@effect/platform-node": "catalog:peers",
+    "effect": "catalog:peers"
   }
 }

@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
  *
  * @category models
  */
-interface Entry {
+export interface Entry {
   readonly path: string;
   readonly symlink: boolean;
 }
@@ -20,7 +20,7 @@ interface Entry {
  *
  * @category errors
  */
-class GitError extends Schema.TaggedError<GitError, { readonly brand: unique symbol }>()("GitError", {
+export class GitError extends Schema.TaggedError<GitError, { readonly brand: unique symbol }>()("GitError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}
