@@ -1,6 +1,7 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+import { workflowReaders } from "./folders.test-support.ts";
 import { heads, missing, type Rule } from "./folders.ts";
 
 // Today's CI, serving both versions. Covers folders.ts (ticket 3503): the first folders a glob names, and which of them
@@ -193,4 +194,57 @@ it("vector: the globs the repo's rule files hold today read as the folders they 
   for (const [glob, expected] of cases) {
     expect({ glob, heads: heads(glob) }).toEqual({ glob, heads: expected });
   }
+});
+
+type Form = { readonly where: string; readonly glob: string; readonly yaml: string };
+
+/** A workflow naming `folder` the three ways one starts on or runs in a folder: `paths`, `paths-ignore`, `working-directory`. */
+const forms = (folder: string): ReadonlyArray<Form> => [
+  {
+    where: "paths",
+    glob: `${folder}/**`,
+    yaml: `on:\n  pull_request:\n    paths:\n      - ${folder}/**\n`,
+  },
+  {
+    where: "paths-ignore",
+    glob: `${folder}/*.md`,
+    yaml: `on:\n  push:\n    paths-ignore:\n      - ${folder}/*.md\n`,
+  },
+  {
+    where: "working-directory",
+    glob: `${folder}/app`,
+    yaml: `jobs:\n  j:\n    steps:\n      - run: true\n        working-directory: ${folder}/app\n`,
+  },
+];
+
+it("workflows: every workflow git tracks is read for the folders it names, and no other file under .github/workflows is", () => {
+  fc.assert(
+    fc.property(
+      Name,
+      Name,
+      fc.constantFrom(...forms("x").keys()),
+      fc.constantFrom("yaml", "yml"),
+      (folder, file, form, ext) => {
+        const workflow = `.github/workflows/${file}.${ext}`;
+        const tracked = [
+          workflow,
+          `.github/workflows/${file}/nested.yaml`,
+          `.github/workflows/${file}.md`,
+          "README.md",
+        ];
+        const { glob, yaml } = forms(folder)[form] ?? { glob: "", yaml: "" };
+        const read = (path: string): string => {
+          if (path !== workflow) {
+            throw new Error(`read ${path}, which is no workflow git tracks`);
+          }
+
+          return yaml;
+        };
+        const rules = Object.values(workflowReaders(read, tracked)).flatMap((reader) => reader.rules);
+
+        expect(missing(rules, tracked)).toEqual([{ file: workflow, glob, head: folder }]);
+      },
+    ),
+    { seed: 3503, numRuns: RUNS },
+  );
 });
