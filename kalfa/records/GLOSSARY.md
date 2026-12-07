@@ -17,7 +17,8 @@ A record kind's rules in plain words, the one place that says what goes in a rec
 _Avoid_: rules, schema, description
 
 **Summary**:
-A record's one line in its kind's list, so an agent can pick a record without opening it. It is the record's first heading, or a field of its frontmatter its kind names.
+A record's one line in its kind's list, so an agent can pick a record without opening it. It is the frontmatter value
+its kind names, or, when the kind names none, the first level-one heading of its body.
 _Avoid_: gist, title, description
 
 **Data**:

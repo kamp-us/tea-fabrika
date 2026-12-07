@@ -1,1 +1,5 @@
-{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }
+{
+  "type": "kalfa-records",
+  "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "kalfa-markdown", "next-vitest"],
+  "pure": false
+}
