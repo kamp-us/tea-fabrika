@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-20 and 2026-11-11, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-20 and 2026-11-11, in today's words.
 
 Where each piece of work around a change runs: in a pipeline step, in a queue on its event, or on a schedule. Then
 what every schedule says about itself, and why nothing set aside is silent. How the pipeline steps themselves run is

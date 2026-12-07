@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-10-05, 2026-11-01, 2026-11-09, 2026-11-10 and 2026-11-11, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-10-05, 2026-11-01, 2026-11-09, 2026-11-10 and 2026-11-11, in today's words.
 
 How the pipeline runs one ticket's steps once code runs them: whom it asks, what goes back on its own, how a stop
 resumes, when a finished step is skipped, and how retries are bounded. Today the lead runs the steps by hand, as the
