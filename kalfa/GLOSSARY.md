@@ -29,7 +29,7 @@ _Avoid_: public package, released package, listed package
 **Release note**:
 A file in `.changeset/` that names one or more published packages, the bump each gets (`patch`, `minor`, `major`) and
 the text its changelog entry gets. Changesets reads it; `changeset version` turns it into versions and deletes it.
-_Avoid_: changeset (Delivery's word for a commit), change file, change intent
+_Avoid_: changeset (Changesets' own word, and Mercurial's for a commit), change file, change intent
 
 **Version pull request**:
 The pull request that runs `changeset version`: it raises each published package with release notes to its next
