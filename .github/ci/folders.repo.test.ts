@@ -170,17 +170,28 @@ it("every top folder a root rule file names is a folder git tracks", () => {
   ).toEqual([]);
 });
 
+/** A folder each kind of rule file names and no move of this repo's code folders changes; `.gitignore`'s one anchored negation names a code folder, so it is held to naming something. */
+const STABLE: Readonly<Record<keyof typeof SOURCES, string | undefined>> = {
+  tsconfig: "kalfa",
+  oxlint: "frozen",
+  oxfmt: "frozen",
+  layers: "kalfa",
+  turbo: ".github",
+  stryker: "kalfa",
+  workflows: ".kalfa",
+  codeowners: "frozen",
+  gitignore: undefined,
+};
+
 it("every kind of rule file is read, and its globs reach the folders it names", () => {
   for (const [name, source] of Object.entries(SOURCES)) {
-    expect(
-      source().flatMap((rule) => heads(rule.glob)),
-      `${name} yields at least one named folder`,
-    ).not.toEqual([]);
+    const named = source().flatMap((rule) => heads(rule.glob));
+    const stable = STABLE[name as keyof typeof SOURCES];
+
+    if (stable === undefined) {
+      expect(named, `${name} yields at least one named folder`).not.toEqual([]);
+    } else {
+      expect(named, `${name} yields ${stable}`).toContain(stable);
+    }
   }
-
-  const named = new Set(Object.values(SOURCES).flatMap((source) => source().flatMap((rule) => heads(rule.glob))));
-
-  expect([...named], "the root rule files name the repo's own code folders").toEqual(
-    expect.arrayContaining(["kalfa", "frozen"]),
-  );
 });
