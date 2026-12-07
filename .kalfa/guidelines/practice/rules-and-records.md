@@ -1,3 +1,7 @@
+---
+summary: Where a rule lives for code and for agents, so a stale, repeated or contradictory rule cannot grow back.
+---
+
 **Approved 2026-11-18.** By the owner.
 This area has no screen, so it has no Design canvas.
 
