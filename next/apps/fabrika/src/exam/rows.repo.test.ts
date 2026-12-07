@@ -182,6 +182,10 @@ describe("the rule file's rows give a file its row", () => {
   // one, and a folder claims only at a `/`.
   it("vector: the real rule file gives the rows code-graph gives", () => {
     expect(rowsAt(REAL, "next/packages/libfabrika/src/Testing.ts")).toEqual(["next-runtime"]);
+    // A folder row two levels down, and a `*` that stops at `/`: `View*.ts` claims no file in `Views/`.
+    expect(rowsAt(REAL, "kalfa/ledger/src/cloudflare/Store.ts")).toEqual(["kalfa-ledger-cloudflare"]);
+    expect(rowsAt(REAL, "kalfa/program/src/Views/Step.ts")).toEqual(["kalfa-program"]);
+    expect(rowsAt(REAL, "kalfa/program/src/ViewStep.ts")).toEqual(["kalfa-program-view"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/Runner.ts")).toEqual(["next-runtime"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/ProcessStore.ts")).toEqual(["next-runtime-coordination"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/ProcessStore.test.ts")).toEqual(["next-runtime"]);

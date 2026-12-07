@@ -1,11 +1,14 @@
 // The design package's six CSS rules, through the root stylelint config: each bad fixture fires its own rule,
-// and each good one passes. The part rule's good fixture is read as window.css, the stylesheet its part owns.
+// and each good one passes. The part rule's good fixture is read as the tile's stylesheet, the one its part owns.
+// It holds from the repo root and from this package's folder alike.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
-const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
+
+const TILE = "next/packages/tuval/src/window/style.css";
 
 const RULES = [
   "token-exists",
@@ -30,8 +33,6 @@ const fired = async (side: "bad" | "good", rule: string, as?: string) => {
 describe("the design package's CSS rules", () => {
   it.each(RULES)("%s fails its bad fixture and passes its good one", async (rule) => {
     expect(await fired("bad", rule)).toContain(`fabrika/${rule}`);
-    expect(
-      await fired("good", rule, rule === "part-token-owner" ? "apps/fabrika/src/window/window.css" : undefined),
-    ).toEqual([]);
+    expect(await fired("good", rule, rule === "part-token-owner" ? TILE : undefined)).toEqual([]);
   });
 });
