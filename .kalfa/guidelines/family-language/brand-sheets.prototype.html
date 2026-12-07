@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throwaway. Ticket 3487 "Which of three brand sheets is the family's identity?"
+  on the map 3484. Three brand sheets (A Panes, B Workshop, C Signal) for kalfa, fabrikalfa
+  and Fabrika, walked section by section with the three side by side. Views are #hash
+  names: #start, #marks, #names, #type, #palette, #voice, #together, #limits, #sheet-a/b/c.
+  Open the file in a browser. Colors are Radix values; every ratio is measured in the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family brand sheets</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a choice among three directions, read side by side
+   IDEA a printed brand-sheet binder: one sheet per direction, the same eight sections on each
+   PICTURE the sheets themselves, drawn in their own type and colors, three across
+   COLOUR host page plain white or near black; each sheet carries its own palette
+   TYPE host in the system sans; sheets in their own pair
+   LAYOUT three columns over 1100px, one column under; walk bar at the bottom */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111214);--ink:light-dark(#16181b,#ecedee);--soft:light-dark(#5d636b,#9ba1a8);--line:light-dark(#e2e4e7,#2a2d31);--chip:light-dark(#f2f3f5,#1b1d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 BlinkMacSystemFont,-apple-system,"Helvetica Neue",Helvetica,"Segoe UI",Arial,sans-serif;overflow-x:clip;padding-bottom:96px}
+.band{padding:28px max(3vw,16px) 8px}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+.q{font-size:17px;max-width:70ch;margin:0 0 6px}
+.soft{color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.btn{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:8px max(3vw,16px) 24px}
+@media(min-width:1100px){.cols.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.solo{max-width:900px}
+.walkbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:#0b0c0e;color:#fff;border-radius:999px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.35);z-index:9;max-width:calc(100vw - 24px)}
+.walkbar button{all:unset;cursor:pointer;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:18px}
+.walkbar button:hover,.walkbar button:focus-visible{background:#2a2d31}
+.walkbar span{padding:0 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--chip)}
+.card h3{margin:0 0 6px;font-size:17px}
+ul.tight{margin:6px 0;padding-left:18px}ul.tight li{margin:3px 0}
+
+/* a sheet: every value comes from its own variables */
+.sheet{background:var(--desk);color:var(--text);font-family:var(--sans);font-size:13px;line-height:1.5;border-radius:14px;padding:16px;border:1px solid var(--edge)}
+.sheet .tag{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:12px}
+.sheet .tag b{font-size:15px;font-weight:600}
+.sheet .sec{background:var(--surface);border:1px solid var(--edge);border-radius:10px;padding:14px;margin-top:12px}
+.sheet .sec>h4{margin:0 0 10px;font-size:15px;font-weight:600}
+.sheet .q11{color:var(--quiet)}
+.sheet .mono{font-family:var(--mono)}
+.sheet table{border-collapse:collapse;width:100%;font-size:12px}
+.sheet th,.sheet td{text-align:left;padding:4px 6px;border-top:1px solid var(--edge);vertical-align:top}
+.sheet th{color:var(--quiet);font-weight:500}
+.sheet td.n,.sheet th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wrapx{overflow-x:auto}
+.markrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.look{border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.look .big{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.look .small{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:11px;white-space:nowrap}
+.look .small>span{display:inline-flex;align-items:center;gap:4px}
+.wm{font-size:22px;line-height:1;white-space:nowrap}
+.when{margin:2px 0 12px;color:var(--quiet)}
+.sw{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin-bottom:8px}
+.sw div{height:34px;border-radius:4px;display:flex;align-items:flex-end;justify-content:center;font-size:10px;padding-bottom:2px}
+.titlebar{font-family:var(--mono);font-size:12px;padding:5px 9px;border-radius:6px 6px 0 0;display:flex;gap:8px;align-items:center;border:1px solid var(--edge);border-bottom:0;white-space:nowrap;overflow:hidden}
+.pane{border:1px solid var(--edge);border-radius:0 0 6px 6px;padding:8px 10px;margin-bottom:8px;background:var(--surface)}
+.pipeL{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;font-weight:600;font-size:11px}
+.turn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:6px;background:var(--acc-fill);color:var(--acc-on);font-weight:600;font-size:13px}
+.states{display:flex;flex-wrap:wrap;gap:6px 14px}
+.states span{white-space:nowrap}
+.unk{display:inline-grid;place-items:center;min-width:16px;height:16px;border:1px dashed var(--quiet);border-radius:50%;font-size:10px;line-height:1;color:var(--quiet)}
+.status{font-family:var(--mono);font-size:12px;padding:6px 9px;border:1px solid var(--edge);border-radius:6px;background:var(--desk)}
+.dot{color:var(--run);display:inline-block;animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.vline{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;padding:4px 0;border-top:1px solid var(--edge)}
+.vline:first-of-type{border-top:0}
+.ok{font-weight:600}
+.under{font-weight:600;text-decoration:underline}
+.squeeze{width:220px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px dashed var(--edge);padding:2px 6px}
+.strike{text-decoration:line-through;color:var(--quiet)}
+.fam{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:600px){.fam{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1 id="title">Which brand sheet is the family's identity?</h1>
+  <p class="q" id="q"></p>
+  <div class="row" id="looks" role="group" aria-label="Look"></div>
+</header>
+<main id="main"></main>
+<nav class="walkbar" aria-label="Walk">
+  <button id="prev" aria-label="Previous step">←</button>
+  <span id="where"></span>
+  <button id="next" aria-label="Next step">→</button>
+</nav>
+<script>
+{
+const C = {"slate":{"light":["#fcfcfd","#f9f9fb","#f0f0f3","#e8e8ec","#e0e1e6","#d9d9e0","#cdced6","#b9bbc6","#8b8d98","#80838d","#60646c","#1c2024"],"dark":["#111113","#18191b","#212225","#272a2d","#2e3135","#363a3f","#43484e","#5a6169","#696e77","#777b84","#b0b4ba","#edeef0"],"lightA":["#00005503","#00005506","#0000330f","#00002d17","#0009321f","#00002f26","#00062e32","#00083046","#00051d74","#00071b7f","#0007149f","#000509e3"],"darkA":["#00000000","#d8f4f609","#ddeaf814","#d3edf81d","#d9edfe25","#d6ebfd30","#d9edff40","#d9edff5d","#dfebfd6d","#e5edfd7b","#f1f7feb5","#fcfdffef"]},"sand":{"light":["#fdfdfc","#f9f9f8","#f1f0ef","#e9e8e6","#e2e1de","#dad9d6","#cfceca","#bcbbb5","#8d8d86","#82827c","#63635e","#21201c"],"dark":["#111110","#191918","#222221","#2a2a28","#31312e","#3b3a37","#494844","#62605b","#6f6d66","#7c7b74","#b5b3ad","#eeeeec"],"lightA":["#55550003","#25250007","#20100010","#1f150019","#1f180021","#19130029","#19140035","#1915014a","#0f0f0079","#0c0c0083","#080800a1","#060500e3"],"darkA":["#00000000","#f4f4f309","#f6f6f513","#fefef31b","#fbfbeb23","#fffaed2d","#fffbed3c","#fff9eb57","#fffae965","#fffdee73","#fffcf4b0","#fffffded"]},"gray":{"light":["#fcfcfc","#f9f9f9","#f0f0f0","#e8e8e8","#e0e0e0","#d9d9d9","#cecece","#bbbbbb","#8d8d8d","#838383","#646464","#202020"],"dark":["#111111","#191919","#222222","#2a2a2a","#313131","#3a3a3a","#484848","#606060","#6e6e6e","#7b7b7b","#b4b4b4","#eeeeee"],"lightA":["#00000003","#00000006","#0000000f","#00000017","#0000001f","#00000026","#00000031","#00000044","#00000072","#0000007c","#0000009b","#000000df"],"darkA":["#00000000","#ffffff09","#ffffff12","#ffffff1b","#ffffff22","#ffffff2c","#ffffff3b","#ffffff55","#ffffff64","#ffffff72","#ffffffaf","#ffffffed"]},"indigo":{"light":["#fdfdfe","#f7f9ff","#edf2fe","#e1e9ff","#d2deff","#c1d0ff","#abbdf9","#8da4ef","#3e63dd","#3358d4","#3a5bc7","#1f2d5c"],"dark":["#11131f","#141726","#182449","#1d2e62","#253974","#304384","#3a4f97","#435db1","#3e63dd","#5472e4","#9eb1ff","#d6e1ff"],"lightA":["#00008002","#0040ff08","#0047f112","#0044ff1e","#0044ff2d","#003eff3e","#0037ed54","#0034dc72","#0031d2c1","#002ec9cc","#002bb7c5","#001046e0"],"darkA":["#1133ff0f","#3354fa17","#2f62ff3c","#3566ff57","#4171fd6b","#5178fd7c","#5a7fff90","#5b81feac","#4671ffdb","#5c7efee3","#9eb1ff","#d6e1ff"]},"orange":{"light":["#fefcfb","#fff7ed","#ffefd6","#ffdfb5","#ffd19a","#ffc182","#f5ae73","#ec9455","#f76b15","#ef5f00","#cc4e00","#582d1d"],"dark":["#17120e","#1e160f","#331e0b","#462100","#562800","#66350c","#7e451d","#a35829","#f76b15","#ff801f","#ffa057","#ffe0c2"],"lightA":["#c0400004","#ff8e0012","#ff9c0029","#ff91014a","#ff8b0065","#ff81007d","#ed6c008c","#e35f00aa","#f65e00ea","#ef5f00","#cc4e00","#431200e2"],"darkA":["#ec360007","#fe6d000e","#fb6a0025","#ff590039","#ff61004a","#fd75045c","#ff832c75","#fe84389d","#fe6d15f7","#ff801f","#ffa057","#ffe0c2"]},"grass":{"light":["#fbfefb","#f5fbf5","#e9f6e9","#daf1db","#c9e8ca","#b2ddb5","#94ce9a","#65ba74","#46a758","#3e9b4f","#2a7e3b","#203c25"],"dark":["#0e1511","#141a15","#1b2a1e","#1d3a24","#25482d","#2d5736","#366740","#3e7949","#46a758","#53b365","#71d083","#c2f0c2"],"lightA":["#00c00004","#0099000a","#00970016","#009f0725","#00930536","#008f0a4d","#018b0f6b","#008d199a","#008619b9","#007b17c1","#006514d5","#002006df"],"darkA":["#00de1205","#5ef7780a","#70fe8c1b","#57ff802c","#68ff8b3b","#71ff8f4b","#77fd925d","#77fd9070","#65ff82a1","#72ff8dae","#89ff9fcd","#ceffceef"]},"amber":{"light":["#fefdfb","#fefbe9","#fff7c2","#ffee9c","#fbe577","#f3d673","#e9c162","#e2a336","#ffc53d","#ffba18","#ab6400","#4f3422"],"dark":["#16120c","#1d180f","#302008","#3f2700","#4d3000","#5c3d05","#714f19","#8f6424","#ffc53d","#ffd60a","#ffca16","#ffe7b3"],"lightA":["#c0800004","#f4d10016","#ffde003d","#ffd40063","#f8cf0088","#eab5008c","#dc9b009d","#da8a00c9","#ffb300c2","#ffb300e7","#ab6400","#341500dd"],"darkA":["#e63c0006","#fd9b000d","#fa820022","#fc820032","#fd8b0041","#fd9b0051","#ffab2567","#ffae3587","#ffc53d","#ffd60a","#ffca16","#ffe7b3"]},"red":{"light":["#fffcfc","#fff7f7","#feebec","#ffdbdc","#ffcdce","#fdbdbe","#f4a9aa","#eb8e90","#e5484d","#dc3e42","#ce2c31","#641723"],"dark":["#191111","#201314","#3b1219","#500f1c","#611623","#72232d","#8c333a","#b54548","#e5484d","#ec5d5e","#ff9592","#ffd1d9"],"lightA":["#ff000003","#ff000008","#f3000d14","#ff000824","#ff000632","#f8000442","#df000356","#d2000571","#db0007b7","#d10005c1","#c40006d3","#55000de8"],"darkA":["#f4121209","#f22f3e11","#ff173f2d","#fe0a3b44","#ff204756","#ff3e5668","#ff536184","#ff5d61b0","#fe4e54e4","#ff6465eb","#ff9592","#ffd1d9"]},"sky":{"light":["#f9feff","#f1fafd","#e1f6fd","#d1f0fa","#bee7f5","#a9daed","#8dcae3","#60b3d7","#7ce2fe","#74daf8","#00749e","#1d3e56"],"dark":["#0d141f","#111a27","#112840","#113555","#154467","#1b537b","#1f6692","#197cae","#7ce2fe","#a8eeff","#75c7f0","#c2f3ff"],"lightA":["#00d5ff06","#00a4db0e","#00b3ee1e","#00ace42e","#00a1d841","#0092ca56","#0089c172","#0085bf9f","#00c7fe83","#00bcf38b","#00749e","#002540e2"],"darkA":["#0044ff0f","#1171fb18","#1184fc33","#128fff49","#1c9dfd5d","#28a5ff72","#2badfe8b","#1db2fea9","#7ce3fffe","#a8eeff","#7cd3ffef","#c2f3ff"]},"pink":{"light":["#fffcfe","#fef7fb","#fee9f5","#fbdcef","#f6cee7","#efbfdd","#e7acd0","#dd93c2","#d6409f","#cf3897","#c2298a","#651249"],"dark":["#191117","#21121d","#37172f","#4b143d","#591c47","#692955","#833869","#a84885","#d6409f","#de51a8","#ff8dcc","#fdd1ea"],"lightA":["#ff00aa03","#e0008008","#f4008c16","#e2008b23","#d1008331","#c0007840","#b6006f53","#af006f6c","#c8007fbf","#c2007ac7","#b60074d6","#59003bed"],"darkA":["#f412bc09","#f420bb12","#fe37cc29","#fc1ec43f","#fd35c24e","#fd51c75f","#fd62c87b","#ff68c8a2","#fe49bcd4","#ff5cc0dc","#ff8dcc","#ffd3ecfd"]},"teal":{"light":["#fafefd","#f3fbf9","#e0f8f3","#ccf3ea","#b8eae0","#a1ded2","#83cdc1","#53b9ab","#12a594","#0d9b8a","#008573","#0d3d38"],"dark":["#0d1514","#111c1b","#0d2d2a","#023b37","#084843","#145750","#1c6961","#207e73","#12a594","#0eb39e","#0bd8b6","#adf0dd"],"lightA":["#00cc9905","#00aa800c","#00c69d1f","#00c39633","#00b49047","#00a6855e","#0099807c","#009783ac","#009e8ced","#009684f2","#008573","#00332df2"],"darkA":["#00deab05","#12fbe60c","#00ffe61e","#00ffe92d","#00ffea3b","#1cffe84b","#2efde85f","#32ffe775","#13ffe49f","#0dffe0ae","#0afed5d6","#b8ffebef"]},"violet":{"light":["#fdfcfe","#faf8ff","#f4f0fe","#ebe4ff","#e1d9ff","#d4cafe","#c2b5f5","#aa99ec","#6e56cf","#654dc4","#6550b9","#2f265f"],"dark":["#14121f","#1b1525","#291f43","#33255b","#3c2e69","#473876","#56468b","#6958ad","#6e56cf","#7d66d9","#baa7ff","#e2ddfe"],"lightA":["#5500aa03","#4900ff07","#4400ee0f","#4300ff1b","#3600ff26","#3100fb35","#2d01dd4a","#2b00d066","#2400b7a9","#2300abb2","#1f0099af","#0b0043d9"],"darkA":["#4422ff0f","#853ff916","#8354fe36","#7d51fd50","#845ffd5f","#8f6cfd6d","#9879ff83","#977dfea8","#8668ffcc","#9176fed7","#baa7ff","#e3defffe"]},"lime":{"light":["#fcfdfa","#f8faf3","#eef6d6","#e2f0bd","#d3e7a6","#c2da91","#abc978","#8db654","#bdee63","#b0e64c","#5c7c2f","#37401c"],"dark":["#11130c","#151a10","#1f2917","#29371d","#334423","#3d522a","#496231","#577538","#bdee63","#d4ff70","#bde56c","#e3f7ba"],"lightA":["#66990005","#6b95000c","#96c80029","#8fc60042","#81bb0059","#72aa006e","#61990087","#559200ab","#93e4009c","#8fdc00b3","#375f00d0","#1e2900e3"],"darkA":["#11bb0003","#78f7000a","#9bfd4c1a","#a7fe5c29","#affe6537","#b2fe6d46","#b6ff6f57","#b6fd6d6c","#caff69ed","#d4ff70","#d1fe77e4","#e9febff7"]},"plum":{"light":["#fefcff","#fdf7fd","#fbebfb","#f7def8","#f2d1f3","#e9c2ec","#deade3","#cf91d8","#ab4aba","#a144af","#953ea3","#53195d"],"dark":["#181118","#201320","#351a35","#451d47","#512454","#5e3061","#734079","#92549c","#ab4aba","#b658c4","#e796f3","#f4d4f4"],"lightA":["#aa00ff03","#c000c008","#cc00cc14","#c200c921","#b700bd2e","#a400b03d","#9900a852","#9000a56e","#89009eb5","#7f0092bb","#730086c1","#40004be6"],"darkA":["#f112f108","#f22ff211","#fd4cfd27","#f646ff3a","#f455ff48","#f66dff56","#f07cfd70","#ee84ff95","#e961feb6","#ed70ffc0","#f19cfef3","#feddfef4"]}};
+
+/* ---------- color math ---------- */
+const hx = h => { h = h.replace('#',''); const n = s => parseInt(s,16); return [n(h.slice(0,2)),n(h.slice(2,4)),n(h.slice(4,6)),h.length>6?n(h.slice(6,8))/255:1]; };
+const toHex = ([r,g,b]) => '#'+[r,g,b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+const over = (fg,bg) => { const f=hx(fg), b=hx(bg), a=f[3]; return toHex([0,1,2].map(i=>f[i]*a+b[i]*(1-a))); };
+const lin = v => { v/=255; return v<=0.04045? v/12.92 : ((v+0.055)/1.055)**2.4; };
+const lum = h => { const [r,g,b]=hx(h); return 0.2126*lin(r)+0.7152*lin(g)+0.0722*lin(b); };
+const ratio = (a,b) => { const x=lum(a), y=lum(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); };
+const oklab = h => { const [r,g,b]=hx(h).slice(0,3).map(lin);
+  const l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b), m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b), s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+  return [0.2104542553*l+0.793617785*m-0.0040720468*s, 1.9779984951*l-2.428592205*m+0.4505937099*s, 0.0259040371*l+0.7827717662*m-0.808675766*s]; };
+const dE = (a,b) => { const x=oklab(a), y=oklab(b); return Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]); };
+const st = (s,look,n) => C[s][look][n-1];
+const sa = (s,look,n) => C[s][look+'A'][n-1];
+const f2 = r => r.toFixed(2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* ---------- the three directions ---------- */
+const D = {
+ A: { key:'A', name:'Panes', idea:'One mark for the whole family: a square split into three panes. Each tool fills its own share.',
+   diff:'The only sheet with one shared mark. Keeps today\'s type pair and today\'s slate and indigo, tightened.',
+   sans:'Inter', mono:'JetBrains Mono', sansStack:'Inter, BlinkMacSystemFont, -apple-system, "Segoe UI", Arial, sans-serif', monoStack:'"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
+   lic:'Inter and JetBrains Mono: both SIL Open Font License 1.1.', neutral:'slate', accent:'indigo', unknown:'?',
+   names:{kalfa:'kalfa', fabrikalfa:'fabrikalfa', fabrika:'fabrika'},
+   wm:{kalfa:'<b style="font-weight:600">kalfa</b>', fabrikalfa:'fabri<b style="font-weight:600">kalfa</b>', fabrika:'fabrika'}, wmStyle:'font-weight:400;letter-spacing:-.02em',
+   caseRule:'All three are one lowercase word, in prose and in marks. In a wordmark, kalfa is set bold wherever it appears, so the root shows.',
+   wrong:['Fabrikalfa','FabriKalfa','Kalfa'],
+   whenMark:'The pane mark alone in a tab, a dock or a 16 px icon. The wordmark beside it wherever there is room for a word.',
+   voice:{ words:'Plain, exact, calm.', not:['cheerful or cute','"Oops", "Uh oh"','exclamation marks','blame on the person'],
+     min: m=>`${m} min`,
+     lines:{
+      kalfa:['● Building 4 packages for a test release · {t}','✕ Refused: the release note names @kalfa/window, which is private.','No release notes. Nothing will publish.','Your turn: the release note bumps @kalfa/ledger. Minor or major?'],
+      fabrikalfa:['● Writing a comment on #3487 for owner · {t}','✕ Refused: asker ci has no grant for CI_CONFIG writes.','No asks today. The ledger stream is quiet.','Your turn: grant ci a host commit on research/brand-sheets?'],
+      fabrika:['● Plan step on ticket #7 · {t}','✕ Ticket #7 refused: the plan has no test for criterion 2.','Your inbox is empty. Nothing waits on you.','Your turn: approve plan v1 on ticket #7?'] } } },
+ B: { key:'B', name:'Workshop', idea:'Three marks in one hand-tool line style: a set square, a factory roof, a cog. Warm grays, one orange.',
+   diff:'The only sheet where each tool has its own picture, the only warm one, and the only one with capitals.',
+   sans:'IBM Plex Sans', mono:'IBM Plex Mono', sansStack:'"IBM Plex Sans", BlinkMacSystemFont, -apple-system, "Segoe UI", Arial, sans-serif', monoStack:'"IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace',
+   lic:'IBM Plex Sans and Plex Mono: SIL Open Font License 1.1.', neutral:'sand', accent:'orange', unknown:'◌',
+   names:{kalfa:'Kalfa', fabrikalfa:'Fabrikalfa', fabrika:'Fabrika'},
+   wm:{kalfa:'Kalfa', fabrikalfa:'Fabrikalfa', fabrika:'Fabrika'}, wmStyle:'font-weight:600;letter-spacing:-.01em',
+   caseRule:'Each name starts with a capital in prose, titles and marks. Commands, packages and the bot keep lowercase: kalfa, @kalfa/ledger, fabrikalfa[bot].',
+   wrong:['kalfa (in prose)','FabriKalfa','FABRIKA'],
+   whenMark:'The tool\'s own picture alone at 16 and 32 px. The wordmark with the picture on a page, a README or a title.',
+   voice:{ words:'Warm, direct, says the next step.', not:['jargon without a gloss','"Something went wrong"','a joke in an error','passive voice that hides who acts'],
+     min: m=>`${m} minutes so far`,
+     lines:{
+      kalfa:['● Kalfa is building 4 packages for a test release. {t}.','✕ Kalfa stopped: @kalfa/window is private, so its release note cannot publish. Drop it from the note to go on.','Nothing to release yet. Add a release note when a package changes.','Over to you: should @kalfa/ledger go up a minor or a major?'],
+      fabrikalfa:['● Fabrikalfa is writing owner\'s comment on #3487. {t}.','✕ Fabrikalfa refused the ask: ci holds no grant to write CI_CONFIG. Ask the owner for one.','No asks yet today. Every record so far is on the ledger.','Over to you: may ci move research/brand-sheets with a host commit?'],
+      fabrika:['● Fabrika is on the plan step for ticket #7. {t}.','✕ Ticket #7 was refused: its plan has no test for criterion 2. Send it back with a note.','Your inbox is clear. Fabrika will tell you when something needs you.','Over to you: does plan v1 for ticket #7 look right?'] } } },
+ C: { key:'C', name:'Signal', idea:'No pictures: each mark is the tool\'s initial and a block cursor. Pure grays, and "your turn" is the one solid white.',
+   diff:'The only sheet with no accent hue at all, the only typographic marks, and the tersest voice.',
+   sans:'Geist', mono:'Geist Mono', sansStack:'Geist, BlinkMacSystemFont, -apple-system, "Segoe UI", Arial, sans-serif', monoStack:'"Geist Mono", "SF Mono", Menlo, Consolas, monospace',
+   lic:'Geist and Geist Mono: SIL Open Font License 1.1.', neutral:'gray', accent:null, unknown:'~',
+   names:{kalfa:'kalfa', fabrikalfa:'fabrikalfa', fabrika:'fabrika'},
+   wm:{kalfa:'kalfa', fabrikalfa:'fabrikalfa', fabrika:'fabrika'}, wmStyle:'font-weight:500;font-family:var(--mono);letter-spacing:-.03em',
+   caseRule:'Lowercase always, set as you would type it. No part of a name is set apart; the cursor is the family sign.',
+   wrong:['Fabrika','fabri-kalfa','kalfa.'],
+   whenMark:'The cursor mark alone at 16 and 32 px. The wordmark, in mono, wherever a name is written in a title.',
+   voice:{ words:'Terse, lowercase, subject first.', not:['full sentences in a status line','"please"','a question without the answer\'s options','emoji'],
+     min: m=>`${m}m`,
+     lines:{
+      kalfa:['● test release · building 4 packages · {t}','✕ refused · @kalfa/window is private · drop it from the release note','no release notes · nothing to publish','your turn · @kalfa/ledger: minor or major?'],
+      fabrikalfa:['● #3487 · writing comment for owner · {t}','✕ refused · asker ci · no grant for CI_CONFIG','no asks today','your turn · grant ci a host commit on research/brand-sheets?'],
+      fabrika:['● ticket #7 · plan step · {t}','✕ ticket #7 refused · plan misses a test for criterion 2','inbox empty · nothing waits on you','your turn · approve plan v1 on #7?'] } } },
+};
+const TOOLS = ['kalfa','fabrikalfa','fabrika'];
+const PIPES = ['sky','pink','teal','violet','lime','plum'];
+const SIT = ['Status','Error','Empty','Your turn'];
+
+/* ---------- a sheet's theme, computed per look ---------- */
+function pickText(scale, look, grounds){
+  for (const n of [11,12]){ const c=st(scale,look,n); if (grounds.every(g=>ratio(c,g)>=4.5)) return {c, step:n}; }
+  return {c:st(scale,look,12), step:12};
+}
+function theme(d, look){
+  const N=d.neutral, surface=st(N,look,1);
+  const desk = look==='dark' ? toHex(hx(surface).slice(0,3).map(v=>v*0.72)) : st(N,look,2);
+  const tRest=over(sa(N,look,2),surface), tFocus=over(sa(N,look,3),surface);
+  const grounds=[surface,desk,tFocus];
+  const t={look, surface, desk, tRest, tFocus, text:st(N,look,12), quiet:st(N,look,11), edge:st(N,look,4), focus:st(N,look,9)};
+  if (d.accent){ t.accFill=st(d.accent,look,9); const on=['#ffffff',st(N,'dark',1)]; t.accOn = ratio(on[0],t.accFill)>=ratio(on[1],t.accFill)?on[0]:on[1];
+    const p=pickText(d.accent,look,grounds); t.accText=p.c; t.accStep=p.step; }
+  else { t.accFill=t.text; t.accOn=surface; t.accText=t.text; t.accStep=null; }
+  for (const [k,s] of [['done','grass'],['run','amber'],['stuck','red']]){ const p=pickText(s,look,grounds); t[k]=p.c; t[k+'Step']=p.step; }
+  t.grounds=grounds; return t;
+}
+const vars = (d,t) => `--sans:${d.sansStack};--mono:${d.monoStack};--surface:${t.surface};--desk:${t.desk};--text:${t.text};--quiet:${t.quiet};--edge:${t.edge};--acc-fill:${t.accFill};--acc-on:${t.accOn};--acc-text:${t.accText};--done:${t.done};--run:${t.run};--stuck:${t.stuck}`.replace(/"/g,"'");
+
+/* ---------- marks ---------- */
+function mark(d, tool, px, bg){
+  const s = `width="${px}" height="${px}" viewBox="0 0 32 32" aria-hidden="true"`;
+  if (d.key==='A'){
+    const fill = {kalfa:[0,0,1], fabrikalfa:[1,1,0], fabrika:[1,1,1]}[tool];
+    const r = [[3,3,12,26],[17,3,12,12],[17,17,12,12]];
+    return `<svg ${s}>${r.map(([x,y,w,h],i)=>fill[i]?`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="currentColor"/>`:`<rect x="${x+1}" y="${y+1}" width="${w-2}" height="${h-2}" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>`).join('')}</svg>`;
+  }
+  if (d.key==='B'){
+    const g = `fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"`;
+    if (tool==='kalfa') return `<svg ${s}><path ${g} d="M6 26V5l21 21z"/><path ${g} d="M11 21v-5l5 5z"/><path ${g} d="M6 10h3M6 15h3"/></svg>`;
+    if (tool==='fabrika') return `<svg ${s}><path ${g} d="M4 27V15l7-5v5l7-5v5l7-5v17zM25 12V5h3v22M3 27h26M13 27v-5h4v5"/></svg>`;
+    const teeth=[...Array(8)].map((_,i)=>{const a=i*Math.PI/4, c=Math.cos(a), n=Math.sin(a); return `M${16+8*c} ${16+8*n}L${16+12*c} ${16+12*n}`;}).join('');
+    return `<svg ${s}><circle cx="16" cy="16" r="7.5" ${g}/><circle cx="16" cy="16" r="2.6" ${g}/><path ${g} stroke-width="3.6" d="${teeth}"/></svg>`;
+  }
+  const letters = {kalfa:'k', fabrikalfa:'fk', fabrika:'f'}[tool];
+  const two = letters.length>1;
+  return `<svg ${s}><text x="${two?1:3}" y="24" font-family="${d.monoStack.replace(/"/g,"'")}" font-size="${two?15:21}" font-weight="600" fill="currentColor" letter-spacing="${two?-1.5:0}">${letters}</text><rect x="${two?21:18}" y="7" width="${two?8:9}" height="18" rx="1.5" fill="currentColor"/></svg>`;
+}
+const wordmark = (d,tool,size=22) => `<span class="wm" style="font-size:${size}px;${d.wmStyle}">${d.wm[tool]}</span>`;
+
+/* ---------- sections; each takes a direction and a look ---------- */
+const S = {};
+S.header = (d) => `<div class="sec"><h4>${d.key} · ${d.name}</h4><p style="margin:0 0 6px;font-size:15px;font-weight:600">${d.idea}</p><p class="q11" style="margin:0">Different from the others: ${d.diff}</p></div>`;
+S.marks = (d) => {
+  const lk = (look) => { const t=theme(d,look); return `<div class="look" style="background:${t.surface};color:${t.text};border:1px solid ${t.edge}">`; };
+  const rows = TOOLS.map(tool => `<div style="font-weight:600;margin-bottom:4px">${d.names[tool]}</div><div class="markrow">${['dark','light'].map(look=>`${lk(look)}<div class="big">${mark(d,tool,48)}${mark(d,tool,24)}${wordmark(d,tool)}</div><div class="small"><span>${mark(d,tool,32)} 32 px</span><span>${mark(d,tool,16)} 16 px</span><span style="display:inline-flex;align-items:center;gap:6px">${mark(d,tool,20)}${wordmark(d,tool,15)}</span></div></div>`).join('')}</div>`).join('');
+  return `<div class="sec"><h4>Marks</h4>${rows}<p class="when">${d.whenMark}</p><div style="font-weight:600;margin-bottom:4px">All three together</div><div class="markrow">${['dark','light'].map(look=>`${lk(look)}<div class="big">${TOOLS.map(tl=>mark(d,tl,40)).join('')}</div><div class="small">${TOOLS.map(tl=>mark(d,tl,16)).join('')} at 16 px</div></div>`).join('')}</div></div>`;
+};
+S.names = (d,t) => `<div class="sec"><h4>Names</h4>
+  <p style="margin:0 0 8px">${d.names.kalfa} publishes the packages that ${d.names.fabrika} and ${d.names.fabrikalfa} are built from. ${d.names.fabrikalfa} runs this repo's own work.</p>
+  <div class="titlebar" style="background:${t.tRest}"><span>•</span><span>${d.names.fabrika} · tracker</span></div><div class="pane q11">${d.names.fabrikalfa} · asks today</div>
+  <p style="margin:6px 0"><b>Rule.</b> ${d.caseRule}</p>
+  <p class="q11" style="margin:0">Wrong: ${d.wrong.map(w=>`<span class="strike">${esc(w)}</span>`).join(', ')}</p></div>`;
+S.type = (d,t) => {
+  const L = [['title','22/600','Approve plan v1?','fabrika','font-size:22px;font-weight:600;line-height:1.2'],
+    ['heading','15/600','Release notes','kalfa','font-size:15px;font-weight:600;line-height:1.3'],
+    ['strong','13/500','Grant for asker ci','fabrikalfa','font-size:13px;font-weight:500'],
+    ['body','13','Both criteria have a test. The plan touches 3 files and adds one law.','fabrika','font-size:13px'],
+    ['quiet','13 quiet','4 published packages · last test release 2 days ago','kalfa','font-size:13px;color:var(--quiet)'],
+    ['meta','12 quiet','owner · asked at 10:09 · ask id 01JF8Q2M','fabrikalfa','font-size:12px;color:var(--quiet)']];
+  return `<div class="sec"><h4>Type</h4>
+  <p style="margin:0 0 4px"><b style="font-family:var(--sans)">${d.sans}</b> for views and body. <b class="mono">${d.mono}</b> for title bars and what a person types.</p>
+  <p class="q11" style="margin:0 0 10px">${d.lic} Fallback: the system sans and SF Mono or Menlo.</p>
+  ${L.map(([n,sz,txt,tool,css])=>`<div class="vline"><span class="q11">${n} <span style="font-size:11px">${sz}</span></span><span style="${css}">${txt} <span class="q11" style="font-size:11px;font-weight:400">${d.names[tool]}</span></span></div>`).join('')}
+  <div class="vline"><span class="q11">mono 12</span><span class="mono" style="font-size:12px">tracker | ticket | trace</span></div>
+  <div class="vline"><span class="q11">digits</span><table style="width:auto"><tbody>${[['plan','4:12'],['build','1:07:45'],['review','12:03']].map(([a,b])=>`<tr><td style="border:0;padding:0 12px 0 0">${a}</td><td class="n" style="border:0;padding:0">${b}</td></tr>`).join('')}</tbody></table></div>
+  <div class="vline"><span class="q11">squeezed</span><div class="squeeze" style="font-size:12px;color:var(--quiet)">owner · asked at 10:09 · on ticket #7 · plan v1 · 2 criteria</div></div></div>`;
+};
+function pairRows(d){
+  const T={dark:theme(d,'dark'), light:theme(d,'light')};
+  const rows=[
+    ['Text on ground','text','surface',4.5],['Quiet text on ground','quiet','surface',4.5],['Quiet text on focused title','quiet','tFocus',4.5],
+    ['Resting edge on ground (carries nothing)','edge','surface',null],['Focus edge on ground','focus','surface',3],
+    [d.accent?'Your-turn text on ground':'Your-turn text (no hue: the text gray)','accText','surface',4.5],['Your-turn fill on ground','accFill','surface',3],['Word on your-turn fill','accOn','accFill',4.5],
+    ['done on ground','done','surface',4.5],['running on ground','run','surface',4.5],['refused on ground','stuck','surface',4.5],['refused on focused title','stuck','tFocus',4.5]];
+  return rows.map(([lab,f,b,floor])=>{ const cell=look=>{const r=ratio(T[look][f],T[look][b]); const verdict=floor==null?'—':(r>=floor?'<span class="ok">pass</span>':'<span class="under">under</span>'); return `<td class="n">${f2(r)}:1</td><td>${verdict}</td>`;}; return `<tr><td>${lab}${floor?` <span class="q11">(${floor}:1)</span>`:''}</td>${cell('dark')}${cell('light')}</tr>`; }).join('');
+}
+function nearest(d){
+  if (!d.accent) return 'No accent hue, so nothing for it to be mistaken for. Your turn is the only solid text-gray fill.';
+  const a=st(d.accent,'light',9);
+  const list=[...['grass','amber','red'].map(s=>[s,'state']),...PIPES.map(p=>[p,'pipe'])].map(([s,k])=>({s,k,e:dE(a,st(s,'light',9))})).sort((x,y)=>x.e-y.e);
+  const [n1,n2]=list; const near=n1.e<0.1;
+  return `Nearest to the accent (${d.accent} 9): ${n1.s} (${n1.k}) at ΔE ${n1.e.toFixed(3)}, then ${n2.s} at ${n2.e.toFixed(3)}. ${near?'<span class="under">Close: check by eye that your turn never reads as running.</span>':'Far enough apart to tell at a glance.'}`;
+}
+S.palette = (d,t) => {
+  const N=d.neutral, look=t.look;
+  const jobs=[[1,'ground'],[2,'title rest'],[3,'title focus'],[4,'rest edge'],[6,'border'],[9,'focus'],[11,'quiet'],[12,'text']];
+  const ramp=jobs.map(([n,j])=>{const c=st(N,look,n); return `<div style="background:${c};color:${ratio(st(N,look,12),c)>3?st(N,look,12):st(N,look,1)}" title="${N} ${n}: ${j}">${n}</div>`;}).join('');
+  const pipes=PIPES.map((p,i)=>{const w=over(sa(p,look,3),t.surface); return `<span style="display:inline-flex;align-items:center;gap:4px;background:${w};padding:2px 6px;border-radius:4px;margin:2px 4px 2px 0"><span class="pipeL" style="color:${t.text}">${'ABCDEF'[i]}</span>${p} <span class="q11" style="font-size:11px">${f2(ratio(t.text,w))}:1</span></span>`;}).join('');
+  const agents=['scout','plan','build','review'].map((a,i)=>{const c=st(PIPES[i],look,11); return `<span style="white-space:nowrap"><span style="color:${c}">●</span> @${a} <span class="q11" style="font-size:11px">${f2(ratio(c,t.surface))}:1</span></span>`;}).join(' ');
+  return `<div class="sec"><h4>Palette</h4>
+  <div class="sw">${ramp}</div>
+  <p class="q11" style="margin:0 0 8px">${N}, steps by job: ${jobs.map(([n,j])=>`${n} ${j}`).join(', ')}.</p>
+  <p style="margin:0 0 6px"><span class="turn">${d.accent?'Approve':'Approve'}</span> <span style="color:var(--acc-text);font-weight:500">your turn</span> <span class="q11">· ${d.accent?`${d.accent} 9 fill, ${d.accent} ${t.accStep} text`:'no hue: gray 12 fill, gray 1 word'}</span></p>
+  <p class="q11" style="margin:0 0 8px">${nearest(d)}</p>
+  <div class="states" style="margin-bottom:8px"><span style="color:var(--done)">✓ done</span><span style="color:var(--stuck)">✕ refused</span><span style="color:var(--run)">● running</span><span>→ started</span><span class="q11"><span class="unk">${d.unknown}</span> unknown</span></div>
+  <p class="q11" style="margin:0 0 6px">State text steps in this look: done ${t.doneStep}, running ${t.runStep}, refused ${t.stuckStep} (the faintest step from 11 that reads 4.5:1 on every ground).</p>
+  <div style="margin-bottom:6px">${pipes}</div>
+  <p style="margin:0 0 10px">${agents} <span class="q11">· an agent's mark reuses a pipe hue, step 11</span></p>
+  <div class="wrapx"><table><thead><tr><th>Pair</th><th class="n">dark</th><th></th><th class="n">light</th><th></th></tr></thead><tbody>${pairRows(d)}</tbody></table></div>
+  <p style="margin:10px 0 4px;font-weight:600">In use</p>
+  <div class="titlebar" style="background:${over(sa('sky',look,3),t.surface)};border-color:${st('sky',look,8)}"><span class="pipeL">A</span>${d.names.fabrika} · ticket #7</div><div class="pane" style="border-color:${st('sky',look,8)}"><span style="color:var(--run)"><span class="dot">●</span> running</span> · plan step <span style="float:right"><span class="turn">Approve</span></span></div>
+  <div class="titlebar" style="background:${t.tRest}"><span>•</span>${d.names.fabrikalfa} · asks</div><div class="pane"><span style="color:var(--done)">✓ done</span> · comment on #3487</div>
+  <p class="q11" style="margin:0">One hue for all three tools: hues are kept for states, pipes and your turn. Here 3 of 9 parts carry a hue; the rest is gray.</p></div>`;
+};
+S.voice = (d,t) => `<div class="sec"><h4>Voice</h4>
+  <p style="margin:0 0 4px"><b>${d.voice.words}</b></p>
+  <p class="q11" style="margin:0 0 10px">Not: ${d.voice.not.map(esc).join('; ')}.</p>
+  ${TOOLS.map(tool=>`<div style="margin-bottom:10px"><div style="display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px">${mark(d,tool,16)} ${d.names[tool]}</div>
+   <div class="status" data-live="${d.key}" data-tpl="${esc(d.voice.lines[tool][0])}"></div>
+   ${d.voice.lines[tool].slice(1).map((l,i)=>`<div class="vline"><span class="q11">${SIT[i+1]}</span><span${i===0?' style="color:var(--stuck)"':''}${i===2?' style="color:var(--acc-text);font-weight:500"':''}>${esc(l)}</span></div>`).join('')}</div>`).join('')}
+  <p class="q11" style="margin:0">Same four situations in every tool. The nouns are each tool's own: package and release note; asker, grant and record; ticket, plan and inbox.</p></div>`;
+S.together = (d,t) => `<div class="sec"><h4>The family together</h4>
+  <div class="fam" style="margin-bottom:8px">${TOOLS.map(tool=>`<div style="display:flex;align-items:center;gap:8px">${mark(d,tool,32)}${wordmark(d,tool,16)}</div>`).join('')}</div>
+  <div class="fam" style="margin-bottom:8px">${TOOLS.map(tool=>`<div class="titlebar" style="background:${t.tRest};border-radius:6px;border-bottom:1px solid var(--edge)">${mark(d,tool,14)} ${d.names[tool]}</div>`).join('')}</div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:15px;font-weight:600">Aa</span><span class="mono">Aa</span><span style="display:inline-flex;gap:2px">${[1,3,6,9,11,12].map(n=>`<span style="width:16px;height:16px;border-radius:3px;background:${st(d.neutral,t.look,n)}"></span>`).join('')}<span style="width:16px;height:16px;border-radius:3px;background:var(--acc-fill)"></span></span><span class="q11">${d.sans} + ${d.mono} · ${d.neutral}${d.accent?' + '+d.accent:', no hue'}</span></div></div>`;
+S.limits = (d,t) => {
+  const T={dark:theme(d,'dark'), light:theme(d,'light')};
+  const tok=[['font sans',d.sans,d.sans],['font mono',d.mono,d.mono],['ground',T.dark.surface,T.light.surface],['desk',T.dark.desk,T.light.desk],['text',T.dark.text,T.light.text],['quiet',T.dark.quiet,T.light.quiet],['rest edge',T.dark.edge,T.light.edge],['focus',T.dark.focus,T.light.focus],['your-turn fill',T.dark.accFill,T.light.accFill],['your-turn word',T.dark.accOn,T.light.accOn],['your-turn text',T.dark.accText,T.light.accText],['done',T.dark.done,T.light.done],['running',T.dark.run,T.light.run],['refused',T.dark.stuck,T.light.stuck],['unknown mark',d.unknown,d.unknown],['names',TOOLS.map(x=>d.names[x]).join(', '),'']];
+  const strings=TOOLS.flatMap(tool=>d.voice.lines[tool].map((l,i)=>[tool,SIT[i],l.replace('{t}',d.voice.min(4))]));
+  return `<div class="sec"><h4>What this sheet cannot tell us</h4><ul class="tight">
+   <li>Judged by eye on one screen. No real device check, no color blindness simulation, no screen reader.</li>
+   <li>Ratios are measured from sRGB values in this page, not from a screen.</li>
+   ${d.key==='A'?'<li>Whether kalfa\'s one filled pane and fabrikalfa\'s two read apart at 16 px.</li>':''}
+   ${d.key==='B'?'<li>Whether orange your-turn and amber running read apart at a glance; their ΔE is printed in the palette.</li><li>Capitals in prose clash with lowercase package and bot names today.</li>':''}
+   ${d.key==='C'?'<li>Whether "fk" and "f" read apart at 16 px, and whether a hueless your-turn is loud enough among state colors.</li>':''}
+   <li>Fonts load from Google Fonts; offline, the fallback stack shows instead.</li></ul>
+   <p style="margin:10px 0 4px;font-weight:600">Text twin</p>
+   <div class="wrapx"><table><thead><tr><th>Token</th><th>dark</th><th>light</th></tr></thead><tbody>${tok.map(r=>`<tr><td>${r[0]}</td><td class="mono">${esc(r[1])}</td><td class="mono">${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>
+   <div class="wrapx" style="margin-top:8px"><table><thead><tr><th>Tool</th><th>Situation</th><th>String</th></tr></thead><tbody>${strings.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div></div>`;
+};
+
+/* ---------- the walk ---------- */
+const STEPS = [
+ {id:'start', name:'Start here'},
+ {id:'marks', name:'Marks', q:'Which marks look like one family, and still tell the three tools apart at 16 px?'},
+ {id:'names', name:'Names', q:'How should the three names be written?'},
+ {id:'type', name:'Type', q:'Which type pair reads best in real lines from our tools?'},
+ {id:'palette', name:'Palette', q:'Which palette stays calm and makes your turn easy to spot? Every ratio is measured, in both looks.'},
+ {id:'voice', name:'Voice', q:'Which voice sounds like us? The status line ticks live on a fake clock.'},
+ {id:'together', name:'Together', q:'At a glance, which three look most like one family?'},
+ {id:'limits', name:'Limits and lean', q:'What the sheets cannot tell us, each sheet\'s text twin, and my lean.'},
+];
+let look = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+const sheetBox = (d, inner) => { const t=theme(d,look); return `<section class="sheet" style="${vars(d,t)}" aria-label="Sheet ${d.key}, ${d.name}"><div class="tag"><b>${d.key} · ${d.name}</b><span class="q11">${look}</span></div>${inner(d,t)}</section>`; };
+
+function startView(){
+  return `<div class="cols three">${'ABC'.split('').map(k=>sheetBox(D[k],d=>S.header(d)+S.together(d,theme(d,look)))).join('')}</div>
+  <div class="cols three"><div class="card"><h3>How to answer</h3><p style="margin:0">Reply with a letter, or with parts: "marks from B, type from C". Each step shows one section of the brand sheet, the three directions side by side, with the same sample content.</p></div>
+  <div class="card"><h3>Same on every sheet</h3><ul class="tight"><li>Six text styles at base 13; sans for views, mono for title bars and typed text.</li><li>Two text grays; rank by size and weight.</li><li>State hues grass, amber, red; closed has no hue.</li><li>The six pipe colors and their letters.</li><li>Five state marks; one rare accent for your turn.</li></ul></div>
+  <div class="card"><h3>Whole sheets</h3><p style="margin:0 0 8px">Each direction as one page, all eight sections in order.</p><div class="row">${'ABC'.split('').map(k=>`<a class="btn" href="#sheet-${k.toLowerCase()}">Sheet ${k} · ${D[k].name}</a>`).join('')}</div></div></div>`;
+}
+function stepView(id){
+  if (id==='limits') return `<div class="cols three">${'ABC'.split('').map(k=>sheetBox(D[k],(d,t)=>S.limits(d,t))).join('')}</div>
+   <div class="cols three"><div class="card"><h3>My lean: A, with B's voice</h3><p style="margin:0">A's pane mark comes from what Fabrika is, panes on a desk, and it ties the three tools by one shape. A keeps today's built tokens, so the build is the smallest. B's voice says the next step, which A's plain lines skip. About 55% sure: the pane mark at 16 px is the weak spot, and only a real tab shows it.</p></div>
+   <div class="card"><h3>What would change it</h3><ul class="tight"><li>If the one-pane and two-pane marks blur at 16 px: B's own pictures.</li><li>If indigo feels like every other dev tool: C's hueless turn.</li></ul></div>
+   <div class="card"><h3>After you pick</h3><p style="margin:0">The pick becomes the guideline page's first draft and build tickets: tokens in @kalfa/design, the marks as SVG, and the voice lines in each tool. That is the next ticket on this map.</p></div></div>`;
+  return `<div class="cols three">${'ABC'.split('').map(k=>sheetBox(D[k],(d,t)=>S[id](d,t))).join('')}</div>`;
+}
+function sheetView(k){
+  const d=D[k];
+  return `<div class="cols"><div class="solo">${sheetBox(d,(d,t)=>['header','marks','names','type','palette','voice','together','limits'].map(s=>S[s](d,t)).join(''))}</div></div>`;
+}
+let views=[...STEPS.map(s=>s.id),'sheet-a','sheet-b','sheet-c'];
+function render(){
+  let id=location.hash.slice(1); if (!views.includes(id)) id='start';
+  const i=STEPS.findIndex(s=>s.id===id);
+  const title=document.getElementById('title'), q=document.getElementById('q');
+  if (id.startsWith('sheet-')){ const k=id.slice(-1).toUpperCase(); title.textContent=`Sheet ${k}: ${D[k].name}`; q.textContent=D[k].idea; document.getElementById('main').innerHTML=sheetView(k); document.getElementById('where').textContent=`Whole sheet ${k}`; }
+  else { title.textContent = i===0 ? 'Which brand sheet is the family\'s identity?' : `Step ${i} of ${STEPS.length-1}: ${STEPS[i].name}`;
+    q.textContent = i===0 ? 'Three directions for kalfa, fabrikalfa and Fabrika: marks, names, type, palette and voice. Walk the seven steps with the arrows, or open a whole sheet.' : STEPS[i].q;
+    document.getElementById('main').innerHTML = i===0 ? startView() : stepView(id);
+    document.getElementById('where').textContent = i===0 ? 'Start here' : `Step ${i} of ${STEPS.length-1}: ${STEPS[i].name}`; }
+  document.getElementById('looks').innerHTML=['dark','light'].map(l=>`<button class="btn" data-look="${l}" aria-pressed="${l===look}">${l==='dark'?'Dark look':'Light look'}</button>`).join('')+`<span class="soft" style="font-size:13px">Marks always show both looks.</span>`;
+  tick();
+}
+function go(dir){ let id=location.hash.slice(1); let i=STEPS.findIndex(s=>s.id===id); if (i<0) i=0; i=(i+dir+STEPS.length)%STEPS.length; location.hash=STEPS[i].id; }
+
+/* the only motion: the status line's fake clock and the running dot */
+let phase=0;
+function tick(){
+  const m = 4 + (phase%2);
+  for (const el of document.querySelectorAll('[data-live]')){ const d=D[el.dataset.live]; const tpl=el.dataset.tpl.replace('{t}',d.voice.min(m)); el.innerHTML = `<span class="dot">●</span>`+esc(tpl.slice(1)); }
+}
+setInterval(()=>{phase++;tick();},12000);
+
+document.getElementById('prev').addEventListener('click',()=>go(-1));
+document.getElementById('next').addEventListener('click',()=>go(1));
+document.getElementById('looks').addEventListener('click',e=>{const b=e.target.closest('[data-look]'); if(b){look=b.dataset.look; render();}});
+addEventListener('keydown',e=>{ if (e.target.closest('input,textarea,[contenteditable]')) return; if (e.key==='ArrowRight') go(1); if (e.key==='ArrowLeft') go(-1); });
+addEventListener('hashchange',render);
+render();
+}
+</script>
+</body>
+</html>
