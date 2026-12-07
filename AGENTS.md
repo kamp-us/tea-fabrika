@@ -1,9 +1,9 @@
 # Working in this repo
 
 [`README.md`](./README.md) says what the repo holds. Tickets live on GitHub issues, as
-[`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Where each kind of record lives is in
-[`.kalfa/kalfa.toml`](./.kalfa/kalfa.toml): read it before you read or write a record. Knowledge that lives only in a
-chat or an agent's memory is in the wrong place: write it here.
+[`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Before you read or write a record, run `kalfa records`
+for each kind, where it lives and what goes in it, and `kalfa records <kind>` for that kind's records. Knowledge that
+lives only in a chat or an agent's memory is in the wrong place: write it here.
 
 **Standard tools first.** Use each tool's defaults and its own configuration (GitHub, Vitest, Turborepo, oxlint, pnpm,
 git). Custom tooling is added only as a kalfa package or part of one, and only where no tool holds the line

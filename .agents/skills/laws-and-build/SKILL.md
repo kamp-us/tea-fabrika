@@ -11,8 +11,8 @@ and the build turns them green without bending them.
 
 The brief gives the ticket, its version (`next/` or today's), the worktree, branch, pull request and plan.
 Read `AGENTS.md`, `next/AGENTS.md` for `next/` work, the plan whole (an amendment overrides the body), and the code it
-points to. Open the neighbors of each file you write and `.kalfa/patterns/`, so your code reads like theirs. Read
-`node_modules/effect/AGENTS.md` before you write Effect code.
+points to. Open the neighbors of each file you write and the pattern docs `kalfa records patterns` lists for that
+code, so your code reads like theirs. Read `node_modules/effect/AGENTS.md` before you write Effect code.
 
 ## Laws
 

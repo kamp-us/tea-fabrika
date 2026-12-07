@@ -1,21 +1,29 @@
 /**
- * `./cli`: the `records` subcommand that `kalfa` finds through this package's `kalfa.cli` field. One command so far:
+ * `./cli`: the `records` subcommand that `kalfa` finds through this package's `kalfa.cli` field:
  *
- *   kalfa records check [map|runbook]
+ *   kalfa records                      the record kinds, one line each: name, folder, prompt
+ *   kalfa records <kind>               the kind's prompt, then one line per record: path, summary
+ *   kalfa records check [map|runbook]  the checks on our records
  *
- * `check` runs the map check, or the one named, in the folder it is run in (the repo's root). The runbook check runs
- * only by its name. Each finding is reported through Diagnostics, in path order, then line order: a runbook finding is
- * an error and a map finding a warning. `check` prints nothing itself and never fails for a finding: `kalfa` prints
- * each report and ends 1 when one is an error.
+ * The listing verbs read the kinds through the Records service, started from the repo's `.kalfa/kalfa.toml`, and print
+ * through `Console`. A record with no summary, a kind whose folder is not there and a name no kind has are each
+ * reported through Diagnostics as an error. `check` runs the map check, or the one named, in the folder it is run in
+ * (the repo's root), and reads no settings. The runbook check runs only by its name. Each finding is reported through
+ * Diagnostics, in path order, then line order: a runbook finding is an error and a map finding a warning. No verb
+ * prints a diagnostic itself or fails for one: `kalfa` prints each report and ends 1 when one is an error.
  */
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
-import { Effect, Option, Path, Schema } from "effect";
+import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
+import pkg from "../package.json" with { type: "json" };
 import type { Finding } from "./Finding.ts";
 import { Finding as Findings, type RunbookRule } from "./Finding.ts";
+import { escape, kindLine, recordLine } from "./Listing.ts";
 import * as MapSize from "./MapSize.ts";
+import type { RecordKind } from "./RecordKind.ts";
+import { Records } from "./Records.ts";
 import * as Runbooks from "./Runbooks.ts";
 import { Tracked } from "./Tracked.ts";
 
@@ -26,7 +34,17 @@ const MapTooLong = Diagnostic.make("records/map-too-long", {
 
 const NoSummary = Diagnostic.make("records/no-summary", {
   explain:
-    "A runbook in `.kalfa/runbooks/` has no `summary` in its frontmatter. The summary says in one line what happened and when to open the file.",
+    "A record has no summary. A record's summary is its one line in its kind's list, so an agent can pick a record without opening it. It comes from the frontmatter value its kind names in `.kalfa/kalfa.toml`, or, when the kind names none, from the record's first level-one heading. `kalfa records <kind>` reports it for that kind's records, and `kalfa records check runbook` for a runbook in `.kalfa/runbooks/` with no `summary` in its frontmatter.",
+});
+
+const NoFolder = Diagnostic.make("records/no-folder", {
+  explain:
+    "A record kind's folder, the `path` its `[[records.kinds]]` block names in `.kalfa/kalfa.toml`, is not there, or names a file. Its kind can hold no record until the folder is made, or the block names the folder its records are in.",
+});
+
+const UnknownKindCode = Diagnostic.make("records/unknown-kind", {
+  explain:
+    "`kalfa records <kind>` was given a name no record kind has. The names are the `name` of each `[[records.kinds]]` block in `.kalfa/kalfa.toml`, matched exactly, case too; `kalfa records` lists them.",
 });
 
 const MissingHeading = Diagnostic.make("records/missing-heading", {
@@ -142,22 +160,132 @@ const check = Command.make(
   }),
 ).pipe(Command.withDescription("Check the instruction files' size; the runbooks by name"));
 
+/** The kinds' names, for a hint: each in backticks, joined with commas. */
+const named = (kinds: ReadonlyArray<RecordKind>) => kinds.map((kind) => `\`${kind.name}\``).join(", ");
+
+/** Reports a name no kind has, at the whole repo, since no file is wrong. */
+const unknown = (name: string, kinds: ReadonlyArray<RecordKind>) =>
+  Diagnostics.report(UnknownKindCode, {
+    severity: "error",
+    message: `No record kind is named \`${name}\`.`,
+    place: { _tag: "repo", path: "." },
+    hint:
+      kinds.length === 0
+        ? "This repo names no record kinds: add a `[[records.kinds]]` block to `.kalfa/kalfa.toml`."
+        : `The kinds are ${named(kinds)}.`,
+  });
+
+/** True when the kind's folder is there and is a folder. A path that is not there, or names a file, is not. */
+const hasFolder = Effect.fnUntraced(function* (kind: RecordKind) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  return yield* fs.stat(path.resolve(kind.path)).pipe(
+    Effect.map((info) => info.type === "Directory"),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+    Effect.orDie,
+  );
+});
+
+/** Where a kind reads its records' summaries, for a report's message and hint. */
+const source = (kind: RecordKind) =>
+  Option.match(kind.summary, {
+    onNone: () => ({
+      message: "its kind reads it from the first level-one heading",
+      hint: "Start the record with a `# ` heading that says in one line what it is.",
+    }),
+    onSome: (field) => ({
+      message: `its kind reads it from the frontmatter field \`${field}\``,
+      hint: `Add a \`${field}\` field to its frontmatter that says in one line what the record is.`,
+    }),
+  });
+
+/** `records`: one line per kind, in the settings file's order. */
+const showKinds = Effect.gen(function* () {
+  const records = yield* Records;
+
+  yield* Effect.forEach(yield* records.kinds, (kind) => Console.log(kindLine(kind)), { discard: true });
+});
+
+/** `records <kind>`: the kind's prompt, then its records in path order, then a report for each one with no summary. */
+const showKind = Effect.fnUntraced(function* (name: string) {
+  const records = yield* Records;
+  const kinds = yield* records.kinds;
+  const kind = kinds.find((each) => each.name === name);
+
+  if (kind === undefined) {
+    return yield* unknown(name, kinds);
+  }
+
+  const there = yield* hasFolder(kind);
+
+  yield* Console.log(escape(kind.prompt));
+
+  if (!there) {
+    return yield* Diagnostics.report(NoFolder, {
+      severity: "error",
+      message: `The folder of the record kind \`${kind.name}\` is not there, or is a file.`,
+      // A kind's folder ends in `/`, which a place does not.
+      place: at(kind.path.slice(0, -1)).place,
+      hint: "Make the folder, or name the folder its records are in as the kind's `path` in `.kalfa/kalfa.toml`.",
+    });
+  }
+
+  // The name is one of `kinds`, so `list` cannot answer UnknownKind.
+  const listed = yield* records.list(kind.name).pipe(Effect.orDie);
+  const { message, hint } = source(kind);
+
+  yield* Effect.forEach(listed, (record) => Console.log(recordLine(record)), { discard: true });
+  yield* Effect.forEach(
+    listed.filter((record) => Option.isNone(record.summary)),
+    (record) => {
+      const { place, named: path } = at(record.path);
+
+      return Diagnostics.report(NoSummary, {
+        severity: "error",
+        message: `The record has no summary: ${message}${path}.`,
+        place,
+        hint,
+      });
+    },
+    { discard: true },
+  );
+});
+
 /**
- * The `records` command: the checks on our records.
+ * The Records service for the listing verbs, on the repo `kalfa` runs in: `Path` resolves a relative path from its
+ * root. Started with Records' own version, since `kalfa` hands a subcommand no version of its own.
+ */
+const recordsLayer = Layer.unwrap(
+  Effect.map(Path.Path, (path) => Records.layer({ version: pkg.version, repo: path.resolve() })),
+);
+
+/**
+ * The `records` command: the repo's record kinds, one kind's records, and the checks on our records.
  *
  * @category utils
  */
-export const records = Command.make("records").pipe(
-  Command.withDescription("The checks on our records"),
+export const records = Command.make(
+  "records",
+  {
+    kind: Argument.String("kind").pipe(
+      Argument.withDescription("A record kind's name: lists its records. Every kind when left out"),
+      Argument.optional,
+    ),
+  },
+  ({ kind }) => Option.match(kind, { onNone: () => showKinds, onSome: showKind }).pipe(Effect.provide(recordsLayer)),
+).pipe(
+  Command.withDescription("The repo's record kinds, one kind's records, and the checks on our records"),
   Command.withSubcommands([check]),
 );
 
 /**
- * The `records` subcommand for `kalfa`, with the tracked files read through `git ls-files`.
+ * The `records` subcommand for `kalfa`, with the tracked files read through `git ls-files`. Only `check` reads them,
+ * and the listing verbs start the Records service themselves, so a broken `[records]` table never stops `check`.
  *
  * @category utils
  */
 export const subcommand = Subcommand.make(records, {
   layer: Tracked.layer,
-  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink],
+  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink, NoFolder, UnknownKindCode],
 });

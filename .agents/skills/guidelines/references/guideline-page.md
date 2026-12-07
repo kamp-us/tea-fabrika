@@ -1,8 +1,8 @@
 # The guideline page
 
 Step 8 writes one page per design area. It holds the area's rules together, read whole, and it is
-edited in place when a guideline changes. Its folder is the `guidelines` record's path in
-`.kalfa/kalfa.toml`.
+edited in place when a guideline changes. Its folder is the level that the `guidelines` prompt picks:
+`kalfa records guidelines` prints that prompt, then lists the pages.
 
 ```text
 text area     <area>.md
@@ -23,7 +23,7 @@ name reads like the principle, and the page keeps only the plain words. The make
 the research file. The kinds, the leans and their numbers, the `file:line`s, the lost designs and
 the smaller calls live in the pull request's body.
 
-The approved pages in the `guidelines` record are filled examples: read one before you write.
+The approved pages that `kalfa records guidelines` lists are filled examples: read one before you write.
 Where one is older than this shape, this file wins.
 
 ## The text form

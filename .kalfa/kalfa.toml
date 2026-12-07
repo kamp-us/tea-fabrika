@@ -1,4 +1,5 @@
-# Where each kind of record lives, and what goes in it. Agents read this file directly.
+# Where each kind of record lives, and what goes in it. Agents find records with `kalfa records` and
+# `kalfa records <kind>`.
 [records]
 
 [[records.kinds]]
@@ -14,13 +15,14 @@ prompt = "GLOSSARY-MAP.md is the map of bounded contexts. Each context's words l
 [[records.kinds]]
 name = "guidelines"
 path = ".kalfa/guidelines/"
-prompt = "One design area's rules, approved by the owner. Read an area's page whole before you change that area, and write one with the guidelines skill. Change a rule only by editing its page, in a pull request the owner says yes to."
+summary = "summary"
+prompt = "Our long design document: how fabrika and the family look, behave and work, and why. Each page is one design area's rules, approved by the owner. Read an area's page whole before you change that area. Write or change a page with the guidelines skill, in a pull request the owner says yes to; a rule changes only by editing its page. A page explains and names the code, never copies it: tokens and parts live in `@kalfa/design`, behavior in the kalfa packages and `next/`. Each folder is a level, and the top level drives everything under it. `principles/` says what makes the whole family one, with no part or screen in it. `foundations/` holds what every part uses: color, type, layers, keys, words. `components/` covers one named part, of the chassis or shared, such as a popover or the palette. `patterns/` says how several parts combine for one job, such as settings or shared panes. `programs/` covers one program's own screens and rules, such as fabsh, or the tracker's labels and areas. `practice/` covers how we work, not what a person sees. A page that fits two levels goes where most of its rules sit. A text area is `<area>.md`. A visual area is a folder, `<area>/README.md`, with real shots from the built app in `<area>/shots/`. A page starts with a `summary` frontmatter field, one line that says what it covers. The first line after the frontmatter is the status alone: **Proposed DATE.** or **Approved DATE.**"
 
 [[records.kinds]]
 name = "patterns"
 path = ".kalfa/patterns/"
 summary = "where"
-prompt = "How the code is shaped now, one doc per pattern. Find one with README.md and `rg -n '^(where|when):' .kalfa/patterns`, then read the doc for your change. A fact about how the code is shaped now, such as a service's name, lives here or in the code. Write one with the write-pattern skill. When a doc and the source disagree, the source wins and the doc gets fixed."
+prompt = "How the code is shaped now, one doc per pattern. `kalfa records patterns` lists each doc by its `where`; read the doc for your change. Write or re-ground one with the write-pattern skill. Add a doc only when all three hold. It is a shape: real source and tests here show a reusable shape and where it stops, or an accepted decision names a shape about to be used and the dependency's own source or docs ground it. It is not obvious: a reader new to the code would write a different, worse version. Every rule points at the `path:line`, type or test that holds it. Obvious code, general framework advice, guessed conventions and rules from feel stay out. A doc that already covers the shape is extended, never doubled. Every doc opens with frontmatter: `where`, the code it covers, and `when`, the moment to read it, each one line in double quotes. Then come its `# ` heading, a Mermaid diagram of the mechanism, one small real code block, and the words. A doc says how and links the decision for why. A fact about how the code is shaped now, such as a service's name, lives here or in the code. When a doc and the source disagree, the source wins and the doc gets fixed."
 
 [[records.kinds]]
 name = "runbooks"
@@ -37,7 +39,7 @@ prompt = "One plan per ticket, approved before its laws are written. The laws-an
 name = "research"
 path = ".kalfa/research/"
 summary = "summary"
-prompt = "The research format in the `research` skill: one file per question, answered from high-trust primary sources, each claim cited. Any reading of outside sources lives here, wherever it was first written."
+prompt = "The research format in the `research` skill: one file per question, answered from high-trust primary sources, each claim cited. Any reading of outside sources lives here, wherever it was first written. A file starts with a `summary` frontmatter field, one line that says what question it answers."
 
 [[records.kinds]]
 name = "retro"
