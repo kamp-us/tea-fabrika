@@ -23,11 +23,7 @@
       "options": { "bracketSpacing": true, "trailingComma": "none" }
     }
   ],
-  // A field row file is written once and never edited, so no formatter rewrites it (decision 0090).
-  // `vendor/**` is code we take as it ships and never edit (0563).
   "ignorePatterns": [
-    "field/**",
-    "vendor/**",
     "frozen/**",
     "**/fixtures/**",
     "**/experiments/results/**",

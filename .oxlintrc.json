@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "vendor/**", "frozen/**"],
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "frozen/**"],
   "rules": {
     "max-lines": ["error", 1000],
     "no-restricted-properties": [
