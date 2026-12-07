@@ -1,0 +1,28 @@
+{
+  "name": "tea-fabrika-frozen",
+  "private": true,
+  "type": "module",
+  "description": "Today's fabrika, frozen: installed and run every day, no new features. Its own pnpm workspace.",
+  "scripts": {
+    "fabrika": "pnpm --filter @kampus/fabrika-app-old start"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:old",
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  },
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": "26.13.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.0",
+      "onFail": "warn"
+    }
+  },
+  "volta": {
+    "node": "26.13.0"
+  }
+}

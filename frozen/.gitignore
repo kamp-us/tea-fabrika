@@ -1,0 +1,2 @@
+# Plant copies door.laws.test.ts leaves when a run is killed before it cleans up.
+packages/fabrika/src/host/.door-laws-plant-*
