@@ -109,8 +109,34 @@ index 727df930b766f22b8d6ddc05221fc07dd7773ba3..9324dcd998d98f340b9fd2108b28fdb7
  };
  function declaresLibraries(rules) {
    return Object.keys(rules.libraryTypes).length > 0 || Object.keys(rules.libraries).length > 0 || rules.libraryRoots.length > 0 || rules.worldLibraries.length > 0 || Object.keys(rules.allowImportNames).length > 0;
+diff --git a/dist/chunk-HQJ7I5LA.js b/dist/chunk-HQJ7I5LA.js
+index c14cd79cda063f23b39409db3ca39f3847cc4de4..dc1f36c6c13f252f13f4335b80fbedec845c1546 100644
+--- a/dist/chunk-HQJ7I5LA.js
++++ b/dist/chunk-HQJ7I5LA.js
+@@ -425,9 +425,20 @@ function listedUnder(listing, rootAbsolute) {
+   const below = `${prefix}/`;
+   return listing.files.filter((rel) => rel.startsWith(below)).map((rel) => rel.slice(below.length));
+ }
++// Patched (tea-fabrika#3502, https://github.com/kamp-us/demlik/issues/1074): a folder below the scan root that holds its own
++// pnpm-workspace.yaml is another workspace, with its own packages and its own node_modules. Its files are not this
++// scan's, so none of them is listed; the scan root's own pnpm-workspace.yaml does not count.
++function nestedWorkspaceFolders(candidates) {
++  const folders = [];
++  for (const rel of candidates) {
++    if (rel.endsWith("/pnpm-workspace.yaml")) folders.push(rel.slice(0, -"pnpm-workspace.yaml".length));
++  }
++  return folders;
++}
+ function listVisibleFiles(rootAbsolute, keep, listing) {
+   const candidates = listing === void 0 ? gitVisibleFiles(rootAbsolute) ?? walkedFiles(rootAbsolute) : listedUnder(listing, rootAbsolute);
+-  return candidates.filter((rel) => keep(rel) && isRegularFile(path2.join(rootAbsolute, rel))).sort((a, b) => a.localeCompare(b));
++  const nested = nestedWorkspaceFolders(candidates);
++  return candidates.filter((rel) => !nested.some((folder) => rel.startsWith(folder)) && keep(rel) && isRegularFile(path2.join(rootAbsolute, rel))).sort((a, b) => a.localeCompare(b));
+ }
+ var EXCLUDED_SEGMENTS = /* @__PURE__ */ new Set(["node_modules", "vendor", "dist", ".next", "__generated__"]);
+ function isSourceFile(rel) {
 diff --git a/dist/index.js b/dist/index.js
-index b81bf353943b40291ef6810324da31fb49234092..7d78f5733aa555ceef788d9d63f27d9858a6391c 100755
+index b81bf353943b40291ef6810324da31fb49234092..e82ade6a5f4ad93ca4b192ff30f65df9d80cdb49 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -728,6 +728,35 @@ function inRepoFile(realRoot, resolved) {

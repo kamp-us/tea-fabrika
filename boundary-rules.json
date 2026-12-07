@@ -4,14 +4,6 @@
       "imports": [],
       "pure": false
     },
-    "library": {
-      "imports": ["design"],
-      "pure": false
-    },
-    "app": {
-      "imports": ["library", "design"],
-      "pure": false
-    },
     "next-vitest": {
       "imports": [],
       "pure": false
@@ -106,9 +98,7 @@
     }
   },
   "libraries": {
-    "packages/fabrika": "library",
-    "packages/fabrika-design": "design",
-    "packages/pipeline": "app",
+    "next/packages/fabrika-design": "design",
     "next/apps/fabrika": "next-app",
     "next/apps/turbo-cache": "next-app",
     "next/packages/libfabrika": "next-library",

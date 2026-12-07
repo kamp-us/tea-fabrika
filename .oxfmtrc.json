@@ -28,6 +28,7 @@
   "ignorePatterns": [
     "field/**",
     "vendor/**",
+    "frozen/**",
     "**/fixtures/**",
     "**/experiments/results/**",
     "unreachable-ledger.json",

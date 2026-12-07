@@ -7,7 +7,7 @@ summary: Run one tracker ticket through every pipeline step on a real repository
 Today's version. One line in an app tile takes one tracker ticket through every step, on a real
 repository. An agent prepares and the owner starts it. **It has not yet merged a real pull request:
 ticket 117 is the first try.** The program's own reference is
-[`programs/pipeline/README.md`](../../programs/pipeline/README.md).
+[`frozen/programs/pipeline/README.md`](../../frozen/programs/pipeline/README.md).
 
 ```text
 tsh> pipeline --ticket 117 | trace    start it: one row per step as it goes
@@ -90,9 +90,14 @@ An agent goes through this list and tells the owner what is missing.
    # In the app: Cmd-Q. A second start would only bring the open window forward.
    volta install pnpm@12.26.0          # once per machine: pnpm 10 cannot switch itself to 12
    git pull --ff-only origin main      # in the checkout the app is built from
-   pnpm install --frozen-lockfile
-   pnpm fabrika                        # builds, then opens the app
+   pnpm --dir frozen install --frozen-lockfile
+   pnpm --dir frozen/adapters install --ignore-workspace --frozen-lockfile
+   pnpm --dir frozen fabrika           # builds, then opens the app
    ```
+
+   Today's version lives in `frozen/`, its own workspace (0119). After the pull, the old `apps/`, `packages/` and
+   `programs/` folders at the root keep only ignored build output (`node_modules`, `dist`): delete them once the new
+   app runs.
 
    Every build gets an id made from its source files. If the code changed, the window says the host is
    another build and offers **Stop the old host and start this one**. The owner presses it. Any jobs in
@@ -100,12 +105,12 @@ An agent goes through this list and tells the owner what is missing.
    code. `Ctrl-B H` shows the host's build.
 
    **There is no other way for a person to stop the host.** That button appears only when the host is
-   another version or build. A plain way to stop it is listed as not built in `apps/fabrika/README.md`.
+   another version or build. A plain way to stop it is listed as not built in `frozen/apps/fabrika/README.md`.
 
    If a tile says `pipeline could not load`, the host outlived a rebuild and its files are gone. Stopping
    it takes that same button.
 
-   **The quest works on the repository the host's checkout names.** `pnpm fabrika` starts the app in
+   **The quest works on the repository the host's checkout names.** `pnpm --dir frozen fabrika` starts the app in
    this checkout, and the host the app starts runs in the same folder. A quest reads that checkout's
    `origin` when it starts: `github.com` is the GitHub host, a folder on this disk is the local one.
    There is no file to write. A host started anywhere else, such as an app opened from the Finder, or a

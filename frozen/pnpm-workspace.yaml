@@ -1,0 +1,137 @@
+# Today's version, frozen (ADR-0119): its own pnpm workspace and lockfile, installed and run every day, with no new
+# features. The root's workspace never sees it. Every version still lives in a catalog here (0051).
+packages:
+  - apps/*
+  - packages/*
+  - programs/*
+
+catalog:
+  '@agentclientprotocol/sdk': 2.2.0
+  # The ledger server's deploy (packages/ledger-server), held exact: a beta, as experiments 144 and 147 ran it.
+  '@alchemy.run/cloudflare': 2.0.0-beta.85
+  alchemy: 2.0.0-beta.85
+  '@anthropic-ai/claude-agent-sdk': 0.3.316
+  # The os sandbox (packages/fabrika/src/sandbox/os.ts), held exact: 0.0.x, as experiments 127, 128 and 137 ran it.
+  '@anthropic-ai/sandbox-runtime': 0.0.81
+  # MCP's official TypeScript SDK, v2's split packages: the host serves programs as tools (@kampus/fabrika-old/mcp).
+  '@modelcontextprotocol/client': 2.4.0
+  '@modelcontextprotocol/server': 2.4.0
+  # The app's UI (apps/fabrika, programs/*/window): Manti UI, Zag.js state machines and a token
+  # contract of CSS custom properties, set from our own values.
+  # MIT. Held exact: 0.x, a minor can break.
+  '@manti-ui/react': 0.13.0
+  '@manti-ui/styles': 0.13.0
+  postcss-value-parser: 4.2.0
+  stylelint: 18.2.0
+  # Held on the SDK's 2.x line: OpenTelemetry 3 needs api 1.10, and @effect/opentelemetry 4.1.3
+  # (catalogs.old) asks for resources below 3. On that line sdk-trace-base 2.12.0 asks for api below 1.10, so api stays 1.9.1.
+  '@opentelemetry/api': 1.9.1
+  '@opentelemetry/exporter-trace-otlp-http': 0.223.0
+  '@opentelemetry/resources': 2.12.0
+  '@opentelemetry/sdk-trace-base': 2.12.0
+  # The markdown window's code colors (programs/markdown): Pierre's highlighter, its lexers in one
+  # WebAssembly module. Apache-2.0, its themes MIT or Apache-2.0. Held exact: a beta.
+  '@pierre/highlights': 0.3.0
+  # Radix Colors, MIT: the steps the token build reads (packages/fabrika-design/src/build/tokens.ts).
+  # Held exact: a new version changes the steps.
+  '@radix-ui/colors': 3.0.0
+  '@rslib/core': 1.0.5
+  # The mutation step (packages/pipeline/src/stages/mutation), held exact: experiment 124 ran 10.1.1.
+  '@stryker-mutator/core': 10.1.1
+  '@stryker-mutator/instrumenter': 10.1.1
+  '@stryker-mutator/vitest-runner': 10.1.1
+  # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest. Electron's main
+  # process runs its own Node, older than that.
+  '@types/node': 26.6.6
+  '@types/react': 19.3.0
+  '@types/react-dom': 19.3.0
+  # React Flow, MIT: the map program's window (programs/map).
+  '@xyflow/react': 12.12.0
+  electron: 45.2.1
+  esbuild: 0.28.2
+  fast-check: 4.10.2
+  # The fabrika app's terminal (apps/fabrika). MIT, no dependencies. Held exact: it is young.
+  ghostty-web: 0.4.0
+  # The markdown program's reader (programs/markdown): micromark, the CommonMark parser remark
+  # uses, with GitHub's tables, into mdast. MIT. No HTML is made: the window draws the tree itself.
+  '@types/mdast': 4.0.4
+  mdast-util-from-markdown: 2.1.0
+  mdast-util-gfm: 3.1.0
+  micromark-extension-gfm: 3.0.0
+  miniflare: 4.20260730.0
+  playwright: 1.64.1
+  react: 19.3.1
+  react-dom: 19.3.1
+  smol-toml: 1.9.1
+  typescript: 7.0.2
+  vitest: 5.1.2
+  zod: 4.6.7
+
+catalogs:
+  # Held at the tea it runs on, with its patch, and at effect 4.1.3 with its two patches: it imports no kalfa or next/
+  # package, CI does not run it, and @effect/opentelemetry 4.2 needs OpenTelemetry 3. Goes when today's version goes.
+  old:
+    '@demlik/tea': 0.25.0
+    '@effect/opentelemetry': 4.1.3
+    '@effect/platform-node': 4.1.3
+    '@effect/vitest': 4.1.3
+    effect: 4.1.3
+
+# `pnpm add` writes the exact version, not a range.
+savePrefix: ''
+
+# `pnpm exec` and `pnpm run` warn when node_modules is behind the lockfile, and never install.
+# pnpm's default, `install`, starts one, and in a step's box (no network) it deletes node_modules,
+# so the round is lost (ticket 614). A box is made with a full install, and so is the next one.
+verifyDepsBeforeRun: warn
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+overrides:
+  # Alchemy asks for a range. Held at the build pin.
+  '@effect/sql-d1': 4.2.0
+
+patchedDependencies:
+  # P12 observes workerd PIDs, exits, replacement delays and recovery stopping.
+  # Keep Alchemy's existing restart policy (https://github.com/alchemy-run/alchemy/issues/3184).
+  # P16: a closed worker proxy also drops its 30-second port reservation, so a stage restarted in
+  # the same process can bind its fixed port again
+  # (https://github.com/alchemy-run/alchemy/issues/3188). Alchemy merged both
+  # (https://github.com/alchemy-run/alchemy/pull/3203) after 2.0.0-beta.85. Drop this at the
+  # release that carries it.
+  '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch
+  # demlik#897: expose the machine's existing schemas. On 0.25.0 (0217); 0.27.0 ships the fix.
+  '@demlik/tea@0.25.0': patches/@demlik__tea@0.25.0.patch
+  # Effect-TS/effect#10539: A Schema string's shrink candidates are built on the
+  # first shrink, not while generating (sampleFromValidatedShrink already is).
+  # And Effect#10665: TestConsole has no warnLines, infoLines or debugLines reader.
+  # effect 4.2.0 ships both fixes, so this patch serves only effect 4.1.3.
+  effect@4.1.3: patches/effect@4.1.3.patch
+  # Manti's type files name each relative import without its `.js`, which only a bundler's
+  # resolution finds; under our NodeNext none of its parts is seen. The patch adds the `.js`
+  # (`./components` becomes `./components/index.js`) and changes no code. Drop it when Manti
+  # ships full paths.
+  '@manti-ui/react@0.13.0': patches/@manti-ui__react@0.13.0.patch
+  # Draw on change, and a hollow cursor when a tile is unfocused (experiment 142).
+  ghostty-web@0.4.0: patches/ghostty-web@0.4.0.patch
+  '@manti-ui/styles@0.13.0': patches/@manti-ui__styles@0.13.0.patch
+  # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
+  # reports a late event for a folder made just before the watch began, so a Mac replaced the
+  # brain's workerd soon after a start, and after the three-replacement brake too. The patch
+  # passes on only a bundle whose hash differs (https://github.com/alchemy-run/alchemy/issues/3214).
+  # Also loads WorkerAsyncBindings lazily in Worker's onCreate, so a runtime bundle does not
+  # walk Alchemy's local and deploy graph (https://github.com/alchemy-run/alchemy/issues/3227).
+  # Alchemy merged both (https://github.com/alchemy-run/alchemy/pull/3246,
+  # https://github.com/alchemy-run/alchemy/pull/3240) after 2.0.0-beta.85. Drop this at the
+  # release that carries them.
+  '@alchemy.run/cloudflare@2.0.0-beta.85': patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
+  # layerTest binds the loopback address its client dials. Fixed upstream in
+  # https://github.com/Effect-TS/effect/pull/10566, closing
+  # https://github.com/Effect-TS/effect/issues/10560. @effect/platform-node 4.2.0 carries it, so this patch serves
+  # only 4.1.3.
+  '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
+
+minimumReleaseAgeExclude:
+  - '@demlik/tea@0.25.0'

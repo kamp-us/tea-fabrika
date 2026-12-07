@@ -22,4 +22,4 @@ words. The design talk is https://github.com/kamp-us/tea-fabrika/issues/3313.
 - Window and Keys stay headless, with no look and no Manti. An app with a design system of its own uses Window and
   Keys and skips `@kalfa/design`.
 - A boundaries rule fails an `@manti-ui` import outside `@kalfa/design`.
-- `packages/fabrika-design` belongs to today's frozen version; `next/` moves its imports to `@kalfa/design`.
+- `frozen/packages/fabrika-design` belongs to today's frozen version (ADR-0119); `next/` keeps its own copy of it until it moves its imports to `@kalfa/design`.

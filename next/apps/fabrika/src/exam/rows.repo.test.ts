@@ -1,4 +1,4 @@
-// The laws of the row reader (`rows.ts`): which rows of `layer-rules.json` claim a file, as
+// The laws of the row reader (`rows.test-support.ts`): which rows of `layer-rules.json` claim a file, as
 // code-graph picks them. These laws moved here from `layers.repo.test.ts` when the layer checks became `pnpm lint` (ticket 987).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Option, Schema } from "effect";
 
 import fc from "fast-check";
-import { type Row, rowsAt } from "./rows.ts";
+import { type Row, rowsAt } from "./rows.test-support.ts";
 
 const RuleFile = Schema.Struct({
   layers: Schema.Array(
@@ -181,11 +181,11 @@ describe("the rule file's rows give a file its row", () => {
   // exam must name the same row. A file pattern beats its folder, a deeper folder beats a higher
   // one, and a folder claims only at a `/`.
   it("vector: the real rule file gives the rows code-graph gives", () => {
-    expect(rowsAt(REAL, "packages/fabrika/src/agents/claude.ts")).toEqual(["fabrika-entry"]);
-    expect(rowsAt(REAL, "packages/fabrika/src/agents/claude/rules.ts")).toEqual(["fabrika-agents"]);
-    expect(rowsAt(REAL, "packages/pipeline/src/laws/explore.ts")).toEqual(["own-search"]);
-    expect(rowsAt(REAL, "packages/pipeline/src/laws/walk.ts")).toEqual(["pipeline"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/Testing.ts")).toEqual(["next-runtime"]);
+    // A folder row two levels down, and a `*` that stops at `/`: `View*.ts` claims no file in `Views/`.
+    expect(rowsAt(REAL, "kalfa/ledger/src/cloudflare/Store.ts")).toEqual(["kalfa-ledger-cloudflare"]);
+    expect(rowsAt(REAL, "kalfa/program/src/Views/Step.ts")).toEqual(["kalfa-program"]);
+    expect(rowsAt(REAL, "kalfa/program/src/ViewStep.ts")).toEqual(["kalfa-program-view"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/Runner.ts")).toEqual(["next-runtime"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/ProcessStore.ts")).toEqual(["next-runtime-coordination"]);
     expect(rowsAt(REAL, "next/packages/libfabrika/src/runtime/ProcessStore.test.ts")).toEqual(["next-runtime"]);

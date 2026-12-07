@@ -1,0 +1,5 @@
+{
+  // The workspace root. Each package checks its own types; this file is for editors.
+  "extends": "./tsconfig.base.json",
+  "include": ["fixtures/acp-tsh", "fixtures/builder-stop", "fixtures/pipeline-ledger"]
+}

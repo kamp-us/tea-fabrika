@@ -18,8 +18,9 @@ libfabrika.
 
 - Follow the decisions, not today's code. Read today's code and its tests to
   learn which jobs exist and what was learned, then rethink. Never import it and never copy it
-  across. The pull request that switches a job to `next/` deletes the old part
-  ([0002](../.kalfa/decisions/0002-next-grows-beside-today.md)).
+  across, except `@kampus/fabrika-design`, whose copy `next/packages/fabrika-design` stays until `@kalfa/design`
+  replaces it. The pull request that switches a job to `next/` deletes the old part in `frozen/`
+  ([0119](../.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
 - The shell is `fabsh`. `tsh` stays in today's version.
 - Hands, a window and an agent dial the brain, and `client` means any of them at the door.
 - In the planner step here, the lead's check of a plan's open questions becomes code.

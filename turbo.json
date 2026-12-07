@@ -14,8 +14,6 @@
       "inputs": [
         "**/*.repo.test.{ts,tsx}",
         "vitest.config.ts",
-        "scripts/vitest.setup.ts",
-        "scripts/testhome.ts",
         "**/vitest.config.ts",
         "**/vitest.integration.config.ts",
         "**/*.integration.test.*",
@@ -33,8 +31,9 @@
         ".changeset/**",
         "layer-rules.json",
         "stryker.config.json",
-        "next/apps/fabrika/src/exam/rows.ts",
+        "next/apps/fabrika/src/exam/rows.test-support.ts",
         "kalfa/effect-peers/*/src/**",
+        "!frozen/**",
         "!**/node_modules/**",
         "!**/.turbo/**"
       ]
@@ -50,7 +49,8 @@
         "!**/*.yaml",
         "!**/*.toml",
         "!**/*.txt",
-        "!.claude/skills/**"
+        "!.claude/skills/**",
+        "!frozen/**"
       ],
       "outputs": ["unreachable-ledger.json"]
     }

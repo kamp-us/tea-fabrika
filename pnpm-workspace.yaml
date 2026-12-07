@@ -1,14 +1,10 @@
-# packages: what other code may build on. programs: one runnable tea program each.
-# apps: what a person opens, on top of everything else. Nothing imports an app.
-# next/apps: the new version's app (AGENTS.md, "Two versions, side by side"). So far its exam folder.
+# The root workspace: kalfa/, next/, fabrikalfa and the tooling. Today's version is frozen/, its own workspace (ADR-0119).
+# next/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
 packages:
-  - apps/*
-  - packages/*
   - kalfa/*
   # kalfa/effect-peers/<X.Y.0>: one private package, the low end of the effect range kalfa publishes. Its tests run the
   # publish-bound kalfa packages' unit tests on that version.
   - kalfa/effect-peers/*
-  - programs/*
   - .github/ci
   # .agents: the skills and the lead's own scripts, type-checked here (ticket 486). Its outside
   # imports resolve from the root's; it names the workspace packages it imports, as the root names only the
@@ -29,13 +25,9 @@ packages:
   - fabrikalfa
 
 catalog:
-  '@agentclientprotocol/sdk': 2.2.0
-  # The ledger server's deploy (packages/ledger-server), held exact: a beta, as experiments 144 and 147 ran it.
+  # The Cloudflare deploy tool, held exact: a beta, as experiments 144 and 147 ran it.
   '@alchemy.run/cloudflare': 2.0.0-beta.85
   alchemy: 2.0.0-beta.85
-  '@anthropic-ai/claude-agent-sdk': 0.3.316
-  # The os sandbox (packages/fabrika/src/sandbox/os.ts), held exact: 0.0.x, as experiments 127, 128 and 137 ran it.
-  '@anthropic-ai/sandbox-runtime': 0.0.81
   # The tests' JSON Schema validator (P25 slice 1), the version the lockfile already holds through the MCP SDK.
   ajv: 8.20.0
   '@demlik/code-graph': 0.15.0
@@ -51,16 +43,13 @@ catalog:
   '@effect/platform-node': 4.2.1
   '@effect/tsgo': 0.74.2
   '@effect/vitest': 4.2.1
-  # MCP's official TypeScript SDK, v2's split packages: the host serves programs as tools (@kampus/fabrika-old/mcp).
-  '@modelcontextprotocol/client': 2.4.0
-  '@modelcontextprotocol/server': 2.4.0
   # GitHub's REST types for API version 2022-11-28, made by Octokit from GitHub's own description (kalfa/github). Held exact:
   # a bump moves what the package's type laws check, and its date law holds GitHub.apiVersion to these types.
   '@octokit/openapi-types': 29.0.1
   # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   '@octokit/auth-app': 8.3.1
-  # The app's UI (apps/fabrika, programs/*/window): Manti UI, Zag.js state machines and a token
+  # The app's UI (next/apps/fabrika, next/programs/*/window): Manti UI, Zag.js state machines and a token
   # contract of CSS custom properties, set from our own values.
   # MIT. Held exact: 0.x, a minor can break.
   '@manti-ui/react': 0.13.0
@@ -79,16 +68,7 @@ catalog:
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
-  # Today's version only, held on the SDK's 2.x line: OpenTelemetry 3 needs api 1.10, and @effect/opentelemetry 4.1.3
-  # (catalogs.old) asks for resources below 3. On that line sdk-trace-base 2.12.0 asks for api below 1.10, so api stays 1.9.1.
-  '@opentelemetry/api': 1.9.1
-  '@opentelemetry/exporter-trace-otlp-http': 0.223.0
-  '@opentelemetry/resources': 2.12.0
-  '@opentelemetry/sdk-trace-base': 2.12.0
-  # The markdown window's code colors (programs/markdown): Pierre's highlighter, its lexers in one
-  # WebAssembly module. Apache-2.0, its themes MIT or Apache-2.0. Held exact: a beta.
-  '@pierre/highlights': 0.3.0
-  # Radix Colors, MIT: the steps the token build reads (packages/fabrika-design/src/build/tokens.ts).
+  # Radix Colors, MIT: the steps the token build reads (next/packages/fabrika-design/src/build/tokens.ts).
   # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
   '@radix-ui/colors': 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
@@ -107,7 +87,7 @@ catalog:
   '@changesets/cli': 3.1.0
   # Each pull request's test release of the published kalfa packages (check.yaml, the release job).
   pkg-pr-new: 0.0.95
-  # The mutation step (packages/pipeline/src/stages/mutation), held exact: experiment 124 ran 10.1.1.
+  # The mutation step (.github/workflows/mutation.yaml), held exact: experiment 124 ran 10.1.1.
   '@stryker-mutator/core': 10.1.1
   '@stryker-mutator/instrumenter': 10.1.1
   '@stryker-mutator/vitest-runner': 10.1.1
@@ -123,19 +103,14 @@ catalog:
   '@xterm/addon-fit': 0.11.0
   '@xterm/addon-webgl': 0.19.0
   '@xterm/xterm': 6.0.0
-  # React Flow, MIT: the map program's window (programs/map).
-  '@xyflow/react': 12.12.0
   # The build pin: the exact effect the repo installs and builds with, and the top end of the range kalfa publishes.
   # A minor bump moves this, every @effect/* above and in `overrides`, `catalogs.peers`, the `effect-X.Y.0` catalog
   # and kalfa/effect-peers/X.Y.0 in one pull request; that package's check fails if one is left behind.
   effect: 4.2.1
-  electron: 45.2.1
   esbuild: 0.28.2
   fast-check: 4.10.2
   pure-rand: 8.4.2
-  # The fabrika app's terminal (apps/fabrika). MIT, no dependencies. Held exact: it is young.
-  ghostty-web: 0.4.0
-  # The markdown program's reader (programs/markdown): micromark, the CommonMark parser remark
+  # The markdown reader (kalfa/markdown): micromark, the CommonMark parser remark
   # uses, with GitHub's tables, into mdast. MIT. No HTML is made: the window draws the tree itself.
   '@types/mdast': 4.0.4
   mdast-util-from-markdown: 2.1.0
@@ -143,7 +118,6 @@ catalog:
   # A heading's text from its parts, the unified collective's own (kalfa/records' summaries). MIT.
   mdast-util-to-string: 4.0.0
   micromark-extension-gfm: 3.0.0
-  miniflare: 4.20260730.0
   playwright: 1.64.1
   react: 19.3.1
   react-dom: 19.3.1
@@ -157,7 +131,6 @@ catalog:
   vitest: 5.1.2
   # The YAML parser. vite's optional peer, so already in the lockfile.
   yaml: 2.9.1
-  zod: 4.6.7
 
 catalogs:
   # The peer ranges a published kalfa package asks for (`catalog:peers`): a promise to its users, never a dev pin. For
@@ -175,15 +148,6 @@ catalogs:
     '@effect/platform-node': 4.2.0
     '@effect/vitest': 4.2.0
     effect: 4.2.0
-  # Today's version (packages/, programs/, apps/), held at the tea it runs on, with its patch, while next/ moves to
-  # `_tag`; and at effect 4.1.3 with its two patches: it imports no kalfa or next/ package, CI does not run it, and
-  # @effect/opentelemetry 4.2 needs OpenTelemetry 3. Goes when today's version goes.
-  old:
-    '@demlik/tea': 0.25.0
-    '@effect/opentelemetry': 4.1.3
-    '@effect/platform-node': 4.1.3
-    '@effect/vitest': 4.1.3
-    effect: 4.1.3
 
 # `pnpm add` writes the exact version, not a range.
 savePrefix: ''
@@ -225,21 +189,11 @@ patchedDependencies:
   # (https://github.com/alchemy-run/alchemy/pull/3203) after 2.0.0-beta.85. Drop this at the
   # release that carries it.
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch
-  # demlik#897: expose the machine's existing schemas. Today's version only, on 0.25.0 (0217);
-  # 0.27.0 ships the fix. Goes when today's version goes.
-  '@demlik/tea@0.25.0': patches/@demlik__tea@0.25.0.patch
-  # Effect-TS/effect#10539: A Schema string's shrink candidates are built on the
-  # first shrink, not while generating (sampleFromValidatedShrink already is).
-  # And Effect#10665: TestConsole has no warnLines, infoLines or debugLines reader.
-  # effect 4.2.0 ships both fixes, so this patch serves only today's version (catalogs.old). Goes when it goes.
-  effect@4.1.3: patches/effect@4.1.3.patch
   # Manti's type files name each relative import without its `.js`, which only a bundler's
   # resolution finds; under our NodeNext none of its parts is seen. The patch adds the `.js`
   # (`./components` becomes `./components/index.js`) and changes no code. Drop it when Manti
   # ships full paths.
   '@manti-ui/react@0.13.0': patches/@manti-ui__react@0.13.0.patch
-  # Draw on change, and a hollow cursor when a tile is unfocused (experiment 142).
-  ghostty-web@0.4.0: patches/ghostty-web@0.4.0.patch
   '@manti-ui/styles@0.13.0': patches/@manti-ui__styles@0.13.0.patch
   # demlik#905: a non-exported const beside an exported type of its name is not an unused export.
   # demlik#913 and #915: a row's `layer`, and a package import read by its subpath. demlik#947 and
@@ -249,6 +203,8 @@ patchedDependencies:
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
   # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
   # belong to another file.
+  # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
+  # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
   '@demlik/code-graph@0.15.0': patches/@demlik__code-graph@0.15.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the
@@ -260,18 +216,13 @@ patchedDependencies:
   # https://github.com/alchemy-run/alchemy/pull/3240) after 2.0.0-beta.85. Drop this at the
   # release that carries them.
   '@alchemy.run/cloudflare@2.0.0-beta.85': patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
-  # layerTest binds the loopback address its client dials. Fixed upstream in
-  # https://github.com/Effect-TS/effect/pull/10566, closing
-  # https://github.com/Effect-TS/effect/issues/10560. @effect/platform-node 4.2.0 carries it, so this patch serves
-  # only today's version (catalogs.old). Goes when it goes.
-  '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
   # rolldown/tsdown#1161: `deps.onlyImport` lets a `.d.ts` import `x` when `@types/x` is listed, the same
   # mapping tsdown's external check already uses; a `.js` import of `x` still fails
   # (https://github.com/rolldown/tsdown/issues/1161). Drop it at the release that carries it.
   tsdown@0.23.8: patches/tsdown@0.23.8.patch
 
 minimumReleaseAgeExclude:
-  - '@demlik/tea@0.25.0 || 0.40.1'
+  - '@demlik/tea@0.40.1'
   - '@demlik/code-graph@0.15.0'
   - '@turbo/darwin-64@2.11.14'
   - '@turbo/darwin-arm64@2.11.14'
