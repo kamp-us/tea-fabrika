@@ -29,6 +29,7 @@ Each combinator answers a new setting and leaves the one it was given unchanged.
 | `fileOnly` | Only a file may set it: no flag, and a variable that names it stops the start with `scope`. | `F` to `true` |
 | `live` | A running program sees a new value without a restart. The group gives a `Live`. | `L` to `true` |
 | `joined` | A list takes every repo file's list, and the user file's, put together, not the nearest file's alone. Only a setting whose value is a list compiles. | none |
+| `relative(rebase)` | A value in a repo file is written from that file's folder, and `rebase(value, folder)` counts it from the repo's root. The folder ends in `/` (`fabrikalfa/app/`, or an empty text at the root). A flag, a variable and the user file set the value as written. A wrong type of `rebase` does not compile. | none |
 
 `fileOnly` and `live` each apply once: a second use does not compile.
 
@@ -50,7 +51,7 @@ Every text it takes, `Schema.DurationFromString` reads as finite and above zero.
 
 | Type | Is |
 |---|---|
-| `Setting<N, A, L, F>` | One setting named `N` with a value of type `A`, live when `L` is `true`, file-only when `F` is `true`. Fields: `name`, `schema`, `default` (an `Option`), `description` (empty until given), `files`, `live`, `fileOnly`, `joined`. |
+| `Setting<N, A, L, F>` | One setting named `N` with a value of type `A`, live when `L` is `true`, file-only when `F` is `true`. Fields: `name`, `schema`, `default` (an `Option`), `description` (empty until given), `files`, `live`, `fileOnly`, `joined`, `relative` (an `Option` of the rebase). |
 | `Any` | Any setting. |
 | `Type<S>` | The value type of setting `S`. |
 | `File` | `"repo" \| "user"`. |

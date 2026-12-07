@@ -5,8 +5,8 @@
  *   kalfa records <kind>               the kind's prompt, then one line per record: path, summary
  *   kalfa records check [map|runbook]  the checks on our records
  *
- * The listing verbs read the kinds through the Records service, started from the repo's `.kalfa/kalfa.toml`, and print
- * through `Console`. A record with no summary, a kind whose folder is not there and a name no kind has are each
+ * The listing verbs read the kinds through the Records service, started from the repo's `.kalfa/kalfa.toml` and from the
+ * one in each folder down to the folder `kalfa` ran in, and print through `Console`. A record with no summary, a kind whose folder is not there and a name no kind has are each
  * reported through Diagnostics as an error. `check` runs the map check, or the one named, in the folder it is run in
  * (the repo's root), and reads no settings. The runbook check runs only by its name. Each finding is reported through
  * Diagnostics, in path order, then line order: a runbook finding is an error and a map finding a warning. No verb
@@ -253,11 +253,12 @@ const showKind = Effect.fnUntraced(function* (name: string) {
 });
 
 /**
- * The Records service for the listing verbs, on the repo `kalfa` runs in: `Path` resolves a relative path from its
- * root. Started with Records' own version, since `kalfa` hands a subcommand no version of its own.
+ * The Records service for the listing verbs, on the folders `kalfa` gives every subcommand: the repo's root, which
+ * resolves a relative path, and the folder it ran in, from which Records reads each nested settings file down to it.
+ * Started with Records' own version, since `kalfa` hands a subcommand no version of its own.
  */
 const recordsLayer = Layer.unwrap(
-  Effect.map(Path.Path, (path) => Records.layer({ version: pkg.version, repo: path.resolve() })),
+  Effect.map(Subcommand.Folders, ({ root, here }) => Records.layer({ version: pkg.version, repo: root, here })),
 );
 
 /**

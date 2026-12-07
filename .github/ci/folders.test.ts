@@ -2,7 +2,7 @@ import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { workflowReaders } from "./folders.test-support.ts";
-import { heads, missing, type Rule } from "./folders.ts";
+import { heads, missing, type Rule, unmatched } from "./folders.ts";
 
 // Today's CI, serving both versions. Covers folders.ts (ticket 3503): the first folders a glob names, and which of them
 // git tracks no path under. Tools take a glob that matches nothing without a word, so after a folder moves, this is
@@ -247,4 +247,94 @@ it("workflows: every workflow git tracks is read for the folders it names, and n
     ),
     { seed: 3503, numRuns: RUNS },
   );
+});
+
+// Ticket 3505: a glob whose first folder is tracked can still match nothing, after a move inside that folder.
+
+/** A tracked path: `<top>/<mid>/<name>.<ext>`. No name starts with `gone`, so a gone name is in no tracked path. */
+type Path = { readonly top: string; readonly mid: string; readonly name: string; readonly ext: string };
+
+const Live = Name.filter((name) => !name.startsWith("gone"));
+
+const Paths: fc.Arbitrary<ReadonlyArray<Path>> = fc.uniqueArray(
+  fc.record({ top: Live, mid: Live, name: Live, ext: fc.constantFrom("ts", "md", "json") }),
+  { minLength: 1, maxLength: 20, selector: ({ top, mid, name, ext }) => `${top}/${mid}/${name}.${ext}` },
+);
+
+const full = ({ top, mid, name, ext }: Path): string => `${top}/${mid}/${name}.${ext}`;
+
+/** Globs that match the tracked path: its own name, a wildcard over it, its folders, an anchored folder, a brace list with one live member. */
+const hits = (path: Path): ReadonlyArray<string> => [
+  full(path),
+  `${path.top}/**`,
+  `${path.top}/${path.mid}/*.${path.ext}`,
+  `${path.top}/*/${path.name}.${path.ext}`,
+  `/${path.top}/${path.mid}/`,
+  `{${path.top},gone-top}/**`,
+  `${path.top}/{${path.mid},gone-mid}/**`,
+  `${path.name}.${path.ext}`,
+  `**/${path.mid}/**`,
+];
+
+/** Globs whose first folder is tracked and that match nothing: a gone folder, a gone file, a gone extension. */
+const misses = (path: Path): ReadonlyArray<string> => [
+  `${path.top}/gone-mid/**`,
+  `${path.top}/${path.mid}/gone-name.${path.ext}`,
+  `${path.top}/${path.mid}/*.gone`,
+  `/${path.top}/gone-mid/`,
+  `{${path.top}/gone-a,${path.top}/gone-b}/**`,
+  `gone-name.${path.ext}`,
+];
+
+const Draw = Paths.chain((paths) =>
+  fc.record({
+    paths: fc.constant(paths),
+    rules: fc.array(
+      fc.record({
+        path: fc.constantFrom(...paths),
+        hit: fc.boolean(),
+        negated: fc.boolean(),
+        pick: fc.nat(),
+        file: fc.constantFrom("a.json", "b.yaml", "CODEOWNERS"),
+      }),
+      { minLength: 1, maxLength: 8 },
+    ),
+  }),
+);
+
+it("unmatched: a rule is named when its whole glob matches no tracked file or folder, whether it is a negation or not", () => {
+  fc.assert(
+    fc.property(Draw, ({ paths, rules }) => {
+      const drawn = rules.map(({ path, hit, negated, pick, file }) => {
+        const globs = hit ? hits(path) : misses(path);
+        const glob = `${negated ? "!" : ""}${globs[pick % globs.length]}`;
+
+        return { rule: { file, glob }, hit };
+      });
+
+      expect(
+        unmatched(
+          drawn.map(({ rule }) => rule),
+          paths.map(full),
+        ),
+      ).toEqual(drawn.filter(({ hit }) => !hit).map(({ rule }) => rule));
+    }),
+    { seed: 3505, numRuns: RUNS },
+  );
+});
+
+it("scenario: a glob that only a variable can resolve is no miss", () => {
+  const rules: ReadonlyArray<Rule> = ["$TURBO_DEFAULT$", "${{ matrix.dir }}/x", "$TURBO_ROOT$/a/b.ts"].map((glob) => ({
+    file: "turbo.json",
+    glob,
+  }));
+
+  expect(unmatched(rules, ["a/b.ts"])).toEqual([]);
+});
+
+it("scenario: a glob is read case by case on every machine, as CI's Linux reads it", () => {
+  const rules: ReadonlyArray<Rule> = [{ file: ".oxlintrc.json", glob: "app/**/*Test.ts" }];
+
+  expect(unmatched(rules, ["app/src/x.test.ts"])).toEqual(rules);
+  expect(unmatched(rules, ["app/src/xTest.ts"])).toEqual([]);
 });

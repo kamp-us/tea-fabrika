@@ -1,7 +1,9 @@
 # @kalfa/records
 
 The repo's records: the Records service, which lists each record kind and its records, and two checks on our records,
-in our tooling. The package is private. It imports no product code, and it reads the repo it is run in.
+in our tooling. It lives in `fabrikalfa/records`, beside the app that runs this repo's own work. The package is private.
+It imports no product code, and it reads the repo it is run in. It peers on `@kalfa/cli`, as a plugin of `kalfa` does,
+and `fabrikalfa/app` runs its checks as `lint:records` and `lint:runbooks`, so a change here runs them.
 
 ## The Records service
 
@@ -20,12 +22,15 @@ the whole body is parsed only when that part holds no level-one heading, or when
 which a link or footnote definition anywhere in the body may change. A folder that is not there lists nothing, but a
 folder inside it that cannot be listed, or a record that cannot be read, stops `list` with a defect: the list is never
 shorter than the folder.
-Files are read through Effect's `FileSystem`, never git. `Records.layer({ version, repo })` needs only `FileSystem`
-and `Path`, and stops with `SettingsError` when the setting is wrong. Each call makes one span, `records.kinds` or
+Files are read through Effect's `FileSystem`, never git. `Records.layer({ version, repo, here })` needs only
+`FileSystem` and `Path`, and stops with `SettingsError` when the setting is wrong. Each call makes one span, `records.kinds` or
 `records.list` (with `kalfa.records.kind`), and no file text, prompt or summary goes in a span.
 
-The kinds are one setting, `records.kinds`, in the `[records]` table of the repo's `.kalfa/kalfa.toml`. Only that
-file sets it: a variable, a flag or the user's file stops the start, and so does a repo file without it.
+The kinds are one setting, `records.kinds`, in the `[records]` table of the repo's `.kalfa/kalfa.toml` and of the
+`.kalfa/kalfa.toml` in each folder down to `here`, the folder the program ran in (the repo's root when left out). Only
+those files set it: a variable, a flag or the user's file stops the start. Seen from a folder, the kinds are the
+root's, then each nearer file's, in file order. No two share a name, and none is a folder inside another, whichever
+files name them.
 
 ```toml
 [records]
@@ -37,8 +42,11 @@ summary = "summary"
 prompt = "One file per operation done by hand."
 ```
 
-A name is a lowercase word with single hyphens, never `check`. A folder is written from the repo root and ends in
-`/`, with no `./`, and no folder sits inside another's. A key the kind does not name stops the start, at its line.
+A name is a lowercase word with single hyphens, never `check`. A folder is written from the folder that holds the
+file, which is the repo root for the root's file, and ends in `/`, with no `./`, and no folder sits inside another's.
+A package that keeps its own notes names them in its own file, `fabrikalfa/app/.kalfa/kalfa.toml` with
+`path = ".kalfa/notes/"`, and the kind's folder is `fabrikalfa/app/.kalfa/notes/` from the root, so the file keeps
+working when the package moves. A key the kind does not name stops the start, at its line.
 `@kalfa/records/Settings` exports the setting and its group, `group` and `all`.
 
 ## The listing
@@ -53,12 +61,14 @@ One file per operation done by hand, ...
 ```
 
 `kalfa records` prints one line per kind, in the settings file's order: its name, its folder and its prompt.
-`kalfa records <kind>` prints the kind's prompt, then one line per record, in path order: its path and its summary.
+`kalfa records <kind>` prints the kind's prompt, then one line per record, in path order: its path from the repo root and
+its summary. Run from inside a folder, both verbs also list the kinds that folder's file, and each file above it, name.
 Fields are joined by a tab. Each field is escaped as JSON escapes a string's insides (a control, format or surrogate
 character, U+2028, U+2029 and `\`), so no text breaks its line or adds a field. A `"` is left as it is, so to undo the
 escape, write each `"` as `\"` and read the field as a JSON string's insides. A record
 with no summary keeps its line, with an empty summary, and is reported. Both verbs only read, through the Records
-service, and run on the repo `kalfa` runs in.
+service, and run on the repo `kalfa` runs in, from the folders `kalfa` gives every subcommand, the repo's root and the
+folder it was run in.
 
 ## What the checks print
 
@@ -90,11 +100,12 @@ kalfa records check            the map check
 kalfa records check runbook    one check by name: map or runbook
 ```
 
-`pnpm lint:records` and `pnpm lint:runbooks` run the two checks. Run it in the repo's root: the tracked files come
-from `git ls-files -s` in the working folder, and the listing reads `.kalfa/kalfa.toml` there. `check` reads no
+`pnpm lint:records` runs the two checks, as the `lint:records` and `lint:runbooks` tasks of `fabrikalfa/app` (turbo
+does not cache them: they read files no package owns). The checks run in the repo's root: the tracked files come
+from `git ls-files -s` in the working folder. The listing reads the root's `.kalfa/kalfa.toml` and each one down to the
+folder `kalfa` ran in. `check` reads no
 settings, so a broken `[records]` table never stops it. `@kalfa/records/cli` exports `subcommand`, made with
-`@kalfa/cli/Subcommand`, and `"kalfa": { "cli": "./cli" }` in `package.json` lets `kalfa` find it, since the root
-lists this package. `kalfa` is the edge: it runs the command on Node's platform with `Tracked`'s git layer, prints
+`@kalfa/cli/Subcommand`, and `"kalfa": { "cli": "./cli" }` in `package.json` lets `kalfa` find it, since the nearest package lists this one: the root and `fabrikalfa/app` do. `kalfa` is the edge: it runs the command on Node's platform with `Tracked`'s git layer, prints
 each report and picks the exit code. The listing starts the Records service with this package's own version, since
 `kalfa` hands a subcommand no version.
 

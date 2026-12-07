@@ -24,5 +24,9 @@ it("L13 type: `Records.layer(options)` needs exactly FileSystem and Path and fai
   expectTypeOf(Records.layer({ version: "1.0.0" })).toEqualTypeOf<
     Layer.Layer<Records, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path>
   >();
-  expectTypeOf(Records.layer).parameter(0).toEqualTypeOf<{ readonly version: string; readonly repo?: string }>();
+  expectTypeOf(Records.layer).parameter(0).toEqualTypeOf<{
+    readonly version: string;
+    readonly repo?: string;
+    readonly here?: string;
+  }>();
 });

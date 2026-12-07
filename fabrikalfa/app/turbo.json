@@ -1,0 +1,8 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "lint:records": { "cache": false },
+    "lint:runbooks": { "cache": false }
+  }
+}

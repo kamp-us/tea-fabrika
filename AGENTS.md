@@ -17,8 +17,9 @@ and CI never read it
 ([0119](./.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)). A search
 finds both, so check each file's path and say which version a claim is about. If your brief does not say which version,
 new work is `fabrika/`. Until `fabrika/`'s Electron window is back, a small visual tryout in today's app is allowed; its
-lesson goes into `fabrika/`, rethought. `fabrikalfa/` is the app that runs this repo's own work
-([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)), neither version; its words are in
+lesson goes into `fabrika/`, rethought. `fabrikalfa/` is a folder of packages, neither version: `app/` runs this repo's own work
+([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)) and `records/` adds the `records` command to
+`kalfa`; its words are in
 [`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md).
 
 ## Finish your task

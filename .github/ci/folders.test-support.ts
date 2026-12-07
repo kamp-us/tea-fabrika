@@ -82,6 +82,23 @@ const projectGlobs = (text: string): ReadonlyArray<string> => {
   return [...block.matchAll(/^\s*"([^"]+)",?$/gm)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
 };
 
+/**
+ * The fields whose whole glob must match a tracked path (ticket 3505), not only its first folder. The others hold globs
+ * that may match nothing today: `layers.paths` names four folders that are gone (the plan's Findings), and an ignore
+ * pattern matches only files git does not track.
+ */
+export const MATCHED_FIELDS: ReadonlyArray<string> = [
+  "oxlint.overrides",
+  "layers.allowed",
+  "vitest.projects",
+  "workflows.paths",
+  "workflows.working-directory",
+  "codeowners",
+  "gitignore",
+  "stryker.testFiles",
+  "turbo.globalDependencies",
+];
+
 /** Each field of each root rule file that holds globs, by name. */
 export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Record<string, Reader>> => {
   const tsconfigOverrides = (file: string) => {

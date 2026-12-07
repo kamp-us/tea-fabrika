@@ -1,0 +1,14 @@
+{
+  "type": "fabrikalfa-app",
+  "imports": [
+    "kalfa-codehost",
+    "kalfa-config",
+    "kalfa-github",
+    "kalfa-ledger",
+    "kalfa-permissions",
+    "kalfa-quality",
+    "kalfa-secrets",
+    "kalfa-telemetry"
+  ],
+  "pure": false
+}

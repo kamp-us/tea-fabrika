@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { resolve } from "../../.github/ci/config-value.mjs";
+import { resolve } from "../../../.github/ci/config-value.mjs";
 
 export const target = {
   repository: Schema.Literal("kamp-us/tea-fabrika"),

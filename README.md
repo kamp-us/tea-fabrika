@@ -7,7 +7,7 @@ steps and agents only do the writing. What each top folder holds:
 |---|---|
 | [`kalfa/`](./kalfa/AGENTS.md) | `@kalfa/*` libraries, small and usable alone, and the `kalfa` command's host |
 | [`fabrika/`](./fabrika/AGENTS.md) | the new version of Fabrika: what we build now |
-| [`fabrikalfa/`](./fabrikalfa/GLOSSARY.md) | the app that runs this repo's own work on Cloudflare |
+| [`fabrikalfa/`](./fabrikalfa/GLOSSARY.md) | a folder of packages: `app/` runs this repo's own work on Cloudflare, `records/` adds the `records` command to `kalfa` |
 | [`frozen/`](./frozen/README.md) | today's version: its own pnpm workspace, installed and run every day, no new features |
 | `.agents/`, `.github/`, `scripts/`, `patches/` | tooling |
 | [`.kalfa/`](./.kalfa/kalfa.toml) | the repo's records: decisions, glossary, guidelines, patterns, research, runbooks |

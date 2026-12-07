@@ -1,5 +1,5 @@
 /**
- * fabrikalfa's settings: one group, read from `fabrikalfa/.fabrikalfa/fabrikalfa.toml` at deploy and carried to the Worker as a snapshot.
+ * fabrikalfa's settings: one group, read from `fabrikalfa/app/.fabrikalfa/fabrikalfa.toml` at deploy and carried to the Worker as a snapshot.
  *
  * **Details**
  *
