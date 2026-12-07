@@ -205,17 +205,17 @@ catalogs:
       specifier: 0.40.1
       version: 0.40.1
     '@effect/platform-browser':
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     '@effect/platform-node':
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     '@effect/tsgo':
       specifier: 0.74.2
       version: 0.74.2
     '@effect/vitest':
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     '@manti-ui/react':
       specifier: 0.13.0
       version: 0.13.0
@@ -271,8 +271,8 @@ catalogs:
       specifier: 13.2.0
       version: 13.2.0
     effect:
-      specifier: 4.2.0
-      version: 4.2.0
+      specifier: 4.2.1
+      version: 4.2.1
     esbuild:
       specifier: 0.28.2
       version: 0.28.2
@@ -366,7 +366,7 @@ catalogs:
       version: 4.2.0
 
 overrides:
-  '@effect/sql-d1': 4.2.0
+  '@effect/sql-d1': 4.2.1
 
 patchedDependencies:
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': 14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1
@@ -385,26 +385,26 @@ importers:
         version: 0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@changesets/cli':
         specifier: 'catalog:'
         version: 3.1.0
       '@demlik/structure-sweep':
         specifier: 'catalog:'
-        version: 0.4.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.4.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@effect/tsgo':
         specifier: 'catalog:'
         version: 0.74.2
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/cli':
         specifier: workspace:*
         version: link:kalfa/cli
@@ -476,11 +476,11 @@ importers:
         version: 10.1.1
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../next/packages/vitest
@@ -504,7 +504,7 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@kalfa/codehost':
         specifier: workspace:*
         version: link:../kalfa/codehost
@@ -528,17 +528,17 @@ importers:
         version: link:../kalfa/telemetry
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../kalfa/quality
@@ -566,7 +566,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/github':
         specifier: workspace:*
         version: link:../github
@@ -584,7 +584,7 @@ importers:
         version: 8.20.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -603,10 +603,10 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -618,7 +618,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -646,7 +646,7 @@ importers:
         version: 0.18.5
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/github':
         specifier: workspace:*
         version: link:../github
@@ -658,7 +658,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       graphql:
         specifier: 16.15.0
         version: 16.15.0
@@ -695,10 +695,10 @@ importers:
         version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -710,7 +710,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -746,10 +746,10 @@ importers:
         version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -758,7 +758,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -837,10 +837,10 @@ importers:
         version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -849,7 +849,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -877,16 +877,16 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@arethetypeswrong/core':
         specifier: 'catalog:'
         version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -895,10 +895,10 @@ importers:
         version: 26.6.6
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       graphql:
         specifier: 16.15.0
         version: 16.15.0
@@ -932,7 +932,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -941,7 +941,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxc-parser:
         specifier: 'catalog:'
         version: 0.161.0
@@ -963,7 +963,7 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@arethetypeswrong/core':
         specifier: 'catalog:'
         version: 0.18.5
@@ -972,10 +972,10 @@ importers:
         version: 5.20261027.1
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -990,13 +990,13 @@ importers:
         version: 26.6.6
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       better-sqlite3:
         specifier: 'catalog:'
         version: 13.2.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxlint:
         specifier: 'catalog:'
         version: 1.96.0
@@ -1036,10 +1036,10 @@ importers:
         version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1048,7 +1048,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -1070,7 +1070,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1079,7 +1079,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxc-parser:
         specifier: 'catalog:'
         version: 0.161.0
@@ -1094,14 +1094,14 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kalfa/ledger':
         specifier: workspace:^
         version: link:../ledger
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@arethetypeswrong/core':
         specifier: 'catalog:'
         version: 0.18.5
@@ -1110,10 +1110,10 @@ importers:
         version: 5.20261027.1
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1125,10 +1125,10 @@ importers:
         version: 26.6.6
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       publint:
         specifier: 'catalog:'
         version: 0.3.25
@@ -1150,10 +1150,10 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@oxlint/plugins':
         specifier: 'catalog:'
         version: 1.96.0
@@ -1162,7 +1162,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -1211,10 +1211,10 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1229,7 +1229,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -1254,10 +1254,10 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/permissions':
         specifier: workspace:*
         version: link:../permissions
@@ -1269,7 +1269,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxc-parser:
         specifier: 'catalog:'
         version: 0.161.0
@@ -1288,7 +1288,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1297,7 +1297,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxlint:
         specifier: 'catalog:'
         version: 1.96.0
@@ -1319,7 +1319,7 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@arethetypeswrong/core':
         specifier: 'catalog:'
         version: 0.18.5
@@ -1328,13 +1328,13 @@ importers:
         version: 5.20261027.1
       '@effect/platform-browser':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)
+        version: 4.2.1(effect@4.2.1)
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1343,10 +1343,10 @@ importers:
         version: 26.6.6
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       playwright:
         specifier: 'catalog:'
         version: 1.64.1
@@ -1370,10 +1370,10 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
@@ -1382,10 +1382,10 @@ importers:
         version: 26.6.6
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1397,7 +1397,7 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../../kalfa/config
@@ -1415,7 +1415,7 @@ importers:
         version: 0.13.0(patch_hash=09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       oxc-parser:
         specifier: 'catalog:'
         version: 0.161.0
@@ -1428,19 +1428,19 @@ importers:
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@alchemy.run/cloudflare-runtime':
         specifier: 2.0.0-beta.85
-        version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.0)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.1)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@cloudflare/workers-types':
         specifier: 5.20261027.1
         version: 5.20261027.1
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1473,7 +1473,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       electron:
         specifier: 45.2.1
         version: 45.2.1
@@ -1497,16 +1497,16 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@kalfa/turbo-cache':
         specifier: workspace:*
         version: link:../../../kalfa/turbo-cache
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1528,7 +1528,7 @@ importers:
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -1552,22 +1552,22 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@alchemy.run/cloudflare-runtime':
         specifier: 2.0.0-beta.85
-        version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.0)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.1)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../../kalfa/config
       alchemy:
         specifier: 'catalog:'
-        version: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0
@@ -1589,10 +1589,10 @@ importers:
         version: 5.20261027.1
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1622,10 +1622,10 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@effect/platform-browser':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)
+        version: 4.2.1(effect@4.2.1)
       '@kampus/fabrika-design':
         specifier: workspace:*
         version: link:../fabrika-design
@@ -1640,7 +1640,7 @@ importers:
         version: 0.13.0(patch_hash=09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1650,7 +1650,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1686,10 +1686,10 @@ importers:
     dependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -1699,7 +1699,7 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1714,17 +1714,17 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1748,7 +1748,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1757,7 +1757,7 @@ importers:
         version: 0.13.0(patch_hash=520d7a5a9bd1d87685cc28543cfe91901c23e101a365e53cdeff7f40c031eeef)(@internationalized/date@3.12.4)(@manti-ui/styles@0.13.0(patch_hash=09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1767,7 +1767,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1797,7 +1797,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1806,7 +1806,7 @@ importers:
         version: 0.13.0(patch_hash=520d7a5a9bd1d87685cc28543cfe91901c23e101a365e53cdeff7f40c031eeef)(@internationalized/date@3.12.4)(@manti-ui/styles@0.13.0(patch_hash=09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1816,7 +1816,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1843,17 +1843,17 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1874,23 +1874,23 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       picomatch:
         specifier: 4.0.7
         version: 4.0.7
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1917,17 +1917,17 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+        version: 0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../../kalfa/quality
@@ -1951,10 +1951,10 @@ importers:
         version: 0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(redis@6.3.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/config':
         specifier: workspace:*
         version: link:../kalfa/config
@@ -1966,7 +1966,7 @@ importers:
         version: link:../next/packages/vitest
       effect:
         specifier: 'catalog:'
-        version: 4.2.0
+        version: 4.2.1
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
@@ -2586,16 +2586,22 @@ packages:
     peerDependencies:
       effect: ^4.0.5
 
-  '@effect/platform-browser@4.2.0':
-    resolution: {integrity: sha512-9rU28t5eEv7tJR+NMIZc6NlrCTtflaKtK2Jnfffkz7LU10Z0ZSI204q3O4R8lyLjRl3OmIyz7g+xXSoM1TcglQ==}
+  '@effect/platform-browser@4.2.1':
+    resolution: {integrity: sha512-fb/98o5bprBBYPA1QmsQs8Ce4r/A0Atlz7p7Z2LqtJ8ZRqAMicGQWzgXOuV6y8Rt9hP8pE1NNanHbYhzBNRRbw==}
     peerDependencies:
-      effect: ^4.2.0
+      effect: ^4.2.1
 
   '@effect/platform-node-shared@4.2.0':
     resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       effect: ^4.2.0
+
+  '@effect/platform-node-shared@4.2.1':
+    resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.1
 
   '@effect/platform-node@4.2.0':
     resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
@@ -2604,10 +2610,17 @@ packages:
       effect: ^4.2.0
       redis: '>=5.1.0 <7.0.0'
 
-  '@effect/sql-d1@4.2.0':
-    resolution: {integrity: sha512-qsmn9m34NF6hSIlYTxQMtKd7Fe4MD3BRx9vNZjTWXeokaZ2HPY+7ej5u14YfiB8sE2xU+l3R9qG93cbsoP4dYA==}
+  '@effect/platform-node@4.2.1':
+    resolution: {integrity: sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ==}
+    engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.2.0
+      effect: ^4.2.1
+      redis: '>=5.1.0 <7.0.0'
+
+  '@effect/sql-d1@4.2.1':
+    resolution: {integrity: sha512-zZY9r3Maefehz3ZmauZNrczJyXpHO+hp4/lqhKw5nvEZ3DG0aelVuoFV0vCUna2+DfeKCR1LUWKfbcYqYd3bnw==}
+    peerDependencies:
+      effect: ^4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.2':
     resolution: {integrity: sha512-N5Bum7S3tOAGOY6mASmOepa1ULoc3Q8QgvWAuYImQMyqGDzruVHVHPMC2gxdG6o9gJ70A92j6LVQ6uIde6Vz/A==}
@@ -2652,6 +2665,12 @@ packages:
     resolution: {integrity: sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA==}
     peerDependencies:
       effect: ^4.2.0
+      vitest: '>=5.0.0 <6.0.0'
+
+  '@effect/vitest@4.2.1':
+    resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
+    peerDependencies:
+      effect: ^4.2.1
       vitest: '>=5.0.0 <6.0.0'
 
   '@electron-internal/extract-zip@1.0.6':
@@ -5142,6 +5161,9 @@ packages:
   effect@4.2.0:
     resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
+
   electron-to-chromium@1.5.467:
     resolution: {integrity: sha512-Nw9X371rtZmYcBSnEijnCDONILjs93biCZO34juC7MBOmK8E+GFnyD4T/WvyrlJkppul7oxg6TwvtKst9SODTw==}
 
@@ -6325,20 +6347,20 @@ packages:
 
 snapshots:
 
-  '@alchemy.run/acme@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)':
+  '@alchemy.run/acme@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/acme': 1.0.0-rc.18(effect@4.2.0)
-      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
-      effect: 4.2.0
+      '@distilled.cloud/acme': 1.0.0-rc.18(effect@4.2.1)
+      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+      effect: 4.2.1
 
-  '@alchemy.run/cloudflare-runtime@2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.0)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
+  '@alchemy.run/cloudflare-runtime@2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.1)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
     dependencies:
       '@alchemy.run/node-utils': 2.0.0-beta.85
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261026.1)
-      '@distilled.cloud/cloudflare': 1.0.0-rc.18(effect@4.2.0)
+      '@distilled.cloud/cloudflare': 1.0.0-rc.18(effect@4.2.1)
       '@puppeteer/browsers': 3.2.6(yauzl@3.4.0)
       capnp-es: 0.0.16(typescript@7.0.2)
-      effect: 4.2.0
+      effect: 4.2.1
       magic-string: 0.30.21
       mime: 4.1.1
       sharp: 0.35.5(@types/node@26.6.6)
@@ -6346,7 +6368,7 @@ snapshots:
       workerd: 1.20261026.1
       yauzl: 3.4.0
     optionalDependencies:
-      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.3.0)
+      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.3.0)
       rolldown: 1.2.13
       vite: 8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -6354,26 +6376,26 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
+  '@alchemy.run/cloudflare@2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
     dependencies:
-      '@alchemy.run/acme': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)
-      '@alchemy.run/cloudflare-runtime': 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.0)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
-      '@alchemy.run/docker': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)
-      '@alchemy.run/sql': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)
-      '@distilled.cloud/aws': 1.0.0-rc.18(effect@4.2.0)
-      '@distilled.cloud/aws4signer': 1.0.0-rc.18(effect@4.2.0)
-      '@distilled.cloud/cloudflare': 1.0.0-rc.18(effect@4.2.0)
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      '@distilled.cloud/iceberg': 1.0.0-rc.18(effect@4.2.0)
-      '@effect/sql-d1': 4.2.0(effect@4.2.0)
-      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
-      effect: 4.2.0
+      '@alchemy.run/acme': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
+      '@alchemy.run/cloudflare-runtime': 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(effect@4.2.1)(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      '@alchemy.run/docker': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
+      '@alchemy.run/sql': 2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
+      '@distilled.cloud/aws': 1.0.0-rc.18(effect@4.2.1)
+      '@distilled.cloud/aws4signer': 1.0.0-rc.18(effect@4.2.1)
+      '@distilled.cloud/cloudflare': 1.0.0-rc.18(effect@4.2.1)
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      '@distilled.cloud/iceberg': 1.0.0-rc.18(effect@4.2.1)
+      '@effect/sql-d1': 4.2.1(effect@4.2.1)
+      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+      effect: 4.2.1
       pathe: 2.0.3
       picomatch: 4.0.7
       rolldown: 1.2.13
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.3.0)
+      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.3.0)
       vite: 8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@effect/sql-libsql'
@@ -6385,10 +6407,10 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/docker@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)':
+  '@alchemy.run/docker@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
     dependencies:
-      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
-      effect: 4.2.0
+      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+      effect: 4.2.1
       rolldown: 1.2.13
 
   '@alchemy.run/node-utils@2.0.0-beta.85':
@@ -6400,10 +6422,10 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@alchemy.run/sql@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.0)':
+  '@alchemy.run/sql@2.0.0-beta.85(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
     dependencies:
-      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
-      effect: 4.2.0
+      alchemy: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+      effect: 4.2.1
 
   '@andrewbranch/untar.js@1.0.4': {}
 
@@ -6880,10 +6902,10 @@ snapshots:
       yaml: 2.9.0
       zod: 4.0.0
 
-  '@demlik/structure-sweep@0.4.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
+  '@demlik/structure-sweep@0.4.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
     dependencies:
       '@demlik/code-graph': 0.13.0
-      '@demlik/tea': 0.23.0(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
+      '@demlik/tea': 0.23.0(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)
       oxc-parser: 0.151.0
       oxc-resolver: 11.24.2
       smol-toml: 1.9.0
@@ -6900,67 +6922,76 @@ snapshots:
       - vitest
       - ws
 
-  '@demlik/tea@0.23.0(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
+  '@demlik/tea@0.23.0(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
     optionalDependencies:
-      effect: 4.2.0
+      effect: 4.2.1
       fast-check: 4.10.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       vitest: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.23.1
 
-  '@demlik/tea@0.40.1(effect@4.2.0)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
+  '@demlik/tea@0.40.1(effect@4.2.1)(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.23.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       fossil-delta: 2.0.0
     optionalDependencies:
-      effect: 4.2.0
+      effect: 4.2.1
       fast-check: 4.10.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       vitest: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.23.1
 
-  '@distilled.cloud/acme@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/acme@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      effect: 4.2.0
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      effect: 4.2.1
 
-  '@distilled.cloud/aws4signer@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/aws4signer@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      effect: 4.2.0
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      effect: 4.2.1
 
-  '@distilled.cloud/aws@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/aws@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/aws4signer': 1.0.0-rc.18(effect@4.2.0)
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      effect: 4.2.0
+      '@distilled.cloud/aws4signer': 1.0.0-rc.18(effect@4.2.1)
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      effect: 4.2.1
 
-  '@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      effect: 4.2.0
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      effect: 4.2.1
 
-  '@distilled.cloud/core@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/core@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      effect: 4.2.0
+      effect: 4.2.1
 
-  '@distilled.cloud/iceberg@1.0.0-rc.18(effect@4.2.0)':
+  '@distilled.cloud/iceberg@1.0.0-rc.18(effect@4.2.1)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.0)
-      effect: 4.2.0
+      '@distilled.cloud/core': 1.0.0-rc.18(effect@4.2.1)
+      effect: 4.2.1
 
-  '@effect/platform-browser@4.2.0(effect@4.2.0)':
+  '@effect/platform-browser@4.2.1(effect@4.2.1)':
     dependencies:
-      effect: 4.2.0
+      effect: 4.2.1
 
   '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.2.0
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.2.1
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
@@ -6976,10 +7007,20 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-d1@4.2.0(effect@4.2.0)':
+  '@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0)':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
+      effect: 4.2.1
+      redis: 6.3.0
+      undici: 8.14.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/sql-d1@4.2.1(effect@4.2.1)':
     dependencies:
       '@cloudflare/workers-types': 5.20261201.1
-      effect: 4.2.0
+      effect: 4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.2':
     optional: true
@@ -7015,6 +7056,11 @@ snapshots:
   '@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
     dependencies:
       effect: 4.2.0
+      vitest: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
+    dependencies:
+      effect: 4.2.1
       vitest: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   '@electron-internal/extract-zip@1.0.6': {}
@@ -8945,12 +8991,12 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  alchemy@2.0.0-beta.85(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.0)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1):
+  alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1):
     dependencies:
       '@alchemy.run/node-utils': 2.0.0-beta.85
       '@alchemy.run/sigil': 0.1.0-alpha.1(@types/react@19.3.0)
       capnweb: 0.12.0
-      effect: 4.2.0
+      effect: 4.2.1
       fflate: 0.8.3
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -8958,7 +9004,7 @@ snapshots:
       tinyglobby: 0.2.17
       yaml: 2.9.1
     optionalDependencies:
-      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.3.0)
+      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.3.0)
       vite: 8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)
       ws: 8.23.1
     transitivePeerDependencies:
@@ -9107,6 +9153,8 @@ snapshots:
       gopd: 1.2.0
 
   effect@4.2.0: {}
+
+  effect@4.2.1: {}
 
   electron-to-chromium@1.5.467: {}
 

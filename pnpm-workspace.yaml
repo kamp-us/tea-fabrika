@@ -39,10 +39,10 @@ catalog:
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
   '@cloudflare/workers-types': 5.20261027.1
   # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
-  '@effect/platform-browser': 4.2.0
-  '@effect/platform-node': 4.2.0
+  '@effect/platform-browser': 4.2.1
+  '@effect/platform-node': 4.2.1
   '@effect/tsgo': 0.74.2
-  '@effect/vitest': 4.2.0
+  '@effect/vitest': 4.2.1
   # GitHub's REST types for API version 2022-11-28, made by Octokit from GitHub's own description (kalfa/github). Held exact:
   # a bump moves what the package's type laws check, and its date law holds GitHub.apiVersion to these types.
   '@octokit/openapi-types': 29.0.1
@@ -106,7 +106,7 @@ catalog:
   # The build pin: the exact effect the repo installs and builds with, and the top end of the range kalfa publishes.
   # A minor bump moves this, every @effect/* above and in `overrides`, `catalogs.peers`, the `effect-X.Y.0` catalog
   # and kalfa/effect-peers/X.Y.0 in one pull request; that package's check fails if one is left behind.
-  effect: 4.2.0
+  effect: 4.2.1
   esbuild: 0.28.2
   fast-check: 4.10.2
   pure-rand: 8.4.2
@@ -172,7 +172,7 @@ allowBuilds:
 
 overrides:
   # Alchemy asks for a range. Held at the build pin.
-  '@effect/sql-d1': 4.2.0
+  '@effect/sql-d1': 4.2.1
 
 peerDependencyRules:
   allowedVersions:
@@ -239,3 +239,9 @@ minimumReleaseAgeExclude:
   - '@effect/tsgo-win32-arm64@0.74.2'
   - '@effect/tsgo-win32-x64@0.74.2'
   - '@effect/tsgo@0.74.2'
+  - '@effect/platform-browser@4.2.1'
+  - '@effect/platform-node-shared@4.2.1'
+  - '@effect/platform-node@4.2.1'
+  - '@effect/sql-d1@4.2.1'
+  - '@effect/vitest@4.2.1'
+  - effect@4.2.1
