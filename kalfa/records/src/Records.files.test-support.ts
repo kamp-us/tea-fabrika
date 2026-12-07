@@ -26,10 +26,10 @@ import * as ByteSize from "effect/ByteSize";
 import { Records } from "./Records.ts";
 
 /** The repo root every law reads. */
-const ROOT = "/repo";
+export const ROOT = "/repo";
 
 /** The user's folder, `$KALFA_HOME`. */
-const HOME = "/people";
+export const HOME = "/people";
 
 /** The repo's settings file, from the root. */
 export const SETTINGS = ".kalfa/kalfa.toml";
@@ -37,7 +37,7 @@ export const SETTINGS = ".kalfa/kalfa.toml";
 /** The user's settings file. */
 export const USER_SETTINGS = `${HOME}/kalfa.toml`;
 
-interface Disk {
+export interface Disk {
   /** Each file's text, by its path from the root, or by its absolute path. */
   readonly files: Readonly<Record<string, string>>;
   /** Paths from the root that the walk finds and the read does not. */
@@ -72,7 +72,7 @@ const info = (type: FileSystem.File.Type, size: number): FileSystem.File.Info =>
 });
 
 /** The file system on one disk. */
-const fileSystem = (disk: Disk): FileSystem.FileSystem => {
+export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
   const files = new Map(Object.entries(disk.files).map(([path, text]) => [absolute(path), text]));
   const vanished = new Set((disk.vanish ?? []).map(absolute));
   const folders = new Set<string>(["/"]);

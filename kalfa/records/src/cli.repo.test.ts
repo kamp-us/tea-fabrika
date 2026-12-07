@@ -9,6 +9,7 @@ import { ConfigProvider, Effect, Exit, Layer, Path } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 import { records } from "./cli.ts";
+import { Tracked } from "./Tracked.ts";
 
 const repo = join(import.meta.dirname, "../../..");
 
@@ -18,8 +19,14 @@ const rooted = Layer.effect(
   Effect.map(Path.Path, (path) => Path.make({ ...path, resolve: (...segments) => path.resolve(repo, ...segments) })),
 );
 
+// Each verb lists one kind, so the quests, some 12 MB of Markdown, are read once a run. A busy laptop reads them in
+// well under this limit; the package's own 60 seconds is too close.
+const LIMIT = 180_000;
+
 const layer = Layer.mergeAll(
   rooted,
+  // Only `check` reads the tracked files, and this law runs no check.
+  Layer.succeed(Tracked, { files: Effect.die("the listing reads no tracked files") }),
   ConfigProvider.layer(ConfigProvider.fromUnknown({ KALFA_HOME: join(repo, ".kalfa", "no-home") })),
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -59,4 +66,5 @@ it.effect(
         expect(printed.length, name).toBeGreaterThan(1);
       }
     }),
+  LIMIT,
 );
