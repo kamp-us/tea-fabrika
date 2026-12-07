@@ -1,5 +1,5 @@
 import valueParser from "postcss-value-parser";
-import { file, generated, media, plugin, WINDOW } from "./css-support.ts";
+import { generated, media, plugin } from "./css-support.ts";
 
 // CSS Color 4 named colors, https://www.w3.org/TR/css-color-4/#named-colors.
 const colors = new Set(
@@ -32,14 +32,6 @@ window windowframe windowtext`.split(/\s+/),
 
 const functions = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk|light-dark)$/i;
 
-const pipeTokens = new Set([
-  "--tile-wash",
-  "--tile-wash-on",
-  "--tile-edge-hover",
-  "--tile-edge-on",
-  "--tile-edge-loud",
-]);
-
 const colorProperty =
   /^(?:color|.+-color|background(?:-.+)?|border(?:-.+)?|outline(?:-.+)?|(?:box|text)-shadow|fill|stroke(?:-.+)?|column-rule|text-(?:decoration|emphasis|stroke))$/i;
 
@@ -48,15 +40,6 @@ const colorFunction = /^(?:(?:repeating-)?(?:linear|radial|conic)-gradient|drop-
 export default plugin("no-raw-color", (root, fire) => {
   root.walkDecls((decl) => {
     if (generated(decl)) {
-      return;
-    }
-
-    if (
-      file(decl) === WINDOW &&
-      pipeTokens.has(decl.prop) &&
-      decl.parent?.type === "rule" &&
-      /^\[data-pipe=(?:"[^"]+"|'[^']+')\]$/.test(decl.parent.selector)
-    ) {
       return;
     }
 

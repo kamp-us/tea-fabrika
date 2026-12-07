@@ -27,7 +27,7 @@ terminalTheme(fabrika).background; // "#111113", slate 1
 |---|---|
 | `tokens/color/<token>.toml` | One file per color token: its type, tier and owner, what it is for, both looks' Radix steps (or a bend with its reason), what it sits on and its contrast floor. |
 | `tokens/manti.toml`, `tokens/parts.toml` | Manti's `--manti-*` tokens, each set from one of ours; and each owner, with the stylesheets a part's tokens may appear in. |
-| `src/build/tokens.ts` | The token build, `node src/build/tokens.ts`: reads and checks the TOML (`schema.ts`, `contrast.ts`), then writes the generated files below. `--check` fails on drift; no check runs it yet. The one place that imports `@radix-ui/colors`. |
+| `src/build/tokens.ts` | The token build, `node src/build/tokens.ts`: reads and checks the TOML (`schema.ts`, `contrast.ts`), then writes the generated files below. `--check` fails on drift, and `tokens.test.ts` holds the same check. The one place that imports `@radix-ui/colors`. |
 | `src/themes.ts` | `fabrika` and `fabrika-light`: Radix 3.0.0, slate and indigo, the sixteen colors (from `theme-colors.ts`, generated) and the terminal's. The four bends are listed in its header. |
 | `src/tokens.css` | The tokens: two generated regions, the colors and Manti's `--manti-*` tokens, and by hand the px type scale, spacing, radii, rows, motion and the keycap. |
 | `src/theme-colors.ts`, `src/token-names.json` | Generated: the themes' colors, and every token name with its owner and every Radix step's name, for the CSS lint rules. |
@@ -41,6 +41,6 @@ terminalTheme(fabrika).background; // "#111113", slate 1
    floor missed in either look: `turn-fg.toml: floor: dark on turn-fill-hover reads 4.28, under 4.5`, until its `except` names that ratio and its ticket.
    An `aim` missed is only printed.
 3. Commit the TOML with what it wrote: `src/tokens.css`'s regions, `src/theme-colors.ts` and
-   `src/token-names.json`. Never edit those by hand; `node src/build/tokens.ts --check` fails when they differ.
+   `src/token-names.json`. Never edit those by hand; `tokens.test.ts` (run by `pnpm test` here) fails when they differ.
 
 The token files are exam: the owner reads every change to one.

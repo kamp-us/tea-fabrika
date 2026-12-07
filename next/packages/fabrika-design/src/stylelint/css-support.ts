@@ -1,5 +1,5 @@
 // Today's CSS rules share parsing and reporting, so the runner can count known debt too.
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { Array as Arr, Option, Predicate } from "effect";
 import valueParser from "postcss-value-parser";
 import stylelint from "stylelint";
@@ -11,7 +11,8 @@ type Declaration = Extract<Root["nodes"][number], { type: "decl" }>;
 
 const TOKENS = "next/packages/fabrika-design/src/tokens.css";
 
-export const WINDOW = "apps/fabrika/src/window/window.css";
+// Paths are read from the repo root, as the rule file names them, wherever the run started.
+const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
 export const tokens = new Map(Arr.map(names.tokens, ({ name, owner }) => [name, owner]));
 
@@ -19,7 +20,7 @@ export const steps = new Set(names.steps);
 
 export const parts: Readonly<Record<string, readonly string[]>> = names.parts;
 
-export const file = (decl: Declaration) => relative(process.cwd(), decl.source?.input.file ?? "");
+export const file = (decl: Declaration) => relative(ROOT, decl.source?.input.file ?? "");
 
 const place = (decl: Declaration) =>
   `${file(decl)} ${decl.parent?.type === "rule" ? decl.parent.selector.replace(/\s+/g, " ").trim() : ""} { ${decl.prop} }`;
