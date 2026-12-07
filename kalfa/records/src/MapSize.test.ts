@@ -21,7 +21,7 @@ import { fileLines, ROOT, world } from "./Records.test-support.ts";
 
 const check = { arbitrary: { seed: 119120, runs: runsFor({ fast: 100, full: 300 }) } };
 
-const FOLDERS = ["fabrika/AGENTS.md", "kalfa/AGENTS.md", "docs/AGENTS.md"] as const;
+const FOLDERS = ["next/AGENTS.md", "kalfa/AGENTS.md", "docs/AGENTS.md"] as const;
 
 const MOST = 600;
 
@@ -51,7 +51,7 @@ it.effect.prop(
 
       const files: Record<string, string | { text: string; symlink: true }> = {
         "CLAUDE.md": fileLines(MOST, width),
-        "fabrika/packages/deep/AGENTS.md": fileLines(MOST, width),
+        "next/packages/deep/AGENTS.md": fileLines(MOST, width),
       };
 
       for (const { path, lines } of counts) {
