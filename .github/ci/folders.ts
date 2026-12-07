@@ -1,6 +1,9 @@
 // Today's CI, serving both versions. The top folders a root rule file names. A glob that matches nothing is no error in
 // oxlint, TypeScript, turbo, Stryker, a workflow's `paths`, CODEOWNERS or .gitignore: the rule just stops applying. So
-// after a folder moves, each such glob is checked here for its first folder, the one part no wildcard hides.
+// after a folder moves, each such glob is checked here for its first folder, the one part no wildcard hides. A move
+// inside a top folder (`fabrikalfa/src` to `fabrikalfa/app/src`) keeps that first folder, so `unmatched` also asks a
+// whole glob for one tracked path it matches.
+import { matchesGlob } from "node:path";
 
 /** One glob a rule file holds, with the file that holds it, so a miss can name both. */
 export type Rule = { readonly file: string; readonly glob: string };
@@ -66,4 +69,45 @@ export const missing = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<strin
   const tops = new Set(tracked.map((path) => path.split("/")[0]));
 
   return rules.flatMap((rule) => heads(rule.glob).flatMap((head) => (tops.has(head) ? [] : [{ ...rule, head }])));
+};
+
+/** Every tracked file and each folder above one, since a rule may name a folder. */
+const places = (tracked: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const found = new Set<string>();
+
+  for (const path of tracked) {
+    const parts = path.split("/");
+
+    for (let length = 1; length <= parts.length; length++) {
+      found.add(parts.slice(0, length).join("/"));
+    }
+  }
+
+  return [...found];
+};
+
+/** The glob as written from the root: no negation, no anchor, no folder slash, no turbo root marker. Undefined when only a variable can say what it names. */
+const pattern = (glob: string): string | undefined => {
+  const bare = glob
+    .replace(/^!/, "")
+    .replace(/^\$TURBO_ROOT\$\//, "")
+    .replace(/^\//, "")
+    .replace(/\/$/, "");
+
+  return bare === "" || bare.includes("$") ? undefined : bare;
+};
+
+/** A glob with no slash names a file or folder at any depth, as CODEOWNERS, .gitignore and oxlint read it. */
+const reaches = (bare: string, place: string): boolean =>
+  matchesGlob(place, bare) || (!bare.includes("/") && matchesGlob(place, `**/${bare}`));
+
+/** Each rule whose whole glob matches no tracked file or folder, a negation's included. */
+export const unmatched = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<string>): ReadonlyArray<Rule> => {
+  const all = places(tracked);
+
+  return rules.filter((rule) => {
+    const bare = pattern(rule.glob);
+
+    return bare !== undefined && !all.some((place) => reaches(bare, place));
+  });
 };
