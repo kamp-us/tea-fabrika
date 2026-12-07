@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-07 and 2026-11-11, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-07 and 2026-11-11, in today's words.
 
 How a change to what a person sees is checked before the owner looks: which layer checks what, when a check may
 block, which layouts and states every check covers, how a check drives a window, what is exam, when a model may judge,

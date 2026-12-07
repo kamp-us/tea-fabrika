@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-01 and 2026-11-11, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-01 and 2026-11-11, in today's words.
 
 What an agent hour is, how a ticket's size is estimated in them, and how the real size is worked out. The root map
 says to size work in files, lines and agent hours; this page says what the unit means. The words are the

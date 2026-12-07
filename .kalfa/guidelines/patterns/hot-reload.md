@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-01, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-01, in today's words.
 
 What happens to running processes when a program's code changes in `next/`: what swaps, what a process keeps, what a
 bad save does, what a person sees, and where it is off. The words are the [Program](../../../kalfa/program/GLOSSARY.md)

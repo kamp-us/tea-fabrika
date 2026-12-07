@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-01 and 2026-11-08, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-01 and 2026-11-08, in today's words.
 
 How a process's saved state is kept honest: the law every program passes, what a replay may run, what a saved state
 carries, what happens when code meets a shape it does not know, and what is written when two copies part. How code

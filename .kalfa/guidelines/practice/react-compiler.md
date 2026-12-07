@@ -1,4 +1,4 @@
-**Proposed 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03 and 2026-11-05, in today's words.
+**Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03 and 2026-11-05, in today's words.
 
 How a view in `next/` is written so the React Compiler can compile it, and how the build holds that: the check, its
 one way out, and the rules a view writer meets. React's own
