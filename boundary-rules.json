@@ -127,7 +127,7 @@
     "kalfa/turbo-cache": "kalfa-turbo-cache",
     "kalfa/effect-peers/4.2.0": "kalfa-effect-peers"
   },
-  "libraryRoots": ["fabrika", "kalfa"],
+  "libraryRoots": ["fabrika", "fabrikalfa", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
   "configFiles": ["vitest.config.ts", "vitest.integration.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
   "configImports": ["kalfa-quality"]

@@ -410,7 +410,7 @@ importers:
         version: link:kalfa/cli
       '@kalfa/records':
         specifier: workspace:*
-        version: link:kalfa/records
+        version: link:fabrikalfa/records
       '@stryker-mutator/core':
         specifier: 'catalog:'
         version: 10.1.1(@types/node@26.6.6)
@@ -1051,32 +1051,32 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
-  fabrikalfa:
+  fabrikalfa/app:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
         version: 2.0.0-beta.85(patch_hash=08ccd126f5ec05c2174ccac6b12c65e63f428aea3f7fcc6f0cdde0b3ed839a11)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/node@26.6.6)(alchemy@2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@kalfa/codehost':
         specifier: workspace:*
-        version: link:../kalfa/codehost
+        version: link:../../kalfa/codehost
       '@kalfa/config':
         specifier: workspace:*
-        version: link:../kalfa/config
+        version: link:../../kalfa/config
       '@kalfa/github':
         specifier: workspace:*
-        version: link:../kalfa/github
+        version: link:../../kalfa/github
       '@kalfa/ledger':
         specifier: workspace:*
-        version: link:../kalfa/ledger
+        version: link:../../kalfa/ledger
       '@kalfa/permissions':
         specifier: workspace:*
-        version: link:../kalfa/permissions
+        version: link:../../kalfa/permissions
       '@kalfa/secrets':
         specifier: workspace:*
-        version: link:../kalfa/secrets
+        version: link:../../kalfa/secrets
       '@kalfa/telemetry':
         specifier: workspace:*
-        version: link:../kalfa/telemetry
+        version: link:../../kalfa/telemetry
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.85(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.0))(@types/react@19.3.0)(effect@4.2.1)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
@@ -1090,12 +1090,79 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/cli':
+        specifier: workspace:*
+        version: link:../../kalfa/cli
       '@kalfa/quality':
         specifier: workspace:*
-        version: link:../kalfa/quality
+        version: link:../../kalfa/quality
+      '@kalfa/records':
+        specifier: workspace:*
+        version: link:../records
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  fabrikalfa/records:
+    dependencies:
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../../kalfa/config
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../../kalfa/diagnostics
+      '@kalfa/markdown':
+        specifier: workspace:*
+        version: link:../../kalfa/markdown
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0
+      mdast-util-gfm:
+        specifier: 'catalog:'
+        version: 3.1.0
+      mdast-util-to-string:
+        specifier: 'catalog:'
+        version: 4.0.0
+      micromark-extension-gfm:
+        specifier: 'catalog:'
+        version: 3.0.0
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kalfa/cli':
+        specifier: workspace:*
+        version: link:../../kalfa/cli
+      '@kalfa/quality':
+        specifier: workspace:*
+        version: link:../../kalfa/quality
+      '@kampus/vitest':
+        specifier: workspace:*
+        version: link:../../fabrika/packages/vitest
+      '@types/mdast':
+        specifier: 'catalog:'
+        version: 4.0.4
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1729,67 +1796,6 @@ importers:
       playwright:
         specifier: 'catalog:'
         version: 1.64.1
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
-
-  kalfa/records:
-    dependencies:
-      '@kalfa/cli':
-        specifier: workspace:*
-        version: link:../cli
-      '@kalfa/config':
-        specifier: workspace:*
-        version: link:../config
-      '@kalfa/diagnostics':
-        specifier: workspace:*
-        version: link:../diagnostics
-      '@kalfa/markdown':
-        specifier: workspace:*
-        version: link:../markdown
-      mdast-util-from-markdown:
-        specifier: 'catalog:'
-        version: 2.1.0
-      mdast-util-gfm:
-        specifier: 'catalog:'
-        version: 3.1.0
-      mdast-util-to-string:
-        specifier: 'catalog:'
-        version: 4.0.0
-      micromark-extension-gfm:
-        specifier: 'catalog:'
-        version: 3.0.0
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
-      '@kalfa/quality':
-        specifier: workspace:*
-        version: link:../quality
-      '@kampus/vitest':
-        specifier: workspace:*
-        version: link:../../fabrika/packages/vitest
-      '@types/mdast':
-        specifier: 'catalog:'
-        version: 4.0.4
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.6
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.1
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.10.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

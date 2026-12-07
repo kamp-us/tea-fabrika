@@ -3,9 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "fabrikalfa, the app that runs this repo's own work: its own Cloudflare Worker and Alchemy stack, deployed from a cloud session (runbook: .kalfa/runbooks/deploy-fabrikalfa.md).",
+  "description": "fabrikalfa, the app that runs this repo's own work: its own Cloudflare Worker and Alchemy stack, deployed from a cloud session (runbook: .kalfa/runbooks/deploy-fabrikalfa.md). It also runs the records checks of the whole repo, so a change to the records package runs them (`lint:records`, `lint:runbooks`).",
   "scripts": {
     "deploy": "FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes",
+    "lint:records": "kalfa records check",
+    "lint:runbooks": "kalfa records check runbook",
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
@@ -25,7 +27,9 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/cli": "workspace:*",
     "@kalfa/quality": "workspace:*",
+    "@kalfa/records": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

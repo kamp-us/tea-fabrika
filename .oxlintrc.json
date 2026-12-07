@@ -238,7 +238,7 @@
     // The root's bans hold here too. Must stay before the test
     // override below, which turns no-restricted-imports off for tests.
     {
-      "files": ["fabrikalfa/src/**"],
+      "files": ["fabrikalfa/app/src/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -266,26 +266,26 @@
               },
               {
                 "name": "@kalfa/codehost/github",
-                "message": "Only fabrikalfa/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/codehost",
                 "importNames": ["AccessGrant"],
-                "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/github/live",
-                "message": "Only fabrikalfa/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/github",
                 "importNames": ["Login"],
-                "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/secrets",
                 "importNames": ["Secret", "Secrets"],
-                "message": "Only fabrikalfa/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
+                "message": "Only fabrikalfa/app/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
               },
               {
                 "name": "@kalfa/secrets/cloudflare",
@@ -332,7 +332,7 @@
     // starts (ticket 2667: the owner's ruling on issue 2659 for fabrikalfa, beside decision 0025), so its one store file may import
     // @kalfa/permissions/memory. Every other ban above holds. Must stay after the fabrikalfa override and before the test override.
     {
-      "files": ["fabrikalfa/src/Relationships.ts"],
+      "files": ["fabrikalfa/app/src/Relationships.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -356,26 +356,26 @@
               },
               {
                 "name": "@kalfa/codehost/github",
-                "message": "Only fabrikalfa/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/codehost",
                 "importNames": ["AccessGrant"],
-                "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/github/live",
-                "message": "Only fabrikalfa/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts logs in as the App, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/github",
                 "importNames": ["Login"],
-                "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+                "message": "Only fabrikalfa/app/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
               },
               {
                 "name": "@kalfa/secrets",
                 "importNames": ["Secret", "Secrets"],
-                "message": "Only fabrikalfa/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
+                "message": "Only fabrikalfa/app/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
               },
               {
                 "name": "@kalfa/secrets/cloudflare",
@@ -563,7 +563,11 @@
     // ban is copied in too (rows recorded on https://github.com/kamp-us/tea-fabrika/issues/2544). Keep it before the
     // DocsOnly block, which stays last.
     {
-      "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
+      "files": [
+        "fabrikalfa/records/src/Records.ts",
+        "fabrikalfa/records/src/RecordKind.ts",
+        "fabrikalfa/records/src/Settings.ts"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",

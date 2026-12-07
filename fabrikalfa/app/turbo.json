@@ -1,0 +1,10 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The records checks read files no package owns (every AGENTS.md one folder down, `.kalfa/runbooks/`, the sev skill) and
+    // git's tracked list, so a cached run with one input unlisted would be a silent green.
+    "lint:records": { "cache": false },
+    "lint:runbooks": { "cache": false }
+  }
+}

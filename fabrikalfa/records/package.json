@@ -17,7 +17,6 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@kalfa/cli": "workspace:*",
     "@kalfa/config": "workspace:*",
     "@kalfa/diagnostics": "workspace:*",
     "@kalfa/markdown": "workspace:*",
@@ -29,11 +28,13 @@
   },
   "peerDependencies": {
     "@effect/platform-node": "catalog:",
+    "@kalfa/cli": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/cli": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/mdast": "catalog:",
