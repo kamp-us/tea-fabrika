@@ -13,7 +13,7 @@ tests ([0098](./.kalfa/decisions/0098-each-package-owns-its-own-parts.md)).
 **Two versions.** `next/` is what we build; read [`next/AGENTS.md`](./next/AGENTS.md) before you touch it. `packages/`,
 `programs/` and `apps/` are today's version: frozen, kept running for daily use, and nothing builds on it
 ([0002](./.kalfa/decisions/0002-next-grows-beside-today.md)). A search finds both, so check each file's path and say
-which version a claim is about. If your brief does not say which version, new work is `next/`. Until `next/`'s
+which version a claim is about. Until `next/`'s
 Electron window is back, a small visual tryout in today's app is allowed; its lesson goes into `next/`, rethought.
 `fabrikalfa/` is the app that runs this repo's own work ([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)),
 neither version; its words are in [`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md).

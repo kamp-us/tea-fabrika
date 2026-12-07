@@ -583,9 +583,11 @@
     },
     // Not a max-lines entry. L12 of ticket 2268 (.kalfa/quests/records-service-2268-PLAN.md): the Records service's
     // three files import no file of today's checks (their own Markdown and frontmatter readers, git's tracked list,
-    // their findings), no kalfa package but @kalfa/config and @kalfa/markdown, so no Telemetry, and no child process.
-    // Its options replace the repo-wide bans for these files, so the repo-wide ones are repeated here. Keep it before
-    // the DocsOnly block, which stays last.
+    // their findings), no Markdown or YAML reader but @kalfa/markdown's, no kalfa package but @kalfa/config and
+    // @kalfa/markdown, so no Telemetry, and no child process.
+    // Its options replace the repo-wide bans for these files, so the repo-wide ones are repeated here: a new repo-wide
+    // ban is copied in too (rows recorded on https://github.com/kamp-us/tea-fabrika/issues/2544). Keep it before the
+    // DocsOnly block, which stays last.
     {
       "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
       "rules": {
@@ -616,6 +618,22 @@
               {
                 "name": "effect/process",
                 "message": "The Records service reads its folder through FileSystem and starts no process (ticket 2268)."
+              },
+              {
+                "name": "yaml",
+                "message": "The Records service has no Markdown or frontmatter reader of its own: it reads both through @kalfa/markdown (ticket 2268)."
+              },
+              {
+                "name": "mdast-util-from-markdown",
+                "message": "The Records service has no Markdown or frontmatter reader of its own: it reads both through @kalfa/markdown (ticket 2268)."
+              },
+              {
+                "name": "mdast-util-gfm",
+                "message": "The Records service has no Markdown or frontmatter reader of its own: it reads both through @kalfa/markdown (ticket 2268)."
+              },
+              {
+                "name": "micromark-extension-gfm",
+                "message": "The Records service has no Markdown or frontmatter reader of its own: it reads both through @kalfa/markdown (ticket 2268)."
               }
             ],
             "patterns": [

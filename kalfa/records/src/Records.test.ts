@@ -276,3 +276,31 @@ it.effect(
       }
     }),
 );
+
+// Plant: let Effect's walk skip a folder whose listing is refused, as its `glob` does.
+it.effect.prop(
+  "L18: a folder inside a kind's folder that cannot be listed makes `list` die, never a shorter list",
+  { names: Arbitrary.array(pick(WORDS), { minLength: 1, maxLength: 5 }), lockedAt: pick([0, 1, 2, 3, 4]) },
+  ({ names, lockedAt }) =>
+    Effect.gen(function* () {
+      const folders = [...new Set(names)];
+      const locked = `${HEADING_KIND.path}${Arr.getUnsafe(folders, lockedAt % folders.length)}`;
+      const disk: Record<string, string> = {
+        [SETTINGS]: blocks([HEADING_KIND]),
+        [`${HEADING_KIND.path}top.md`]: "# Top\n",
+      };
+
+      for (const folder of folders) {
+        disk[`${HEADING_KIND.path}${folder}/a.md`] = "# A note\n";
+      }
+
+      const exit = yield* Effect.exit(
+        Effect.gen(function* () {
+          return yield* (yield* Records).list(HEADING_KIND.name);
+        }).pipe(Effect.provide(recordsLayer({ files: disk, locked: [locked] }))),
+      );
+
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${locked}: ${String(exit)}`).toBe(true);
+    }),
+  check(20, 100),
+);

@@ -6,7 +6,8 @@
 // a file. The file system is Effect's own `FileSystem.make` over five calls (`readFile`, `readDirectoryEntries`, `stat`,
 // `readLink`, `access`), so its `glob` is Effect's walk, run on this memory: a folder that is not there answers
 // `NotFound`, and a file listed as a folder answers `BadResource`, as Node's does. A path named in `vanish` is listed by
-// its folder but gone when it is read, as a file deleted between the walk and the read is.
+// its folder but gone when it is read, as a file deleted between the walk and the read is. A folder named in `locked`
+// refuses its listing with `PermissionDenied`, as a folder with no read permission does.
 //
 // `recordsLayer(files)` is `Records.layer` on that disk, with the user's folder at `HOME` and only the variables a law
 // hands in.
@@ -42,6 +43,8 @@ export interface Disk {
   readonly files: Readonly<Record<string, string>>;
   /** Paths from the root that the walk finds and the read does not. */
   readonly vanish?: ReadonlyArray<string>;
+  /** Folders from the root whose listing is refused, as a folder with no read permission is. */
+  readonly locked?: ReadonlyArray<string>;
 }
 
 const absolute = (path: string) => (path.startsWith("/") ? path : `${ROOT}/${path}`);
@@ -50,7 +53,7 @@ const absolute = (path: string) => (path.startsWith("/") ? path : `${ROOT}/${pat
 const normal = (path: string) =>
   (path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path).replace(/\/+/gu, "/");
 
-const fault = (tag: "NotFound" | "BadResource" | "Unknown", method: string, path: string) =>
+const fault = (tag: "NotFound" | "BadResource" | "PermissionDenied" | "Unknown", method: string, path: string) =>
   // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
   PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
 
@@ -75,6 +78,7 @@ const info = (type: FileSystem.File.Type, size: number): FileSystem.File.Info =>
 export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
   const files = new Map(Object.entries(disk.files).map(([path, text]) => [absolute(path), text]));
   const vanished = new Set((disk.vanish ?? []).map(absolute));
+  const locked = new Set((disk.locked ?? []).map((path) => normal(absolute(path))));
   const folders = new Set<string>(["/"]);
 
   for (const path of files.keys()) {
@@ -117,9 +121,11 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
     readDirectoryEntries: (path) => {
       const at = normal(path);
 
-      return folders.has(at)
-        ? Effect.succeed(children(at))
-        : Effect.fail(fault(files.has(at) ? "BadResource" : "NotFound", "readDirectoryEntries", path));
+      return locked.has(at)
+        ? Effect.fail(fault("PermissionDenied", "readDirectoryEntries", path))
+        : folders.has(at)
+          ? Effect.succeed(children(at))
+          : Effect.fail(fault(files.has(at) ? "BadResource" : "NotFound", "readDirectoryEntries", path));
     },
     stat: (path) => {
       const at = normal(path);
@@ -251,25 +257,36 @@ export const prompt = Arbitrary.all({
 
 /**
  * (a) 0 to 6 kinds, distinct names in the order drawn, each folder `<word>-<n>/` or `<word>-<n>/<word>/` so none sits
- * inside another, and a random half naming the frontmatter value their summary comes from.
+ * inside another, and a random half naming the frontmatter value their summary comes from. A kind may instead sit
+ * beside the one before it, in a folder whose name starts with that one's (`a-0/` and `a-0-old1/`), which is not
+ * inside it either.
  */
 export const kinds: Arbitrary.Arbitrary<ReadonlyArray<KindText>> = Arbitrary.array(
   Arbitrary.all({
     name: word,
     top: pick(WORDS),
     below: Arbitrary.schema(Schema.Option(Schema.Literals(WORDS))),
+    beside: pick([false, false, true]),
     prompt,
     summary: Arbitrary.schema(Schema.Option(Schema.Literals([...WORDS, "summary", "where"]))),
   }),
   { maxLength: 6 },
 ).pipe(
   Arbitrary.map((drawn) =>
-    Arr.dedupeWith(drawn, (a, b) => a.name === b.name).map((kind, n) => ({
-      name: kind.name,
-      path: `${kind.top}-${n}/${Option.match(kind.below, { onNone: () => "", onSome: (below) => `${below}/` })}`,
-      prompt: kind.prompt,
-      summary: Option.getOrUndefined(kind.summary),
-    })),
+    Arr.dedupeWith(drawn, (a, b) => a.name === b.name).reduce<ReadonlyArray<KindText>>((made, kind, n) => {
+      const before = made[n - 1];
+      const own = `${kind.top}-${n}/${Option.match(kind.below, { onNone: () => "", onSome: (below) => `${below}/` })}`;
+
+      return [
+        ...made,
+        {
+          name: kind.name,
+          path: kind.beside && before !== undefined ? `${before.path.slice(0, -1)}-old${n}/` : own,
+          prompt: kind.prompt,
+          summary: Option.getOrUndefined(kind.summary),
+        },
+      ];
+    }, []),
   ),
 );
 
