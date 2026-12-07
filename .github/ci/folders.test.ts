@@ -331,3 +331,10 @@ it("scenario: a glob that only a variable can resolve is no miss", () => {
 
   expect(unmatched(rules, ["a/b.ts"])).toEqual([]);
 });
+
+it("scenario: a glob is read case by case on every machine, as CI's Linux reads it", () => {
+  const rules: ReadonlyArray<Rule> = [{ file: ".oxlintrc.json", glob: "app/**/*Test.ts" }];
+
+  expect(unmatched(rules, ["app/src/x.test.ts"])).toEqual(rules);
+  expect(unmatched(rules, ["app/src/xTest.ts"])).toEqual([]);
+});
