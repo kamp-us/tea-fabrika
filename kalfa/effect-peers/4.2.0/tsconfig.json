@@ -5,6 +5,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "allowedDuplicatedPackages": ["effect"],
         "overrides": [
           {
             "include": ["**/*.ts"],
