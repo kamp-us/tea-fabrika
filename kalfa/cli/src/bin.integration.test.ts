@@ -1,4 +1,4 @@
-// K12, K20, K22, K23 and, from ticket 3504, H1 to H7 (at the end): the real `kalfa` command, `node bin.ts`, a real process, in a small repo written to disk. It is an
+// K12, K20, K22, K23 and, from ticket 3504, H1 to H9 (at the end): the real `kalfa` command, `node bin.ts`, a real process, in a small repo written to disk. It is an
 // integration file: it starts a process and writes to the local disk, so it runs in CI's full run and in a cloud box,
 // never on the laptop (the host's test config refuses it by name). A stand-in cannot do this job: what these laws prove
 // is that Node's resolve, `findPackageJSON`, `import()` and `runMain` behave as the in-memory `Packages` of run.test.ts
@@ -6,7 +6,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
-import { closedPipe, flooded, kalfa, makeRepo, stopped } from "./bin.test-support.ts";
+import { closedPipe, counted, flooded, kalfa, killedAsGroup, makeRepo, stopped } from "./bin.test-support.ts";
 
 // K12. Plant: resolve from where `@kalfa/cli` is installed (`import.meta.resolve`), and the repo's package is not found;
 // read a dependency's manifest through `resolve("<name>/package.json")`, and the package that exports none stops the
@@ -350,7 +350,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-// H5. Plant: spawn the other copy detached, so the closed scope does not kill it: the child is still alive.
+// H5. Plant: leave the child's scope open when the run is stopped, so nothing ends it: the child is still alive. (H9 holds the case with no finalizer.)
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   it.live(`H5 scenario: ${signal} during a deferred run ends the run 2 and leaves no child process`, () =>
     Effect.gen(function* () {
@@ -425,5 +425,59 @@ it.effect("H7 scenario: a NODE_PATH that holds another @kalfa/cli is not deferre
 
     expect(run.stdout).not.toContain("DEFERRED");
     expect(run.code).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// H8. Plant: make the running copy's folder one that no copy has (`own` answers `/nowhere`): the repo's own copy defers to
+// itself, and two Node processes run where one should.
+for (const [copy, processes] of [
+  ["workspace", 1],
+  ["says", 2],
+] as const) {
+  it.effect(
+    `H8 scenario: a repo whose installed @kalfa/cli is ${copy === "workspace" ? "the copy that runs" : "another copy"} starts ${processes} Node process${processes === 1 ? "" : "es"}`,
+    () =>
+      Effect.gen(function* () {
+        // scenario: only a real run, with a preload that records each process, shows whether the copy deferred to itself.
+        const folder = yield* makeRepo(["leak"], { git: true, copy });
+        const { processes: started } = yield* counted(folder, ["leak", "where"]);
+
+        expect(started).toBe(processes);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+}
+
+// H9. Plant: leave the child detached, as Effect does on POSIX unless told not to: it is in a session of its own, the group's
+// SIGKILL does not reach it, and it is alive after the run is gone.
+it.live("H9 scenario: SIGKILL to the whole process group of a deferred run leaves no child process", () =>
+  Effect.gen(function* () {
+    // scenario: only a real group and a real signal that runs no finalizer show whether the child is in the run's group.
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* makeRepo([], { git: true, copy: "waits" });
+    const killed = yield* killedAsGroup(folder);
+
+    expect(killed.ready).toBe("ready");
+
+    const pid = Number(yield* fs.readFileString(path.join(yield* fs.realPath(folder), "child.pid")));
+    let alive = true;
+
+    for (let left = 50; left > 0 && alive; left--) {
+      alive = yield* Effect.sync(() => {
+        try {
+          process.kill(pid, 0);
+
+          return true;
+        } catch {
+          return false;
+        }
+      });
+
+      if (alive) {
+        yield* Effect.sleep("100 millis");
+      }
+    }
+
+    expect(alive, "the child process is gone").toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

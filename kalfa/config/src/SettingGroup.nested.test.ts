@@ -41,6 +41,8 @@ import {
   type Slot,
   start,
   succeeded,
+  Texts,
+  texted,
 } from "./SettingGroup.nested.test-support.ts";
 import { Origin } from "./Sources.ts";
 
@@ -250,13 +252,13 @@ it.effect.prop(
 const Variable = Schema.Boolean;
 
 // C6: a joined list is every file's items, the user's first, then the root's, then each nearer one's.
-// Plants: join every list, so the list not joined is joined too: red on `l.plain`; join nearest-first: red on `l.joined`.
+// Plants: join every list, so the list not joined is joined too: red on `l.plain`; join nearest-first: red on `l.joined`; keep a file's value only when it is an array, so a list written as text is dropped: red.
 it.effect.prop(
-  "C6: a joined list is the user file's items, then the root's, then each nearer file's; a variable sets it whole; a list not joined is the nearest file's alone",
-  { chain: Chain, byVariable: Variable },
-  ({ chain, byVariable }) =>
+  "C6: a joined list is the user file's items, then the root's, then each nearer file's, whether each file writes it as an array or as text; a variable sets it whole; a list not joined is the nearest file's alone",
+  { chain: Chain, byVariable: Variable, texts: Texts },
+  ({ chain, byVariable, texts }) =>
     Effect.gen(function* () {
-      const { files, lines } = disk(chain);
+      const { files, lines } = disk(chain, texted(chain, texts));
       const env = byVariable ? { DEMO_L_JOINED: "v1,v2" } : {};
 
       const { values, origins } = succeeded(yield* start(joinedGroup(), files, { here: hereOf(chain), env }));
@@ -278,9 +280,9 @@ it.effect.prop(
 // C7: a fault only the joined value has.
 // Plant: decode each file's list alone and join the results unchecked: the start succeeds: red.
 it.effect.prop(
-  "C7: a list that is whole in each file but not joined (one name in two files) stops the start with `invalid`, placed at the nearest file that holds it",
-  { draw: Nested },
-  ({ draw }) =>
+  "C7: a list that is whole in each file, as an array or as text, but not joined (one name in two files) stops the start with `invalid`, placed at the nearest file that holds it",
+  { draw: Nested, texts: Texts },
+  ({ draw, texts }) =>
     Effect.gen(function* () {
       const count = draw.folders.length + 1;
       const other = 1 + (draw.at % (count - 1));
@@ -295,9 +297,12 @@ it.effect.prop(
       const second = repo[other];
       const nearest = repo.filter((file) => file.held[4]).at(-1);
 
+      const written = texted(chain, texts);
+
       const { files, lines } = disk(chain, {
-        [root?.path ?? ""]: { dup: "shared" },
-        [second?.path ?? ""]: { dup: "shared" },
+        ...written,
+        [root?.path ?? ""]: { ...written[root?.path ?? ""], dup: "shared" },
+        [second?.path ?? ""]: { ...written[second?.path ?? ""], dup: "shared" },
       });
 
       const error = failure(yield* start(distinctGroup(), files, { here: hereOf(chain) }));

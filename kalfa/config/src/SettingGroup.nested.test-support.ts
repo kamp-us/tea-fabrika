@@ -113,6 +113,20 @@ export const Chain = Schema.Struct({
 
 export type Chain = typeof Chain.Type;
 
+/** For each file of a chain, the user's first and then the root's, whether its lists are written as text. */
+export const Texts = Schema.Array(Schema.Boolean).check(Schema.isMinLength(5), Schema.isMaxLength(5));
+
+/** The extras that write a chain's lists as text where `texts` says so: each file that holds anything, by path. */
+export const texted = (chain: Chain, texts: typeof Texts.Type): Record<string, Extras> => {
+  const all = filesOf(chain);
+
+  return Object.fromEntries(
+    [...all.repo, all.user]
+      .filter((file) => file.held.some(Boolean))
+      .map((file) => [file.path, { text: texts[file.rank] === true }]),
+  );
+};
+
 /** A chain with a nested file, and a choice of which one a law breaks. */
 export const Nested = Schema.Struct({
   folders: Schema.Array(Folder).check(Schema.isMinLength(1), Schema.isMaxLength(3), distinct),
@@ -167,6 +181,8 @@ interface Extras {
   readonly version?: string;
   /** A name the joined list holds in this file too. */
   readonly dup?: string;
+  /** Each list is written as comma-separated text, which the list schema reads, not as an array. */
+  readonly text?: boolean;
 }
 
 /** A file's text, and the line each of its settings sits on. */
@@ -191,11 +207,13 @@ const render = (
       const key = name.slice(2);
       const isList = table === "l";
 
+      const items = [
+        ...itemsAt(file.rank, slot),
+        ...(name === "l.joined" && extras.dup !== undefined ? [extras.dup] : []),
+      ];
+
       const raw = isList
-        ? JSON.stringify([
-            ...itemsAt(file.rank, slot),
-            ...(name === "l.joined" && extras.dup !== undefined ? [extras.dup] : []),
-          ])
+        ? JSON.stringify(extras.text === true ? items.join(",") : items)
         : extras.bad === slot
           ? '"not a number"'
           : String(valueAt(file.rank, slot));

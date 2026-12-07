@@ -418,6 +418,58 @@ export const stopped = (
     return { ready: first.join(""), stderr, code } satisfies Stopped;
   }).pipe(Effect.scoped);
 
+/** The preload that `counted` gives every Node process of a run: it adds its process id to the file `KALFA_COUNT` names. */
+const COUNTER = `require("node:fs").appendFileSync(process.env.KALFA_COUNT, process.pid + "\\n");`;
+
+/** Runs `node bin.ts <args>` as `kalfa` does, with a preload that records each Node process the run starts; answers the run and the number of processes. */
+export const counted = (folder: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const notes = yield* fs.makeTempDirectoryScoped({ prefix: "kalfa-count-" });
+    const preload = path.join(notes, "count.cjs");
+    const file = path.join(notes, "pids");
+
+    yield* fs.writeFileString(preload, COUNTER);
+    yield* fs.writeFileString(file, "");
+
+    const run = yield* kalfa(folder, args, undefined, {
+      env: { NODE_OPTIONS: `--require ${preload}`, KALFA_COUNT: file },
+    });
+
+    const pids = (yield* fs.readFileString(file)).split("\n").filter((line) => line !== "");
+
+    return { run, processes: pids.length };
+  });
+
+/** What a run did that was killed with its whole process group. */
+interface Killed {
+  readonly ready: string;
+}
+
+/** Starts `kalfa` as the leader of its own process group, waits until it says it is ready, and ends the whole group at once with SIGKILL: the way a closed terminal ends every process of a run, with no finalizer left to run. */
+export const killedAsGroup = (folder: string, args: ReadonlyArray<string> = ["leak", "hold"], start: Start = {}) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const located = yield* workspace;
+
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(process.execPath, [located.bin, ...args], {
+        cwd: start.cwd ?? folder,
+        extendEnv: true,
+        env: { NODE_PATH: undefined, NODE_OPTIONS: undefined, KALFA_HERE: undefined, KALFA_SKIP_INFER: undefined },
+        detached: true,
+      }),
+    );
+
+    const first = yield* handle.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.take(1), Stream.runCollect);
+
+    yield* Effect.sync(() => process.kill(-Number(handle.pid), "SIGKILL"));
+    yield* Effect.ignore(handle.exitCode);
+
+    return { ready: first.join("") } satisfies Killed;
+  }).pipe(Effect.scoped);
+
 /** The text `flood` writes for a count of lines: what a reader of the pipe must get back, every byte. */
 export const flooded = (lines: number): string =>
   Array.from({ length: lines }, (_, index) => `${"x".repeat(60)} ${index}\n`).join("");
