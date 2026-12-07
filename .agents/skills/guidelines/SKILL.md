@@ -19,9 +19,9 @@ then into a build in the app. It ends with:
 The steps run in order. A brief that asks for a bolder result puts that ambition into the principles
 and the designs; it never skips a step or brings a design before its principles.
 
-`.kalfa/kalfa.toml` says where each record kind lives and what goes in it. A study writes a
-`research`, a `guidelines` and a `quests` record, and its settled check reads the `decisions`,
-`glossary` and `guidelines` records.
+`kalfa records` says where each record kind lives and what goes in it, and `kalfa records <kind>`
+lists that kind's records. A study writes a `research`, a `guidelines` and a `quests` record, and its
+settled check reads the `decisions`, `glossary` and `guidelines` records.
 
 Read [the rules for changing the product](../../../.kalfa/guidelines/practice/changing-the-product.md) whole before step 4.
 Every design, prototype and page in the study follows them.
@@ -157,8 +157,9 @@ and you pressed each tab end to end.
 
 ### 8. Write the guideline page
 
-Write `<area>.md` in the level folder at the `guidelines` record's path whose test in its README fits the area, or for a visual area `<area>/README.md` with
-its shots in `shots/`, in the shape of [the guideline page](references/guideline-page.md).
+Write `<area>.md` in the level folder whose rule in the `guidelines` prompt fits the area
+(`kalfa records guidelines` prints it), or for a visual area `<area>/README.md` with its shots in
+`shots/`, in the shape of [the guideline page](references/guideline-page.md).
 
 - **The status is the first line after the frontmatter:** **Proposed DATE.** It becomes
   **Approved DATE.** on the owner's yes (step 11). That line is the record of the approval.
