@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
-import { Records } from "./Records.ts";
+import { type Record, Records } from "./Records.ts";
 
 const repo = join(import.meta.dirname, "../../..");
 
@@ -36,12 +36,16 @@ it.effect(
         "retro",
       ]);
 
+      // Each kind is listed once: the quests alone are some 12 MB of Markdown to read.
+      const lists = new Map<string, ReadonlyArray<Record>>();
+
       for (const kind of kinds) {
-        expect((yield* records.list(kind.name)).length, kind.name).toBeGreaterThan(0);
+        lists.set(kind.name, yield* records.list(kind.name));
+        expect(lists.get(kind.name)?.length ?? 0, kind.name).toBeGreaterThan(0);
       }
 
       const quests = new Map(
-        (yield* records.list("quests")).map((record) => [record.path, Option.getOrUndefined(record.summary)]),
+        (lists.get("quests") ?? []).map((record) => [record.path, Option.getOrUndefined(record.summary)]),
       );
 
       expect(quests.get(".kalfa/quests/2829-codehost-test-cleanups-PLAN.md")).toBe(
