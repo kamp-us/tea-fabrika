@@ -9,7 +9,7 @@ import { follow } from "./follow.ts";
 import type { Format } from "./format.ts";
 import { reading } from "./live.ts";
 import { field } from "./names.ts";
-import { repoPlace, userPlace } from "./place.ts";
+import { repoPlaces, shown, userPlace } from "./place.ts";
 import { type Held, readRepo, readUser, type Settled, type Setup, settle } from "./read.ts";
 import { debounce } from "./window.ts";
 
@@ -43,10 +43,11 @@ export const running = Effect.fnUntraced(function* (settled: ReadonlyArray<Settl
   return { values: Object.freeze(values), lives };
 });
 
-/** How a read of a group goes: the running app's version, the folder of the repo configuration and the flags given. */
+/** How a read of a group goes: the running app's version, the folder of the repo configuration, the folder the program ran in and the flags given. */
 interface Options {
   readonly version: string;
   readonly repo?: string;
+  readonly here?: string;
   readonly flags?: Readonly<Record<string, Option.Option<string> | undefined>>;
 }
 
@@ -57,7 +58,8 @@ export const load = Effect.fnUntraced(function* (group: Reader, format: Format, 
   const { app } = group;
   const provider = yield* ConfigProvider.ConfigProvider;
   const user = yield* userPlace(app, format, provider, closing);
-  const repo = yield* repoPlace(app, format, options.repo ?? ".");
+  const repoFolder = options.repo ?? ".";
+  const repo = yield* repoPlaces(app, format, repoFolder, options.here ?? repoFolder);
 
   const setup: Setup = {
     group,
@@ -65,7 +67,7 @@ export const load = Effect.fnUntraced(function* (group: Reader, format: Format, 
     provider,
     flags: options.flags ?? {},
     places: { repo, user },
-    names: { repo: repo.name, user: user.name },
+    names: { repo: shown(app, format).repo, user: user.name },
     version: options.version,
     closing,
   };

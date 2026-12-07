@@ -29,14 +29,14 @@ Throws an `Error` at module load, naming the settings, for:
 ### `layer(group, options)`
 
 ```ts
-layer(group, options: { version: string; repo?: string; flags?: FlagValues<R> }): Layer<Identifier<App, R>, SettingsError, FileSystem | Path>
+layer(group, options: { version: string; repo?: string; here?: string; flags?: FlagValues<R> }): Layer<Identifier<App, R>, SettingsError, FileSystem | Path>
 ```
 
 Starts the group once and provides it to every program that reads it. In order, it:
 
-1. reads the repo configuration, `<repo>/.<app>/<app>.toml`;
-2. checks the repo's minimum version, `<app>-version`, against `version`;
-3. checks the repo configuration whole;
+1. reads the repo configuration: `<repo>/.<app>/<app>.toml`, then the same file of each folder down to `here`;
+2. checks each file's minimum version, `<app>-version`, against `version`;
+3. checks each repo file whole;
 4. finds, reads and checks the user configuration whole;
 5. resolves each setting by [precedence](names-and-files.md#precedence).
 
@@ -44,6 +44,7 @@ Starts the group once and provides it to every program that reads it. In order, 
 |---|---|
 | `version` | The running app's version. One that is not a version stops the program with a defect, not a `SettingsError`. |
 | `repo` | The folder that holds `.<app>/`. The current folder by default. |
+| `here` | The folder the program ran in: `repo`, or a folder inside it. `repo` by default, so only the root's file is read. A `here` outside `repo` stops the program with a defect. |
 | `flags` | What a command's handler got for `flags(group)` from [`@kalfa/config/Cli`](cli.md#flagsgroup). No flag was given when left out. |
 
 - It reads only the group's own keys. Every other key is left out, since another package of the app may own it.

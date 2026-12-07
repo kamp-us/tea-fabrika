@@ -1,5 +1,5 @@
 /**
- * Declares one setting with a pipe: its name, its schema and, beside them, a default, a description, the files that may set it, and whether a running process sees a change.
+ * Declares one setting with a pipe: its name, its schema and, beside them, a default, a description, the files that may set it, whether a running process sees a change, and whether a list is joined across the repo's nested files.
  *
  * **Details**
  *
@@ -41,7 +41,7 @@ export type Files = readonly [File, ...Array<File>];
  *
  * **Details**
  *
- * `name` is the dotted name a person writes, as `instance.port`. `default` is none for a required setting. `description` is the sentence a person reads, empty until `withDescription` gives one, and a group refuses a setting with an empty one. `files` is the file scope, both files unless `files` says less. `fileOnly` marks a setting that only a file may set.
+ * `name` is the dotted name a person writes, as `instance.port`. `default` is none for a required setting. `description` is the sentence a person reads, empty until `withDescription` gives one, and a group refuses a setting with an empty one. `files` is the file scope, both files unless `files` says less. `fileOnly` marks a setting that only a file may set. `joined` marks a list that is every file's list put together, not the nearest file's alone.
  *
  * @category models
  */
@@ -53,6 +53,7 @@ export interface Setting<N extends string, A, L extends boolean = false, F exten
   readonly files: Files;
   readonly live: L;
   readonly fileOnly: F;
+  readonly joined: boolean;
 }
 
 /**
@@ -145,6 +146,7 @@ export function make(name: string, schema: Schema.Codec<any, unknown>): Setting<
     files: ["repo", "user"],
     live: false,
     fileOnly: false,
+    joined: false,
   });
 }
 
@@ -206,3 +208,16 @@ export const fileOnly = <N extends string, A, L extends boolean>(
  */
 export const live = <N extends string, A, F extends boolean>(self: Setting<N, A, false, F>): Setting<N, A, true, F> =>
   build(self, { live: true });
+
+/**
+ * Marks a list setting as joined: where the repo has a configuration file in more than one folder, its value is every file's list put together, the user file's first, then the root's, then each nearer file's.
+ *
+ * **Details**
+ *
+ * A setting that is not joined takes the nearest file's value alone. A flag or a variable still sets a joined list whole. Only a setting whose value is a list can be joined, so a joined number does not compile. It keeps the setting's type and marks.
+ *
+ * @category combinators
+ */
+export const joined = <N extends string, A extends ReadonlyArray<unknown>, L extends boolean, F extends boolean>(
+  self: Setting<N, A, L, F>,
+): Setting<N, A, L, F> => build(self, { joined: true });

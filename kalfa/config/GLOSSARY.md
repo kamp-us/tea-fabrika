@@ -45,8 +45,15 @@ One value read from the environment, named by the app's prefix and the setting's
 _Avoid_: env, env var
 
 **Repo configuration**:
-The app's settings file inside a repository. It changes through a change request. Every package of the app shares it.
-_Avoid_: project config, local config, repo file
+The app's settings files inside a repository, one at the repo root and one in any folder below it, each at
+`.<app>/<app>.toml`. They change through a change request, and every package of the app shares them. A program reads
+those from the root down to the folder it ran in: for each setting, the nearest file that holds it wins.
+_Avoid_: project config, local config, repo file, cascade
+
+**Joined setting**:
+A list setting whose value is every file's list put together: the user configuration's first, then the root's, then
+each nearer file's. A flag or a variable still sets it whole.
+_Avoid_: merged, appended, accumulated
 
 **User configuration**:
 The app's settings file in a person's config home. User means the person whose config home it is. Every package of the
@@ -74,8 +81,8 @@ the start.
 _Avoid_: protected setting, locked setting, repo-only setting
 
 **Precedence**:
-The order in which sources win: a flag, then an environment variable, then the repo configuration, then the user
-configuration, then the default.
+The order in which sources win: a flag, then an environment variable, then the repo configuration (the nearest file
+first), then the user configuration, then the default.
 _Avoid_: priority, override order, cascade
 
 **Origin**:
