@@ -1,3 +1,7 @@
+---
+summary: How fabrika uses color on screen, which Radix step does which job, the one control that may wear the accent, and how a pipe is marked.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-02 and 2026-11-08, in today's words.
 
 How fabrika uses color on screen: which kinds of color exist, which Radix step does which job, the one control that

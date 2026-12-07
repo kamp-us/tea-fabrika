@@ -1,3 +1,7 @@
+---
+summary: A pane a person shares with the agents they summon, who acts in it, how a person sees who is there, and what happens when an agent's link drops.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-04, 2026-11-05, 2026-11-06 and 2026-11-07, in today's words. The wording of the five rules under "Who acts in a pane" was proposed, not decided.
 
 A pane a person shares with the agents they summon: who acts in it, how a person sees who is there and where an agent

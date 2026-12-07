@@ -11,7 +11,7 @@ then into a build in the app. It ends with:
 - one research file, from the research skill;
 - 3 or 4 designs and a pressable prototype of the pick, from the prototype skill, on one
   throwaway branch;
-- one guideline page, whose line one says **Proposed DATE.** and, on the owner's yes,
+- one guideline page, whose status line says **Proposed DATE.** and, on the owner's yes,
   **Approved DATE.**;
 - one docs-only pull request, and a walk in chat that ends in a yes or a no;
 - on a yes, the build plan the same day, as a quest.
@@ -31,7 +31,7 @@ Every design, prototype and page in the study follows them.
 ### 1. Check what is settled
 
 - Search the `decisions`, `glossary` and `guidelines` records in two or three wordings of the area,
-  and read every hit. A guideline page is settled when its line one says Approved.
+  and read every hit. A guideline page is settled when its status line says Approved.
 - Write down each decided point with its source. A decided point stays decided in every later step:
   follow it, and ask nobody about it again.
 - Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one
@@ -160,8 +160,8 @@ and you pressed each tab end to end.
 Write `<area>.md` in the level folder at the `guidelines` record's path whose test in its README fits the area, or for a visual area `<area>/README.md` with
 its shots in `shots/`, in the shape of [the guideline page](references/guideline-page.md).
 
-- **Line one is the status:** **Proposed DATE.** It becomes **Approved DATE.** on the owner's yes
-  (step 11). That line is the record of the approval.
+- **The status is the first line after the frontmatter:** **Proposed DATE.** It becomes
+  **Approved DATE.** on the owner's yes (step 11). That line is the record of the approval.
 - One `## X1: <name>` per principle, with its fields. The kinds, the leans and their numbers, the
   `file:line`s, the lost designs and the smaller calls go in the pull request's body (step 10).
 
@@ -202,7 +202,7 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 - The owner's answer on a lean changes the prototype first, then the page, then the pull request's
   body.
 - The last step asks one yes or no: merge it? On a yes, before the merge and in the same pull
-  request, line one of the page becomes **Approved DATE.**
+  request, the page's status line becomes **Approved DATE.**
 
 **Done when** the owner answered the merge question, and on a yes the page says Approved.
 

@@ -1,3 +1,7 @@
+---
+summary: When something on a ticket is a label and when it must be its own fact, who may make and set one, and how a group allows one label or many.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-06, in today's words.
 
 When something on a ticket is a label, and when it must be its own fact: what a label is, who may make and set one,

@@ -1,3 +1,7 @@
+---
+summary: How a key a person presses becomes one input sent to one process, with bindings, the prefix key, modes, the keys no binding can take and the keys file.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
 
 How a key a person presses becomes one input sent to one process: bindings, the prefix key, global bindings, modes,

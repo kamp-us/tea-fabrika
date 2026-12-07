@@ -23,5 +23,6 @@ page keeps no index of them.
 
 ## Changing a page
 
-Line one says the page's status: **Proposed DATE.** or **Approved DATE.** A page is written and changed with the
+A page starts with frontmatter whose `summary` says in one line what the page covers. The first line after the
+frontmatter says the page's status: **Proposed DATE.** or **Approved DATE.** A page is written and changed with the
 [guidelines skill](../../.agents/skills/guidelines/SKILL.md), in a pull request the owner says yes to.

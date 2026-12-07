@@ -1,3 +1,7 @@
+---
+summary: Where each piece of work around a change runs, in a pipeline step, a queue or a schedule, and what every schedule says about itself.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-20 and 2026-11-11, in today's words.
 
 Where each piece of work around a change runs: in a pipeline step, in a queue on its event, or on a schedule. Then
