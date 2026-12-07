@@ -21,7 +21,7 @@ const check = (fast: number, full: number) => ({ arbitrary: { seed: 2268, runs: 
 
 // Plant: parse the whole body, as the first build did.
 it.effect.prop(
-  "L17: for a body whose `# ` title sits at the root with no definition after it, the parser is handed the body once, and no more of it than the text through the title's line, however long the rest is",
+  "L17: for a body whose title, ATX or setext, sits at the root with no `[` in it, the parser is handed the body once, and no more of it than the text through the title's line, however long the rest is and whatever definitions follow",
   { drawn: titledBody },
   ({ drawn }) =>
     Effect.gen(function* () {

@@ -34,6 +34,12 @@ const LOUD = [
   "level one with a footnote",
   "reference definition",
   "footnote definition",
+  "reference definition in a block quote",
+  "reference definition in a list item",
+  "footnote definition in a block quote",
+  "footnote definition in a list item",
+  "level one with an escaped bracket",
+  "definition with an escaped bracket",
   "HTML comment",
   "unclosed fence",
 ] as const;
@@ -82,6 +88,18 @@ const block = (shape: Shape, text: string): string => {
       return "[ref]: https://example.com";
     case "footnote definition":
       return `[^1]: ${text}`;
+    case "reference definition in a block quote":
+      return "> [ref]: https://example.com";
+    case "reference definition in a list item":
+      return "- [ref]: https://example.com";
+    case "footnote definition in a block quote":
+      return `> [^1]: ${text}`;
+    case "footnote definition in a list item":
+      return `- [^1]: ${text}`;
+    case "level one with an escaped bracket":
+      return `# ${text} [a\\]b]`;
+    case "definition with an escaped bracket":
+      return "[a\\]b]: https://example.com";
     case "HTML comment":
       return `<!--\n# ${text}\n-->`;
     case "unclosed fence":
@@ -98,20 +116,19 @@ const blocks = (shapes: ReadonlyArray<Shape>) =>
 export const anyBody = blocks([...QUIET, ...LOUD]);
 
 /**
- * (f++) A body whose title the reader can find early: quiet blocks, then `# <title>` at the root, then blocks of any
- * shape but a definition, which could change the title's text, then a long tail of paragraphs.
+ * (f++) A body whose title the reader can find early: quiet blocks, then a title at the root, ATX (`# <title>`) or
+ * setext (`<title>` over `===`), with no `[` in it, then blocks of any shape, definitions too, which cannot change a
+ * title with no `[`, then a long tail of paragraphs.
  */
 export const titledBody = Arbitrary.all({
   before: blocks(QUIET),
   title: words,
-  after: blocks([
-    ...QUIET,
-    ...LOUD.filter((shape) => shape !== "reference definition" && shape !== "footnote definition"),
-  ]),
+  setext: pick([false, true]),
+  after: blocks([...QUIET, ...LOUD]),
   tail: pick([0, 10, 1000]),
 }).pipe(
-  Arbitrary.map(({ before, title, after, tail }) => {
-    const head = `${before}\n# ${title}\n`;
+  Arbitrary.map(({ before, title, setext, after, tail }) => {
+    const head = `${before}\n${setext ? `${title}\n===` : `# ${title}`}\n`;
 
     return { body: `${head}\n${after}${"More words after the title.\n\n".repeat(tail)}`, title, through: head.length };
   }),
