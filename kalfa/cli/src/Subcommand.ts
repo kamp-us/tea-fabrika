@@ -3,20 +3,39 @@
  *
  * **Details**
  *
- * A package's entry exports `subcommand`, its effect/cli command named by its root name, with the Layer it needs and the codes it declared. `kalfa` runs it on Node's platform and the `Diagnostics` service, and nothing else. This file runs no command, prints nothing and picks no exit code.
+ * A package's entry exports `subcommand`, its effect/cli command named by its root name, with the Layer it needs and the codes it declared. `kalfa` runs it on Node's platform, the `Folders` service and the `Diagnostics` service, and nothing else. This file runs no command, prints nothing and picks no exit code.
  */
 import type { NodeServices } from "@effect/platform-node/NodeServices";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import type * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
-import { Predicate, Schema, type Layer } from "effect";
+import { Context, Predicate, Schema, type Layer } from "effect";
 import { Command } from "effect/cli";
 
 /**
- * What `kalfa` gives every subcommand: Node's platform, and nothing else.
+ * The two folders every subcommand is told: the repo's root, and the folder `kalfa` was run in.
+ *
+ * **Details**
+ *
+ * `kalfa` starts every subcommand in `root`, so a relative path counts from there, and `here` is the folder the person was in: `root` itself, or a folder inside it. A subcommand reads `here` to find the configuration nearest the person, as `SettingGroup.layer` from `@kalfa/config` takes it. A subcommand that does not ask for this service runs as it did before it existed.
+ *
+ * @category services
+ */
+export class Folders extends Context.Service<
+  Folders,
+  {
+    /** The repo's root: every subcommand starts here, and a relative path counts from here. */
+    readonly root: string;
+    /** The run folder: where `kalfa` was run, the root or a folder inside it. */
+    readonly here: string;
+  }
+>()("@kalfa/cli/Folders") {}
+
+/**
+ * What `kalfa` gives every subcommand: Node's platform and `Folders`, and nothing else.
  *
  * @category models
  */
-export type Platform = NodeServices;
+export type Platform = NodeServices | Folders;
 
 // Only `make` builds a Subcommand, and `isSubcommand` reads this key. `Symbol.for`, as Diagnostics marks its own values,
 // so a second copy of this package reads the same key.

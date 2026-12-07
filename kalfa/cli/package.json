@@ -8,7 +8,8 @@
     "kalfa": "./src/bin.ts"
   },
   "scripts": {
-    "build": "rslib build",
+    "build": "tsdown",
+    "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p ."
@@ -17,13 +18,15 @@
     "@kalfa/diagnostics": "workspace:*"
   },
   "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
-    "@rslib/core": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -31,8 +34,7 @@
     "node": ">=26"
   },
   "files": [
-    "dist",
-    "!dist/.rsbuild"
+    "dist"
   ],
   "exports": {
     "./Subcommand": "./src/Subcommand.ts",

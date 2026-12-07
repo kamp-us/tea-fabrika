@@ -10,6 +10,15 @@ Diagnostics' ([`kalfa/diagnostics/GLOSSARY.md`](../diagnostics/GLOSSARY.md)).
 The whole `kalfa` entry: one root that holds the subcommand of every kalfa package a repo depends on directly.
 _Avoid_: tool, binary, app, program
 
+**Root**:
+The repo's top folder: the nearest folder at or above where `kalfa` ran that holds a `.git`, else the nearest folder with
+a `package.json`. A subcommand's relative paths start here.
+_Avoid_: workspace root, project root, cwd
+
+**Package**:
+The nearest `package.json` at or above where `kalfa` ran, not above the root. Its dependencies give the subcommands.
+_Avoid_: project, manifest folder
+
 **Subcommand**:
 One package's command under `kalfa`, found through the `kalfa.cli` field in that package's manifest.
 _Avoid_: plugin, extension, tool

@@ -1,13 +1,20 @@
 /**
- * The one seam to Node's module system: the repo's manifest, the manifest of an installed package, and the module of an entry point.
+ * The one seam to Node's module system: the nearest package's manifest, the manifest of an installed package, the module of an entry point, and the copy of `@kalfa/cli` the repo installed.
  *
  * **Details**
  *
- * A package is looked for from the repo's own folder, never from where `kalfa` is installed, so it finds the packages the repo depends on. The laws run on a stand-in of this service held in memory.
+ * A package is looked for from the nearest package's own folder, never from where `kalfa` is installed, so it finds the packages the repo depends on. The laws run on a stand-in of this service held in memory.
  */
 import { createRequire, findPackageJSON } from "node:module"; // edge: Node's own resolve is the only way to find a package as Node itself would, and it is a synchronous call
 import { Context, Effect, FileSystem, Layer, Option, Path, Predicate, Schema } from "effect";
 import { Refused } from "./failure.ts";
+import { find, type Found } from "./folders.ts";
+
+/** An installed copy of `@kalfa/cli`: its real folder, and the `kalfa` bin its manifest names, as a real path. */
+interface Installed {
+  readonly folder: string;
+  readonly bin: Option.Option<string>;
+}
 
 /**
  * What `kalfa` asks of the repo it runs in.
@@ -17,13 +24,15 @@ import { Refused } from "./failure.ts";
 export class Packages extends Context.Service<
   Packages,
   {
-    /** The repo's root folder: the current folder, decided once by `kalfa`. */
-    readonly folder: string;
-    /** `<folder>/package.json`, as text. */
-    readonly root: Effect.Effect<string, Refused>;
-    /** The `package.json` text of an installed package, found from the repo's folder; none when it is not installed. */
+    /** The repo's root, the folder `kalfa` was run in and the nearest package: decided once by `kalfa`. */
+    readonly folders: Found;
+    /** `<package>/package.json`, as text: the nearest package's own manifest. */
+    readonly nearest: Effect.Effect<string, Refused>;
+    /** The copy of `@kalfa/cli` Node finds from the nearest package, as its real folder and bin; none when there is none. */
+    readonly copy: Effect.Effect<Option.Option<Installed>>;
+    /** The `package.json` text of an installed package, found from the nearest package's folder; none when it is not installed. */
     readonly manifest: (name: string) => Effect.Effect<Option.Option<string>, Refused>;
-    /** The exports of the module a specifier resolves to, found from the repo's folder; `Unloaded` when Node refuses it. */
+    /** The exports of the module a specifier resolves to, found from the nearest package's folder; `Unloaded` when Node refuses it. */
     readonly load: (pkg: string, specifier: string) => Effect.Effect<Record<string, unknown>, Unloaded>;
   }
 >()("@kalfa/cli/Packages") {}
@@ -46,18 +55,29 @@ const imported = (href: string): Effect.Effect<Record<string, unknown>, Unloaded
   // oxlint-disable-next-line fabrika/no-promises -- edge: a package named at run time is loaded only by import(), which answers a Promise
   Effect.tryPromise({ try: () => import(href), catch: () => new Unloaded({ reason: "load" }) });
 
+/** What a copy's manifest says of its bin: `bin` as text, or a table that has `kalfa`. */
+const Bins = Schema.Struct({
+  bin: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)])),
+});
+
 /**
- * `Packages` on Node: files read through the file system, packages found with `findPackageJSON` and `createRequire`, modules loaded with `import()`.
+ * `Packages` on Node, for a run in `here`: the folders found from it, files read through the file system, packages found with `findPackageJSON` and `createRequire`, modules loaded with `import()`.
+ *
+ * **Details**
+ *
+ * A run in a folder with no package above it is still given the layer: its `nearest` fails with the refusal, which the run reports as it reports any, and it has no copy to look for.
  *
  * @category layers
  */
-export const layerNode = (folder: string): Layer.Layer<Packages, never, FileSystem.FileSystem | Path.Path> =>
+export const layerNode = (here: string): Layer.Layer<Packages, never, FileSystem.FileSystem | Path.Path> =>
   Layer.effect(
     Packages,
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const file = path.join(folder, "package.json");
+      const located = yield* Effect.result(find(here));
+      const folders: Found = located._tag === "Success" ? located.success : { root: here, here, package: here };
+      const file = path.join(folders.package, "package.json");
       const require = createRequire(file);
 
       const manifest = (name: string) =>
@@ -76,6 +96,32 @@ export const layerNode = (folder: string): Layer.Layer<Packages, never, FileSyst
           Effect.mapError(() => new Refused({ reason: "bad-manifest", packages: [name] })),
         );
 
+      // The copy of this package that a person's `node_modules` holds, found as Node resolves it: never through `NODE_PATH`.
+      const copy: Effect.Effect<Option.Option<Installed>> =
+        located._tag === "Failure"
+          ? Effect.succeed(Option.none())
+          : Effect.gen(function* () {
+              const found = yield* Effect.try({ try: () => findPackageJSON("@kalfa/cli", file), catch: errorCode });
+              const manifestFile = yield* Effect.fromOption(Option.fromUndefinedOr(found));
+              const folder = yield* fs.realPath(path.dirname(manifestFile));
+              const text = yield* fs.readFileString(manifestFile);
+              const named = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Bins))(text);
+
+              const bin =
+                named.bin === undefined
+                  ? undefined
+                  : Predicate.isString(named.bin)
+                    ? named.bin
+                    : Predicate.isString(named.bin.kalfa)
+                      ? named.bin.kalfa
+                      : undefined;
+
+              return Option.some({
+                folder,
+                bin: Option.map(Option.fromUndefinedOr(bin), (relative) => path.resolve(folder, relative)),
+              });
+            }).pipe(Effect.orElseSucceed(() => Option.none<Installed>()));
+
       const load = (_pkg: string, specifier: string) =>
         Effect.try({ try: () => require.resolve(specifier), catch: errorCode }).pipe(
           Effect.mapError(
@@ -90,8 +136,9 @@ export const layerNode = (folder: string): Layer.Layer<Packages, never, FileSyst
         );
 
       return Packages.of({
-        folder,
-        root: Effect.mapError(fs.readFileString(file), () => new Refused({ reason: "no-manifest", packages: [] })),
+        folders,
+        nearest: Effect.mapError(fs.readFileString(file), () => new Refused({ reason: "no-manifest", packages: [] })),
+        copy,
         manifest,
         load,
       });

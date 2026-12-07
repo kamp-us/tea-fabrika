@@ -40,7 +40,7 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
     "no-subcommand",
     "two-stores",
   ]),
-  /** The packages named: none for a missing or unreadable `package.json` in the current folder. */
+  /** The packages named: none for a missing or unreadable `package.json` of the nearest package. */
   packages: Schema.Array(Schema.String),
   field: Schema.optionalKey(Schema.Literals(["cli", "spans"])),
   subpath: Schema.optionalKey(Schema.String),
@@ -50,7 +50,7 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
 
     switch (this.reason) {
       case "no-manifest":
-        return "There is no package.json in this folder. Run kalfa from the repo's root.";
+        return "There is no package.json in this folder or above it, up to the repo's root.";
       case "two-stores":
         return `More than one package names a store in its kalfa.spans field: ${name}. Keep one.`;
       case "not-installed":

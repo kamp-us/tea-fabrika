@@ -61,11 +61,24 @@ public.
 
 ## Run kalfa
 
-`kalfa <root name> ...` runs one package's subcommand. The folder it runs in is the repo's root: `kalfa` reads the
-`package.json` there and nowhere else, never a folder above it, and it hands that folder to every subcommand as its
-`Path`'s starting point.
+`kalfa <root name> ...` runs one package's subcommand, from any folder of a repo.
 
-**How it finds a subcommand.** Each direct dependency of that `package.json` (`dependencies`, `devDependencies` and
+**Where it runs.** The repo's **root** is the nearest folder at or above the run folder that holds a `.git`. With no
+`.git` anywhere above, it is the nearest folder with a `package.json`. The **package** is the nearest `package.json`
+at or above the run folder, never above the root, and `kalfa` reads that one for the dependencies below. With no
+`package.json` from the run folder up to the root, the run stops and says so. `kalfa` moves into the root before it
+runs a subcommand, so a relative `Path.resolve` starts there, and hands each subcommand a `Folders` service with the
+root and the run folder (`Subcommand.Folders`). The run's span `cli.run` carries `kalfa.cli.here`, the run folder
+counted from the root, and `.` at the root.
+
+**Which copy runs.** A global `kalfa` hands the run to the nearest installed `@kalfa/cli`, the one that package
+resolves, so a repo runs the version it pins. That copy runs as `node <its bin>` in the root, with the same arguments,
+streams and exit code. A first argument `--skip-infer`, or `KALFA_SKIP_INFER` set, runs the copy that was started
+and never hands off. The hand-off sets both for the copy it starts, so it never hands off twice. A repo with no
+installed copy, or one that is the copy running, runs here. A copy that cannot start prints a warning line and runs
+here.
+
+**How it finds a subcommand.** Each direct dependency of the package's `package.json` (`dependencies`, `devDependencies` and
 `optionalDependencies`, each name once) whose own `package.json` has a `kalfa.cli` field gives one. The field is `"."` or
 a `"./"` path inside the package, such as `"kalfa": { "cli": "./cli" }`, and that entry of the package's `exports` must
 export `subcommand`. Nothing runs to find them: not a dependency's own dependencies, not `PATH`, no package's code.

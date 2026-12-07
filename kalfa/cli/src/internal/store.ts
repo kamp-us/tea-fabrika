@@ -1,3 +1,4 @@
+import type { NodeServices } from "@effect/platform-node/NodeServices";
 /**
  * The store of a run: where its finished spans go. A direct dependency names the entry that builds it in its `kalfa.spans` field.
  *
@@ -6,7 +7,6 @@
  * A store is picked from the manifests alone, loaded, and its Layer built before anything it would record, so the whole run (`cli.run` and every step inside it) is traced by the tracer it gives. A store that is broken changes neither what the run prints nor its exit code: one that does not load prints a warning, and one whose Layer fails to build or to close, or whose tracer throws, is dropped without a word, since the only place to record it is the store that failed. A throw from the tracer drops only that span or that call. A tracer's `context` hook is passed on as it is, not guarded.
  */
 import { Console, Context, Data, Effect, type Exit, Fiber, Layer, Option, Schema, Scope, Tracer } from "effect";
-import type { Platform } from "../Subcommand.ts";
 import { Refused } from "./failure.ts";
 import type { Listed } from "./find.ts";
 import { specifier } from "./manifest.ts";
@@ -20,7 +20,7 @@ export interface Store {
 }
 
 /** What a store's entry gives as `layer`: a Layer that gives the tracer, built on Node's platform. It may give more, which `kalfa` leaves alone. */
-export type StoreLayer = Layer.Layer<unknown, unknown, Platform>;
+export type StoreLayer = Layer.Layer<unknown, unknown, NodeServices>;
 
 // `Layer.isLayer` says a value is a Layer and cannot say what it needs: that is the store's own business, and a Layer that needs more than Node's platform dies as it builds, which `around` drops.
 const isStoreLayer = (value: unknown): value is StoreLayer => Layer.isLayer(value);
@@ -63,33 +63,34 @@ const dropped = (name: string, reason: keyof typeof REASONS) =>
 /**
  * The store's `layer`. An entry with no `default` condition refuses the start. One that throws as it loads, has no `layer` of its own (an inherited one is not read) or has a `layer` that is not a Layer prints the warning and gives none. It makes no span.
  */
-export const load = Effect.fnUntraced(function* (store: Store) {
-  const packages = yield* Packages;
+export const load: (store: Store) => Effect.Effect<Option.Option<StoreLayer>, Refused, Packages | NodeServices> =
+  Effect.fnUntraced(function* (store: Store) {
+    const packages = yield* Packages;
 
-  // The seam knows only what Node refused: the field and the subpath it was reading are known here.
-  const exports = yield* packages.load(store.name, specifier(store.name, store.spans)).pipe(
-    Effect.asSome,
-    Effect.catchIf(Schema.is(Unloaded), (unloaded) =>
-      unloaded.reason === "not-exported"
-        ? Effect.fail(
-            new Refused({ reason: "not-exported", packages: [store.name], field: "spans", subpath: store.spans }),
-          )
-        : Effect.succeed(Option.none()),
-    ),
-  );
+    // The seam knows only what Node refused: the field and the subpath it was reading are known here.
+    const exports = yield* packages.load(store.name, specifier(store.name, store.spans)).pipe(
+      Effect.asSome,
+      Effect.catchIf(Schema.is(Unloaded), (unloaded) =>
+        unloaded.reason === "not-exported"
+          ? Effect.fail(
+              new Refused({ reason: "not-exported", packages: [store.name], field: "spans", subpath: store.spans }),
+            )
+          : Effect.succeed(Option.none()),
+      ),
+    );
 
-  if (Option.isNone(exports)) {
-    return yield* dropped(store.name, "threw");
-  }
+    if (Option.isNone(exports)) {
+      return yield* dropped(store.name, "threw");
+    }
 
-  if (!Object.hasOwn(exports.value, "layer")) {
-    return yield* dropped(store.name, "no-layer");
-  }
+    if (!Object.hasOwn(exports.value, "layer")) {
+      return yield* dropped(store.name, "no-layer");
+    }
 
-  const layer = exports.value.layer;
+    const layer = exports.value.layer;
 
-  return isStoreLayer(layer) ? Option.some(layer) : yield* dropped(store.name, "not-layer");
-});
+    return isStoreLayer(layer) ? Option.some(layer) : yield* dropped(store.name, "not-layer");
+  });
 
 // The tracer a store's Layer gives, or none when it fails or dies as it builds.
 const tracer = (layer: StoreLayer, scope: Scope.Scope) =>
@@ -231,7 +232,7 @@ export const guard = (store: Tracer.Tracer): Tracer.Tracer =>
 export const around = <A, R>(
   layer: Option.Option<StoreLayer>,
   run: Effect.Effect<A, never, R>,
-): Effect.Effect<A, never, R | Platform> =>
+): Effect.Effect<A, never, R | NodeServices> =>
   Option.match(layer, {
     onNone: () => run,
     onSome: (found) =>
