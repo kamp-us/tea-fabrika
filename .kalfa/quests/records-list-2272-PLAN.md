@@ -7,12 +7,11 @@ today's app, plus record files under `.kalfa/`. Branch `fabrikalfa/records-list-
 (closed), with the owner's answers in
 https://github.com/kamp-us/tea-fabrika/issues/1761#issuecomment-7084069179 and decision 0087.
 
-**Blocker first (sure).** This ticket is blocked by https://github.com/kamp-us/tea-fabrika/issues/2268, which is
-still open, with no plan, branch or pull request. 2268 builds the `Records` service (`kinds`, `list`), the `[records]`
-setting group and the summary rule. None of that is on main: `kalfa/records/src` holds only today's two checks. This
-plan writes 2272's delta on top of 2268's shape as its ticket fixes it. Lean: run 2268 through the pipeline first, as
-its own pull request (85%: its laws are about reading settings and files, this one's about the command; one pull
-request each keeps each review small). Slice 1 below (the summaries) needs nothing from 2268 and can land first.
+**Blocker first (sure).** This ticket is blocked by https://github.com/kamp-us/tea-fabrika/issues/2268, still open.
+2268 builds the `Records` service (`kinds`, `list`), the `[records]` setting group and the summary rule; none of that
+is on main. Its plan, `.kalfa/quests/records-service-2268-PLAN.md` on branch `fabrikalfa/records-service-2268`, wins
+where the two differ, and this plan follows it (its section "Where this plan and 2272's differ"). 2268 lands first, as
+its own pull request. The summaries land ahead of both, in their own pull request (see Size).
 
 **Doubt second (75%).** The owner decided (2026-12-06, relayed by the lead) that this pull request writes a `summary`
 for every record that lacks one, guidelines included, "one plain line each, from the page's own first paragraph".
@@ -125,9 +124,11 @@ export const recordLine: (record: Record) => string                // `${path}\t
 Calls I made, each the code's "how", not a new rule:
 
 - **No folder is checked by the command, not by `list`** (85%). The protocol gives `list` one error, `UnknownKind`
-  (1761, 2268's first criterion). So `showKind` asks `FileSystem.exists(path.resolve(kind.path))` before it lists,
-  and reports `records/no-folder` when it is false. 2268's `list` must then answer `[]` for a missing folder, not die:
-  the plan for 2268 should say so. The other way (`list` also fails with `NoFolder`) changes a decided protocol.
+  (1761, 2268's first criterion), and 2268's plan has `list` answer `[]` for a missing folder and for a path that names
+  a file. So `showKind` asks `FileSystem.stat(path.resolve(kind.path))` before it lists, and reports
+  `records/no-folder` unless it answers `type === "Directory"`; a `NotFound` counts as no folder. `exists` would pass
+  a path that names a file, which then lists nothing and reports nothing. The other way (`list` also fails with
+  `NoFolder`) changes a decided protocol.
 - **A record with no summary still gets its line,** `path<TAB>` with an empty second field (80%). The list stays
   whole, every line has two fields, and the error says what is missing.
 - **Order** (sure): kinds in the settings file's order, which a person chose; records by path, in code-unit order,
@@ -137,16 +138,17 @@ Calls I made, each the code's "how", not a new rule:
   escape is copied from `kalfa/cli/src/internal/print.ts` (it is not exported, and Records may import `@kalfa/cli`
   only for `Subcommand`, decision 0084). See Findings.
 - **Places.** `no-summary` at the record's path; `no-folder` at the kind's folder with its trailing `/` dropped
-  (`Diagnostic.Place` refuses a trailing `/`); `unknown-kind` at `.`, the whole repo, since no file is wrong. A path
-  `Place` refuses falls back to `.` with the path named in the message, through today's `at` helper in `cli.ts`.
+  (`Diagnostic.Place` refuses a trailing `/`); `unknown-kind` at `.`, the whole repo, since no file is wrong. A kind's
+  folder always fits `Place` once its `/` is dropped: 2268's folder rule refuses `./`, a leading `/` and `..`, and
+  copies `Place`'s path rule. A record path `Place` refuses (a file name with `\`) falls back to `.` with the path
+  named in the message, through today's `at` helper in `cli.ts`.
 - **Each verb provides only what it reads** (80%). `check` keeps `Tracked.layer` and reads no settings, so a broken
-  `[records]` table cannot stop `pnpm lint`'s two old parts (acceptance line 12). The listing verbs get Records'
-  layer, built from the setting group at the repo root (`path.resolve()`, which `kalfa` roots). So
-  `Subcommand.make`'s `layer` is `Layer.empty`.
+  `[records]` table cannot stop `pnpm lint`'s two old parts (acceptance line 12). The listing verbs get
+  `Records.layer({ version, repo: path.resolve() })`, 2268's layer, at the repo root that `kalfa` roots `Path` at.
+  So `Subcommand.make`'s `layer` is `Layer.empty`.
 - **A kind named `check` is refused at start** (75%): `kalfa records check` always runs the check, so such a kind
-  could never be listed. The kind's name schema in 2268's group refuses it, with a message that says `check` is the
-  verb's name; the start then fails as any bad setting does, naming file and line. If 2268 is already planned when this
-  is read, the line goes into 2268's kind schema.
+  could never be listed. 2268's plan puts the refusal in its kind schema (its L3); the start then fails as any bad
+  setting does, naming file and line. Here only L15 shows the command reports that failure.
 - **The version the setting group is started with** is Records' own package version, since `Subcommand` hands no
   `kalfa` version to a subcommand (Findings).
 
@@ -158,9 +160,10 @@ Calls I made, each the code's "how", not a new rule:
 
 1. `kalfa` finds `@kalfa/records/cli`, roots `Path` at the repo, and runs `records research`.
 2. effect/cli: `research` is not `check`, so it is the parent's `kind` argument, and the parent handler runs.
-3. The handler provides Records' layer: the setting group reads `.kalfa/kalfa.toml` and gives the kinds.
-4. `showKind("research")`: `Records.kinds` (span `records.kinds`) finds the kind; `FileSystem.exists` on
-   `<root>/.kalfa/research/` is true.
+3. The handler provides `Records.layer({ version, repo: path.resolve() })`: the setting group reads
+   `.kalfa/kalfa.toml` and gives the kinds.
+4. `showKind("research")`: `Records.kinds` (span `records.kinds`) finds the kind; `FileSystem.stat` on
+   `<root>/.kalfa/research/` answers `type: "Directory"`.
 5. `Console.log(escape(prompt))`.
 6. `Records.list("research")` (span `records.list`) answers `[{ path: ".kalfa/research/a.md", summary: some("Why A") },
    { path: ".kalfa/research/old/b.md", summary: none }]`; the top `README.md` is not a record.
@@ -182,8 +185,8 @@ from `TestConsole`. Generated inputs use fast-check through `@effect/vitest`, se
 | L2 | test | `records <kind>` prints the prompt first, then one `path\tsummary` line per record, in path order, and the record set is every `.md` under the folder, subfolders too, except the folder's top `README.md` | (a), (c) | The top `README.md` listed; or a nested `README.md` dropped; or lines in the order `list` gave them |
 | L3 | test | Each record with no summary gets its line `path\t` and exactly one `records/no-summary` error at its path | (d) | The line left out for a record with no summary; or the report made a warning |
 | L4 | test | An unknown kind prints nothing on stdout and reports one `records/unknown-kind` error whose hint names every kind | (e) | Kind names matched case-insensitively; or the hint lists only the first kind |
-| L5 | test | A kind whose folder is not there prints its prompt only and reports one `records/no-folder` error at the folder, no trailing `/` | (f) | An empty `list` answer taken as clean, with no folder check |
-| L6 | test | A record path or folder `Diagnostic.Place` refuses is reported at `.`, its path named in the message, and the run finishes | (g) | The `at` fallback removed, so `Diagnostics.report` dies on the bad place |
+| L5 | test | A kind whose folder is not there, or whose path names a file, prints its prompt only and reports one `records/no-folder` error at the folder, no trailing `/` | (f) | An empty `list` answer taken as clean, with no folder check; or `exists` in place of `stat(...).type === "Directory"`, so a file passes |
+| L6 | test | A record path `Diagnostic.Place` refuses is reported at `.`, its path named in the message, and the run finishes | (g) | The `at` fallback removed, so `Diagnostics.report` dies on the bad place |
 | L7 | test | Every printed line has exactly the fields its verb promises (3 for a kind, 2 for a record), and undoing the escape on each field gives back the original text | (b) | `escape` that handles only `\t`; or no escape of `\\`, so the undo is wrong |
 | L8 | test | `records <kind>` reports only that kind's diagnostics, never another kind's | (a), (d), (f) | The handler walks every kind as `check` will |
 | L9 | test | `records --direct` and `records <kind> --direct` stop with effect/cli's unknown-flag error and report nothing | fixed flag, no generator: the flag is one string | A `--direct` flag added to the command |
@@ -191,8 +194,8 @@ from `TestConsole`. Generated inputs use fast-check through `@effect/vitest`, se
 | L11 | test | `subcommand.diagnostics` holds `records/no-summary`, `records/no-folder` and `records/unknown-kind`, each once, and every code starts with `records/` | none: one fixed list | `NoFolder` left off the list; or `records/no-summary` declared a second time for the listing |
 | L12 | test | Over every class above, `TestConsole`'s error lines stay empty: Records prints no diagnostic itself | (a) to (g) | A `Console.error` of the diagnostic in the handler |
 | L13 | lint | `kalfa/records/boundary-rules.json` lists `kalfa-cli`, `kalfa-config`, `kalfa-diagnostics`, `kalfa-markdown` and `next-vitest` only (`pnpm lint:boundaries`) | n/a | An import of `@kalfa/github` in `cli.ts` |
-| L14 | test (`Records.repo.test.ts`, the `repo` project, `pnpm check`) | On this repo, `records` and `records <kind>` for every kind report nothing | the real repo | One guideline page's `summary` deleted |
-| L15 | test | A kind named `check` stops the start with a settings diagnostic naming file and line | (h) | The reserved-name check dropped from the kind's name schema |
+| L14 | test (`Records.repo.test.ts`, the `repo` project, `pnpm check`) | On this repo, `records` and `records <kind>` for every kind report nothing. Needs the summaries pull request merged | the real repo | One guideline page's `summary` deleted |
+| L15 | test | `records <kind>` on settings with a kind named `check` stops with the start's settings failure, and lists nothing | (h) | The handler catches the layer's `SettingsError` and lists the other kinds |
 | L16 | test | `records` makes a `records.kinds` span and `records <kind>` a `records.list` span, under a tracer held in memory | (a) | The handler reads kinds from the setting group directly, past the service |
 
 L14 is a whole-repo read, so it lives in the root `repo` project, which a package's own `test` script excludes. Once it
@@ -213,12 +216,14 @@ guard into `pnpm lint`.
   the summary rule.
 - **(e) unknown name:** a word not among the kinds, a kind's name in another case (`Patterns`), and a kind's name
   with one letter dropped (`pattern`). Each passes effect/cli's argument parse and reaches the kind lookup.
-- **(f) missing folder:** a kind whose `path` names no folder in the map, beside kinds whose folders exist.
-- **(g) bad place:** a record whose file name holds `\`, and a kind whose folder is written `./notes/`. Each passes the
-  settings schema and the record-set rule, and reaches `Diagnostic.Place`'s check.
+- **(f) no folder:** a kind whose `path` names nothing in the map, and one whose `path` names a file, beside kinds
+  whose folders exist. Both pass 2268's folder rule and reach the `stat` check.
+- **(g) bad place:** a record whose file name holds `\`. It passes the settings schema and the record-set rule, and
+  reaches `Diagnostic.Place`'s check. A folder written `./notes/` is not in this class: 2268's folder rule refuses it at
+  start (2268's L3).
 - **(h) the verb's name:** a kind named `check`, beside the plain `check` and `check runbook` calls.
 
-## Summaries (slice 1, decided by the owner)
+## Summaries (slice 1, its own pull request, decided by the owner)
 
 Counted on `origin/main` at `2aa0a7962` with 2268's rule: every `.md` under the folder except its top `README.md`;
 the summary is the frontmatter field the kind names (patterns `where`; runbooks, research and, after this PR,
@@ -265,16 +270,19 @@ commits, since records land every day. What else changes with them:
 | `kalfa/records/src/cli.test.ts` | Unchanged (L10); one law for `records check` beside a kind named like a word | 0 (~15 test) |
 | `kalfa/records/README.md`, `package.json` (description) | The two verbs, the three codes, the listing lines | 0 (~35 prose) |
 | `kalfa/records/GLOSSARY.md` | **Listing** | 0 (~4 prose) |
-| `.kalfa/kalfa.toml` | Guidelines names `summary`; two prompt sentences | 0 (~3) |
-| 25 guideline pages, 3 research files | A `summary` frontmatter field each | 0 (~3 lines each) |
-| `.kalfa/guidelines/README.md`, `.agents/skills/guidelines/references/guideline-page.md` | Status line is the first line after the frontmatter | 0 (~6 prose) |
+
+The summaries (slice 1: the 28 `summary` fields, the guidelines `summary` key and prompt sentences in
+`.kalfa/kalfa.toml`, the status-line wording) are not in this pull request: they land ahead of it on branch
+`fabrikalfa/record-summaries-2272`. The section "Summaries" above is their spec.
 
 ## Size
 
-1. **Summaries.** The 28 frontmatter fields, the two prompt sentences, the guidelines `summary` key, the two
-   line-one wordings. Lands whole without 2268: no code reads `.kalfa/kalfa.toml` on main, and `pnpm lint-prose` covers it.
-   About 1 agent hour.
-2. **The listing verbs.** `Listing.ts`, `cli.ts`, generators and laws L1 to L13, L15, L16. Needs 2268 merged.
+1. **Summaries, its own pull request, first.** The 28 frontmatter fields, the two prompt sentences, the guidelines
+   `summary` key, and the guidelines status-line rule moving to "the first line after the frontmatter". Lands ahead of
+   2268 and of this pull request, on branch `fabrikalfa/record-summaries-2272`: no code reads `.kalfa/kalfa.toml` on
+   main, and `pnpm lint-prose` covers it. About 1 agent hour.
+2. **The listing verbs (this pull request).** `Listing.ts`, `cli.ts`, generators and laws L1 to L13, L15, L16. Needs
+   2268 merged.
    About 3 agent hours.
 3. **The repo law and the words.** L14, README, glossary. Lands after 1 and 2. About half an agent hour.
 
@@ -310,8 +318,8 @@ not a heading, for guideline summaries (75%).
 
 ## What this plan cannot tell us
 
-- 2268's real shape: its layer's name, how it is built from the setting group, and whether `list` answers `[]` or dies
-  on a missing folder. Any difference changes `cli.ts`'s wiring, not the laws.
+- 2268's built shape. This plan follows 2268's plan (`Records.layer({ version, repo })`, `list` answering `[]` for a
+  missing folder or a file); if the build moves from it, `cli.ts`'s wiring changes, not the laws.
 - Whether a one-line summary from a guideline's first paragraph reads well in the list. The build shows the 25 lines in
   its pull request body.
 - The kubectl and git references are from memory; no page was fetched for this plan.
