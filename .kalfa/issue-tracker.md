@@ -40,11 +40,6 @@ Read it as in **Read an issue** above.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-**Every map here plans and builds.** This repo overrides the skill's plan-only default: a map's destination is the
-thing working, never only a plan of it, and its Notes say so. When a ticket's decision is settled, its build tickets
-are cut from it (see **Build tickets**, with the closed ticket as their source) and built with the lead skill's steps
-while the map is still open. A map closes when its destination works.
-
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Create it as in **Create an issue**, with `-f 'labels[]=wayfinder:map'`.
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions.
@@ -58,7 +53,7 @@ while the map is still open. A map closes when its destination works.
 Used by `/to-tickets`, for any work in this repo: it is how work is cut into pull requests. Each build ticket then goes to the plan step before it is built.
 
 - **Source**: the issue the work is cut from, often a closed wayfinder ticket. Each build ticket is its sub-issue (see **Make an issue a sub-issue of a parent**). The source is left unedited.
-- **From a map**: build tickets are cut as each decision lands, with the closed ticket as their source. When several decisions build together, `/to-spec` gathers them into one spec issue, and `/to-tickets` cuts that spec into build tickets. The spec is their source, not a build ticket itself, even though it carries `ready-for-agent`.
+- **After a map clears**: `/to-spec` gathers the map's decisions into one spec issue, and `/to-tickets` cuts that spec into build tickets. The spec is their source, not a build ticket itself, even though it carries `ready-for-agent`.
 - **Blocking**: see **Blocking** under Conventions.
 - **Label**: `ready-for-agent`, and no `wayfinder:` label. It is the only triage label this repo has.
 - **Frontier query**: open issues labelled `ready-for-agent` with no open blocker, no assignee and no open sub-issue (a spec with open sub-issues is a source, not a ticket to build).

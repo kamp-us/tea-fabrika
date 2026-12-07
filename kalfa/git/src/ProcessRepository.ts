@@ -952,21 +952,23 @@ const calls = (
         }));
 
         // `GIT_ASKPASS` set to nothing, so git never prompts. The refspec is a glob, so it matches `<under>-2` too, which the read back leaves out.
-        const moved = yield* disk
-          .transfer(
-            fresh,
-            Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
-            Option.match(secret, { onNone: () => firstText(limits.bytes), onSome: (each) => each.keep }),
-          )([
-            ...TRANSFER_PINS,
-            ...(Option.isSome(secret) ? HELPER_PINS : []),
-            ...TRANSFER_FLAGS,
-            "--",
-            url,
-            `+${under}*:${SCRATCH}${under}*`,
-          ])
-          // The bytes are zeroed when the child is gone, after every ending.
-          .pipe(Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))));
+        const moved = yield* (
+          disk
+            .transfer(
+              fresh,
+              Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
+              Option.match(secret, { onNone: () => firstText(limits.bytes), onSome: (each) => each.keep }),
+            )([
+              ...TRANSFER_PINS,
+              ...(Option.isSome(secret) ? HELPER_PINS : []),
+              ...TRANSFER_FLAGS,
+              "--",
+              url,
+              `+${under}*:${SCRATCH}${under}*`,
+            ])
+            // The bytes are zeroed when the child is gone, after every ending.
+            .pipe(Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))))
+        );
 
         // With a credential, `moved.stderr` was scrubbed as git printed it, so it never held a value.
         if (moved.code !== 0) {
