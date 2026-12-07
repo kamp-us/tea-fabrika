@@ -41,6 +41,11 @@ _Avoid_: Msg, event, command, letter
 What a process shows from its states, declared with `Program.outputs`.
 _Avoid_: View, render, result
 
+**Pipe**:
+A wire from one process's output to another process's input, typed on both ends. Unlike a shell's, pipes may
+make a loop, since an input takes messages from any sender.
+_Avoid_: channel, link (a process link), stream, connection
+
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
 keeps going.

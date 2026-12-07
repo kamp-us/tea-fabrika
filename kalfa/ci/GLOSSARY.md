@@ -6,7 +6,7 @@ commits, never change requests, incidents or tests.
 ## Language
 
 **Build**:
-One CI execution for one commit. CI does not know whether the commit is a change candidate, a changeset or main's
+One CI execution for one commit. CI does not know whether the commit is a change candidate, a patch set or main's
 head; it knows only the commit.
 _Avoid_: run, workflow run, pipeline, CI run
 
