@@ -89,6 +89,8 @@ const FAULTS = [
   "path c:/notes/",
   "path inside another kind's",
   "blank prompt",
+  "empty summary value name",
+  "blank summary value name",
 ] as const;
 
 type Fault = (typeof FAULTS)[number];
@@ -133,6 +135,10 @@ const broken = (fault: Fault, kind: KindText, other: KindText): KindText => {
       return { ...kind, path: `${other.path}inner/` };
     case "blank prompt":
       return { ...kind, prompt: "   " };
+    case "empty summary value name":
+      return { ...kind, summary: "" };
+    case "blank summary value name":
+      return { ...kind, summary: "  " };
   }
 };
 

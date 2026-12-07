@@ -3,8 +3,12 @@
 // first level-one heading of the body. Each law runs `Records.list` on a repo held in memory
 // (Records.files.test-support.ts).
 import { expect, it } from "@effect/vitest";
+import * as Frontmatter from "@kalfa/markdown/Frontmatter";
+import * as Markdown from "@kalfa/markdown/Markdown";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Option } from "effect";
+import { toString } from "mdast-util-to-string";
+import { anyBody } from "./RecordKind.bodies.test-support.ts";
 import {
   blocks,
   fieldKind,
@@ -119,6 +123,7 @@ const BODIES = [
   "an empty heading",
   "a comment in the frontmatter",
   "two headings",
+  "a level-two heading first",
 ] as const;
 
 const bodyFile = (how: (typeof BODIES)[number], text: string) => {
@@ -149,6 +154,8 @@ const bodyFile = (how: (typeof BODIES)[number], text: string) => {
       return { file: `---\n# ${text}\nkey: 1\n---\nNo heading here.\n`, summary: undefined };
     case "two headings":
       return { file: `# ${text}\n\n# Second ${text}\n`, summary: text };
+    case "a level-two heading first":
+      return { file: `## Intro\n\n# ${text}\n`, summary: text };
   }
 };
 
@@ -174,4 +181,39 @@ it.effect.prop(
       expect(got).toEqual(Object.fromEntries(drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, each.summary])));
     }),
   check(50, 200),
+);
+
+/** The summary the rule gives, read the slow way: the whole body parsed, its first level-one heading among the root's parts. */
+const reference = (file: string) => {
+  const title = Markdown.parse(Frontmatter.split(file).body).children.find(
+    (part) => part.type === "heading" && part.depth === 1,
+  );
+  const text = title === undefined ? "" : toString(title).trim();
+
+  return text === "" ? undefined : text;
+};
+
+// Plants: read only the text through the first `# ` line and never the whole body; take the text through the first
+// `# ` line even when a definition comes later; skip no fence when looking for that line.
+it.effect.prop(
+  "L16: for a kind that names no value, a record's summary is exactly what parsing the whole body gives, for bodies of headings, setext headings, fences, quotes, lists, tables, HTML, definitions and footnotes in any order",
+  {
+    files: Arbitrary.array(Arbitrary.all({ body: anyBody, frontmatter: pick([true, false]) }), {
+      minLength: 1,
+      maxLength: 6,
+    }),
+  },
+  ({ files }) =>
+    Effect.gen(function* () {
+      const drawn = files.map((each, n) => ({
+        name: `r${n}.md`,
+        file: each.frontmatter ? `---\nsummary: not this\n---\n${each.body}` : each.body,
+      }));
+      const got = yield* summaries(HEADING_KIND, Object.fromEntries(drawn.map((each) => [each.name, each.file])));
+
+      expect(got).toEqual(
+        Object.fromEntries(drawn.map((each) => [`${HEADING_KIND.path}${each.name}`, reference(each.file)])),
+      );
+    }),
+  check(100, 500),
 );
