@@ -374,8 +374,10 @@ it.effect.prop(
 );
 
 // O1, pinned: the plan's catch-up read every step past the row's cursor as one whose end never reached the stream, and a wake cut after a
-// refused step wrote a second entry, a `shown`, for it. Under one id per step the Ledger now answers that `shown` `IdReused`, so the old plants
-// (put the row's cursor only once the life returns) stay green: the ids are what this law holds. Plant: per-tag ids (`shown:held`, not `end:held`).
+// refused step wrote a second entry, a `shown`, for it. Under one id per step the Ledger answers such a `shown` `IdReused`, so the stream
+// alone no longer shows the bug; the world's log of output appends does: each end is appended once. Plants: put the row's cursor only once
+// the life returns, not after each step (runner.ts, the put in the step loop); drop the row put after boot; drop the `answered` filter in
+// `catchUp` (each adds a needless append, answered `IdReused`); per-tag ids (`shown:held`, not `end:held`).
 it.effect(
   "O1 pinned: a fail and then a hold cut inside its step, in one wake: after the next wakes the stream holds one entry per step, refused then shown",
   () =>
@@ -394,13 +396,21 @@ it.effect(
         (yield* w.entries(streamOf(name))).map((entry) => entry.id),
         "one entry per step",
       ).toEqual([idOf("failed"), idOf("held")]);
+      expect(
+        w.outputs.map((one) => [one.id, one.answer]),
+        "each end appended once",
+      ).toEqual([
+        [idOf("failed"), "Placed"],
+        [idOf("held"), "Placed"],
+      ]);
     }).pipe(Effect.scoped),
 );
 
 // O1, pinned: two cut steps in a row that each fail typed when they run again. The second cut's wake boots with the first as its recovered
 // step, writes its `refused`, then holds on the second. Under one id per step a `shown` the catch-up adds for a recovered step is `IdReused`,
-// so the old plants (drop the `answered` filter; drop the row put after boot) stay green: the ids are what this law holds. Plant: per-tag
-// ids (`refused:first`, not `end:first`).
+// so the stream alone no longer shows the bug; the world's log of output appends does: each end is appended once. Plants: drop the `answered`
+// filter in `catchUp`; drop the row put after boot; put the row only when the life returns (the put in the step loop); per-tag ids
+// (`refused:first`, not `end:first`).
 it.effect(
   "O1 pinned: two holds cut in a row, each failing typed when it runs again: after the next wakes the stream holds one refused for each, and nothing else",
   () =>
@@ -418,6 +428,13 @@ it.effect(
         (yield* w.entries(streamOf(name))).map((entry) => entry.id),
         "one refused for each",
       ).toEqual([idOf("first"), idOf("second")]);
+      expect(
+        w.outputs.map((one) => [one.id, one.answer]),
+        "each end appended once",
+      ).toEqual([
+        [idOf("first"), "Placed"],
+        [idOf("second"), "Placed"],
+      ]);
     }).pipe(Effect.scoped),
 );
 
