@@ -2,8 +2,6 @@ node_modules
 dist
 .env
 runs
-# The runs program is code, not a live run's state.
-!/programs/runs/
 .teahouse
 # Miniflare's cache, left wherever a ledger in Miniflare is started (tsh, the experiments).
 .wrangler
@@ -13,9 +11,6 @@ runs
 # Its account is the local all-zero one, and its writer refuses any machine path before it saves.
 !/fixtures/next/port-home/*/.alchemy/
 .claude/worktrees
-# Plant copies door.laws.test.ts leaves when a run is killed before it cleans up.
-packages/fabrika/src/host/.door-laws-plant-*
-
 # The lead tooling's local settings (the Codex model and effort): a person's own, never committed.
 .agents/skills/lead/local.env
 # Turborepo's local cache, run summaries and task logs, at the root and in each package.

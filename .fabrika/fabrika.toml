@@ -33,7 +33,7 @@ typecheck = ["nice", "-n", "15", "pnpm", "typecheck"]
 run = ["node_modules/.bin/oxfmt", "-c", ".oxfmtrc.json", "--ignore-path", ".gitignore", "--no-error-on-unmatched-pattern", "{files}"]
 
 [review]
-rubrics = "packages/pipeline/rubrics"
+rubrics = "frozen/packages/pipeline/rubrics"
 
 [checks]
 # GitHub's CI runs the whole suite. The two here are the quick ones.

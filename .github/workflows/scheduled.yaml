@@ -1,6 +1,6 @@
 name: scheduled
 
-# The full run: every test of every non-frozen package, on main's head. Pull requests and the merge queue run only the
+# The full run: every test of every package, on main's head. Pull requests and the merge queue run only the
 # plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
 # tests included, at full depth. A push to main starts it when no full run on main started in the last hour, and an
 # hourly catch-up starts it on a head that is not tested: the `gate` job decides (gate.mjs). A red run opens one GitHub
@@ -77,8 +77,8 @@ jobs:
 
   # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests
   # and the root's whole-repo check, `integration` every package's `test:integration`, `visual` every package's
-  # `test:visual` after chromium. Turbo runs each package's own script, nothing narrowed, at full depth. The frozen
-  # folders (today's version) are filtered out, as in check.yaml. Each package writes its own Vitest report, which the
+  # `test:visual` after chromium. Turbo runs each package's own script, nothing narrowed, at full depth. Today's
+  # version (`frozen/`) is its own workspace and is not installed here, as in check.yaml. Each package writes its own Vitest report, which the
   # report job reads to name the failing tests.
   tests:
     needs: [gate]
@@ -129,7 +129,7 @@ jobs:
           VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && steps.config.outputs.turbo_test_max_workers || '' }}
         run: |-
           # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
-          pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY"
       # Each package's Vitest report, for the report job to name each failing test. After a red step too.
       - name: results
         if: ${{ !cancelled() }}

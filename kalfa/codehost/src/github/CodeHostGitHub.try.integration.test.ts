@@ -334,7 +334,7 @@ describe.skipIf(MISSING)(
                   ["try-2665/a/b/only.txt", encoder.encode("only\n")],
                   ["try-2665/f.txt", encoder.encode("f\n")],
                   ["try-2665/bytes.bin", BYTES],
-                  ["bin/tsh", encoder.encode("#!/bin/sh\necho try 2665\n")],
+                  ["frozen/bin/tsh", encoder.encode("#!/bin/sh\necho try 2665\n")],
                 ]),
               );
               step("3 NewBranch at main", "a commit", first);
@@ -469,7 +469,7 @@ describe.skipIf(MISSING)(
                 commit1Committer: one.committer.name,
                 commit2OneParent: Option.isSome(two) && two.value.parents.length === 1,
                 commit2Message: Option.isSome(two) && two.value.message === MESSAGE,
-                tshStill100755: oneFiles.get("bin/tsh")?.mode === "100755",
+                tshStill100755: oneFiles.get("frozen/bin/tsh")?.mode === "100755",
                 newFiles100644: ["try-2665/a/b/only.txt", "try-2665/f.txt", "try-2665/bytes.bin"].every(
                   (each) => oneFiles.get(each)?.mode === "100644",
                 ),

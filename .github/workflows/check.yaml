@@ -3,8 +3,8 @@ name: check
 # Today's CI, serving both versions: one turbo job and the one required check (monorepo M8, decision 0098). Turbo picks
 # what runs: `--affected` selects each package a change reaches, from git's diff against TURBO_SCM_BASE, and the
 # packages that depend on one. Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass but the three whole-repo ones, in the queue and on main all but `lint:dead`, which main's scheduled run holds), and turbo's own
-# parallelism replaces the legs, the shards and the custom selection code that came before. The frozen folders (today's
-# version) are filtered out, so CI runs none of today's version's tests. The release job checks for a release note and
+# parallelism replaces the legs, the shards and the custom selection code that came before. Today's version lives in
+# `frozen/`, its own workspace (0119), which this workflow never installs, so CI runs none of its tests. The release job checks for a release note and
 # makes each pull request's test release of the published kalfa packages (ticket 3198).
 on:
   # A push runs only on main, for what lands there without a pull request.
@@ -122,8 +122,8 @@ jobs:
           CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
           VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
-          pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY"
+          pnpm exec turbo run typecheck --affected --summarize
       # The root's check task (monorepo M4): the whole-repo tests, which read files no package owns. Turbo replays it from
       # the cache unless one of its inputs (turbo.json) changed (ticket 3369). It has no step limit of its own, so the
       # job's limit (turbo_timeout_minutes) covers it.
@@ -146,7 +146,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
         run: node next/apps/fabrika/src/exam/ratchet.ts --base "$BASE"
-      # The `fast-times` label also measures the whole repo once: every non-frozen package's typecheck and tests, forced,
+      # The `fast-times` label also measures the whole repo once: every package's typecheck and tests, forced,
       # and the root's `repo` project. Its test run compares against the repo's first commit, so every file counts as
       # changed and the shared Vitest default runs every test file, not only the ones the pull request reaches.
       - name: whole-repo times
@@ -157,8 +157,8 @@ jobs:
           CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
           VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
-          pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run typecheck --force --summarize
+          TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY"
           pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}

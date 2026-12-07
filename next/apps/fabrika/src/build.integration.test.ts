@@ -453,9 +453,7 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
 
             // A custom property the design package's own token sheet declares.
             const token = /(--[a-z][a-z0-9-]*)\s*:/.exec(
-              yield* fs.readFileString(
-                resolve(import.meta.dirname, "../../../../packages/fabrika-design/src/tokens.css"),
-              ),
+              yield* fs.readFileString(resolve(import.meta.dirname, "../../../packages/fabrika-design/src/tokens.css")),
             )![1]!;
 
             /** The tab's checks, held by every real build. */

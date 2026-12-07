@@ -38,14 +38,14 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       # The lines the pull request adds or changes, in every changed source file (tooling included), less tests, test
-      # support, type declarations, configs and fixtures. Each hunk of `git diff --unified=0` becomes one Stryker range,
+      # support, type declarations, configs, fixtures and `frozen/` (today's version, which gets no new code). Each hunk of `git diff --unified=0` becomes one Stryker range,
       # `<file>:<first line>-<last line>`; a hunk that only deletes lines adds none.
       - id: files
         name: changed lines
         run: |
           files=$(git diff --unified=0 --diff-filter=d HEAD^1 HEAD -- \
             '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' \
-            ':!*.test.*' ':!*.test-support.*' ':!*.d.ts' ':!*.config.*' ':!**/fixtures/**' \
+            ':!*.test.*' ':!*.test-support.*' ':!*.d.ts' ':!*.config.*' ':!**/fixtures/**' ':!frozen/**' \
             | awk '/^\+\+\+ b\//{f=substr($0,7)} /^@@ /{split(substr($3,2),a,","); n=(a[2]=="")?1:a[2]; if(n>0) print f ":" a[1] "-" a[1]+n-1}' \
             | paste -sd, -)
           echo "mutate=$files" >> "$GITHUB_OUTPUT"
