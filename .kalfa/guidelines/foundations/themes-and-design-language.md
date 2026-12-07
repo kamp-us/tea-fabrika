@@ -1,3 +1,7 @@
+---
+summary: How fabrika's look is built and named, from the design language, tokens, fonts and color meanings to the themes a person brings.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-01, 2026-11-02 and 2026-11-07, in today's words.
 
 How fabrika's look is built and named, and how a person brings their own colors: the design language's levels, the

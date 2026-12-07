@@ -1,3 +1,7 @@
+---
+summary: How append-only logs and event stores such as KurrentDB, Kafka, NATS JetStream, Marten, Message DB and Axon treat the metadata a writer attaches to an entry.
+---
+
 # Per-entry metadata in append-only logs: prior art
 
 Question: how do logs and event stores treat the metadata a writer attaches to an entry (who wrote it, trace or correlation ids, causation, "what I had read")? For each system: where it lives, whether the store reads it, how a resend is detected, and what optimistic concurrency is called.

@@ -1,6 +1,10 @@
-# Changing the product
+---
+summary: The rules to read before a change to what a person sees or uses in either version, such as a window, a screen or a mockup.
+---
 
 **Approved 2026-12-06.** Moved from the guidelines skill unchanged, so every agent and skill reads one copy.
+
+# Changing the product
 
 Read this before a change to what a person sees or uses, in either version: a window, a screen, a
 mockup.

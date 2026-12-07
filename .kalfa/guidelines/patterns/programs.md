@@ -1,3 +1,7 @@
+---
+summary: How a program is built and how programs meet, from its one job, location and pane requests to pipes, what it gets for free and its name.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03, 2026-11-06 and 2026-11-15, in today's words.
 
 How a program is built and how programs meet: one job, a location, how a program asks for a pane, how a person gets

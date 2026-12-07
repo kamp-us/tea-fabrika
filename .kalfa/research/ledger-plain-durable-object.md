@@ -1,3 +1,7 @@
+---
+summary: Whether the ledger's Cloudflare store can run on a plain Durable Object with no Alchemy and no patch; it can.
+---
+
 # Can the ledger's Cloudflare store run on a plain Durable Object, with no Alchemy and no patch?
 
 Question: can `@kalfa/ledger`'s Cloudflare store run on a plain `cloudflare:workers` Durable Object, with no Alchemy and no

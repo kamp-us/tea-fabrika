@@ -1,3 +1,7 @@
+---
+summary: Whether codehost's watch follows issues on a real host, or catch-up reads after missed webhooks need an updatedSince issue read, and what that costs on GitHub.
+---
+
 # Does codehost's watch follow issues, or do catch-up reads need `updatedSince`?
 
 Ticket: [3183](https://github.com/kamp-us/tea-fabrika/issues/3183), for the map

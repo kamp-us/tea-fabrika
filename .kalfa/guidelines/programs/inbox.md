@@ -1,3 +1,7 @@
+---
+summary: The inbox, where a person answers the questions the machine puts to them, most in one key, and how it learns from the picks.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-07 and 2026-11-08, in today's words.
 
 The inbox: where a person answers the questions the machine puts to them, most of them in one key, and how the inbox
