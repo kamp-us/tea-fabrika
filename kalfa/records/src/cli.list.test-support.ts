@@ -128,16 +128,7 @@ export const unsafeStem = Arbitrary.all({
 }).pipe(Arbitrary.map(({ first, bit, last }) => `${first}${bit}${last}`));
 
 /** (c) Where a file sits under a kind's folder, and whether it is a record. */
-const SHAPES = [
-  "top",
-  "one down",
-  "two down",
-  "three down",
-  "top README",
-  "nested README",
-  "png",
-  "txt",
-] as const;
+const SHAPES = ["top", "one down", "two down", "three down", "top README", "nested README", "png", "txt"] as const;
 
 export const placeOf = (
   shape: (typeof SHAPES)[number],
