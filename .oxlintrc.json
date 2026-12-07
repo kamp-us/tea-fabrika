@@ -581,6 +581,91 @@
         ]
       }
     },
+    // Not a max-lines entry. L12 of ticket 2268 (.kalfa/quests/records-service-2268-PLAN.md): the Records service's
+    // three files import no file of today's checks (their own Markdown and frontmatter readers, git's tracked list,
+    // their findings), no kalfa package but @kalfa/config and @kalfa/markdown, so no Telemetry, and no child process.
+    // Its options replace the repo-wide bans for these files, so the repo-wide ones are repeated here. Keep it before
+    // the DocsOnly block, which stays last.
+    {
+      "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/codehost/memory",
+                "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/permissions/memory",
+                "message": "The memory store is a stand-in for tests: real relationships live on the ledger (decision 0025). Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/identity/memory",
+                "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/memory",
+                "message": "The memory pair is two sockets joined in the process, for a test that needs a far end. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/cloudflare/memory",
+                "message": "The memory gateway is a stand-in Durable Object for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "effect/process",
+                "message": "The Records service reads its folder through FileSystem and starts no process (ticket 2268)."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                // Folder and name: kalfa/secrets/src/MemoryStore.ts has the same name and is not banned.
+                "regex": "(^|/)permissions/src/MemoryStore(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/permissions/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                // The /memory entry and the memory site. No other file in the repo has either name.
+                "regex": "(^|/)Memory(Accounts)?(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                // Folder and name: the memory gateway imports ../MemorySocket.ts, and it is a test tool too.
+                "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryGateway(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/cloudflare/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "^\\./(Markdown|Frontmatter|Tracked|Finding)(\\.ts)?$",
+                "message": "The Records service reads Markdown through @kalfa/markdown and files through FileSystem, never through the old checks' own files (ticket 2268)."
+              },
+              {
+                "group": [
+                  "@kalfa/*",
+                  "@kalfa/*/**",
+                  "!@kalfa/config",
+                  "!@kalfa/config/**",
+                  "!@kalfa/markdown",
+                  "!@kalfa/markdown/**"
+                ],
+                "message": "The Records service imports no kalfa package but @kalfa/config and @kalfa/markdown; its spans come from Effect.fn alone, never Telemetry (ticket 2268)."
+              }
+            ]
+          }
+        ]
+      }
+    },
     // Not a max-lines entry. kalfa/ci/src/DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure
     // function of path strings that any runtime runs as it is (kalfa/ci/README.md, "The docs-only classifier").
     // The layer rules hold it apart from this repo's modules; this block refuses every import, re-export, import()
