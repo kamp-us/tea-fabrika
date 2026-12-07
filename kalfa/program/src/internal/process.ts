@@ -3,14 +3,13 @@ import { Cmd, run, type StoreFailed } from "@demlik/tea/effect";
 import { Cause, Clock, Effect, ErrorReporter, Exit, FiberHandle, Option, Schema, Stream, type Tracer } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Journal, type Opened } from "../Journal.ts";
-import type { HasInit, Program } from "../Program.ts";
-import type * as State from "../State.ts";
-import { type Delivery, DeliveryId, type Metadata, Step } from "../Step.ts";
+import type { HasInit } from "../Program.ts";
+import { DeliveryId, type Metadata, Step } from "../Step.ts";
 import { type Encoded, isDelivery, isEncoded, mint } from "./delivery.ts";
 import { type Feed, feedOf } from "./feed.ts";
 import { lifeOn, storeFor } from "./journal.ts";
 import { type Answered, arrival, cursorOf, dropped, Fired, logged, machine } from "./machine.ts";
-import { type Args, given, hasArgs, messagesOf, type Parts, partsOf } from "./parts.ts";
+import { type Args, given, messagesOf, type Parts } from "./parts.ts";
 import { Pid } from "./schemas.ts";
 import { type Hooks, rawHooks, type Self } from "./self.ts";
 import {
@@ -574,20 +573,3 @@ export const runLife = (
       links: lived.link === undefined ? [] : [{ span: lived.link, attributes: {} }],
     }),
   );
-
-/**
- * Inside the package only: a program's run call, giving each output, and each step refused with its typed error, with the delivery id of the
- * step. It takes a program with no args; the public run call gives the shown values alone.
- */
-export const labelled: <Name extends string, Args, In, Out, E, R, I>(
-  program: Program<Name, Args, In, Out, E, R, I>,
-  ...args: [Args] extends [never] ? [] : [args: Args]
-) => <E2, R2>(
-  input: Stream.Stream<In | Delivery<In>, E2, R2>,
-) => Stream.Stream<Labelled<Out>, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal> =
-  (program: object, ...args: ReadonlyArray<unknown>) =>
-  (input: Stream.Stream<unknown, unknown, unknown>): any => {
-    const parts = partsOf(program);
-
-    return runProcess(parts, { args: args[0], hasArgs: hasArgs(parts) }, input);
-  };

@@ -1,4 +1,4 @@
-// The laws of the row reader (`rows.ts`): which rows of `layer-rules.json` claim a file, as
+// The laws of the row reader (`rows.test-support.ts`): which rows of `layer-rules.json` claim a file, as
 // code-graph picks them. These laws moved here from `layers.repo.test.ts` when the layer checks became `pnpm lint` (ticket 987).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Option, Schema } from "effect";
 
 import fc from "fast-check";
-import { type Row, rowsAt } from "./rows.ts";
+import { type Row, rowsAt } from "./rows.test-support.ts";
 
 const RuleFile = Schema.Struct({
   layers: Schema.Array(

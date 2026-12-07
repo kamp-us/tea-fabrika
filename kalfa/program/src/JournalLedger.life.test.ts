@@ -8,8 +8,9 @@ import { Arbitrary, Cause, Context, DateTime, Effect, Exit, Schema, Stream } fro
 import { TestClock } from "effect/testing";
 import { Journal, Process, Program, State } from "./index.ts";
 import { deliverEncoded } from "./internal/delivery.ts";
+import { labelled } from "./internal/Labelled.test-support.ts";
 import { openLedgerJournal } from "./internal/ledger.ts";
-import { bootLife, labelled } from "./internal/process.ts";
+import { bootLife } from "./internal/process.ts";
 import { entriesOf, journalOn, memoryLedger } from "./JournalLedger.test-support.ts";
 import { ProgramUnavailable } from "./JournalLedger.ts";
 import { between, pick } from "./laws/support.test-support.ts";

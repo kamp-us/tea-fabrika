@@ -6,7 +6,8 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema, Stream } from "effect";
 import type { Journal } from "./index.ts";
 import { Program, State } from "./index.ts";
-import { type Labelled, labelled } from "./internal/process.ts";
+import { labelled } from "./internal/Labelled.test-support.ts";
+import type { Labelled } from "./internal/process.ts";
 
 const Args = Schema.Struct({ label: Schema.String });
 

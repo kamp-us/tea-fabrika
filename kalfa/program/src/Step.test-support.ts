@@ -4,7 +4,8 @@
 import { Arbitrary, Cause, Context, Effect, ErrorReporter, Exit, Layer, Option, Schema, Stream } from "effect";
 import { WebCrypto } from "effect/crypto";
 import { Journal, Program, State } from "./index.ts";
-import { type Labelled, labelled } from "./internal/process.ts";
+import { labelled } from "./internal/Labelled.test-support.ts";
+import type { Labelled } from "./internal/process.ts";
 import { SEED, word } from "./Program.test-support.ts";
 
 export { SEED };

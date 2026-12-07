@@ -31,7 +31,7 @@
         ".changeset/**",
         "layer-rules.json",
         "stryker.config.json",
-        "next/apps/fabrika/src/exam/rows.ts",
+        "next/apps/fabrika/src/exam/rows.test-support.ts",
         "kalfa/effect-peers/*/src/**",
         "!frozen/**",
         "!**/node_modules/**",

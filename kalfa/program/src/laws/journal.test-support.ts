@@ -7,7 +7,7 @@
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
-import { labelled } from "../internal/process.ts";
+import { labelled } from "../internal/Labelled.test-support.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import { deliver } from "../Step.ts";
 import {
