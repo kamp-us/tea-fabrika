@@ -38,7 +38,7 @@ export const listLayers = (disk: Disk) => {
  * Undoes the listing's escape of one field: JSON's escapes, so a field read as a JSON string's insides gives the text
  * back. A raw `"` is not escaped by the listing, so it is escaped here first.
  */
-export const unescape = (field: string): string => JSON.parse(`"${field.replaceAll('"', '\\"')}"`) as string;
+const unescape = (field: string): string => JSON.parse(`"${field.replaceAll('"', '\\"')}"`);
 
 /** A line's fields, each unescaped. */
 export const fields = (line: string) => line.split("\t").map(unescape);
@@ -75,7 +75,7 @@ export const FIELD_FAULTS = ["no field", "blank field", "spaces field", "number 
 
 export const HEADING_FAULTS = ["no heading", "heading in a code block", "level-two heading", "empty file"] as const;
 
-export type Fault = (typeof FIELD_FAULTS)[number] | (typeof HEADING_FAULTS)[number];
+type Fault = (typeof FIELD_FAULTS)[number] | (typeof HEADING_FAULTS)[number];
 
 /** A record of `kind` with no summary, the way `fault` says. A fault of the other kind's sort gives its first own. */
 export const withoutSummary = (kind: KindText, fault: Fault): string => {
@@ -128,7 +128,7 @@ export const unsafeStem = Arbitrary.all({
 }).pipe(Arbitrary.map(({ first, bit, last }) => `${first}${bit}${last}`));
 
 /** (c) Where a file sits under a kind's folder, and whether it is a record. */
-export const SHAPES = [
+const SHAPES = [
   "top",
   "one down",
   "two down",
