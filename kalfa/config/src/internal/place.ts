@@ -69,6 +69,36 @@ export const repoPlace = Effect.fnUntraced(function* (app: string, format: Forma
   };
 });
 
+/** A repo configuration file, with the `.<app>/` folder it sits in. */
+interface RepoPlace extends Place {
+  readonly folder: string;
+}
+
+/**
+ * Where the repo configuration is in every folder from `repo` down to `here`, the root's first. The root's file is named as `repoPlace` names it, `.<app>/<app>.<extension>`, and a nested one by its folder from `repo`, as `tools/notes/.<app>/<app>.<extension>`: a name is never an absolute path. A `here` that is not `repo` or a folder inside it is the program's own mistake, so it stops the program, with a message that names neither folder.
+ */
+export const repoPlaces = Effect.fnUntraced(function* (app: string, format: Format, repo: string, here: string) {
+  const path = yield* Path.Path;
+  const { folder, file } = parts(app, format);
+  const below = path.relative(repo, here);
+  const words = below === "" ? [] : below.split(path.sep);
+
+  if (path.isAbsolute(below) || words[0] === "..") {
+    return yield* Effect.die(
+      new Error(
+        "The folder the program ran in is not inside the repo's folder: pass a `here` that is the repo or a folder in it.",
+      ),
+    );
+  }
+
+  return ["", ...words.map((_, n) => words.slice(0, n + 1).join("/"))].map((inside): RepoPlace => ({
+    path: path.join(repo, inside, folder, file),
+    name: inside === "" ? shown(app, format).repo : `${inside}/${shown(app, format).repo}`,
+    folder: path.join(repo, inside, folder),
+    file: "repo",
+  }));
+});
+
 /**
  * Where the user configuration is: `$<APP>_HOME/<app>.<extension>`, else `$HOME/.<app>/<app>.<extension>`, else nowhere. With no home it has no path. Its folder is the `.<app>/` under `HOME`, which a set may make, and never the folder `$<APP>_HOME` names: a person chose that one, and a typo in it must not make a new folder. A failure to read the environment ends with `closing`, the start's own sentence when none is given.
  */

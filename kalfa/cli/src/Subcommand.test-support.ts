@@ -18,7 +18,7 @@ import {
 import { Command } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 import * as fc from "fast-check";
-import type * as Subcommand from "./Subcommand.ts";
+import * as Subcommand from "./Subcommand.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 119120;
@@ -102,10 +102,12 @@ export class Probe extends Context.Service<Probe, { readonly value: string }>()(
 export class Other extends Context.Service<Other, { readonly value: string }>()("@kalfa/cli/Subcommand.test/Other") {}
 
 /**
- * The stand-in for Node's platform: a file system that does nothing, Effect's own Path, silent standard streams, and a
- * terminal and a process spawner that die when used, since no subcommand under test may use them.
+ * The stand-in for what `kalfa` gives a subcommand: a file system that does nothing, Effect's own Path, silent standard
+ * streams, a terminal and a process spawner that die when used, since no subcommand under test may use them, and the two
+ * folders of a run, which are one folder here.
  */
 export const platform = Layer.mergeAll(
+  Layer.succeed(Subcommand.Folders, { root: "/kalfa-test", here: "/kalfa-test" }),
   FileSystem.layerNoop({}),
   Path.layer,
   Stdio.layerTest({}),

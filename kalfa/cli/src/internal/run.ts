@@ -1,13 +1,14 @@
+import type { NodeServices } from "@effect/platform-node/NodeServices";
 /**
  * The whole run of `kalfa`: find the subcommands, load them, run the one asked for, print, and pick the exit code.
  *
  * **Details**
  *
- * `main` never fails: a run that could not finish is an outcome, and the exit code comes from the outcome in one place. The repo's root is decided by whoever provides `Packages`, and every subcommand is handed it as its `Path`.
+ * `main` never fails: a run that could not finish is an outcome, and the exit code comes from the outcome in one place. The repo's root and the run folder are decided by whoever provides `Packages`: every subcommand is handed the root as its `Path`, and both as `Folders`.
  */
 import { Cause, Console, Effect, Exit, Option, Order, Path, Predicate, Ref, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
-import type { Platform, Subcommand } from "../Subcommand.ts";
+import { Folders, type Subcommand } from "../Subcommand.ts";
 import type { Refused } from "./failure.ts";
 import { find, list, type Listed } from "./find.ts";
 import { load } from "./load.ts";
@@ -82,7 +83,8 @@ const command = Effect.fn("cli.command")(function* (
 
   yield* Command.runWith(tree(subcommands), { version: VERSION, renderErrors: false })(args).pipe(
     Effect.provide([Print.diagnostics(counts), Print.presenter]),
-    Effect.provideService(Path.Path, rooted(path, packages.folder)),
+    Effect.provideService(Path.Path, rooted(path, packages.folders.root)),
+    Effect.provideService(Folders, { root: packages.folders.root, here: packages.folders.here }),
   );
 });
 
@@ -103,6 +105,12 @@ const run = Effect.fn("cli.run")(function* (
   listed: Exit.Exit<ReadonlyArray<Listed>, Refused>,
 ) {
   yield* Effect.annotateCurrentSpan("kalfa.cli.version", VERSION);
+
+  // The run folder as a person reads it: counted from the root, never an absolute path.
+  const { folders } = yield* Packages;
+  const path = yield* Path.Path;
+
+  yield* Effect.annotateCurrentSpan("kalfa.cli.here", path.relative(folders.root, folders.here) || ".");
 
   const counts = yield* Ref.make<Print.Counts>({ errors: 0, warnings: 0 });
 
@@ -141,7 +149,7 @@ const run = Effect.fn("cli.run")(function* (
  *
  * @category running
  */
-export const main = (args: ReadonlyArray<string>): Effect.Effect<0 | 1 | 2, never, Packages | Platform> =>
+export const main = (args: ReadonlyArray<string>): Effect.Effect<0 | 1 | 2, never, Packages | NodeServices> =>
   Effect.gen(function* () {
     const started = yield* Effect.exit(
       Effect.gen(function* () {

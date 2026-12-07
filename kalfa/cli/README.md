@@ -61,11 +61,28 @@ public.
 
 ## Run kalfa
 
-`kalfa <root name> ...` runs one package's subcommand. The folder it runs in is the repo's root: `kalfa` reads the
-`package.json` there and nowhere else, never a folder above it, and it hands that folder to every subcommand as its
-`Path`'s starting point.
+`kalfa <root name> ...` runs one package's subcommand, from any folder of a repo.
 
-**How it finds a subcommand.** Each direct dependency of that `package.json` (`dependencies`, `devDependencies` and
+**Where it runs.** The repo's **root** is the nearest folder at or above the run folder that holds a `.git`. With no
+`.git` anywhere above, it is the nearest folder with a `package.json`. The **nearest package** is the nearest `package.json`
+at or above the run folder, never above the root, and `kalfa` reads that one for the dependencies below. With no
+`package.json` from the run folder up to the root, the run stops and says so. `kalfa` moves into the root before it
+runs a subcommand, so a relative `Path.resolve` starts there, and hands each subcommand a `Folders` service with the
+root and the run folder (`Subcommand.Folders`). The run's span `cli.run` carries `kalfa.cli.here`, the run folder
+counted from the root, and `.` at the root.
+
+**Which copy runs.** A global `kalfa` hands the run to the nearest installed `@kalfa/cli`, the one that package
+resolves, so a repo runs the version it pins. That copy runs as `node <its bin>` in the root, with the same arguments,
+streams and exit code. A first argument `--skip-infer`, or `KALFA_SKIP_INFER` set, runs the copy that was started
+and never hands off. The hand-off sets both for the copy it starts, so it never hands off twice. A repo with no
+installed copy, or one that is the copy running, runs here. The running copy is told from the installed one by real
+path, so a workspace link and the folder it points to are one copy. An installed copy that names no `kalfa` bin prints
+one `kalfa: warning:` line, and this copy runs. A bin file that is not there, or a copy Node cannot start, prints one
+`kalfa:` line and ends 2. The other copy shares the run's process group, so a signal sent to the group reaches it too.
+A copy that crashes may end 1, as one that reported errors does, and that code is passed on as it is: any other code
+it ends with is 2.
+
+**How it finds a subcommand.** Each direct dependency of the package's `package.json` (`dependencies`, `devDependencies` and
 `optionalDependencies`, each name once) whose own `package.json` has a `kalfa.cli` field gives one. The field is `"."` or
 a `"./"` path inside the package, such as `"kalfa": { "cli": "./cli" }`, and that entry of the package's `exports` must
 export `subcommand`. Nothing runs to find them: not a dependency's own dependencies, not `PATH`, no package's code.
@@ -124,10 +141,4 @@ export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) 
 
 ## One file
 
-Yes for the program, no for the install. One bundled `bin.ts` runs by itself: built with `bundle: true` and Effect
-bundled in, it is one 750 kB file whose only imports are Node's own modules, and `node <file> --help` and `--version`
-work in a folder that has a `package.json` and no `node_modules`. A found subcommand also works beside the bundle's own
-copy of Effect: in a scratch repo, `leak check` printed its line, its report and ended with exit code 1, though the
-package imports its own copy of `effect`. What it cannot do is find a subcommand without an install: `kalfa` reads each
-subcommand from the repo's `node_modules`, so `kalfa ci paths` has no `@kalfa/ci` to run until a package manager has
-installed it. That is how `kalfa` finds packages, not a limit of the bundle.
+No. `pnpm build` (tsdown) writes `dist/` as one module for each source file that `Subcommand.ts` and `bin.ts` reach, with a type file and a map for each, so `dist/bin.js` is the command's entry and not the whole command. It imports `effect` and `@effect/platform-node`, which this package lists as peers, so it runs only where a package manager has installed them: `node dist/bin.js --skip-infer --version` prints the version in this repo. A subcommand is found the same way, from the repo's `node_modules`, so `kalfa ci paths` has no `@kalfa/ci` to run until a package manager has installed it.

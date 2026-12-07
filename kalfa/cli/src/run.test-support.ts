@@ -331,9 +331,10 @@ export type Entry = Data.TaggedEnum<{
 
 export const Entry = Data.taggedEnum<Entry>();
 
-/** A repo: its folder, its root manifest's text (none when there is no file), each installed manifest, each entry. */
+/** A repo: its folder, the folder `kalfa` was run in (its root when none), its nearest manifest's text (none when there is no file), each installed manifest, each entry. */
 export interface Repo {
   readonly folder: string;
+  readonly here?: string;
   readonly root: string | undefined;
   readonly installed: Readonly<Record<string, string>>;
   readonly entries: Readonly<Record<string, Entry>>;
@@ -359,11 +360,12 @@ export const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; re
   const calls: Array<Call> = [];
 
   const layer = Layer.succeed(Packages, {
-    folder: repo.folder,
-    root:
+    folders: { root: repo.folder, here: repo.here ?? repo.folder, package: repo.folder },
+    nearest:
       repo.root === undefined
         ? Effect.fail(new Refused({ reason: "no-manifest", packages: [] }))
         : Effect.succeed(repo.root),
+    copy: Effect.succeed(Option.none()),
     manifest: (name) =>
       Effect.sync(() => {
         calls.push(Call.Read({ name }));
@@ -512,6 +514,7 @@ export const buildRepo = (
   options: {
     readonly keep?: ReadonlyArray<List>;
     readonly root?: string | undefined;
+    readonly here?: string;
     readonly extra?: Record<string, Entry>;
   } = {},
 ): Repo => {
@@ -544,6 +547,7 @@ export const buildRepo = (
 
   return {
     folder,
+    ...(options.here === undefined ? {} : { here: options.here }),
     root: "root" in options ? options.root : JSON.stringify({ name: "demo-repo", ...lists }),
     installed: Object.fromEntries(deps.filter((dep) => dep.installed).map((dep) => [dep.name, manifestText(dep)])),
     entries: {

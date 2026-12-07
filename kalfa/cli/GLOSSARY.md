@@ -10,6 +10,25 @@ Diagnostics' ([`kalfa/diagnostics/GLOSSARY.md`](../diagnostics/GLOSSARY.md)).
 The whole `kalfa` entry: one root that holds the subcommand of every kalfa package a repo depends on directly.
 _Avoid_: tool, binary, app, program
 
+**Root**:
+The repo's top folder: the nearest folder at or above the run folder that holds a `.git`, else the nearest folder with a
+`package.json`. A subcommand's relative paths start here.
+_Avoid_: workspace root, project root, cwd
+
+**Run folder**:
+The folder `kalfa` was called in. A subcommand is told it as `Folders.here`, and the run's span carries it counted from the
+root.
+_Avoid_: cwd, working folder, current folder
+
+**Nearest package**:
+The repo's own package that the run belongs to: the nearest `package.json` at or above the run folder, never above the root. Its direct dependencies give the subcommands. A bare "package" elsewhere in this file is an installed one.
+_Avoid_: project, manifest folder
+
+**Nearest copy**:
+The copy of `@kalfa/cli` that the nearest package resolves. A `kalfa` that is not that copy hands the run to it, and a
+run is never handed to the copy that is running.
+_Avoid_: local install, repo version, shim
+
 **Subcommand**:
 One package's command under `kalfa`, found through the `kalfa.cli` field in that package's manifest.
 _Avoid_: plugin, extension, tool

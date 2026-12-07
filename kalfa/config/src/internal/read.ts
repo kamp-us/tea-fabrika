@@ -2,12 +2,13 @@
  * Reading a setting group's files and resolving its settings from them: the steps a start and each later change to a file share, so the two cannot drift. A file is read, its minimum version checked (the repo's), and checked whole; then each setting takes the first source that holds it, by precedence, with its origin kept.
  */
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { Config, ConfigProvider, Effect, Option, Schema, SemVer } from "effect";
+import { Array as Arr, Config, ConfigProvider, Effect, Option, Schema, SemVer } from "effect";
 import * as Rec from "effect/Record";
 import type * as Setting from "../Declaration.ts";
 import { Origin, type Source } from "../Sources.ts";
 import * as Sources from "../Sources.ts";
 import { check, places, type Reader, refused, version } from "./check.ts";
+import { at } from "./document.ts";
 import { stop, unread } from "./error.ts";
 import type { Format } from "./format.ts";
 import { frozen } from "./frozen.ts";
@@ -26,13 +27,13 @@ interface Placed extends Source {
   readonly place: (origin: Origin) => Diagnostic.Place | undefined;
 }
 
-/** What a start and each later change share: the group, how its files are read, and the sources that are not files. */
+/** What a start and each later change share: the group, how its files are read, and the sources that are not files. The repo has one file in each folder from its root down to the folder the program ran in, the root's first. */
 export interface Setup {
   readonly group: Reader;
   readonly format: Format;
   readonly provider: ConfigProvider.ConfigProvider;
   readonly flags: Readonly<Record<string, Option.Option<string> | undefined>>;
-  readonly places: { readonly repo: Place; readonly user: Where };
+  readonly places: { readonly repo: ReadonlyArray<Place>; readonly user: Where };
   readonly names: Names;
   /** The version of the running app. */
   readonly version: string;
@@ -40,9 +41,9 @@ export interface Setup {
   readonly closing: string;
 }
 
-/** The two files as they were last taken, and every setting resolved from them. */
+/** The files as they were last taken (the repo's, root first, and the user's), and every setting resolved from them. */
 export interface Held {
-  readonly repo: Loaded;
+  readonly repo: ReadonlyArray<Loaded>;
   readonly user: Loaded;
   readonly settled: ReadonlyArray<Settled>;
 }
@@ -114,12 +115,82 @@ const holder = (setup: Setup, s: Setting.Any, sources: ReadonlyArray<Placed>) =>
     ),
   );
 
+/** A file as a source of values: the file as read, and the source that knows where each value stands. */
+interface Filed {
+  readonly file: Setting.File;
+  readonly loaded: Loaded;
+  readonly source: Placed;
+}
+
+/** Every file in the order a joined list takes them: the user's, then the repo's from its root down. The repo's own files, nearest first, are the order a value is looked for in. */
+interface Files {
+  readonly user: Filed;
+  readonly repo: ReadonlyArray<Filed>;
+}
+
+const filed = (file: Setting.File, loaded: Loaded): Filed => ({
+  file,
+  loaded,
+  source: inFiles(file, Sources.file(loaded.name, loaded.document)),
+});
+
+/** The files that hold a joined setting, the user's first, then the root's, then each nearer file's. */
+const holding = (s: Setting.Any, files: Files): ReadonlyArray<Filed> =>
+  [files.user, ...files.repo].filter((each) => at(each.loaded.document.value, segments(s.name)) !== undefined);
+
+/** A setting's value as one source holds it: decoded from that source alone, and a refusal placed where that source says. */
+const decodeFrom = (setup: Setup, s: Setting.Any, source: Placed) => {
+  const origin = source.origin(segments(s.name));
+  const place = source.place(origin);
+
+  return Config.schema(s.schema, segments(s.name))
+    .parse(source.provider)
+    .pipe(
+      Effect.mapError((error) =>
+        error.cause instanceof Schema.SchemaError
+          ? refused(setup.group.app, s, place, error.cause.issue, setup.closing)
+          : unread(setup.group.app, error.cause, {
+              subject: s.name,
+              ...(place === undefined ? {} : { place }),
+              closing: setup.closing,
+            }),
+      ),
+    );
+};
+
+/**
+ * A joined list: each file that holds it is decoded alone, as the setting's schema reads it (an array, or whatever text the schema takes), the lists are put together, the user's first, then the root's, then each nearer file's, and the whole list is checked against what the schema holds of a list. Its origin and place are the nearest file that holds it, so a fault of the whole list is placed there. None when no file holds it.
+ */
+const joined = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files: Files) {
+  const found = holding(s, files);
+  const nearest = Arr.last(found);
+
+  if (Option.isNone(nearest)) {
+    return Option.none<{ readonly value: unknown; readonly origin: Origin }>();
+  }
+
+  const lists = yield* Effect.forEach(found, (each) => decodeFrom(setup, s, each.source), { concurrency: 1 });
+
+  // Only a cast schema lies about being a list: the program's author made that, and no user can fix it.
+  if (!lists.every(Arr.isArray)) {
+    return yield* Effect.die(
+      new Error(`Settings cannot be declared: ${s.name} is joined, and its schema gives a value that is not a list.`),
+    );
+  }
+
+  const origin = nearest.value.source.origin(segments(s.name));
+
+  const value = yield* Schema.decodeUnknownEffect(Schema.toType(s.schema))(lists.flat()).pipe(
+    Effect.mapError((error) =>
+      refused(setup.group.app, s, nearest.value.source.place(origin), error.issue, setup.closing),
+    ),
+  );
+
+  return Option.some({ value, origin });
+});
+
 /** One setting's value and where it came from: the first source that holds it, else its default. */
-const resolve = Effect.fnUntraced(function* (
-  setup: Setup,
-  s: Setting.Any,
-  files: Readonly<Record<Setting.File, Placed>>,
-) {
+const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files: Files) {
   const { app } = setup.group;
   const { closing, names } = setup;
   const name = variable(app, s.name);
@@ -168,8 +239,21 @@ const resolve = Effect.fnUntraced(function* (
     }
   }
 
-  const sources = [...Option.toArray(flag), env, files.repo, files.user];
-  const first = yield* holder(setup, s, sources);
+  // A flag or a variable sets a setting whole, a joined list included. Otherwise the nearest repo file that holds the setting wins, then the user's; a joined list is every file's.
+  const set = yield* holder(setup, s, [...Option.toArray(flag), env]);
+
+  if (Option.isNone(set) && s.joined) {
+    const together = yield* joined(setup, s, files);
+
+    if (Option.isSome(together)) {
+      return together.value;
+    }
+  }
+
+  const first =
+    Option.isSome(set) || s.joined
+      ? set
+      : yield* holder(setup, s, [...files.repo.toReversed().map(({ source }) => source), files.user.source]);
 
   if (Option.isNone(first)) {
     if (Option.isNone(s.default)) {
@@ -188,31 +272,26 @@ const resolve = Effect.fnUntraced(function* (
   }
 
   const origin = first.value.origin(segments(s.name));
-  const place = first.value.place(origin);
 
   // The value is decoded from the source that holds it and no other: a table that source holds comes whole, and a key it leaves out is not filled from a weaker one.
-  const value = yield* Config.schema(s.schema, segments(s.name))
-    .parse(first.value.provider)
-    .pipe(
-      Effect.mapError((error) =>
-        error.cause instanceof Schema.SchemaError
-          ? refused(app, s, place, error.cause.issue, closing)
-          : unread(app, error.cause, { subject: s.name, ...(place === undefined ? {} : { place }), closing }),
-      ),
-    );
+  const value = yield* decodeFrom(setup, s, first.value);
 
   return { value, origin };
 });
 
-/** Reads the repo configuration, checks its minimum version, then checks it whole. */
-export const readRepo = Effect.fnUntraced(function* (setup: Setup) {
-  const repo = yield* load(setup.group.app, setup.format, setup.places.repo, setup.closing);
+/** Reads one repo file, checks its minimum version, then checks it whole. */
+export const readRepoFile = Effect.fnUntraced(function* (setup: Setup, place: Place) {
+  const repo = yield* load(setup.group.app, setup.format, place, setup.closing);
 
   yield* supported(setup, repo);
   yield* check(setup.group, "repo", repo, setup.names, { closing: setup.closing });
 
   return repo;
 });
+
+/** Reads every repo file, the root's first, and checks each as `readRepoFile` does. The first fault stops the read. */
+export const readRepo = (setup: Setup) =>
+  Effect.forEach(setup.places.repo, (place) => readRepoFile(setup, place), { concurrency: 1 });
 
 /** Reads the user configuration and checks it whole. No home means no user configuration, so there is no file to read. */
 export const readUser = Effect.fnUntraced(function* (setup: Setup) {
@@ -228,12 +307,9 @@ export const readUser = Effect.fnUntraced(function* (setup: Setup) {
   return found;
 });
 
-/** Resolves every setting, in the group's order, from the two files as they are. */
-export const settle = Effect.fnUntraced(function* (setup: Setup, repo: Loaded, user: Loaded) {
-  const files = {
-    repo: inFiles("repo", Sources.file(repo.name, repo.document)),
-    user: inFiles("user", Sources.file(user.name, user.document)),
-  };
+/** Resolves every setting, in the group's order, from the files as they are. */
+export const settle = Effect.fnUntraced(function* (setup: Setup, repo: ReadonlyArray<Loaded>, user: Loaded) {
+  const files: Files = { repo: repo.map((loaded) => filed("repo", loaded)), user: filed("user", user) };
 
   // One at a time, in the group's order: the first fault is the one that is reported.
   return yield* Effect.forEach(

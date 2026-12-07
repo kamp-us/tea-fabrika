@@ -28,6 +28,7 @@ Each combinator answers a new setting and leaves the one it was given unchanged.
 | `files(files)` | The files that may set it, `["repo"]`, `["user"]` or both. Both by default. | none |
 | `fileOnly` | Only a file may set it: no flag, and a variable that names it stops the start with `scope`. | `F` to `true` |
 | `live` | A running program sees a new value without a restart. The group gives a `Live`. | `L` to `true` |
+| `joined` | A list takes every repo file's list, and the user file's, put together, not the nearest file's alone. Only a setting whose value is a list compiles. | none |
 
 `fileOnly` and `live` each apply once: a second use does not compile.
 
@@ -49,7 +50,7 @@ Every text it takes, `Schema.DurationFromString` reads as finite and above zero.
 
 | Type | Is |
 |---|---|
-| `Setting<N, A, L, F>` | One setting named `N` with a value of type `A`, live when `L` is `true`, file-only when `F` is `true`. Fields: `name`, `schema`, `default` (an `Option`), `description` (empty until given), `files`, `live`, `fileOnly`. |
+| `Setting<N, A, L, F>` | One setting named `N` with a value of type `A`, live when `L` is `true`, file-only when `F` is `true`. Fields: `name`, `schema`, `default` (an `Option`), `description` (empty until given), `files`, `live`, `fileOnly`, `joined`. |
 | `Any` | Any setting. |
 | `Type<S>` | The value type of setting `S`. |
 | `File` | `"repo" \| "user"`. |

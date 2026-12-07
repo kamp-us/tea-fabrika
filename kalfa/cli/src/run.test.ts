@@ -5,7 +5,8 @@
 import { posix } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { Effect, Formatter, Layer, Path, Predicate, Ref } from "effect";
+import { Console, Effect, Formatter, Layer, Path, Predicate, Ref } from "effect";
+import { Command } from "effect/cli";
 import { endings, ENDING_IDS, GOING_ON, refusalIds, refusals, buildWorld } from "./run.cases.test-support.ts";
 import {
   ancestors,
@@ -35,6 +36,7 @@ import {
   buildSubcommand,
   unescape,
 } from "./run.test-support.ts";
+import * as Subcommand from "./Subcommand.ts";
 
 const check = { arbitrary: { seed: SEED, runs: 100 } };
 
@@ -645,5 +647,96 @@ it.effect.prop(
         expect(run.out, spec.root).toEqual(asks(drawn).map((segments) => posix.resolve(folder, ...segments)));
       }
     }).pipe(Effect.provide(Path.layer)),
+  check,
+);
+
+// ---- R1 and R2, ticket 3504: the run folder
+
+/** A subcommand whose one command prints what a handler is given: the repo's root and the run folder as `Folders` says them, and where `path.resolve("x")` lands. */
+const where = Subcommand.make(
+  Command.make("whr").pipe(
+    Command.withSubcommands([
+      Command.make("where", {}, () =>
+        Effect.gen(function* () {
+          const folders = yield* Subcommand.Folders;
+          const path = yield* Path.Path;
+
+          yield* Console.log(JSON.stringify({ root: folders.root, here: folders.here, resolved: path.resolve("x") }));
+        }),
+      ),
+    ]),
+  ),
+  { layer: Layer.empty, diagnostics: [] },
+);
+
+/** A repo that lists the one package that gives `where`, run from `here`: the repo's root, or a folder drawn below it. */
+const whereRepo = (drawn: Seed, below: ReadonlyArray<string>) => {
+  const folder = repoFolder(drawn);
+
+  return buildRepo(
+    folder,
+    [
+      {
+        name: packageName(drawn, 0),
+        lists: ["dependencies"],
+        installed: true,
+        kalfa: { cli: "./cli" },
+        entry: exporting(where),
+      },
+    ],
+    { here: posix.join(folder, ...below) },
+  );
+};
+
+/** The folders below a root a run may start in: none (the root), one, two and three deep. */
+const belows = (drawn: Seed): ReadonlyArray<ReadonlyArray<string>> => [
+  [],
+  [at(drawn.words, 0)],
+  [at(drawn.words, 1), at(drawn.words, 2)],
+  [at(drawn.words, 3), at(drawn.words, 4), at(drawn.words, 5)],
+];
+
+// R1. Plant: give `Folders` the root as `here`: the run folder a handler reads is the root, red on every folder below it.
+it.effect.prop(
+  "R1 property: every subcommand is given Folders with the root and the run folder the host found, and a relative Path.resolve still starts at the root",
+  { seed },
+  ({ seed: drawn }) =>
+    Effect.gen(function* () {
+      const reached = new Set<string>();
+
+      for (const below of belows(drawn)) {
+        reached.add(`below-${below.length}`);
+
+        const repo = whereRepo(drawn, below);
+        const run = yield* runOn(repo, ["whr", "where"]);
+        const folder = repoFolder(drawn);
+
+        expect(run.code, below.join("/")).toBe(0);
+
+        expect(run.out, below.join("/")).toEqual([
+          JSON.stringify({ root: folder, here: posix.join(folder, ...below), resolved: posix.join(folder, "x") }),
+        ]);
+      }
+
+      expect(reachedAll(reached, ["below-0", "below-1", "below-2", "below-3"])).toEqual([]);
+    }),
+  check,
+);
+
+// R2. Plant: put the absolute run folder on the span: the attribute holds a path of this machine, red.
+it.effect.prop(
+  "R2 property: cli.run carries kalfa.cli.here, the run folder counted from the root, and a dot at the root",
+  { seed },
+  ({ seed: drawn }) =>
+    Effect.gen(function* () {
+      for (const below of belows(drawn)) {
+        const run = yield* runOn(whereRepo(drawn, below), ["whr", "where"]);
+        const [root] = names(run.spans, "cli.run");
+
+        expect(root?.attributes.get("kalfa.cli.here"), below.join("/")).toBe(
+          below.length === 0 ? "." : below.join("/"),
+        );
+      }
+    }),
   check,
 );

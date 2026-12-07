@@ -9,14 +9,14 @@ One lowercase word, a letter first, then letters and digits: `demo`. A group acc
 
 | The name picks | For `demo` |
 |---|---|
-| The repo configuration | `<repo>/.demo/demo.toml` |
+| The repo configuration | `<repo>/.demo/demo.toml`, and `.demo/demo.toml` in any folder below `<repo>` |
 | The user configuration | `$DEMO_HOME/demo.toml` when `DEMO_HOME` is set, else `$HOME/.demo/demo.toml`, else none |
 | The environment prefix | `DEMO_` |
 | The home variable | `DEMO_HOME` |
 | The minimum-version key | `demo-version`, in the repo configuration only |
 
-Messages name a file as a person reads it: `.demo/demo.toml`, `~/.demo/demo.toml` or `$DEMO_HOME/demo.toml`, never by
-an absolute path.
+Messages name a file as a person reads it: `.demo/demo.toml`, `tools/notes/.demo/demo.toml` (a nested file, counted from
+the repo's folder), `~/.demo/demo.toml` or `$DEMO_HOME/demo.toml`, never by an absolute path.
 
 ## A setting's name
 
@@ -37,7 +37,8 @@ The first source that holds a value wins:
 
 1. a command-line flag;
 2. an environment variable;
-3. the repo configuration;
+3. the repo configuration: the nearest file, from the folder the program ran in up to the repo's root, that holds the
+   setting;
 4. the user configuration;
 5. the default.
 
@@ -47,6 +48,16 @@ files may set a value. A flag and a variable may set any setting that is not fil
 ## The files
 
 - A missing file counts as empty.
+- The repo configuration is one file in each folder from `repo` down to the folder the program ran in (`here`), the
+  root's first. A file in a sibling folder, or in a folder below `here`, is never read. With `here` left out, only the
+  root's file is read.
+- A setting is the unit: each setting takes its value from the nearest file that holds it, so a nearer file that sets one
+  key of a table leaves the table's other keys to the files above it. A setting declared
+  [`joined`](setting.md#combinators) takes every file's list instead, the user configuration's first, then the root's,
+  then each nearer file's. Each file's list is read as the setting's schema reads it, an array or text alike, and the
+  joined list is checked whole too: a fault only the whole list has is placed at the nearest file that holds it.
+- Every repo file is checked whole, and its `<app>-version` checked, before any value is resolved, so a bad value in a
+  parent file stops the start though a nearer file holds a good one. The fault names its own file and line.
 - Each file is checked whole before any value is resolved, so a bad value stops the start even when a higher source
   sets that setting.
 - A start reads only its own group's keys: the keys on the way to one of the group's settings, or inside one. Every
@@ -56,7 +67,7 @@ files may set a value. A flag and a variable may set any setting that is not fil
   `<app>-version` in the user configuration, a plain value where its table belongs, or a member its value does not
   name.
 - An edit leaves every key it does not own as it was, byte for byte.
-- The repo configuration's `<app>-version` is the oldest app version it accepts. A running app older than it stops with
+- Each repo file's `<app>-version` is the oldest app version it accepts. A running app older than any of them stops with
   reason `version`, before the user configuration is read. In the user configuration, `<app>-version` stops the start.
 - A setting with a dotted name is a table in TOML. A record value can be written inline, under its own header, or by
   dotted keys.

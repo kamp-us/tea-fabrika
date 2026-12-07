@@ -1152,6 +1152,9 @@ importers:
         specifier: workspace:*
         version: link:../diagnostics
     devDependencies:
+      '@arethetypeswrong/core':
+        specifier: 'catalog:'
+        version: 0.18.5
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.0)
@@ -1161,9 +1164,6 @@ importers:
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../quality
-      '@rslib/core':
-        specifier: 'catalog:'
-        version: 1.0.5(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1173,6 +1173,12 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      publint:
+        specifier: 'catalog:'
+        version: 0.3.25
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.8(patch_hash=5bc112e042b23e1b635b2271b9a1c1583da90653495c188bc6a30b9e6e05f077)(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@7.0.2)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
