@@ -49,7 +49,7 @@ catalog:
   # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   '@octokit/auth-app': 8.3.1
-  # The app's UI (apps/fabrika, programs/*/window): Manti UI, Zag.js state machines and a token
+  # The app's UI (next/apps/fabrika, next/programs/*/window): Manti UI, Zag.js state machines and a token
   # contract of CSS custom properties, set from our own values.
   # MIT. Held exact: 0.x, a minor can break.
   '@manti-ui/react': 0.13.0
@@ -87,7 +87,7 @@ catalog:
   '@changesets/cli': 3.1.0
   # Each pull request's test release of the published kalfa packages (check.yaml, the release job).
   pkg-pr-new: 0.0.95
-  # The mutation step (packages/pipeline/src/stages/mutation), held exact: experiment 124 ran 10.1.1.
+  # The mutation step (.github/workflows/mutation.yaml), held exact: experiment 124 ran 10.1.1.
   '@stryker-mutator/core': 10.1.1
   '@stryker-mutator/instrumenter': 10.1.1
   '@stryker-mutator/vitest-runner': 10.1.1

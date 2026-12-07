@@ -1,4 +1,9 @@
-# tea-fabrika
+# tea-fabrika, today's version (frozen)
+
+This folder, `frozen/`, is today's version of fabrika: installed and run every day, with no new features. It is its own
+pnpm workspace with its own lockfile ([0119](../.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
+Every command below runs from this folder. What we build now is [`next/`](../next/AGENTS.md). Start with `pnpm install`,
+and once: `pnpm --dir adapters install --ignore-workspace --frozen-lockfile`.
 
 fabrika is a set of tools for building your own software factory: a pipeline that takes a ticket
 to a merged pull request, where code runs the steps and agents only do the writing. It is built
@@ -49,7 +54,7 @@ Five parts, from the bottom up:
 You need Node 26 (the repository pins `26.13.0`), pnpm 12 and git. Nothing here needs an API key
 or spends money. Run it with `TYPESAFE_API_KEY` unset.
 
-1. Clone this repository, open its folder, and install:
+1. Clone this repository, open this folder (`frozen/`), and install:
 
    ```sh
    pnpm install
@@ -114,7 +119,7 @@ and its local ledger in `~/.tsh` (set `TSH_HOME` to move it).
 ## Use it on a real repository
 
 **This is an older path, not the current way.** To run a ticket today, use
-[Run a ticket through the pipeline](./.kalfa/runbooks/run-a-pipeline-ticket.md). This section stays until
+[Run a ticket through the pipeline](../.kalfa/runbooks/run-a-pipeline-ticket.md). This section stays until
 `deliver` is deleted.
 
 **It is wired, but it has not yet taken a real ticket to a merged pull request.** Experiment 105 ran the same quest against a fake GitHub.
@@ -190,7 +195,7 @@ Steps:
 These still run, but they are not the way forward:
 
 - `operate ticket=<url>` in tsh: the older one-ticket loop (build, review, ship). It is going to
-  be deleted. Use [the pipeline](./.kalfa/runbooks/run-a-pipeline-ticket.md).
+  be deleted. Use [the pipeline](../.kalfa/runbooks/run-a-pipeline-ticket.md).
 - The first-generation factory (`pnpm demo`, `pnpm real`) is gone from main. It stays in git at the tag `archive/2026-11-09`.
 
 ## Where to go next
@@ -198,17 +203,16 @@ These still run, but they are not the way forward:
 | You want to | Go to |
 |---|---|
 | Know what is next, and who has the move | The tracker |
-| Understand how Fabrika, kalfa and fabrikalfa fit together | [The Fabrika family and how to resume its design](./.kalfa/research/fabrika-family-direction.md) |
-| Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](./.kalfa/runbooks/run-a-pipeline-ticket.md) |
+| Understand how Fabrika, kalfa and fabrikalfa fit together | [The Fabrika family and how to resume its design](../.kalfa/research/fabrika-family-direction.md) |
+| Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](../.kalfa/runbooks/run-a-pipeline-ticket.md) |
 | Write code with `@kampus/fabrika-old` | [`packages/fabrika/README.md`](./packages/fabrika/README.md) |
 | Change the work pipeline | [`packages/pipeline/README.md`](./packages/pipeline/README.md) |
-| Write a program for `next/` | [`.kalfa/runbooks/write-a-next-program.md`](./.kalfa/runbooks/write-a-next-program.md) |
-| Know why a choice was made | [`.kalfa/decisions/`](./.kalfa/decisions/) |
+| Write a program for `next/` | [`.kalfa/runbooks/write-a-next-program.md`](../.kalfa/runbooks/write-a-next-program.md) |
+| Know why a choice was made | [`.kalfa/decisions/`](../.kalfa/decisions/) |
 
 ## What is in this repository
 
-A pnpm workspace. A package may import the ones listed before it, never the ones after.
-`layer-rules.json` holds the order, and `pnpm lint` checks it.
+A pnpm workspace. A package may import the ones listed before it, never the ones after. No check holds the order now.
 
 - [`packages/fabrika`](./packages/fabrika/README.md), `@kampus/fabrika-old`: the tools, in one
   package. It names no pipeline. Its parts, bottom first:
@@ -239,29 +243,31 @@ A pnpm workspace. A package may import the ones listed before it, never the ones
     walking skeleton. One window, tiled like tmux; every tile runs its own tsh, with a line
     editor, and a program with a view runs inside a tile.
 - `fixtures/`: toy projects the tests use.
-- `fabrikalfa/`, `@kampus/fabrikalfa`: the app that runs this repo's own work on Cloudflare, neither `next/` nor
-  today's version. Its deploy is [`.kalfa/runbooks/deploy-fabrikalfa.md`](./.kalfa/runbooks/deploy-fabrikalfa.md).
+- `adapters/`: the ACP adapters the `acp` program starts, installed apart from the workspace.
+- `bin/`: `tsh`.
+
+Outside this folder: [`fabrikalfa/`](../fabrikalfa), the app that runs this repo's own work on Cloudflare (deploy:
+[`.kalfa/runbooks/deploy-fabrikalfa.md`](../.kalfa/runbooks/deploy-fabrikalfa.md)), and [`next/`](../next), what we build.
 
 ## Working on this repository
 
-Read [`AGENTS.md`](./AGENTS.md) before you change anything. It says where each kind of note
-goes, how to write here, and the rules for a live run.
+Read [`AGENTS.md`](../AGENTS.md) at the repo root before you change anything. It says where each kind of note goes, how to
+write here, and the rules for a live run.
 
-Run the formatter first, then the three checks. All three must pass before you push. None needs
-a key or the network.
+Nothing new is built here, and no check or CI job reads this folder: the root's `pnpm lint`, `pnpm check` and turbo never
+see it. Its tests run on the laptop only, by file path, one at a time, in a fresh home (`vitest.setup.ts`):
 
 ```sh
-pnpm format      # formats and sorts imports, in place
-pnpm typecheck
-pnpm lint        # fails on a warning too
-pnpm test
+pnpm exec vitest run <test file>
 ```
 
-Other commands:
+Many of them start real processes and send them signals, so run only the ones you need.
+
+Commands, from this folder:
 
 | What | Command |
 |---|---|
-| Build the `dist/` of `@kampus/fabrika-old` and `@kampus/pipeline` (nothing in the repo needs it) | `pnpm build` |
-| tsh, the same as `bin/tsh` but without its check for missing packages | `pnpm tsh` |
-| tsh with only its small programs (fabrika installs no command) | `packages/fabrika/bin/tsh-small` |
 | Open the fabrika app: tsh in a window, with the small programs, `counter` and `tracker` | `pnpm fabrika` |
+| tsh | `bin/tsh` |
+| tsh with only its small programs (fabrika installs no command) | `packages/fabrika/bin/tsh-small` |
+| Build the `dist/` of `@kampus/fabrika-old` and `@kampus/pipeline` (nothing here needs it) | `pnpm --filter @kampus/fabrika-old --filter @kampus/pipeline build` |

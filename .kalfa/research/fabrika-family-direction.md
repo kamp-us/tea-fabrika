@@ -24,11 +24,11 @@ Sketch of the direction, not a shipped flow or an API:
 1. **The pipeline came first.** A ticket-to-merge pipeline gave the programs a real job: code holds the sequence, stops
    and asks; agents do bounded work inside it. Typed flags, inputs and outputs let `tsh` check a composition before
    starting it. The host and ledger keep the work outside any one window or agent turn. These are the pieces described
-   in the [root README](../../README.md#what-fabrika-is) and
-   [today's shell](../../packages/fabrika/src/shell/README.md).
-2. **The desk made the same work visible.** [Today's desktop](../../apps/fabrika/README.md) is a client of a separate
-   host. A program with a view can run in a tile, and the [trace program](../../programs/trace/README.md) opens a job's
-   steps and commands in another view. The [desk code](../../apps/fabrika/src/desk/desk.ts) folds a tile to a strip in
+   in the [root README](../../frozen/README.md#what-fabrika-is) and
+   [today's shell](../../frozen/packages/fabrika/src/shell/README.md).
+2. **The desk made the same work visible.** [Today's desktop](../../frozen/apps/fabrika/README.md) is a client of a separate
+   host. A program with a view can run in a tile, and the [trace program](../../frozen/programs/trace/README.md) opens a job's
+   steps and commands in another view. The [desk code](../../frozen/apps/fabrika/src/desk/desk.ts) folds a tile to a strip in
    place instead of sending it to a different screen. The point is to keep nearby work findable without giving it all
    the same amount of space.
 3. **Keeping custom tooling alive became work in its own right.**
@@ -109,7 +109,7 @@ is saved input, not every key or a real terminal's bytes. Take pipes and job con
 [Unix shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html), process coordination and
 supervision from [Erlang/OTP](https://www.erlang.org/doc/system/design_principles.html), and typed ports from Fabrika. A
 GUI program can be part of a typed pipe, not a screen pasted on after the pipeline.
-[Today's trace examples](../../programs/trace/README.md) show that idea in use; the matching `next/` work has its own
+[Today's trace examples](../../frozen/programs/trace/README.md) show that idea in use; the matching `next/` work has its own
 evidence below.
 
 The fold is behavior, not a visual reference to copy.
@@ -134,7 +134,7 @@ may do still get checked independently. The forms of forks and connectors are no
 [ADR 0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) calls for
 a trace of every kalfa step, with spans on their own ledger log and secret values kept out. Extend that goal to tool
 use: a new person or agent should be able to see what ran, why it was allowed or refused, and where it stopped. Today's
-[MCP tools](../../packages/fabrika/src/mcp/tools.ts) and [trace view](../../programs/trace/README.md) are precedents,
+[MCP tools](../../frozen/packages/fabrika/src/mcp/tools.ts) and [trace view](../../frozen/programs/trace/README.md) are precedents,
 not evidence of particular diagnoses from outside the app. Diagnosing from outside through MCP is a goal. When designing
 MCP, treat **Code Mode** as first-class: design for a short program composing calls through the same typed,
 permission-checked, traced boundary, not only for one call per turn.
@@ -148,7 +148,7 @@ this work better than Bash, are ambitions. Neither follows just from choosing MC
 | Public record                                                                           | What it shows and where it stops                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [PR 381](https://github.com/kamp-us/tea-fabrika/pull/381), merged in today              | Real agent tile and MCP `line` tool running `tsh` lines as the agent, with person-only inputs excluded. The PR reports shell and host tests, including the attach regression, and a full suite pass. The PR body reports no local Electron run or screenshots. The [regular Electron e2e job](https://github.com/kamp-us/tea-fabrika/actions/runs/41967733164/job/127048528482) passed at the exact PR head; that does not show that the agent tile title or strip was checked. |
-| [PR 504](https://github.com/kamp-us/tea-fabrika/pull/504), merged in today              | Real `summon`/`dismiss` and turn machine. The [summon harness](../../apps/fabrika/summon-e2e.ts) drove the real built app with fake ACP; screenshots across layouts are not a live model run. The PR reports both e2e suites ran and one timing failure in the full suite; it does not report a live Claude summon.                                                                                                                                                                                                                                                                                |
+| [PR 504](https://github.com/kamp-us/tea-fabrika/pull/504), merged in today              | Real `summon`/`dismiss` and turn machine. The [summon harness](../../frozen/apps/fabrika/summon-e2e.ts) drove the real built app with fake ACP; screenshots across layouts are not a live model run. The PR reports both e2e suites ran and one timing failure in the full suite; it does not report a live Claude summon.                                                                                                                                                                                                                                                                                |
 | [PR 1232](https://github.com/kamp-us/tea-fabrika/pull/1232), closed unmerged in `next/` | The [tile plan](https://github.com/kamp-us/tea-fabrika/blob/67376aace65925d818be4f650c362b7b67a67b34/docs/plan/lanes/fabsh-PLAN.md) led to actual tile, draft/echo and checked start code on the branch. The PR reports 44 targeted tests and typecheck at `67376aac` in the fix round, no Electron run in that round and no attached shots. Displaying a started program in its own tile and pipes were outside that slice. The [closing comment](https://github.com/kamp-us/tea-fabrika/pull/1232#issuecomment-7004370989) says the replacement took nothing from this branch; the branch stays. |
 | [PR 1584](https://github.com/kamp-us/tea-fabrika/pull/1584), closed unmerged in `next/` | S1 of the [replacement plan](https://github.com/kamp-us/tea-fabrika/blob/c6d378400bc71fc616b0581128e130b575d41d1b/docs/plan/quests/fabsh-v1-PLAN.md): actual pure reader, editor and six law suites; no terminal, tile or process start. Source review passed, and [CI at the final head](https://github.com/kamp-us/tea-fabrika/actions/runs/44211989409) passed typecheck and lint but test jobs were canceled, not a full green law and fault run. [Closure](https://github.com/kamp-us/tea-fabrika/pull/1584#issuecomment-7264555173) kept the branch.                                         |
 | [PR 1458](https://github.com/kamp-us/tea-fabrika/pull/1458), closed unmerged in `next/` | Actual runtime code that checks declared shapes and carries typed values without the shell. The [pipe plan](https://github.com/kamp-us/tea-fabrika/blob/7d321dec8c56ec0e38fa08558f5149ad2d282817/docs/plan/quests/pipe-PLAN.md) kept shell built-ins and pipes between tiled programs as later slices. The PR reports green Node and real local workerd cases at `c2a965c`, but also red laws and typecheck errors in tests; no fault plants ran there. [Closure](https://github.com/kamp-us/tea-fabrika/pull/1458#issuecomment-7264556108) kept the branch.                                       |

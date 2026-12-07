@@ -180,4 +180,4 @@ Tests run on scripted services and recorded answers under `fixtures/`. None need
 
 ## See also
 
-- [`AGENTS.md`](../../AGENTS.md): the six moves, Effect schemas, and the naming rules for new code here.
+- [`AGENTS.md`](../../../AGENTS.md): the six moves, Effect schemas, and the naming rules for new code here.
