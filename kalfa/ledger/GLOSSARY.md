@@ -41,16 +41,16 @@ _Avoid_: Middleware (as the word), hook, decorator
 
 **Revision**:
 An entry's place in its own stream, counting up from 1 with no gaps.
-_Avoid_: Pos, offset, version, seq; `pos` (next/'s today's name)
+_Avoid_: Pos, offset, version, seq; `pos` (fabrika/'s today's name)
 
 **Position**:
 An entry's place in the whole log, across every stream. Positions only go up.
-_Avoid_: Rev, offset, sequence number; `rev` (next/'s today's name; its `Rev` type stands for both places)
+_Avoid_: Rev, offset, sequence number; `rev` (fabrika/'s today's name; its `Rev` type stands for both places)
 
 **Head**:
 A stream's newest entry, given as both its revision and its position. A stream with no entry has the head
 `{ revision: 0, position: 0 }`, so a writer can name revision 0 as the expected revision of an empty stream.
-_Avoid_: Top, tail, latest, end; `end` (next/'s today's name for a head that may be empty)
+_Avoid_: Top, tail, latest, end; `end` (fabrika/'s today's name for a head that may be empty)
 
 **Append**:
 Adding entries to the end of a stream. The only way anything gets into the ledger.
@@ -74,7 +74,7 @@ _Avoid_: Subscription, watch, poll, listen
 **Transaction**:
 Reads and appends that happen as one: nothing else is kept between them, and the appends land
 together or not at all.
-_Avoid_: Turn, transact, atomic (as a name), batch; `LedgerTurn` (next/'s today's name for its handle)
+_Avoid_: Turn, transact, atomic (as a name), batch; `LedgerTurn` (fabrika/'s today's name for its handle)
 
 **Step**:
 The plain function a transaction runs, given the transaction's handle. It is synchronous: it reads and
@@ -84,19 +84,19 @@ _Avoid_: Turn, callback
 **Admission**:
 A rule a package or the app adds that lets an entry in or refuses it, inside the append. Every admission
 must let the entry in.
-_Avoid_: Write policy, guard (a program's), validator, hook, seating (CI's word); `WritePolicy` and `admit` (next/'s today's
+_Avoid_: Write policy, guard (a program's), validator, hook, seating (CI's word); `WritePolicy` and `admit` (fabrika/'s today's
 names)
 
 **Remote ledger**:
 The ledger as a client reaches it over a connection: append, read, wait and listing streams, and
 no transaction.
-_Avoid_: Far ledger, client ledger, proxy; `LedgerRemote` (next/'s today's name)
+_Avoid_: Far ledger, client ledger, proxy; `LedgerRemote` (fabrika/'s today's name)
 
 ## New names
 
 **New entry**:
 An entry as its writer hands it to append, before the Ledger gives it a place.
-_Avoid_: Line, draft, event data; `Line` (next/'s today's name)
+_Avoid_: Line, draft, event data; `Line` (fabrika/'s today's name)
 
 **Entry name**:
 A fixed word a package picks to tell one kind of its entries from another, used to build one entry id from another.
@@ -106,7 +106,7 @@ _Avoid_: Kind (the text before an id's first `:`), label
 The open text a writer picks to say what kind of entry it is, such as `Requested`: the `type` of an entry, and the `types` a read filters by. It is
 not a Tag (Shared names): a Tag is one name out of a fixed set that Effect writes, and an entry type is any non-empty text, so the Ledger keeps it and never
 matches on it. A read that names no types fails as `EmptyTypes`.
-_Avoid_: Tag, kind (as the field), discriminator; `_tag` (next/'s today's name)
+_Avoid_: Tag, kind (as the field), discriminator; `_tag` (fabrika/'s today's name)
 
 **Child id**:
 An entry id built from an entry name and another entry id, the parent, so one act can append several entries.
@@ -127,7 +127,7 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 
 **Refusal** and **failure**:
 An error that says the Ledger will not keep an entry, and one that says it could not answer at all.
-_Avoid_: Rejection, fault, outage; `Appended`'s `refused` and its reasons (next/'s today's names: `bad_line` is a bad
+_Avoid_: Rejection, fault, outage; `Appended`'s `refused` and its reasons (fabrika/'s today's names: `bad_line` is a bad
 entry, `id_reused` and `too_big` keep their meaning, `quota` is an admission's refusal)
 
 **Database**:
@@ -205,9 +205,9 @@ _Avoid_: Sign-in (Identity's act), auth, login, handshake (Transport's hello is 
 How long a reader's wait goes with no wake before it asks the Ledger again.
 _Avoid_: Turn (avoided for transactions), poll interval, heartbeat, timeout (the caller's own)
 
-## next/'s fields that are other contexts' slots
+## fabrika/'s fields that are other contexts' slots
 
-next/'s line keeps these as fields of its own. Here each one is a slot another context stamps, and the Ledger reads none
+fabrika/'s line keeps these as fields of its own. Here each one is a slot another context stamps, and the Ledger reads none
 of them.
 
 - `by` is the sender (Identity), and `for` is who it acts for (Identity).

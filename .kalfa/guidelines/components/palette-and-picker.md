@@ -7,8 +7,8 @@ summary: The palette and the picker, the one box that finds by name any input a 
 The palette and the picker: one box that finds any input a person can send, and any thing a program can be opened
 on, by name. A palette pick is one of the four equal ways to send an input, beside a binding, a typed fabsh word and an
 agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)). Its layer is on
-[layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `next/` has it, or **Designed** when it
-is decided with no `next/` code yet. `next/` has no palette yet.
+[layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `fabrika/` has it, or **Designed** when it
+is decided with no `fabrika/` code yet. `fabrika/` has no palette yet.
 
 ```text
 one sitting, traced (designed)

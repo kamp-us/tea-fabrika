@@ -19,7 +19,7 @@ it("adds only the declared rows and keeps every root value", () => {
       const first = { type: `first-${a}`, imports: [`second-${b}`], pure: false };
       const second = { type: `second-${b}`, imports: ["design"], pure: true };
       const aDir = `kalfa/first-${a}`;
-      const bDir = `next/packages/second-${b}`;
+      const bDir = `fabrika/packages/second-${b}`;
       const local = [
         { dir: aDir, path: `${aDir}/boundary-rules.json`, text: JSON.stringify(first) },
         { dir: bDir, path: `${bDir}/boundary-rules.json`, text: JSON.stringify(second) },

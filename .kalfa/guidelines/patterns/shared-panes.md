@@ -8,7 +8,7 @@ A pane a person shares with the agents they summon: who acts in it, how a person
 is writing, and what happens when an agent's link drops. The summon and `@` lines are on [fabsh](../programs/fabsh.md), the
 agent's 12px mark in the title bar is on [window and chassis](../components/window-and-chassis.md), and an agent's color is on
 [themes and design language](../foundations/themes-and-design-language.md). This page does not repeat them. Each rule says
-**Built** when `next/` has it, or **Designed** when it is decided with no `next/` code yet. `next/` has no shared pane
+**Built** when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no shared pane
 yet.
 
 ```text

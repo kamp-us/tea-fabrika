@@ -1,5 +1,5 @@
 ---
-where: "next/ tests"
+where: "fabrika/ tests"
 when: "Writing a test whose body runs an Effect, or a law that depends on time"
 ---
 
@@ -19,7 +19,7 @@ sequenceDiagram
 ```
 
 ```ts
-// next/packages/libfabrika/src/coordination/gateway-manager.test.ts:6-8 and :81-91
+// fabrika/packages/libfabrika/src/coordination/gateway-manager.test.ts:6-8 and :81-91
 import {describe, expect, it} from "@effect/vitest";
 import {TestClock} from "effect/testing";
 
@@ -43,7 +43,7 @@ scoped temp folder is cleaned up even when the test fails. A law over many input
 `it.effect.prop`, with Schema or fast-check inputs and the shared seed:
 
 ```ts
-// next/packages/libfabrika/src/data/trace-id.test.ts:36-54
+// fabrika/packages/libfabrika/src/data/trace-id.test.ts:36-54
 it.effect.prop(
 	"Effect Arbitrary generates 200 decodable trace ids and their all-zero form is refused",
 	{sampleSeed: Schema.Int},
@@ -64,11 +64,11 @@ Rules:
 - **Layers in tests.** `Effect.provide(layer)` per test is fine when each law needs a fresh SQLite,
   as here. A layer every test in a block shares goes in `layer(X.layer)("name", (it) => ...)`, and
   `buildPerTest: true` builds it fresh for each test (`@effect/vitest`'s `layer`).
-- **`expect` is fine inside `it.effect`.** It is synchronous, and `next/` uses it everywhere.
+- **`expect` is fine inside `it.effect`.** It is synchronous, and `fabrika/` uses it everywhere.
 
 ## Where it applies
 
-Every `next/**/*.test.ts` that runs an Effect. A test of plain code stays a plain `it`. Stops at a
+Every `fabrika/**/*.test.ts` that runs an Effect. A test of plain code stays a plain `it`. Stops at a
 test whose subject is the Promise edge itself, such as an object class's one-line `runPromise`
 handoff: that test may await the edge, because the edge is what it checks.
 
@@ -76,7 +76,7 @@ handoff: that test may await the edge, because the edge is what it checks.
 
 Ticket 441 sweeps it. On main `d48cb774`: 363 `Effect.runPromise`/`runSync` calls in 70 test files,
 62 test files with an `async` test body, and 46 that import plain `vitest`. For example
-`next/packages/libfabrika/src/data/ledger.test.ts:253`: a fast-check law run through
+`fabrika/packages/libfabrika/src/data/ledger.test.ts:253`: a fast-check law run through
 `fc.asyncProperty` and `Effect.runPromise`. As `it.effect.prop` it is the same law, with the test
 services in place.
 
@@ -89,7 +89,7 @@ exactly that).
 
 ## Holds it
 
-- Lint, partly: `fabrika/no-effect-run-outside-edge` blocks `Effect.run*` in `next/` product code,
+- Lint, partly: `fabrika/no-effect-run-outside-edge` blocks `Effect.run*` in `fabrika/` product code,
   but is off for tests (`.oxlintrc.json:375`). Turning it on for tests, after counting its false
   alarms, would hold the first rule. `fabrika/prefer-schema-arbitrary` blocks hand-built
   fast-check data in every folder at zero, and advises only where a folder's warn line says so
@@ -108,6 +108,6 @@ makes its temp folders with `fs.makeTempDirectoryScoped()` inside the test
 so a failed test still cleans up. Credit: kamp-us/phoenix's [effect-testing.md](https://github.com/kamp-us/phoenix/blob/4802776ad4911ac025ecfbf7bc49f6c17e13e2bb/.kalfa/patterns/effect-testing.md)
 (`it.effect` over `runPromise`, `TestClock`, "await events, never durations"). Its advice to use
 `assert` instead of `expect` inside `it.effect` does not carry over: on `@effect/vitest@4.1.2` `expect`
-works, and `next/` relies on it.
+works, and `fabrika/` relies on it.
 
 > Derived from `effect@4.1.2` and `@effect/vitest@4.1.2`; re-verify on pin bump.

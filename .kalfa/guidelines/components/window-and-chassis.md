@@ -7,11 +7,11 @@ summary: The window and its chassis, from the top bar, status bar and each pane'
 The window and its chassis: the top bar, the status bar, each pane's title bar, the dividers and resize mode, folded
 panes, zoom, and the project window with its welcome page. Its words are the
 [Window glossary](../../../kalfa/window/GLOSSARY.md)'s; how a key reaches an input is [keys](../foundations/keys.md), and what opens
-over the panes is [layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `next/` has it, or
-**Designed** when it is decided with no `next/` code yet.
+over the panes is [layers and popovers](./layers-and-popovers.md). Each rule says **Built** when `fabrika/` has it, or
+**Designed** when it is decided with no `fabrika/` code yet.
 
 ```text
-one window, traced (next/ as built)
+one window, traced (fabrika/ as built)
 ctrl+b          the status bar: "prefix", the keys the next press takes, "Esc cancel" at the right
 %               tezgah splits the focused pane right; the new pane opens with the word "Opening"
 ctrl+b x        "close t2? (y/n)" in the status bar and in t2's title bar, said once to a screen reader
@@ -76,7 +76,7 @@ Enter on fold   its pane takes focus and opens
   it, and a move lands where that pane's view state says focus was and how far it was scrolled. The window manager keeps
   view state for each person, so a return or a reload lands in the same place (decided 2026-12-06).
 - **Designed.** After a close, focus goes to the newest pane in the workspace's focus history that is still open, else
-  the next pane in reading order, as tmux and i3 do (decided 2026-11-03). `next/` builds reading order only today.
+  the next pane in reading order, as tmux and i3 do (decided 2026-11-03). `fabrika/` builds reading order only today.
 - **Designed.** The focused pane's edge and title wash change and its name takes weight 500. Its body stays plain.
 - **Designed.** Hovering a pane changes nothing, and hover never moves focus.
 
@@ -141,4 +141,4 @@ Enter on fold   its pane takes focus and opens
   sound like in VoiceOver and NVDA is unknown.
 - The look values (edge steps, focus weight, folded pane widths) were judged on shots and mockups, not in daily use.
 - Whether people fold on purpose, or close and reopen, is unknown until the person-asked fold is built.
-- The project window was designed for today's app; how `next/` opens windows on projects is not decided here.
+- The project window was designed for today's app; how `fabrika/` opens windows on projects is not decided here.

@@ -1,17 +1,17 @@
 ---
-summary: What happens to running processes when a program's code changes in next/, what swaps, what a process keeps, what a bad save does and what a person sees.
+summary: What happens to running processes when a program's code changes in fabrika/, what swaps, what a process keeps, what a bad save does and what a person sees.
 ---
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-01, in today's words.
 
-What happens to running processes when a program's code changes in `next/`: what swaps, what a process keeps, what a
+What happens to running processes when a program's code changes in `fabrika/`: what swaps, what a process keeps, what a
 bad save does, what a person sees, and where it is off. The words are the [Program](../../../kalfa/program/GLOSSARY.md)
 glossary's. A live setting is not hot reload: its new value reaches a process as an input, and hot reload swaps code
-([the glossary map](../../glossary/GLOSSARY-MAP.md)). Each rule says **Built** when `next/` has it, or **Designed**
-when it is decided with no `next/` code yet.
+([the glossary map](../../glossary/GLOSSARY-MAP.md)). Each rule says **Built** when `fabrika/` has it, or **Designed**
+when it is decided with no `fabrika/` code yet.
 
 ```text
-one save, traced (next/; what the pane shows is designed)
+one save, traced (fabrika/; what the pane shows is designed)
 save counter's file       the build bundles and hashes it; the brain writes code.loaded {program, hash, was, from: watch}
 counter-1's next message  it takes the new code between two messages; its state decodes, so it stays
 counter-2's next message  its saved state does not decode: code.refused (shape); it keeps its old code
@@ -34,10 +34,10 @@ a save with a typo        code.failed (bundle), with the line; nothing reaches a
 
 - **Built.** Saving a program's file swaps only that program, at each of its processes' next step
   ([decision 0006](../../decisions/0006-hot-reload-swaps-one-program.md);
-  `next/packages/libfabrika/src/cloudflare/reload.swaps.laws.test.ts`, L10).
+  `fabrika/packages/libfabrika/src/cloudflare/reload.swaps.laws.test.ts`, L10).
 - **Built.** A save and a deploy take one path: a new hash arrives, and each process takes it at its next step.
   `code.loaded` says where it came from: `watch`, `deploy`, `boot`, `restart` or `open`
-  (`next/packages/libfabrika/src/runtime/Code.ts`).
+  (`fabrika/packages/libfabrika/src/runtime/Code.ts`).
 - **Built.** A swap waits its turn in the process's inbox, between two messages, never inside a step (L3 and L4).
   A swap that went around the inbox once let two old steps write the old shape over the new, with every entry still
   looking fine.
@@ -46,7 +46,7 @@ a save with a typo        code.failed (bundle), with the line; nothing reaches a
 
 - **Built.** A process keeps its state when the new code's schema decodes it. When not, that one process refuses the
   swap with `code.refused`, keeps its old code, and its pane offers Restart; other processes of the same program
-  that fit, swap (`next/packages/libfabrika/src/runtime/ProcessStore.ts`).
+  that fit, swap (`fabrika/packages/libfabrika/src/runtime/ProcessStore.ts`).
 - **Designed.** Before the first release, a Restart after a refusal starts the process fresh, and nobody writes an
   upgrade for the old shape
   ([decision 0108](../../decisions/0108-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
@@ -55,7 +55,7 @@ a save with a typo        code.failed (bundle), with the line; nothing reaches a
 
 - **Built.** A save that does not bundle, fails the [React Compiler](../practice/react-compiler.md) check, throws as
   it loads, has a bad name or is too large writes one `code.failed` with its reason. It is never selected or started
-  on, also after a restart (`next/packages/libfabrika/src/cloudflare/reload.walks.laws.test.ts`, L8).
+  on, also after a restart (`fabrika/packages/libfabrika/src/cloudflare/reload.walks.laws.test.ts`, L8).
 - **Designed.** A step that dies after a swap is a defect like any other: the process stops, and its restart policy
   starts it again on the current code, as the Program glossary's restart says. No rollback to the old code.
 

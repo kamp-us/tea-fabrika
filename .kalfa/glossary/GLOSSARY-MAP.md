@@ -42,7 +42,7 @@ moves the line here if it does.
   how it runs as processes, and what happens when one fails.
 - **Dispatch** (`kalfa/dispatch/GLOSSARY.md`): handing machine work to hands: tasks, the hands that take them by what
   they have, and each task's states.
-- **Pipeline** (`next/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
+- **Pipeline** (`fabrika/programs/pipeline/GLOSSARY.md`): the steps a ticket goes through from filed to
   merged.
 - **Tracker** ([`kalfa/tracker/GLOSSARY.md`](../../kalfa/tracker/GLOSSARY.md)): tickets as a person sees them: triage,
   statuses, assignees, links, criteria and done, and questions put to a person, in Linear's words. The built-in
@@ -78,10 +78,10 @@ moves the line here if it does.
 - **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
   of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
   app's own rooms.
-- **Rooms** ([`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md)):
+- **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
   they are doing. The path waits on mapping Fabrika's own words, and may move.
-- **Packs** ([`next/packages/libfabrika/src/packs/GLOSSARY.md`](../../next/packages/libfabrika/src/packs/GLOSSARY.md)):
+- **Packs** ([`fabrika/packages/libfabrika/src/packs/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md)):
   how Fabrika bundles programs: a project lists, pins and locks each pack as a dependency. Fabrika's word, never
   kalfa's; built from Configuration's, Program's and Source control's words.
 - **Source control** ([`kalfa/git/GLOSSARY.md`](../../kalfa/git/GLOSSARY.md)): git itself, in git's own words:
@@ -110,7 +110,7 @@ words are ours. The client names no operation: each entry point declares the Git
 
 ## Relationships
 
-- **next/ speaks kalfa's words where it shares a name** (decision 0111): a libfabrika folder whose subject a kalfa
+- **fabrika/ speaks kalfa's words where it shares a name** (decision 0111): a libfabrika folder whose subject a kalfa
   context has, such as `ledger` or `transport`, keeps no glossary of its own; its old names are "today's name" lines
   in the kalfa glossary until renamed.
 - **Shared names** is a shared kernel: small, used by every context, changed in a pull request that
@@ -352,7 +352,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Stalled vs reconnect:** Transport never opens a stalled connection again. Reconnect is the client opening a new
   connection after one ended, and it is Window's word, as OTP leaves reconnecting to a socket's owner.
 - **Answer** means two things: in Transport, the gateway's reply to a hello; in Program, what one tool use ended
-  with, and what a call waits for. next/'s route `Answer` is a call's answer.
+  with, and what a call waits for. fabrika/'s route `Answer` is a call's answer.
 
 ## Open clashes
 

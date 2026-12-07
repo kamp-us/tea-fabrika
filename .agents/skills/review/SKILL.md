@@ -15,7 +15,7 @@ what to look hardest at.
 
 ## Steps
 
-1. Read `AGENTS.md`, `next/AGENTS.md` for `next/` work, the plan whole, and the decided notes it builds. Check that
+1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the plan whole, and the decided notes it builds. Check that
    `HEAD` is the brief's reviewed head.
 2. Read the whole diff, `git diff $(git merge-base origin/main HEAD)..HEAD`, and the commit bodies,
    `git log --format=%B origin/main..HEAD`, where the plants are.

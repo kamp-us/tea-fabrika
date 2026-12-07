@@ -205,7 +205,7 @@ What exists today, softer than lint:
   today). That is the same data as Vale's `reject.txt`, kept per context.
   2026-12-04: main now has 25 `GLOSSARY.md` files and 578 `_Avoid_:` lines.
 - **`next/AGENTS.md` "Words"** says a word means one thing and to `rg` a word under `next/` before using it
-  ([next/AGENTS.md](https://github.com/kamp-us/tea-fabrika/blob/main/next/AGENTS.md)).
+  ([next/AGENTS.md](https://github.com/kamp-us/tea-fabrika/blob/main/fabrika/AGENTS.md)).
 - **No hooks.** `.claude/settings.json` sets permissions only.
 
 Did the words hold after the rules went? In `next/` TypeScript today, `why:` as a key appears 0 times. `stage`

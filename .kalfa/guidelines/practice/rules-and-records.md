@@ -124,7 +124,7 @@ a reader   -> reads the home; git log is its history; the comment or the record 
 - **Held by:**: `AGENTS.md` follows
   Claude Code's memory guide and stays under 200 lines. Built by [the build plan](../../quests/rules-and-records-build-PLAN.md).
 - **Breaks today:** `AGENTS.md` is 39,103 bytes; at 32 KiB a reader stops at line 389, before
-  "How to write here" (`AGENTS.md:396`). With `next/AGENTS.md` it is 49,516 bytes.
+  "How to write here" (`AGENTS.md:396`). With `fabrika/AGENTS.md` it is 49,516 bytes.
 
 ## R7: a byte check is only for text that must not change
 

@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { type Runner, samePaths, sameProgram } from "./program.ts";
 
 // Today's CI for both versions. Covers program.ts: whether a changed file is the same program on
-// both sides, so a comment-only change under next/ runs only the reader tests (the plan for CI
+// both sides, so a comment-only change under fabrika/ runs only the reader tests (the plan for CI
 // paths, slice 2, laws 9 to 15 and 18).
 const options = { seed: 119120, numRuns: 100 };
 
@@ -128,7 +128,7 @@ const pair = fc
   .tuple(preamble, tokens)
   .chain(([head, list]) => fc.tuple(fc.constant(head), fc.constant(list), gaps(list.length), gaps(list.length)));
 
-const name = fc.constantFrom("a.ts", "b.tsx", "next/packages/libfabrika/src/transport/x.ts");
+const name = fc.constantFrom("a.ts", "b.tsx", "fabrika/packages/libfabrika/src/transport/x.ts");
 
 // Plants run once for laws 9, 10, 13, 14 and 15; the results are in the tests step's report.
 it("property: comments added, removed or rewritten between tokens give the same program", () => {
@@ -402,7 +402,7 @@ const entry = fc
     fc.constantFrom<Status>("modified", "changed", "added", "deleted", "unread"),
     fc.constantFrom(null, 1, 128),
   )
-  .map(([stem, ext, status, code]) => ({ path: `next/packages/libfabrika/src/${stem}${ext}`, status, code }));
+  .map(([stem, ext, status, code]) => ({ path: `fabrika/packages/libfabrika/src/${stem}${ext}`, status, code }));
 
 const files = fc.uniqueArray(entry, { selector: (e) => e.path, maxLength: 8 });
 
@@ -458,7 +458,7 @@ it("property: samePaths leaves out a file that was added or deleted, is not .ts 
 });
 
 // vector: three file pairs from pull request 1165 (https://github.com/kamp-us/tea-fabrika/pull/1165),
-// a doc fill in next/packages/libfabrika/src/transport/, saved byte for byte from its squash commit
+// a doc fill in fabrika/packages/libfabrika/src/transport/, saved byte for byte from its squash commit
 // 2a906886e7b7023cb3d79c93d8cdf966a033005a and its parent. Saved as .txt so no tool rewrites them.
 it.each(["Sshsig", "Hello", "Webauthn"])(
   "vector: the real pair %s.ts from pull request 1165 is the same program",

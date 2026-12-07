@@ -27,7 +27,7 @@ export default defineConfig({
     // place.
     exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", "frozen/**", ".claude/**", ".stryker-tmp/**"],
     projects: [
-      "{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts",
+      "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
       // The effect low end, one folder per version (kalfa/effect-peers/<X.Y.0>).
       "kalfa/effect-peers/*/vitest.config.ts",
       "fabrikalfa/vitest.config.ts",

@@ -43,7 +43,7 @@ higher layer it merges into the branch below, and the change never reaches `main
 Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
 
 ```text
-Use the <plan | laws-and-build | review> skill for ticket <full URL>, <today's tooling or next/>.
+Use the <plan | laws-and-build | review> skill for ticket <full URL>, <today's tooling or fabrika/>.
 Branch: fabrikalfa/<name>  PR: <full URL>  Plan: .kalfa/quests/<quest>-PLAN.md
 This quest:
 - <one fact a bullet: a call taken after approval, a folder to stay out of, a clash with another open PR>
@@ -57,7 +57,7 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 
 ## How a change lands
 
-- **Product code,** `next/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
+- **Product code,** `fabrika/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in the pull request of the work it belongs to.
 - **Skill prose or Markdown no program reads:** run `pnpm lint-prose` locally; it lands through the merge queue.

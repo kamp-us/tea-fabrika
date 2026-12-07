@@ -7,8 +7,8 @@ summary: What a window stacks over its panes, who owns each layer and takes the 
 What a window stacks over its panes, who owns each layer, who takes the keys, and how popovers, menus, sheets,
 floats, peeks and tooltips behave. The words are the [Window glossary](../../../kalfa/window/GLOSSARY.md)'s: a layer is
 one level of what a window stacks, low to high, workspace, sheet, float, popover, palette, tooltip. The palette's own
-rules are on [palette and picker](./palette-and-picker.md). Each rule says **Built** when `next/` has it, or
-**Designed** when it is decided with no `next/` code yet. `next/` has no layer above the workspace yet.
+rules are on [palette and picker](./palette-and-picker.md). Each rule says **Built** when `fabrika/` has it, or
+**Designed** when it is decided with no `fabrika/` code yet. `fabrika/` has no layer above the workspace yet.
 
 ```text
 one sitting, traced (designed)
@@ -95,5 +95,5 @@ Esc           the sheet closes; focus back in t2
 - Whether a sheet in a small pane is cramped, and whether two ways to open a folded pane (a focus move and a peek) confuse,
   is untested.
 - Whether a sheet sits under or over a float: no float has been drawn beside a sheet. The lean is under.
-- Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in today's version, not `next/`.
+- Whether the layer lint misfires on other CSS: experiment 240 saw only 4 fires, in today's version, not `fabrika/`.
 - Whether a side panel inside a view is a section of that view or another program's pane is not decided.

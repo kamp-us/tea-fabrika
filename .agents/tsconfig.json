@@ -5,7 +5,7 @@
   // the ratchet reads the list only beside it.
   //
   // The files that do not pass yet are in `exclude`, and that list only shrinks:
-  // `next/apps/fabrika/src/exam/ratchet.ts` fails CI on a line added to it (ticket 2358). When you fix a file, delete
+  // `fabrika/apps/fabrika/src/exam/ratchet.ts` fails CI on a line added to it (ticket 2358). When you fix a file, delete
   // its line. To pass a new file, fix the file; do not add it to the list.
   // The ratchet reads this file after stripping whole-line `//` comments and nothing else, so keep every comment on
   // its own line, never after a value. It also refuses a file whose `include` lacks `skills/**/*.ts` or whose `extends`

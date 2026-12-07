@@ -1,6 +1,6 @@
 // NodeModulesFs.layer: the NodeModules service on Effect's FileSystem, for `./node_modules` in the
 // folder the typecheck runs in. `lstat` reads a link as a link, its target there or not, and
-// `remove` takes the link away, never what it points at. Today's tooling (0113), following next/'s
+// `remove` takes the link away, never what it points at. Today's tooling (0113), following fabrika/'s
 // rules (0033).
 import { Effect, FileSystem, Layer } from "effect";
 import { NodeModules, NodeModulesError, type Shape } from "./NodeModules.ts";

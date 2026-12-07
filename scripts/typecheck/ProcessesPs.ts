@@ -1,6 +1,6 @@
 // ProcessesPs.layer: the Processes service on pgrep and ps. pgrep's exits are read as 0 and 1 listed
 // and anything else refused.
-// Today's tooling (0113), following next/'s rules (0033).
+// Today's tooling (0113), following fabrika/'s rules (0033).
 import { Effect, Layer, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Listing, Processes } from "./Processes.ts";

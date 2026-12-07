@@ -4,7 +4,7 @@ Tickets as a person sees them: filing, triage, statuses, assignees, parent and b
 questions put to a person. Its words are Linear's, with "ticket" for Linear's "issue", the way other contexts take
 GitHub's. Plans belong to Records, and carrying a question to chat belongs to Conversation.
 
-Every word here is designed, not built yet: `next/` has no tracker code. Today's version has a tracker program, and
+Every word here is designed, not built yet: `fabrika/` has no tracker code. Today's version has a tracker program, and
 its names are the "today's name" notes below.
 
 ## Language

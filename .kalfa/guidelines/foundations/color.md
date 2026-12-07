@@ -9,7 +9,7 @@ may wear the accent, and how a pipe is marked. Tokens, themes and what each colo
 [themes and design language](./themes-and-design-language.md); the pane's title bar and its mark slot are on
 [window and chassis](../components/window-and-chassis.md). This page does not repeat them. It also leans on two of the family
 language's principles, "quiet is about attention" and "color is never the only cue", and does not restate them. Each
-rule says **Built** when `next/` or the design package it reads has it, or **Designed** when it is decided with no code
+rule says **Built** when `fabrika/` or the design package it reads has it, or **Designed** when it is decided with no code
 yet.
 
 ```text
@@ -74,7 +74,7 @@ a seventh pipe        sky again, with its own letter G; the letter tells the two
 
 ## What this page cannot tell us
 
-- No pipe color is built in `next/`. The six were judged on a mockup by one person, not in daily work.
+- No pipe color is built in `fabrika/`. The six were judged on a mockup by one person, not in daily work.
 - Pink and plum are the closest pair; whether a person tells them apart at a glance is unknown. Dropping plum for five
   colors is a small change.
 - Violet's focus edge reads 2.92:1 where it crosses its focused title, under the 3:1 bar. Only the built pane can say

@@ -1,7 +1,7 @@
 // Today's CI for both versions: whether a changed file is the same program on both sides, so a
-// comment-only change under next/ runs only the reader tests (the plan for CI paths, slice 2).
+// comment-only change under fabrika/ runs only the reader tests (the plan for CI paths, slice 2).
 // changes.mjs imports this file only after the parser's install, and a failed import runs every
-// next/ test, so nothing here may be needed by its first pass.
+// fabrika/ test, so nothing here may be needed by its first pass.
 import { Predicate, Result } from "effect";
 import { parseSync, type Program } from "oxc-parser";
 

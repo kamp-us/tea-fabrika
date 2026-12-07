@@ -17,7 +17,7 @@
  * The trees whose Markdown a program or a test reads. kalfa/ is not: no program or test reads its Markdown, so it is docs but for the
  * files `READ_FILES` names.
  */
-const READ_TREES = ["programs/", "fixtures/", "packages/", "next/"];
+const READ_TREES = ["programs/", "fixtures/", "packages/", "fabrika/"];
 
 /** Single Markdown files outside the read trees that a program reads. None today. */
 const READ_FILES = new Set<string>();
@@ -58,7 +58,7 @@ const inFixtures = (path: string): boolean => path.split("/").slice(0, -1).inclu
 /**
  * An `AGENTS.md` or `CLAUDE.md` that an agent reads. Not under a `fixtures` folder at any depth, not under
  * today's `packages/` or `programs/`, not in a skill's scripts folder, not in a skill's own folder and not in
- * a brief or prompt folder, since a test or a program reads those (an instruction file takes a quick edit with no test first). Everywhere else, the root, `next/`,
+ * a brief or prompt folder, since a test or a program reads those (an instruction file takes a quick edit with no test first). Everywhere else, the root, `fabrika/`,
  * `kalfa/`, `docs/` or any other folder, it is instruction text.
  */
 const isInstructionMap = (path: string): boolean => {
@@ -87,7 +87,7 @@ const isInstruction = (path: string): boolean => isSkillProse(path) || isToolMar
  * included: only an agent's prompt text names the glossaries, and no program reads one. Briefs,
  * prompts and fixtures are inputs, skill prose in a brief or prompt folder included. An `AGENTS.md`
  * or `CLAUDE.md` that `isInstructionMap` holds for is instruction text and is never read this way:
- * `next/AGENTS.md` is not one.
+ * `fabrika/AGENTS.md` is not one.
  *
  * @category predicates
  */

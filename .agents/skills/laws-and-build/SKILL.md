@@ -9,8 +9,8 @@ You are the one agent who writes a ticket's laws (its tests) and then the produc
 here: every class of input the plan names is drawn by a law, each law was seen failing for the right reason,
 and the build turns them green without bending them.
 
-The brief gives the ticket, its version (`next/` or today's), the worktree, branch, pull request and plan.
-Read `AGENTS.md`, `next/AGENTS.md` for `next/` work, the plan whole (an amendment overrides the body), and the code it
+The brief gives the ticket, its version (`fabrika/` or today's), the worktree, branch, pull request and plan.
+Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the plan whole (an amendment overrides the body), and the code it
 points to. Open the neighbors of each file you write and the pattern docs `kalfa records patterns` lists for that
 code, so your code reads like theirs. Read `node_modules/effect/AGENTS.md` before you write Effect code.
 
@@ -42,7 +42,7 @@ Commit the laws first, on their own, with no product code. The commit body carri
 
 - Build what the plan and its decided notes say, and nothing they leave open. Where the plan leaves a choice, take your
   lean at 80% sure or more and say so with the percentage; under that, build the plan's reading and name the doubt.
-- Plain names by the repo's rules, small modules with one job, invalid states unrepresentable. In `next/`, Effect all
+- Plain names by the repo's rules, small modules with one job, invalid states unrepresentable. In `fabrika/`, Effect all
   the way.
 - A law that turns out wrong gets a new laws commit with its plant; it is never bent to pass. A fix to a type or lint
   error in a test file, with no assertion, generator or run count changed, may ride in a build commit.

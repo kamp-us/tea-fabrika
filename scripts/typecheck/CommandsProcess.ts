@@ -3,7 +3,7 @@
 // `detached: false`, in our process group: Effect's spawner detaches by default
 // (`effect/src/process/ChildProcess.ts`, `detached`), which would put the compiler in a group of its
 // own, so a kill of the typecheck's group or a Ctrl-C in its terminal would leave the compiler
-// running. Today's tooling (0113), following next/'s rules (0033).
+// running. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Effect, Layer, type PlatformError } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type Command, CommandError, Commands, Ended } from "./Commands.ts";

@@ -1,15 +1,15 @@
 ---
-summary: fabsh, the shell in next/, with its lines, completion, typing an input by name, opening panes from a line, and summoning and talking to agents.
+summary: fabsh, the shell in fabrika/, with its lines, completion, typing an input by name, opening panes from a line, and summoning and talking to agents.
 ---
 
 **Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
 today's words.
 
-fabsh, the shell in `next/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
+fabsh, the shell in `fabrika/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
 lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
 binding, a palette pick and an agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
 fabsh is a regular program ([0036](../../decisions/0036-shell-is-a-regular-program.md)). Each rule says **Built** when
-`next/` has it, or **Designed** when it is decided with no `next/` code yet. fabsh is not in `next/` yet: a new pane
+`fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. fabsh is not in `fabrika/` yet: a new pane
 shows another program until it lands.
 
 ```text

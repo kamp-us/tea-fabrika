@@ -1,6 +1,6 @@
 # The token files and their laws: the owner reads every change (design language, call 9,
 # decided 2026-11-07, for now; the owner may relax it). Two copies of the design package exist: today's, in frozen/, and
-# next/'s, until @kalfa/design replaces it (ADR-0119).
+# fabrika/'s, until @kalfa/design replaces it (ADR-0119).
 /frozen/packages/fabrika-design/tokens/                         @usirin
 /frozen/packages/fabrika-design/src/build/schema.ts             @usirin
 /frozen/packages/fabrika-design/src/build/contrast.ts           @usirin
@@ -9,9 +9,9 @@
 /frozen/packages/fabrika-design/src/themes.test.ts              @usirin
 /frozen/apps/fabrika/src/window/colors.test.ts                  @usirin
 /frozen/apps/fabrika/src/pipes.test.ts                          @usirin
-/next/packages/fabrika-design/tokens/                           @usirin
-/next/packages/fabrika-design/src/build/schema.ts               @usirin
-/next/packages/fabrika-design/src/build/contrast.ts             @usirin
-/next/packages/fabrika-design/src/build/tokens.test.ts          @usirin
-/next/packages/fabrika-design/src/build/contrast.test.ts        @usirin
-/next/packages/fabrika-design/src/themes.test.ts                @usirin
+/fabrika/packages/fabrika-design/tokens/                           @usirin
+/fabrika/packages/fabrika-design/src/build/schema.ts               @usirin
+/fabrika/packages/fabrika-design/src/build/contrast.ts             @usirin
+/fabrika/packages/fabrika-design/src/build/tokens.test.ts          @usirin
+/fabrika/packages/fabrika-design/src/build/contrast.test.ts        @usirin
+/fabrika/packages/fabrika-design/src/themes.test.ts                @usirin

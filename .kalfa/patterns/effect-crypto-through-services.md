@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "Hashing, signing, an HMAC, random bytes or a random id"
 ---
 
@@ -18,15 +18,15 @@ flowchart LR
 ```
 
 ```ts
-// next/packages/libfabrika/src/node/repositories/RepositoriesGit.ts:96-97
+// fabrika/packages/libfabrika/src/node/repositories/RepositoriesGit.ts:96-97
   const digest = yield* Digest.Digest;
   const hash = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
 
-// next/apps/fabrika/dev.ts:131-132: the edge picks the implementation.
+// fabrika/apps/fabrika/dev.ts:131-132: the edge picks the implementation.
                 Effect.provide(RepositoriesGit.layer({ person: home })),
                 Effect.provide([TomlParser.layer, Digest.layerWebCrypto]),
 
-// next/packages/libfabrika/src/telemetry/Archive.ts:47-50: a hash whose failure stays typed.
+// fabrika/packages/libfabrika/src/telemetry/Archive.ts:47-50: a hash whose failure stays typed.
   const fail = (cause: unknown) => new SinkError({ reason: "storage", held: 0, cause });
   const crypto = yield* WebCrypto.WebCrypto;
   // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
@@ -71,11 +71,11 @@ Rules:
   `crypto`) yield `WebCrypto.WebCrypto` and hash under one `Effect.tryPromise` whose `catch` makes
   the typed error, its `fabrika/no-promises` edge comment directly above. A reference needs no
   provide, so the callers do not change. A law hands in a stand-in with `WebCrypto.layer`
-  (`next/packages/libfabrika/src/telemetry/Crypto.test-support.ts:32` and `:69`, read at
+  (`fabrika/packages/libfabrika/src/telemetry/Crypto.test-support.ts:32` and `:69`, read at
   `telemetry/ErrorCause.test.ts:110-111`).
 - **Random bytes and ids come from `SecureRandom`.** `grant.ts:76` makes a grant id with
   `SecureRandom.SecureRandom.use((random) => random.uuidV4())`, and `grant.ts:136` provides
-  `SecureRandom.layerWebCrypto`. `Id.makeGenerator` (`next/packages/libfabrika/src/Id.ts:245-257`)
+  `SecureRandom.layerWebCrypto`. `Id.makeGenerator` (`fabrika/packages/libfabrika/src/Id.ts:245-257`)
   yields `SecureRandom.SecureRandom` and draws its 10 bytes with `randomBytes(10)`, and a law
   provides `SecureRandom.make(fill)` with the bytes it wants (`Id.test-support.ts:79`, `generatorWith`,
   over `bytes` and `throws`). One bundled layer stays on purpose: `Id.Generator.layer` (`Id.ts:303-305`)
@@ -97,7 +97,7 @@ Rules:
 
 ## Where it applies
 
-Every hash, HMAC, signature and random value in `next/` product code, `Id.ts`'s monotonic TypeID
+Every hash, HMAC, signature and random value in `fabrika/` product code, `Id.ts`'s monotonic TypeID
 maker included. `SecureRandom.uuidV7` cannot replace that maker without a format change: its
 layout is a 42-bit counter plus 32 fresh random bits per id, where `Id.ts` keeps a 74-bit random
 field that counts up, so every id's bits and the `exhausted` edge would change (checked against
@@ -105,11 +105,11 @@ field that counts up, so every id's bits and the `exhausted` edge would change (
 
 ## Not yet
 
-- `next/packages/libfabrika/src/runtime/Built.ts:35-38` uses `Digest` but provides
+- `fabrika/packages/libfabrika/src/runtime/Built.ts:35-38` uses `Digest` but provides
   `Digest.layerWebCrypto` inside `hash` itself, so its callers cannot pick the layer.
-- `next/packages/libfabrika/src/gateway/Gateway.ts:828` and `:2299` call the global
+- `fabrika/packages/libfabrika/src/gateway/Gateway.ts:828` and `:2299` call the global
   `crypto.getRandomValues`.
-- `next/packages/libfabrika/src/gateway/GatewayNonce.ts:37`, `:65`, `:74`, `:77` and `:108` make a
+- `fabrika/packages/libfabrika/src/gateway/GatewayNonce.ts:37`, `:65`, `:74`, `:77` and `:108` make a
   key and salt with `crypto.getRandomValues`, and import an HMAC key, sign and verify with
   `crypto.subtle`. The stateless nonce itself stays (a SYN cookie); only the calls move to `Mac` and
   `SecureRandom`.
@@ -125,7 +125,7 @@ test, so a law patches the global with `vi.spyOn`. The opposite mistake is to mo
 ## Holds it
 
 - Effect's checker, on at `error`: `globalRandomInEffect` (`tsconfig.base.json:47`), which refuses
-  `Math.random` inside an Effect, and, for `next/` alone, `cryptoRandomUUID` and
+  `Math.random` inside an Effect, and, for `fabrika/` alone, `cryptoRandomUUID` and
   `cryptoRandomUUIDInEffect` (`tsconfig.base.json:78-79`), the checks for the global
   `crypto.randomUUID`.
 - The mock lock in `.oxlintrc.json`, a pair of oxlint's own rules over libfabrika's top files

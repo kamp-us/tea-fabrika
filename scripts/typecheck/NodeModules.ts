@@ -1,6 +1,6 @@
 // NodeModules: what `./node_modules` is, and the removal of a link there. This file is the contract
 // only (0095): `NodeModulesFs.layer` reads the disk and `NodeModulesTest.layer` keeps a shape in
-// memory. Today's tooling (0113), following next/'s rules (0033).
+// memory. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 

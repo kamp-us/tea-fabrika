@@ -277,7 +277,7 @@ it("C4: under the real config, the real notes plan releases of published kalfa p
 });
 
 it("C5: every workspace package that is not private lives under kalfa/", () => {
-  // Plant: drop `private: true` from a next/packages/<any>/package.json.
+  // Plant: drop `private: true` from a fabrika/packages/<any>/package.json.
   const outside = listed()
     .filter((entry) => !entry.private)
     .map((entry) => relative(repo, entry.path))

@@ -1,5 +1,5 @@
 // ProcessesTest.layer: the Processes service in memory, on one table of processes a law sets. It
-// runs no pgrep and no ps. Today's tooling (0113), following next/'s rules (0033).
+// runs no pgrep and no ps. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Effect, Layer } from "effect";
 import { type Listing, Processes } from "./Processes.ts";
 

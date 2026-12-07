@@ -1,4 +1,4 @@
-// Ticket 766, today's tooling (0113, following next/'s rules by 0033): `pnpm typecheck`'s program on
+// Ticket 766, today's tooling (0113, following fabrika/'s rules by 0033): `pnpm typecheck`'s program on
 // its test layers. Nothing here starts a process or touches node_modules: CommandsTest, ProcessesTest
 // and NodeModulesTest stand in, and a spawner in memory stands in for pgrep and ps. The laws that
 // start real processes are in typecheck.integration.test.ts.
@@ -45,7 +45,7 @@ const End = Schema.Union([
 
 const Found = Schema.Struct({
   pid: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 99_999 })),
-  args: Schema.Literals(["tsgo --lsp --stdio", "tsgo -p next/tsconfig.json", "node_modules/.bin/tsgo --watch", ""]),
+  args: Schema.Literals(["tsgo --lsp --stdio", "tsgo -p fabrika/tsconfig.json", "node_modules/.bin/tsgo --watch", ""]),
 });
 
 /** pgrep refuses, or lists at most three distinct pids for zero through three extra polls. */

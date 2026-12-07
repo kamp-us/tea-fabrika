@@ -145,7 +145,7 @@ jobs:
       - name: lists only shrink
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
-        run: node next/apps/fabrika/src/exam/ratchet.ts --base "$BASE"
+        run: node fabrika/apps/fabrika/src/exam/ratchet.ts --base "$BASE"
       # The `fast-times` label also measures the whole repo once: every package's typecheck and tests, forced,
       # and the root's `repo` project. Its test run compares against the repo's first commit, so every file counts as
       # changed and the shared Vitest default runs every test file, not only the ones the pull request reaches.

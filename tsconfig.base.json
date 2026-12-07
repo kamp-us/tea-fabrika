@@ -64,13 +64,13 @@
           "unnecessaryPipe": "error",
           "unnecessaryPipeChain": "error"
         },
-        // `next/` product code takes two more: a plain `Error` in an Effect's error channel
+        // `fabrika/` product code takes two more: a plain `Error` in an Effect's error channel
         // loses its tag. Its tests may still fail with one, to check the path.
         "overrides": [
-          // All of `next/`, its tests too: rules that fired 0 times there but fire on
-          // today's code, so they block in `next/` alone.
+          // All of `fabrika/`, its tests too: rules that fired 0 times there but fire on
+          // today's code, so they block in `fabrika/` alone.
           {
-            "include": ["next/**/*.ts", "kalfa/**/*.ts", "next/**/*.tsx", "kalfa/**/*.tsx"],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrika/**/*.tsx", "kalfa/**/*.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "abortControllerInEffect": "error",
@@ -93,8 +93,8 @@
             }
           },
           {
-            "include": ["next/**/*.ts", "kalfa/**/*.ts", "next/**/*.tsx", "kalfa/**/*.tsx"],
-            "exclude": ["next/**/*.test.ts", "next/**/*.test.tsx", "kalfa/**/*.test.ts", "kalfa/**/*.test.tsx"],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrika/**/*.tsx", "kalfa/**/*.tsx"],
+            "exclude": ["fabrika/**/*.test.ts", "fabrika/**/*.test.tsx", "kalfa/**/*.test.ts", "kalfa/**/*.test.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "globalErrorInEffectCatch": "error",
@@ -116,48 +116,47 @@
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
-              "next/packages/tuval/**/*.ts",
-              "next/packages/tuval/**/*.tsx",
-              "next/packages/vitest/**/*.ts",
-              "next/programs/**/*.ts",
-              "next/programs/**/*.tsx",
-              "next/apps/fabrika/*.ts",
-              "next/apps/fabrika/e2e/**/*.ts",
-              "next/apps/fabrika/src/exam/**/*.ts",
-              "next/apps/fabrika/src/entry/**/*.ts",
-              "next/apps/fabrika/src/entry/**/*.tsx",
-              "fixtures/next/**/*.ts",
-              "next/packages/libfabrika/src/*.ts",
-              "next/packages/libfabrika/src/access/**/*.ts",
-              "next/packages/libfabrika/src/ci/**/*.ts",
-              "next/packages/libfabrika/src/client/**/*.ts",
-              "next/packages/libfabrika/src/codehost/**/*.ts",
-              "next/packages/libfabrika/src/coordination/**/*.ts",
-              "next/packages/libfabrika/src/desktop/**/*.ts",
-              "next/packages/libfabrika/src/node/**/*.ts",
-              "next/packages/libfabrika/src/packs/**/*.ts",
-              "next/packages/libfabrika/src/permissions/**/*.ts",
-              "next/packages/libfabrika/src/presence/**/*.ts",
-              "next/packages/libfabrika/src/repositories/**/*.ts",
-              "next/packages/libfabrika/src/schedules/**/*.ts",
-              "next/packages/libfabrika/src/tasks/**/*.ts",
-              "next/packages/libfabrika/src/tezgah/**/*.ts",
-              "next/packages/libfabrika/src/transport/**/*.ts"
+              "fabrika/packages/tuval/**/*.ts",
+              "fabrika/packages/tuval/**/*.tsx",
+              "fabrika/packages/vitest/**/*.ts",
+              "fabrika/programs/**/*.ts",
+              "fabrika/programs/**/*.tsx",
+              "fabrika/apps/fabrika/*.ts",
+              "fabrika/apps/fabrika/e2e/**/*.ts",
+              "fabrika/apps/fabrika/src/exam/**/*.ts",
+              "fabrika/apps/fabrika/src/entry/**/*.ts",
+              "fabrika/apps/fabrika/src/entry/**/*.tsx",
+              "fabrika/apps/fabrika/fixtures/**/*.ts",
+              "fabrika/packages/libfabrika/src/*.ts",
+              "fabrika/packages/libfabrika/src/access/**/*.ts",
+              "fabrika/packages/libfabrika/src/ci/**/*.ts",
+              "fabrika/packages/libfabrika/src/client/**/*.ts",
+              "fabrika/packages/libfabrika/src/codehost/**/*.ts",
+              "fabrika/packages/libfabrika/src/coordination/**/*.ts",
+              "fabrika/packages/libfabrika/src/desktop/**/*.ts",
+              "fabrika/packages/libfabrika/src/node/**/*.ts",
+              "fabrika/packages/libfabrika/src/packs/**/*.ts",
+              "fabrika/packages/libfabrika/src/permissions/**/*.ts",
+              "fabrika/packages/libfabrika/src/presence/**/*.ts",
+              "fabrika/packages/libfabrika/src/repositories/**/*.ts",
+              "fabrika/packages/libfabrika/src/schedules/**/*.ts",
+              "fabrika/packages/libfabrika/src/tasks/**/*.ts",
+              "fabrika/packages/libfabrika/src/tezgah/**/*.ts",
+              "fabrika/packages/libfabrika/src/transport/**/*.ts"
             ],
             "options": {
               "diagnosticSeverity": { "newSchemaClass": "error" }
             }
           },
-          // E0 of the Effect-check sweep (0565): every check with 0 hits in `next/` and our
+          // E0 of the Effect-check sweep (0565): every check with 0 hits in `fabrika/` and our
           // tooling on 2026-11-15, at error there, so a new hit fails the typecheck. A slice
           // that brings another check to zero adds its own entry below.
           {
             "include": [
-              "next/**/*.ts",
+              "fabrika/**/*.ts",
               "kalfa/**/*.ts",
-              "next/**/*.tsx",
+              "fabrika/**/*.tsx",
               "kalfa/**/*.tsx",
-              "fixtures/next/**/*.ts",
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
@@ -257,20 +256,20 @@
               ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
-              "next/apps/fabrika/src/entry/**/*.ts",
-              "next/apps/fabrika/src/entry/**/*.tsx",
-              "next/packages/libfabrika/src/*.ts",
-              "next/packages/libfabrika/src/ci/**/*.ts",
-              "next/packages/libfabrika/src/codehost/**/*.ts",
-              "next/packages/libfabrika/src/presence/**/*.ts",
-              "next/packages/libfabrika/src/repositories/**/*.ts",
-              "next/packages/libfabrika/src/schedules/**/*.ts",
-              "next/packages/libfabrika/src/tezgah/**/*.ts",
-              "next/packages/libfabrika/src/transport/**/*.ts",
-              "next/packages/tuval/**/*.ts",
-              "next/packages/tuval/**/*.tsx",
-              "next/packages/vitest/**/*.ts",
-              "next/programs/tezgah/**/*.ts"
+              "fabrika/apps/fabrika/src/entry/**/*.ts",
+              "fabrika/apps/fabrika/src/entry/**/*.tsx",
+              "fabrika/packages/libfabrika/src/*.ts",
+              "fabrika/packages/libfabrika/src/ci/**/*.ts",
+              "fabrika/packages/libfabrika/src/codehost/**/*.ts",
+              "fabrika/packages/libfabrika/src/presence/**/*.ts",
+              "fabrika/packages/libfabrika/src/repositories/**/*.ts",
+              "fabrika/packages/libfabrika/src/schedules/**/*.ts",
+              "fabrika/packages/libfabrika/src/tezgah/**/*.ts",
+              "fabrika/packages/libfabrika/src/transport/**/*.ts",
+              "fabrika/packages/tuval/**/*.ts",
+              "fabrika/packages/tuval/**/*.tsx",
+              "fabrika/packages/vitest/**/*.ts",
+              "fabrika/programs/tezgah/**/*.ts"
             ],
             "options": {
               "allowedUnstableApis": [

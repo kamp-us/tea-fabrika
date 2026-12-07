@@ -1,6 +1,6 @@
 // Commands: the commands a typecheck runs, each to its end, its output on ours. This file is the
 // contract only (0095): `CommandsProcess.layer` starts real processes and `CommandsTest.layer`
-// answers from memory. Today's tooling (0113), following next/'s rules (0033).
+// answers from memory. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 

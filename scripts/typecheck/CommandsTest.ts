@@ -1,7 +1,7 @@
 // CommandsTest.layer: the Commands service in memory. Each command ends as the law told it to, by its
 // first word after `pnpm` (`install`, `exec` for the patch, `-r` for the check), and starts nothing.
 // It writes `run <command>` and `ended <command>` to the shared log. An install that the law says leaves
-// a folder turns NodeModulesTest's shape to `folder`. Today's tooling (0113), following next/'s rules
+// a folder turns NodeModulesTest's shape to `folder`. Today's tooling (0113), following fabrika/'s rules
 // (0033).
 import { Effect, Layer } from "effect";
 import { Commands, Ended } from "./Commands.ts";

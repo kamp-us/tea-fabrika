@@ -18,9 +18,9 @@
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "node kalfa/quality/src/boundaries/bin.ts",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
-    "lint:compiler": "node next/apps/fabrika/src/exam/compiler.ts",
-    "lint:twin": "node next/apps/fabrika/src/exam/twin.ts",
-    "lint:stylelint": "stylelint \"next/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
+    "lint:compiler": "node fabrika/apps/fabrika/src/exam/compiler.ts",
+    "lint:twin": "node fabrika/apps/fabrika/src/exam/twin.ts",
+    "lint:stylelint": "stylelint \"fabrika/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
     "format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore"
   },
   "dependencies": {

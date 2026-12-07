@@ -1,6 +1,6 @@
 // Processes: what the typecheck asks about other processes on the machine. This file is the
 // contract only (0095): `ProcessesPs.layer` asks pgrep and ps, and
-// `ProcessesTest.layer` answers from a table. Today's tooling (0113), following next/'s rules (0033).
+// `ProcessesTest.layer` answers from a table. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 

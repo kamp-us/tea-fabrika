@@ -1,0 +1,226 @@
+// T737 D7, fabrika/. The app names a door input by its `_tag` with Predicate now. This law takes the
+// callback the runtime really composes: `projectRuntime` builds its project layer, the layer's door
+// builds the Gateway layer, and both are captured here. An independent copy of the guard before that
+// change is the oracle: the same name, and the same reads of `_tag` in the same order.
+import { RecordedStart } from "@kampus/libfabrika";
+import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
+import { settings as readSettings } from "@kampus/libfabrika/workers/runtime";
+import { Effect, Exit, Formatter, Layer, Predicate, Result } from "effect";
+import { Digest } from "effect/crypto";
+
+import * as fc from "fast-check";
+import { assert, describe, expect, it, vi } from "vitest";
+import * as RecordWireTest from "./record-wire.test-support.ts";
+import { projectRuntime, settings as decodeSettings } from "./runtime.ts";
+
+const held = vi.hoisted(() => ({ project: Array.of<unknown>(), door: Array.of<unknown>() }));
+
+vi.mock("virtual:fabrika-built", () => ({ programs: {}, assets: {} }));
+
+vi.mock("@kampus/libfabrika/workers/gateway", () => ({ connectionLayer: () => Layer.empty }));
+
+vi.mock("@kampus/libfabrika/workers/runtime", async (original) => ({
+  ...(await original<typeof import("@kampus/libfabrika/workers/runtime")>()),
+  projectRuntime: (_ctx: unknown, _env: unknown, options: unknown) => {
+    held.project.push(options);
+
+    return { runPromise: Effect.runPromise, dispose: async () => {} };
+  },
+}));
+
+vi.mock("./door.ts", () => ({
+  Gateway: {
+    pipe: <A>(f: (self: Effect.Effect<void>) => A) => f(Effect.void),
+    layer: (options: unknown) => {
+      held.door.push(options);
+
+      return Layer.empty;
+    },
+  },
+}));
+
+const settings = {
+  name: "fabrika",
+  person: "person",
+  founder: "founder",
+  window: null,
+  port: 8123,
+  build: "b",
+};
+
+const decode = (env: unknown): ReturnType<typeof decodeSettings> => Reflect.apply(decodeSettings, undefined, [env]);
+
+StartsTest.law(
+  "T753 L3 the app reads the shared snapshot and derives its port",
+  fc.tuple(StartsTest.recipe),
+  ([recipe]) =>
+    Effect.gen(function* () {
+      const input = yield* StartsTest.input(recipe);
+      const config = yield* decode({ INSTANCE: Formatter.formatJson(input) });
+      expect(config.port).toBe(recipe.port);
+      expect(config.build).toBe(recipe.build);
+      const bad = yield* Effect.exit(decode({ INSTANCE: Formatter.formatJson(StartsTest.corrupt(input, 6)) }));
+      expect(Exit.isFailure(bad)).toBe(true);
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
+);
+
+/** The `inputs.name` callback, as the runtime composes it. */
+const composedName = async (): Promise<(m: unknown) => string | undefined> => {
+  const ctx: unknown = { id: { name: "project-a" } };
+  const input = await Effect.runPromise(RecordWireTest.settingsFixture(settings));
+  const env = { INSTANCE: JSON.stringify(input) };
+  const runtime: ReturnType<typeof projectRuntime> = Reflect.apply(projectRuntime, undefined, [ctx, env]);
+  await runtime.runPromise(Effect.void);
+  await runtime.dispose();
+  const project = held.project.at(-1);
+  const door = Predicate.hasProperty(project, "door") ? project.door : undefined;
+  expect(Predicate.isFunction(door)).toBe(true);
+  assert(Predicate.isFunction(door));
+  const checked = await Effect.runPromise(readSettings(env));
+
+  // The door is read off an untyped capture, so its Effect is named here, as `runtime` is above.
+  const built: Effect.Effect<unknown, unknown, RecordedStart> = Reflect.apply(door, undefined, [
+    { deliver: () => Effect.void },
+  ]);
+
+  await Effect.runPromise(
+    built.pipe(Effect.provideService(RecordedStart, { ...checked, receipt: StartsTest.receipt(input) })),
+  );
+  const options = held.door.at(-1);
+  const inputs = Predicate.hasProperty(options, "inputs") ? options.inputs : undefined;
+  const name = Predicate.hasProperty(inputs, "name") ? inputs.name : undefined;
+  expect(Predicate.isFunction(name)).toBe(true);
+  assert(Predicate.isFunction(name));
+
+  return (m) => Reflect.apply(name, undefined, [m]);
+};
+
+const oldName = (m: unknown) =>
+  Predicate.isObjectOrArray(m) && "_tag" in m && Predicate.isString(m._tag) ? m._tag : undefined;
+
+class Sent {
+  readonly extra = 1;
+}
+
+const Message = fc.record({
+  container: fc.constantFrom(
+    "plain",
+    "plain",
+    "array",
+    "function",
+    "instance",
+    "inherited",
+    "null",
+    "undefined",
+    "string",
+    "number",
+    "symbol",
+  ),
+  tag: fc.oneof(
+    { arbitrary: fc.string({ maxLength: 6 }), weight: 4 },
+    { arbitrary: fc.constant(""), weight: 2 },
+    { arbitrary: fc.constantFrom<unknown>(7, null, undefined, {}, "absent"), weight: 2 },
+  ),
+  extra: fc.option(fc.dictionary(fc.string({ maxLength: 3 }), fc.jsonValue({ maxDepth: 1 }), { maxKeys: 2 }), {
+    nil: undefined,
+  }),
+  proxy: fc.boolean(),
+  throwOn: fc.constantFrom("none", "none", "has", "get"),
+});
+
+type Message = typeof Message extends fc.Arbitrary<infer A> ? A : never;
+
+/** A fresh message from its recipe; a proxy logs each read of `_tag` in `trace`. */
+const message = (r: Message, trace: Array<string>): unknown => {
+  const fields: Record<string, unknown> = r.tag === "absent" ? {} : { _tag: r.tag };
+
+  const target: unknown = (() => {
+    switch (r.container) {
+      case "plain":
+        return { ...r.extra, ...fields };
+      case "array":
+        return Object.assign([], r.extra, fields);
+      case "function":
+        return Object.assign(() => 0, r.extra, fields);
+      case "instance":
+        return Object.assign(new Sent(), fields);
+      case "inherited":
+        return Object.assign(Object.create(fields), r.extra);
+      case "null":
+        return null;
+      case "undefined":
+        return undefined;
+      case "string":
+        return String(r.tag);
+      case "number":
+        return 7;
+      case "symbol":
+        return Symbol("_tag");
+    }
+  })();
+
+  if (!r.proxy || !Predicate.isObjectKeyword(target)) {
+    return target;
+  }
+
+  return new Proxy(target, {
+    has: (t, key) => {
+      if (key === "_tag") {
+        trace.push("has");
+
+        if (r.throwOn === "has") {
+          throw new Error("planted has trap");
+        }
+      }
+
+      return Reflect.has(t, key);
+    },
+    get: (t, key, receiver) => {
+      if (key === "_tag") {
+        trace.push("get");
+
+        if (r.throwOn === "get") {
+          throw new Error("planted get trap");
+        }
+      }
+
+      return Reflect.get(t, key, receiver);
+    },
+  });
+};
+
+const answer = (f: (m: unknown) => string | undefined, r: Message) => {
+  const trace: Array<string> = [];
+  const got = Result.try({ try: () => f(message(r, trace)), catch: () => "thrown" as const });
+
+  return { name: Result.isSuccess(got) ? got.success : ("thrown" as const), trace };
+};
+
+describe("T737 D7 the app's message-name callback equals its old guard, fabrika/", () => {
+  it("names generated messages as the old guard did, with the same reads of _tag", async () => {
+    const name = await composedName();
+    const seen = new Set<string>();
+    fc.assert(
+      fc.property(Message, (r) => {
+        const old = answer(oldName, r);
+        expect(answer(name, r)).toEqual(old);
+        seen.add(`${r.container}:${old.name === undefined ? "none" : old.name === "thrown" ? "thrown" : "named"}`);
+      }),
+      { seed: 119120, numRuns: 1_000 },
+    );
+
+    for (const side of [
+      "plain:named",
+      "plain:none",
+      "array:named",
+      "function:none",
+      "instance:named",
+      "inherited:named",
+      "null:none",
+      "string:none",
+      "plain:thrown",
+    ]) {
+      expect(seen, side).toContain(side);
+    }
+  });
+});

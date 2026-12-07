@@ -6,7 +6,7 @@
   "dryRunTimeoutMinutes": 60,
   "allowEmpty": true,
   "testFiles": [
-    "{kalfa,next,scripts}/**/!(*integration*|*visual*).test.{ts,tsx}",
+    "{kalfa,fabrika,scripts}/**/!(*integration*|*visual*).test.{ts,tsx}",
     ".github/ci/**/!(*integration*|*visual*).test.ts"
   ],
   "reporters": ["clear-text", "progress", "html"]

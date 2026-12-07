@@ -7,12 +7,12 @@ setting in the project's kalfa config, not a word.
 
 **Change request**:
 One piece of work on its way to main. It lives through many patch sets.
-_Avoid_: pull request, PR, merge request, proposal, diff; `change` (next/'s today's name)
+_Avoid_: pull request, PR, merge request, proposal, diff; `change` (fabrika/'s today's name)
 
 **Patch set**:
 A commit, numbered in one change request's history: a new one comes each time the author pushes, and the latest
 one is the one that lands. Gerrit's word, since GitHub has none.
-_Avoid_: changeset (the release tool's word, and Mercurial's for a commit), revision, version, head; `head` (next/'s
+_Avoid_: changeset (the release tool's word, and Mercurial's for a commit), revision, version, head; `head` (fabrika/'s
 today's name)
 
 **Approval**:
@@ -58,7 +58,7 @@ _Avoid_: train, speculative merge, merge commit
 **Candidate**:
 The process that builds one change candidate and lands it, one process per candidate. It reports back to the queue
 how its change request left: landed, failed, replaced or withdrawn.
-_Avoid_: merger, lander, worker; `merger` (next/'s today's name)
+_Avoid_: merger, lander, worker; `merger` (fabrika/'s today's name)
 
 **Landing style**:
 How a change request's patch sets become commits on main, a setting: a merge commit joins them to main as they are;
@@ -77,18 +77,18 @@ _Avoid_: merge, deploy, release
 
 **Queue**:
 The change requests waiting to land, in landing order. The rules that set the order are a setting.
-_Avoid_: merge queue, train, line, priority; `line` (next/'s today's name for the waiting change requests)
+_Avoid_: merge queue, train, line, priority; `line` (fabrika/'s today's name for the waiting change requests)
 
 **Reach**:
 What a change request touches, read from the paths it changes, such as docs only or code. Each reach and its paths
 are a setting. A path no reach names makes the change code, and a change that touches several reaches takes the
 heaviest. The reach picks the change's job list.
-_Avoid_: kind, scope, weight, category; `kind` and `queue.kinds` (next/'s today's names)
+_Avoid_: kind, scope, weight, category; `kind` and `queue.kinds` (fabrika/'s today's names)
 
 **Job list**:
 The CI jobs whose verdict counts for a change candidate, one list per reach, a setting. Delivery asks CI to run these
 jobs. A reach with no job list never lands: a change request with that reach is refused at Ready.
-_Avoid_: checks, check plan, required checks; `queue.checks` and `Plan` (next/'s today's names)
+_Avoid_: checks, check plan, required checks; `queue.checks` and `Plan` (fabrika/'s today's names)
 
 **Fix**:
 A change request marked to go to the front of the queue. The mark comes from outside Delivery; Delivery only obeys it. A fix still needs its approval; the mark
@@ -98,7 +98,7 @@ _Avoid_: hotfix, revert, urgent
 **Verdict**:
 Whether a change candidate passed or failed, read from its build's verdict. Until it has one, it has no verdict. A build that was canceled, or gave no verdict in
 time, gives none; what Delivery does then is a setting.
-_Avoid_: status, result, build, check, green, red; `green`, `red`, `pending` and `lost` (next/'s today's names for
+_Avoid_: status, result, build, check, green, red; `green`, `red`, `pending` and `lost` (fabrika/'s today's names for
 passed, failed, no verdict yet, and no verdict)
 
 **Hold**:
@@ -109,7 +109,7 @@ _Avoid_: freeze, pause, lock
 A time when the queue lands nothing, not even a fix, because Delivery found something a person must look at: main
 got a commit whose contents differ from the candidate that passed, or a candidate could not be started. A halt keeps
 its reason. It starts inside Delivery, unlike a hold, and only a resume ends it.
-_Avoid_: stop, pause, freeze, hold; `stopped` (next/'s today's name)
+_Avoid_: stop, pause, freeze, hold; `stopped` (fabrika/'s today's name)
 
 **Resume**:
 A person ending a halt. The queue goes on from the change request it stopped at.
@@ -121,12 +121,12 @@ _Avoid_: restart, unpause, unhalt
 The author, or a program acting for the author, says the change request is done. It is the only way in: Delivery
 takes a change request from Ready, and what happened before Ready is not Delivery's. A change request that is ready but
 has no approval that counts waits outside the queue until one covers it.
-_Avoid_: open, submitted; `enqueue` (next/'s today's name)
+_Avoid_: open, submitted; `enqueue` (fabrika/'s today's name)
 
 **Ready id**:
 The id a caller makes when it marks a change request ready. The same id is the same try; a new id after an ending is a
 new try.
-_Avoid_: request id (CI's word), token; the reply's `ref` (next/'s today's name)
+_Avoid_: request id (CI's word), token; the reply's `ref` (fabrika/'s today's name)
 
 **Queued**:
 Delivery has taken the change request into the queue.
@@ -134,28 +134,28 @@ _Avoid_: enqueued, admitted, scheduled
 
 **Landed**:
 Main holds the change request's patch set.
-_Avoid_: merged, shipped, done; `merged` (next/'s today's name)
+_Avoid_: merged, shipped, done; `merged` (fabrika/'s today's name)
 
 **Failed**:
 Taken out of the queue because its change candidate failed, or could not be built.
-_Avoid_: rejected, kicked, ejected, dropped; `red`, `conflict` and `behind` (next/'s today's names)
+_Avoid_: rejected, kicked, ejected, dropped; `red`, `conflict` and `behind` (fabrika/'s today's names)
 
 **Replaced**:
 Taken out of the queue, or out of the wait for an approval, because a new patch set came. Delivery says whether its
 approval is kept or stale when it had one, and does
 not put it back by itself: it comes back through Ready.
-_Avoid_: superseded, outdated, stale, dropped; `moved` (next/'s today's name)
+_Avoid_: superseded, outdated, stale, dropped; `moved` (fabrika/'s today's name)
 
 **Withdrawn**:
 Taken out because its author took it back, closed the change request, or aimed it at another branch.
-_Avoid_: closed, canceled, abandoned, dropped; `drop`, `abandon`, `closed` and `abandoned` (next/'s today's names)
+_Avoid_: closed, canceled, abandoned, dropped; `drop`, `abandon`, `closed` and `abandoned` (fabrika/'s today's names)
 
-## next/'s merge queue
+## fabrika/'s merge queue
 
-`next/programs/pipeline` is Delivery's code under another name; its folder's word is Delivery. Its queue and its
+`fabrika/programs/pipeline` is Delivery's code under another name; its folder's word is Delivery. Its queue and its
 candidates are built, with the queue, ready, queued, landed, failed, replaced, withdrawn, verdict, reach, job list,
 halt and resume. Approval, approver setting, self-approval, carry rule, kept, stale, override, fix, hold, landing
-style and landing with git are designed, not built: next/'s queue takes a change request with no approval, and its
+style and landing with git are designed, not built: fabrika/'s queue takes a change request with no approval, and its
 candidate asks the host to merge.
 
 - A change the host shows merged, closed, missing or back in draft before it lands is withdrawn.

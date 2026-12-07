@@ -1,4 +1,4 @@
-// T877, next/: L9's public contract is checked by the lead's typecheck.
+// T877: L9's public contract is checked by the lead's typecheck.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Context, Effect } from "effect";
 import type * as TomlFront from "./Toml.ts";

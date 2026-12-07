@@ -1,5 +1,5 @@
 ---
-where: "next/ tests and lead tooling tests"
+where: "fabrika/ tests and lead tooling tests"
 when: "A law needs to see which calls code made on a service, in what order and with what args, or a test layer keeps its own call log"
 ---
 
@@ -7,7 +7,7 @@ when: "A law needs to see which calls code made on a service, in what order and 
 
 ```mermaid
 sequenceDiagram
-  %% next/packages/vitest/src/Recorder.ts
+  %% fabrika/packages/vitest/src/Recorder.ts
   participant law as it.effect body
   participant code as Publish.publish
   participant rec as Recorder.layer(Pushes)
@@ -45,13 +45,13 @@ return Effect.gen(function* () {
 }).pipe(Effect.provide(m.layer));
 ```
 
-`Recorder.layer(Service, impl, { fails })` (`next/packages/vitest/src/Recorder.ts:215`) provides
+`Recorder.layer(Service, impl, { fails })` (`fabrika/packages/vitest/src/Recorder.ts:215`) provides
 the service and records each run of its effectful members as `{ method, args }`. `impl` has the type
 Effect's `Layer.mock` takes, `Layer.PartialEffectful<S>`, and the Recorder hands it to `Layer.mock`
 (`Recorder.ts:222`), so a member the law leaves out dies with `UnimplementedError` when used, and
-is not recorded (law R10, `next/packages/vitest/src/Recorder.test.ts:276`). So `fails` may name
+is not recorded (law R10, `fabrika/packages/vitest/src/Recorder.test.ts:276`). So `fails` may name
 only a method `impl` gives, and a member `impl` names that the service lacks does not compile (law
-R17, `next/packages/vitest/src/Recorder.types.test.ts:126`, and R18 on the call as a law writes it,
+R17, `fabrika/packages/vitest/src/Recorder.types.test.ts:126`, and R18 on the call as a law writes it,
 `Recorder.test.ts:310`). `layer` reads only which keys `impl` gives, never their values: an inline
 `impl` widens a unique symbol member such as `[ShelfId]: ShelfId` to `symbol`, and a type read from
 the whole `impl` would then miss what it left out.
@@ -63,14 +63,14 @@ the whole `impl` would then miss what it left out.
 - **`fails` is a record of error values,** one per method, each of that method's own error type
   (`Recorder.Fails`, `Recorder.ts:96`). A named method is recorded, then fails with that very value,
   and the implementation's Effect or Stream is not run. A method that cannot fail cannot be named
-  (law R3, `next/packages/vitest/src/Recorder.types.test.ts:71`). A test layer that switched
+  (law R3, `fabrika/packages/vitest/src/Recorder.types.test.ts:71`). A test layer that switched
   failures by hand takes `Recorder.Fails<S>` as its `Failing` type, as `PushesTest.ts:17` does.
 - **Read inside the provide.** `yield* Recorder.calls(Service)` needs `Recorded<I>` in its
   environment (law R4, `Recorder.types.test.ts:83`), and each build of the layer starts with no
   calls. So the read goes in the same Effect the layer is provided to, never after it.
 - **One method's args:** `Recorder.calls(Service, "readFileString")` answers that method's argument
   lists, typed to its own parameters, so a law does not filter on `method` by hand
-  (`next/packages/libfabrika/src/node/settings/Command.test.ts:131`).
+  (`fabrika/packages/libfabrika/src/node/settings/Command.test.ts:131`).
 - **A service we did not write** works the same: the settings law wraps Effect's
   `FileSystem.makeNoop(...)` in `Recorder.layer` (`Command.test.ts:97`), and types its list of write
   methods as `Recorder.Method<FileSystem.FileSystem>` (`Command.test.ts:66`), so a misspelled name
@@ -83,7 +83,7 @@ see its calls, the impl is the built service itself. It exists only inside an Ef
 reads it there and turns it into the Recorder's layer with `Layer.unwrap`:
 
 ```ts
-// next/apps/fabrika/src/door.integration.test.ts:3083-3086, :3127 and :3129
+// fabrika/apps/fabrika/src/door.integration.test.ts:3083-3086, :3127 and :3129
 const clients = Layer.unwrap(
   ClientManager.pipe(Effect.map((real) => Recorder.layer(ClientManager, real))),
 ).pipe(Layer.provide(w.env));
@@ -95,7 +95,7 @@ expect(yield* Recorder.calls(ClientManager, "write")).toEqual([]);
 
 A whole service is a `Layer.PartialEffectful` of itself, so it passes as `impl` with no wrapper,
 and every member still runs the real code: the Recorder's proxy calls the member on the real object
-(`next/packages/vitest/src/Recorder.ts:191`). `clients` comes after `w.env` in the merge, so the
+(`fabrika/packages/vitest/src/Recorder.ts:191`). `clients` comes after `w.env` in the merge, so the
 code under test gets the recorded `ClientManager`. The worse version this stops is a hand wrap,
 `{ ...real, write: (...args) => { called(); return real.write(...args); } }` with a `vi.fn`: it
 records one method, with `any` args, and a method added later is not wrapped.
@@ -108,7 +108,7 @@ and hands the built context to the code with `Layer.succeedContext`, then reads 
 same context with `Effect.provideContext`:
 
 ```ts
-// next/apps/fabrika/src/file-services.laws.integration.test.ts:86-101, trimmed
+// fabrika/apps/fabrika/src/file-services.laws.integration.test.ts:86-101, trimmed
 Effect.scoped(
   Effect.gen(function* () {
     const files = yield* Layer.build(
@@ -132,7 +132,7 @@ built context alive until the law has read it, and closes it after.
 
 ## Where it applies
 
-Any law in `next/` or our tooling that checks which calls code made on an Effect service. It stops
+Any law in `fabrika/` or our tooling that checks which calls code made on an Effect service. It stops
 at what a call record is: method and args. The record keeps no answer, since the law wrote the
 implementation. A stateful fake, such as `PushesTest`'s remote branches, stays in its service's own
 test layer, beside the service, and the Recorder wraps it. A plain function argument, a
@@ -140,7 +140,7 @@ platform object or a global such as `fetch` or `console` is not a service, so it
 change to a service first. `Console` is the one service the Recorder cannot watch,
 since its members answer `void`: a law provides Effect's `TestConsole.layer` and reads
 `TestConsole.warnLines` (Effect's own from 4.2.0), as L17 does after `bundle.ts` prints through `Console.Console`
-(`next/apps/fabrika/e2e/reload.visual.test.ts:371`).
+(`fabrika/apps/fabrika/e2e/reload.visual.test.ts:371`).
 
 ## Why it is not obvious
 

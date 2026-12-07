@@ -8,8 +8,8 @@ How a change to what a person sees is checked before the owner looks: which laye
 block, which layouts and states every check covers, how a check drives a window, what is exam, when a model may judge,
 and where a person's eyes go. How a pull request shows its shots is in
 [changing the product](./changing-the-product.md), and when a check may
-block is [rules and records](./rules-and-records.md)' R8. Each rule says **Built** when `next/` has it, or
-**Designed** when it is decided with no `next/` code yet.
+block is [rules and records](./rules-and-records.md)' R8. Each rule says **Built** when `fabrika/` has it, or
+**Designed** when it is decided with no `fabrika/` code yet.
 
 ```text
 one change traced: a mode's status bar gains "Esc leaves" (designed)

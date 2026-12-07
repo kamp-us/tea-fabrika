@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "About to write a helper, a guard, a parser, a retry, a loop or a wrapper"
 ---
 
@@ -16,13 +16,13 @@ flowchart TD
 ```
 
 ```ts
-// Before: next/packages/libfabrika/src/processes/internal/programMail.ts:19-21, a hand guard.
+// Before: fabrika/packages/libfabrika/src/processes/internal/programMail.ts:19-21, a hand guard.
 /** The business `ref` a message carries, if it has one. @internal */
 export const businessRef = (m: unknown): string | null =>
   typeof m === "object" && m !== null && "ref" in m && typeof m.ref === "string" ? m.ref : null;
 
-// After, the same job in our tree: next/packages/libfabrika/src/settings/Files.ts:31 and
-// next/packages/libfabrika/src/processes/ExitReasonTest.ts:405.
+// After, the same job in our tree: fabrika/packages/libfabrika/src/settings/Files.ts:31 and
+// fabrika/packages/libfabrika/src/processes/ExitReasonTest.ts:405.
   path.reduce<unknown>((v, key) => (Predicate.isObject(v) ? v[key] : undefined), value);
               Predicate.isObject(m) && Predicate.hasProperty(m, "_tag") && m._tag === "DOWN" ? [m] : [],
 ```
@@ -38,16 +38,16 @@ are gone. Effect's own guide says it plainly: "**NEVER** write your own helper f
 
 Every row was read in `node_modules/effect/src` at 4.1.2: the export exists at the line named, and
 the stability is its own `@stability` tag. `unstable` may break in a minor release, `experimental` in
-a patch. All paths in "Ours" are under `next/`; `lib/` is `packages/libfabrika/src/`.
+a patch. All paths in "Ours" are under `fabrika/`; `lib/` is `packages/libfabrika/src/`.
 
 | You need | Effect 4.1.2 ships | Import | Stability | Ours |
 |---|---|---|---|---|
-| Retry with backoff | `Effect.retry(work, { schedule, times, while })` (`Effect.ts:7741`), `Schedule.exponential(base, factor)` (`Schedule.ts:1059`), `Schedule.spaced` (`:1527`), `Schedule.jittered` (`:1419`) | `import { Effect, Schedule } from "effect"` | stable | `lib/cloudflare/runtime.ts:760-766` (`times` and `while`). No `Schedule` in `next/` yet. In a Durable Object, a retry across a sleep is saved state: [durable-objects-sleep.md](./durable-objects-sleep.md) |
+| Retry with backoff | `Effect.retry(work, { schedule, times, while })` (`Effect.ts:7741`), `Schedule.exponential(base, factor)` (`Schedule.ts:1059`), `Schedule.spaced` (`:1527`), `Schedule.jittered` (`:1419`) | `import { Effect, Schedule } from "effect"` | stable | `lib/cloudflare/runtime.ts:760-766` (`times` and `while`). No `Schedule` in `fabrika/` yet. In a Durable Object, a retry across a sleep is saved state: [durable-objects-sleep.md](./durable-objects-sleep.md) |
 | A loop that repeats or polls | `Effect.repeat(work, Schedule.spaced("5 seconds"))` (`Effect.ts:15709`) | `import { Effect, Schedule } from "effect"` | stable | none. Never in a Durable Object: an alarm. Not yet: `lib/processes/ProgramMailLedger.ts:146`'s unbounded `for (;;)` |
 | A timeout | `Effect.timeout` (`Effect.ts:8933`), `Effect.timeoutOrElse({ duration, orElse })` (`:9148`), `Effect.timeoutOption` (`:9053`) | `import { Effect } from "effect"` | stable | `lib/node/dev/dev.ts:342-345` |
 | A duration | `Duration`, or a string such as `"30 seconds"` where an `Input` is taken (`Duration.ts:891`) | `import { Duration } from "effect"` | stable | `lib/node/dev/dev.ts:343` |
 | Match a path against a pattern | `Glob.make(pattern)` (`Glob.ts:98`), `Glob.match` (`:134`) | `import { Glob } from "effect"` | **experimental** | none |
-| List files by pattern | `FileSystem`'s `glob(input, { root })` (`FileSystem.ts:175` at 4.2.0), `input` a pattern or a `PathFilter` (`PathFilter.select(patterns, { dot })`, `PathFilter.ts:340`) | `import { FileSystem, PathFilter } from "effect"` | unstable | `next/apps/fabrika/src/exam/compiler.ts` (`sourceFiles`) |
+| List files by pattern | `FileSystem`'s `glob(input, { root })` (`FileSystem.ts:175` at 4.2.0), `input` a pattern or a `PathFilter` (`PathFilter.select(patterns, { dot })`, `PathFilter.ts:340`) | `import { FileSystem, PathFilter } from "effect"` | unstable | `fabrika/apps/fabrika/src/exam/compiler.ts` (`sourceFiles`) |
 | Compare versions | `SemVer.parse` (`SemVer.ts:373`), `SemVer.isGreaterThan` (`:623`), `SemVer.Order` (`:512`), `Schema.SemVerFromString` (`Schema.ts:17156`) | `import { SemVer, Schema } from "effect"` | **unstable**, since 4.0.6 | none. Not yet: `lib/settings/Files.ts:158-166`, a hand `triple` and `Order.Tuple` |
 | A JSON patch | `JsonPatch.get(old, new)` (`JsonPatch.ts:184`), `JsonPatch.apply(patch, old)` (`:287`) | `import { JsonPatch } from "effect"` | stable | none. Not yet: `lib/runtime/Patch.ts`, a hand RFC 6902 diff. Doubt: whether `get`'s key order breaks a law that pins ours |
 | CLI commands and flags | `Command.make` (`cli/Command.ts:644`), `Flag.String` (`cli/Flag.ts:60`), `Argument.String` (`cli/Argument.ts:62`), `Flag.withDefault` | `import { Argument, Command, Flag } from "effect/cli"` | unstable | `apps/fabrika/grant.ts:20-28` |
@@ -72,7 +72,7 @@ a patch. All paths in "Ours" are under `next/`; `lib/` is `packages/libfabrika/s
 | Settings from env and files | `Config.schema` (`Config.ts:1240`), `ConfigProvider.fromEnv` (`ConfigProvider.ts:1209`) | `import { Config, ConfigProvider } from "effect"` | stable | `lib/settings/Setting.ts:45` |
 | A branded id | `Schema.brand` (`Schema.ts:5319`) | `import { Schema } from "effect"` | stable | none yet: `lib/Rev.ts` and `lib/ProcessId.ts` are plain (ticket T518 brands `ProcessId`) |
 
-The imports follow today's `next/` code, which names modules from the `effect` barrel. Each module
+The imports follow today's `fabrika/` code, which names modules from the `effect` barrel. Each module
 also has its own path (`effect/Schedule`), which the package's `./*` export allows.
 
 ## Gone since older Effect
@@ -86,7 +86,7 @@ default as a warning, "Detects usage of APIs that have been removed or renamed i
 
 ## Where it applies
 
-Every new helper, parser, wrapper or loop in `next/`. Stops where the platform needs what Effect's
+Every new helper, parser, wrapper or loop in `fabrika/`. Stops where the platform needs what Effect's
 module cannot do: then ours stays, with its reason at the code
 ([effect-differences-say-why.md](./effect-differences-say-why.md)), such as the synchronous ledger
 SQL and the span sink.

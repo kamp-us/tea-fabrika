@@ -41,7 +41,7 @@ export const TABLE: readonly Row[] = [
     paths: [".claude/agents/step-build.md"],
     docsOnly: true,
   },
-  { pr: "next/AGENTS.md", paths: ["next/AGENTS.md"], docsOnly: true },
+  { pr: "fabrika/AGENTS.md", paths: ["fabrika/AGENTS.md"], docsOnly: true },
   {
     pr: ".agents/skills/lead/scripts/land.ts",
     paths: [".agents/skills/lead/scripts/land.ts"],
@@ -53,8 +53,8 @@ export const TABLE: readonly Row[] = [
     docsOnly: false,
   },
   {
-    pr: "next/packages/libfabrika/README.md",
-    paths: ["next/packages/libfabrika/README.md"],
+    pr: "fabrika/packages/libfabrika/README.md",
+    paths: ["fabrika/packages/libfabrika/README.md"],
     docsOnly: false,
   },
   // No program reads the Markdown of kalfa/, a package's README or a context's GLOSSARY.md included: docs.
@@ -93,10 +93,10 @@ export const TABLE: readonly Row[] = [
   // A package's, a program's or a fixture's AGENTS.md is read by a test or a program: code.
   { pr: "packages/a/AGENTS.md", paths: ["packages/a/AGENTS.md"], docsOnly: false },
   { pr: "programs/a/AGENTS.md", paths: ["programs/a/AGENTS.md"], docsOnly: false },
-  { pr: "next/fixtures/AGENTS.md", paths: ["next/fixtures/AGENTS.md"], docsOnly: false },
+  { pr: "fabrika/fixtures/AGENTS.md", paths: ["fabrika/fixtures/AGENTS.md"], docsOnly: false },
   {
-    pr: "next/packages/x/fixtures/r/AGENTS.md",
-    paths: ["next/packages/x/fixtures/r/AGENTS.md"],
+    pr: "fabrika/packages/x/fixtures/r/AGENTS.md",
+    paths: ["fabrika/packages/x/fixtures/r/AGENTS.md"],
     docsOnly: false,
   },
   // A skill's scripts folder is code, its AGENTS.md included.

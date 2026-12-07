@@ -15,7 +15,7 @@ UI text) under `next/packages/libfabrika/src/`, `next/packages/tuval/src/`, `nex
 Test files were read only to confirm a meaning.
 
 2026-12-04: PR 3158 has merged, so the Rooms glossary now lives at
-[`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../next/packages/libfabrika/src/rooms/GLOSSARY.md) and is the
+[`next/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md) and is the
 first `next/` glossary. The three glossaries named below are still missing. Rechecked on main the same day: rev and pos,
 the door and `ProcessId` still read as below. The kalfa glossaries for program, transport, ledger, codehost, chat and
 telemetry have also changed since the read commit, so a row here may now be incomplete. One example: `K/program` now

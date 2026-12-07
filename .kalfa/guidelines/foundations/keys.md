@@ -8,11 +8,11 @@ How a key a person presses becomes one input sent to one process: bindings, the 
 the key order, the keys no binding can take, the keys file and the keys editor. The words are the
 [Keys glossary](../../../kalfa/keys/GLOSSARY.md)'s. A key never names an input of its own: a binding sends one input of
 one program, written `<program>.<input>`, the same input a palette pick, a fabsh word or an agent's tool call sends
-([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)). Each rule says **Built** when `next/` has it, or
-**Designed** when it is decided with no `next/` code yet.
+([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)). Each rule says **Built** when `fabrika/` has it, or
+**Designed** when it is decided with no `fabrika/` code yet.
 
 ```text
-one press traced (next/ as built)
+one press traced (fabrika/ as built)
 ctrl+b       the window's own prefix key arms this window only; the status bar lists what the next key takes
 %            the key table: tezgah.split_right       the window sends one finished input, with how it was given
              tezgah splits; the press never crossed the wire as a key
@@ -128,4 +128,4 @@ Enter, ⌃B |  the row says "Takes it from Split"; Enter saves
 - No keyboard layout was switched and no screen reader was run. Matching on a non-Latin layout is the least sure rule.
 - Whether people rebind at all, and whether "both lose it" annoys more than a silent win, is unknown.
 - Whether the file and the keys program race when both write is untested.
-- No program in `next/` has a mode yet, so the mode rules are untried there.
+- No program in `fabrika/` has a mode yet, so the mode rules are untried there.

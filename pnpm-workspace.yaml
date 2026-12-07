@@ -1,5 +1,5 @@
-# The root workspace: kalfa/, next/, fabrikalfa and the tooling. Today's version is frozen/, its own workspace (ADR-0119).
-# next/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
+# The root workspace: kalfa/, fabrika/, fabrikalfa and the tooling. Today's version is frozen/, its own workspace (ADR-0119).
+# fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
 packages:
   - kalfa/*
   # kalfa/effect-peers/<X.Y.0>: one private package, the low end of the effect range kalfa publishes. Its tests run the
@@ -17,11 +17,11 @@ packages:
   # its own (ticket 766). Its outside imports resolve from the root's; it names the workspace
   # packages it imports, as the root names only the kalfa packages its scripts run.
   - scripts
-  # next/: the new version (tier 1 of the plan). Real packages, one lockfile, this catalog.
-  - next/packages/*
-  - next/programs/*
-  - next/apps/*
-  # fabrikalfa: the app that runs this repo's own work on Cloudflare, neither next/ nor today's version (decision 0101).
+  # fabrika/: the new version (tier 1 of the plan). Real packages, one lockfile, this catalog.
+  - fabrika/packages/*
+  - fabrika/programs/*
+  - fabrika/apps/*
+  # fabrikalfa: the app that runs this repo's own work on Cloudflare, neither fabrika/ nor today's version (decision 0101).
   - fabrikalfa
 
 catalog:
@@ -32,13 +32,13 @@ catalog:
   ajv: 8.20.0
   '@demlik/code-graph': 0.15.0
   '@demlik/structure-sweep': 0.4.1
-  # next/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
+  # fabrika/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
   # (demlik#1060).
   '@demlik/tea': 0.40.1
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
   '@cloudflare/workers-types': 5.20261027.1
-  # Held at effect's own version: the browser runner for the page (next/apps/fabrika/src/entry/browser.tsx).
+  # Held at effect's own version: the browser runner for the page (fabrika/apps/fabrika/src/entry/browser.tsx).
   '@effect/platform-browser': 4.2.1
   '@effect/platform-node': 4.2.1
   '@effect/tsgo': 0.74.2
@@ -49,7 +49,7 @@ catalog:
   # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
   '@octokit/auth-app': 8.3.1
-  # The app's UI (next/apps/fabrika, next/programs/*/window): Manti UI, Zag.js state machines and a token
+  # The app's UI (fabrika/apps/fabrika, fabrika/programs/*/window): Manti UI, Zag.js state machines and a token
   # contract of CSS custom properties, set from our own values.
   # MIT. Held exact: 0.x, a minor can break.
   '@manti-ui/react': 0.13.0
@@ -61,14 +61,14 @@ catalog:
   stylelint: 18.2.0
   postcss-value-parser: 4.2.0
   '@oxlint/plugins': 1.96.0
-  # The React Compiler without Babel, for next/'s compile step (next/apps/fabrika/src/exam/compiler.ts). oxc's Rust port and its parser, from oxlint's own repository.
+  # The React Compiler without Babel, for fabrika/'s compile step (fabrika/apps/fabrika/src/exam/compiler.ts). oxc's Rust port and its parser, from oxlint's own repository.
   # Held exact: 0.x and weekly, and the port is "experimental".
   oxc-parser: 0.161.0
   oxc-transform-react: 0.158.0
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
-  # Radix Colors, MIT: the steps the token build reads (next/packages/fabrika-design/src/build/tokens.ts).
+  # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
   # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
   '@radix-ui/colors': 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
