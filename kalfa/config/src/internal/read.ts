@@ -8,7 +8,7 @@ import type * as Setting from "../Declaration.ts";
 import { Origin, type Source } from "../Sources.ts";
 import * as Sources from "../Sources.ts";
 import { check, places, type Reader, refused, version } from "./check.ts";
-import { at, put } from "./document.ts";
+import { at } from "./document.ts";
 import { stop, unread } from "./error.ts";
 import type { Format } from "./format.ts";
 import { frozen } from "./frozen.ts";
