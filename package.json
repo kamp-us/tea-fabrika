@@ -58,7 +58,7 @@
     "vitest": "catalog:",
     "yaml": "catalog:"
   },
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": "26.13.0"
   },
