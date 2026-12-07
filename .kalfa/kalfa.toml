@@ -14,7 +14,8 @@ prompt = "GLOSSARY-MAP.md is the map of bounded contexts. Each context's words l
 [[records.kinds]]
 name = "guidelines"
 path = ".kalfa/guidelines/"
-prompt = "One design area's rules, approved by the owner. Read an area's page whole before you change that area, and write one with the guidelines skill. Change a rule only by editing its page, in a pull request the owner says yes to."
+summary = "summary"
+prompt = "One design area's rules, approved by the owner. Read an area's page whole before you change that area, and write one with the guidelines skill. Change a rule only by editing its page, in a pull request the owner says yes to. A page starts with a `summary` frontmatter field, one line that says what it covers."
 
 [[records.kinds]]
 name = "patterns"
@@ -37,7 +38,7 @@ prompt = "One plan per ticket, approved before its laws are written. The laws-an
 name = "research"
 path = ".kalfa/research/"
 summary = "summary"
-prompt = "The research format in the `research` skill: one file per question, answered from high-trust primary sources, each claim cited. Any reading of outside sources lives here, wherever it was first written."
+prompt = "The research format in the `research` skill: one file per question, answered from high-trust primary sources, each claim cited. Any reading of outside sources lives here, wherever it was first written. A file starts with a `summary` frontmatter field, one line that says what question it answers."
 
 [[records.kinds]]
 name = "retro"

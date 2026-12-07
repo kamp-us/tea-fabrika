@@ -58,26 +58,27 @@ export const world = (root: string, files: Files) => {
   );
 };
 
-export const cliLayers = (root: string, files: Files) =>
-  Layer.mergeAll(
-    world(root, files),
-    Stdio.layerTest({}),
-    Layer.succeed(
-      Terminal.Terminal,
-      Terminal.make({
-        columns: Effect.succeed(80),
-        rows: Effect.succeed(24),
-        size: Effect.die("unused"),
-        readInput: Effect.die("unused"),
-        readLine: Effect.die("unused"),
-        display: () => Effect.void,
-      }),
-    ),
-    Layer.succeed(
-      ChildProcessSpawner.ChildProcessSpawner,
-      ChildProcessSpawner.make(() => Effect.die("unused")),
-    ),
-  );
+/** What `Command.runWith` asks of its host, none of which a command may use: a terminal, the streams and a spawner. */
+export const host = Layer.mergeAll(
+  Stdio.layerTest({}),
+  Layer.succeed(
+    Terminal.Terminal,
+    Terminal.make({
+      columns: Effect.succeed(80),
+      rows: Effect.succeed(24),
+      size: Effect.die("unused"),
+      readInput: Effect.die("unused"),
+      readLine: Effect.die("unused"),
+      display: () => Effect.void,
+    }),
+  ),
+  Layer.succeed(
+    ChildProcessSpawner.ChildProcessSpawner,
+    ChildProcessSpawner.make(() => Effect.die("unused")),
+  ),
+);
+
+export const cliLayers = (root: string, files: Files) => Layer.merge(world(root, files), host);
 
 /** Words for a name or a line of prose. */
 const WORDS = [
