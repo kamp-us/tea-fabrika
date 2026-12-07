@@ -1,4 +1,4 @@
-// P34, next/. The real door delivers to the real P11 runner and P33 manager on SQLite files.
+// P34, fabrika/. The real door delivers to the real P11 runner and P33 manager on SQLite files.
 // P34 extends delivery's callback with {id,sentAt,seen}; its result is the runner's Sent.
 import { Machine } from "@demlik/tea/effect";
 import { NodeServices } from "@effect/platform-node";

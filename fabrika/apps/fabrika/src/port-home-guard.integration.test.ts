@@ -1,4 +1,4 @@
-// T502 S1, next/. The law for the guard law 5's writer runs before it saves a home
+// T502 S1, fabrika/. The law for the guard law 5's writer runs before it saves a home
 // (port-home.test-support.ts, the plan's Files table, the lead's amendment of 2026-11-13). Runs on
 // Node, with no workerd.
 //
@@ -200,7 +200,7 @@ const snapshot = Effect.fnUntraced(function* (folder: string) {
   );
 });
 
-describe("T502 S1, the writer's guard finds every machine path in a home, next/", () => {
+describe("T502 S1, the writer's guard finds every machine path in a home, fabrika/", () => {
   it.effect.prop(
     "the guard reports exactly the planted file and place, sqlite cells included, and nothing without a plant",
     { input: Arbitrary.schema(HomeInput) },

@@ -7,7 +7,7 @@ a named bundle a project lists as a dependency, pins and locks, the way Cargo an
 one Configuration setting group under the Fabrika app. We chose this because the old records were worked through in
 detail and still fit, and copying how package managers work means nothing new to learn. The design ticket is
 https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
-[the Packs glossary](../../next/packages/libfabrika/src/packs/GLOSSARY.md).
+[the Packs glossary](../../fabrika/packages/libfabrika/src/packs/GLOSSARY.md).
 
 ## Decision
 

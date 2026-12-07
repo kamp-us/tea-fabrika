@@ -17,7 +17,7 @@ const RUNS = runsFor({ fast: 100, full: 200 });
 const Glob = Schema.Literals(["src/**/*.test.ts", "*.test.ts", "**/*.test.{ts,tsx}", "**/*.integration.test.ts"]);
 
 /** A globalSetup file a package may add of its own, relative or absolute, as fabrika's e2e suite root does. */
-const OwnSetup = Schema.Literals(["e2e/suite-root.global-setup.ts", "./setup.ts", "/repo/next/setup.ts"]);
+const OwnSetup = Schema.Literals(["e2e/suite-root.global-setup.ts", "./setup.ts", "/repo/fabrika/setup.ts"]);
 
 it.prop(
   "VB1: a package config that merges the base keeps both 60 s limits, the base's setup file and the base's globalSetup first, whatever its own settings",

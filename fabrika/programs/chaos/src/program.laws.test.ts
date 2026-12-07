@@ -1,4 +1,4 @@
-// P17b slice 2, next/. Plants for the new machine run after build, once each, then restore by copy.
+// P17b slice 2, fabrika/. Plants for the new machine run after build, once each, then restore by copy.
 // Drop saved PRNG state; burst on a late timer; lose a saved deadline/Asked; ignore stop in
 // starting/checking; accept an old experiment's reply; turn a failed check into done.
 import { applyCell } from "@demlik/tea";

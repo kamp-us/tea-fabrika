@@ -1,4 +1,4 @@
-// Program mail's pure rules, next/ (P41 slice 1, T1041): a delivery's ID, the host's grant and the inbox cap.
+// Program mail's pure rules, fabrika/ (P41 slice 1, T1041): a delivery's ID, the host's grant and the inbox cap.
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import type { Rev } from "../../Rev.ts";

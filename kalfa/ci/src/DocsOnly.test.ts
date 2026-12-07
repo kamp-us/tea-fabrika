@@ -18,7 +18,7 @@ const ext = fc.constantFrom("md", "ts", "sh", "py", "mjs", "json");
 
 // Markdown under a tree a program or a test reads: code.
 const readMarkdown = fc
-  .tuple(fc.constantFrom("next", "programs", "packages", "fixtures"), folders, word)
+  .tuple(fc.constantFrom("fabrika", "programs", "packages", "fixtures"), folders, word)
   .map(([tree, dirs, name]) => [tree, ...dirs, `${name}.md`].join("/"));
 
 // A skill's script, with any extension, Markdown included: code.
@@ -35,7 +35,7 @@ const todayMap = fc
 // An AGENTS.md or CLAUDE.md with a fixtures folder above it, at any depth under a read tree: code.
 const fixturesMap = fc
   .tuple(
-    fc.constantFrom("next", "kalfa", "programs", "packages", "fixtures", "vendor"),
+    fc.constantFrom("fabrika", "kalfa", "programs", "packages", "fixtures", "vendor"),
     folders,
     folders,
     instructionMapName,
@@ -54,7 +54,7 @@ const anyPath = fc.oneof(
   fc.constantFrom(
     "README.md",
     "AGENTS.md",
-    "next/AGENTS.md",
+    "fabrika/AGENTS.md",
     ".claude/agents/step-build.md",
     ".agents/skills/lead/SKILL.md",
   ),
@@ -82,7 +82,7 @@ it("property: docsOnly of a non-empty list is true exactly when no path is code,
   expect(docsOnly([])).toBe(false);
 });
 
-// Plant: `reads` answers false for Markdown under next/, so such a file is docs and not code.
+// Plant: `reads` answers false for Markdown under fabrika/, so such a file is docs and not code.
 it("property: Markdown under a read tree is code, and so is a skill's script with any extension, and so is an AGENTS.md or CLAUDE.md under packages/, programs/, a fixtures folder or a skill's scripts folder", () => {
   fc.assert(
     fc.property(fc.oneof(readMarkdown, skillScript, todayMap, fixturesMap, scriptsMap), (path) => {
@@ -93,14 +93,14 @@ it("property: Markdown under a read tree is code, and so is a skill's script wit
 });
 
 // Plant: `isInstructionMap` lets fixtures/ through, so a fixture's AGENTS.md reads as instruction text, not code.
-it("property: an AGENTS.md or CLAUDE.md under the root, next/, kalfa/ or docs/ is instructions, and under a root fixtures/, a brief or prompt folder or a skill's folder it is code", () => {
+it("property: an AGENTS.md or CLAUDE.md under the root, fabrika/, kalfa/ or docs/ is instructions, and under a root fixtures/, a brief or prompt folder or a skill's folder it is code", () => {
   const plain = word.filter((dir) => !["fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir));
 
   const name = fc.constantFrom("AGENTS.md", "CLAUDE.md");
 
   const outside = fc
     .tuple(
-      fc.constantFrom<readonly string[]>([], ["next"], ["kalfa"], ["docs"]),
+      fc.constantFrom<readonly string[]>([], ["fabrika"], ["kalfa"], ["docs"]),
       fc.array(plain, { maxLength: 2 }),
       name,
     )
@@ -132,7 +132,7 @@ it("property: an AGENTS.md or CLAUDE.md under the root, next/, kalfa/ or docs/ i
 
 // A folder name that is no read tree and no input, fixtures or skill folder, so nothing reads what is in it.
 const unread = word.filter(
-  (dir) => !["next", "programs", "packages", "fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir),
+  (dir) => !["fabrika", "programs", "packages", "fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir),
 );
 
 // Plant: `reads` answers true for every GLOSSARY.md again, as it did before.

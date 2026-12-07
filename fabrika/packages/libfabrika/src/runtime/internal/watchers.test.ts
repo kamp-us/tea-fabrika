@@ -1,4 +1,4 @@
-// next/, W1 and W3: membership is control state, including at every saved cut. W3 drain runs in
+// fabrika/, W1 and W3: membership is control state, including at every saved cut. W3 drain runs in
 // watchers.drain-1-2.test.ts and watchers.drain-3-4.test.ts; the shared pieces are in watchers.test-support.ts.
 import { applyCell } from "@demlik/tea";
 import { foldEvents } from "@demlik/tea/pbt";
@@ -10,7 +10,7 @@ import { nth } from "../RepliesTest.ts";
 import { atTheBound, type Client, clients, opened, Tag, Walk } from "./watchers.test-support.ts";
 import { Model, watchers } from "./watchers.ts";
 
-describe("saved view membership, next/", () => {
+describe("saved view membership, fabrika/", () => {
   it.prop(
     "W1: every saved cut keeps membership and order; end is idempotent",
     [Walk],

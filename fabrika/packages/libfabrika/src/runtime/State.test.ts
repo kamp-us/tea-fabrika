@@ -1,4 +1,4 @@
-// S3, next/. Saved.upgrade(saved, state, build) returns {saved, ran}; no I/O.
+// S3, fabrika/. Saved.upgrade(saved, state, build) returns {saved, ran}; no I/O.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as Formatter from "effect/Formatter";

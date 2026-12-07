@@ -1,4 +1,4 @@
-// next/, test support. Kills the one workerd under a parent process, for the real-workerd crash laws
+// fabrika/, test support. Kills the one workerd under a parent process, for the real-workerd crash laws
 // (instance-wire's cases A and C, worker-supervision's case B), and reads where the kill landed.
 // Read through its module, as port.test-support is.
 // edge: workerd writes a Durable Object's key-value rows with V8's serializer, and only node:v8 reads it

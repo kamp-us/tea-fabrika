@@ -1,4 +1,4 @@
-// The counter's window, next/ (Tier 1, P14). It shows the checked count and offers the counter's
+// The counter's window, fabrika/ (Tier 1, P14). It shows the checked count and offers the counter's
 // three inputs as Manti buttons, named by the program's own words. It never steps the counter: a
 // press goes to the brain as a letter, and the count changes when the checked view does.
 import { defineWindow, type WindowProps } from "@kampus/libfabrika";

@@ -1,4 +1,4 @@
-// P12, next/. Real runner, Worker reply adapter, mailbox and SQLite checkpoint.
+// P12, fabrika/. Real runner, Worker reply adapter, mailbox and SQLite checkpoint.
 import { DatabaseSync } from "node:sqlite";
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";

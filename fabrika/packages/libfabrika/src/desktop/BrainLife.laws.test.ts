@@ -1,4 +1,4 @@
-// P19 next/. The real reducer is walked from init; driver laws also hold each native reply.
+// P19 fabrika/. The real reducer is walked from init; driver laws also hold each native reply.
 import { applyCell } from "@demlik/tea";
 import { arbGuidedSequence, propertyInvariant, propertyTrace, stubCtxThrowingProxy } from "@demlik/tea/pbt";
 import { describe, expect, it } from "@effect/vitest";

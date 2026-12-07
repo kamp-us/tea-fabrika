@@ -161,7 +161,7 @@ it.prop(
 // (n), or at an edge of D3's budget, the goal (g), or of the advice bar, the flag (a): 1 ms under (-), on (=) and 1 ms
 // over (+) it.
 const FileDrawn = Schema.Struct({
-  folder: Schema.Literals(["kalfa/ledger", "kalfa/git", "next/packages/vitest", ".github/ci"]),
+  folder: Schema.Literals(["kalfa/ledger", "kalfa/git", "fabrika/packages/vitest", ".github/ci"]),
   name: Schema.Literals(["Entry", "Ref", "Depth", "Ledger", "Plant", "Time"]),
   start: between(0, 2_000_000_000_000),
   ms: between(0, 900_000),
@@ -369,12 +369,12 @@ it.prop(
 // given absolute; s, summaries listed out of their runs' order; u, unreadable summaries among the rest; k, a summary
 // whose cache status turbo never writes; w, one test task that writes two reports, counted once with both reports'
 // files; x, a report that is not Vitest's. Every run also lists the root's `//#check`, folder "" and outputs null.
-const WRITERS = ["kalfa/ledger", "kalfa/git", "next/packages/vitest", "kalfa/identity"] as const;
+const WRITERS = ["kalfa/ledger", "kalfa/git", "fabrika/packages/vitest", "kalfa/identity"] as const;
 
 const PACKAGES: Readonly<Record<string, string>> = {
   "kalfa/ledger": "@kalfa/ledger",
   "kalfa/git": "@kalfa/git",
-  "next/packages/vitest": "@kampus/vitest",
+  "fabrika/packages/vitest": "@kampus/vitest",
   "kalfa/identity": "@kalfa/identity",
   ".github/ci": "@tea-fabrika/ci",
 };
@@ -685,7 +685,7 @@ const repo = join(import.meta.dirname, "..", "..");
 // Use Vitest's installed matcher, as the root config does.
 const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 
-const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}/*/vitest.config.ts"], { cwd: repo })
+const OWN = globSync(["kalfa/*/vitest.config.ts", "fabrika/{packages,programs,apps}/*/vitest.config.ts"], { cwd: repo })
   .map((path) => path.slice(0, -"/vitest.config.ts".length))
   .toSorted();
 

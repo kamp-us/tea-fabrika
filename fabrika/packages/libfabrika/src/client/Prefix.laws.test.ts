@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): laws L13, L14 (the
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): laws L13, L14 (the
 // window's half), L17 and L18 of the approved plan. Written before `client/Prefix.ts`, before
 // `client/Keys.ts` and before the window parent reads a key.
 //
@@ -98,7 +98,7 @@ const ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person:
 
 const rpc = (body: object) => JSON.stringify({ jsonrpc: "2.0", ...body });
 
-/** tezgah's default rows for this slice, as `next/programs/tezgah/src/commands.ts` ships them. The
+/** tezgah's default rows for this slice, as `fabrika/programs/tezgah/src/commands.ts` ships them. The
  *  library may not import a program, so the laws hand the window the same rows themselves. */
 const ROWS: ReadonlyArray<Binding> = [
   { does: "tezgah.split_right", keys: ["<prefix>%", "<prefix>|"], word: "split right", label: "Split right" },
@@ -849,7 +849,7 @@ describe("L18: a split with no room is refused in the window", () => {
   });
 });
 
-// Desk S4, next/: law L32's "never sent" half on the split path (plan amendment 12, point 5). The window
+// Desk S4, fabrika/: law L32's "never sent" half on the split path (plan amendment 12, point 5). The window
 // machine's laws walk focus moves; here a person's keys walk splits and closes in a window whose size
 // folds some of its tiles. A fold is the viewer's (0277): the window works it out from its size and
 // never sends it, so every letter to tezgah carries only the keys of tezgah's `did` (the plan's "The

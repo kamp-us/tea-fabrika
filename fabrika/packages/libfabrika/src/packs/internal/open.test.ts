@@ -1,4 +1,4 @@
-// T878, next/, L4 and L6. Every cell chooses from the real pending work in the folded prefix.
+// T878, fabrika/, L4 and L6. Every cell chooses from the real pending work in the folded prefix.
 // After build plants: drop selection/request matching; enter ready on answer; treat a failure as saved.
 import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";

@@ -128,7 +128,7 @@ avoids it.
   reading: that rule is about what Fabrika's jobs may do, not about where the rhythm lives. Its "own object's alarm"
   is now Program's Timer, since the Runner owns the one alarm
   ([ADR 0044](../decisions/0044-programs-run-in-the-brain.md) puts programs in the brain).
-- **`ScheduledJob`** ([`next/packages/libfabrika/src/schedules/ScheduledJob.ts`](../../next/packages/libfabrika/src/schedules/ScheduledJob.ts))
+- **`ScheduledJob`** ([`next/packages/libfabrika/src/schedules/ScheduledJob.ts`](../../fabrika/packages/libfabrika/src/schedules/ScheduledJob.ts))
   is a tea machine: `idle` with the next due time, `running` while its Cmd is out. A timer while running does
   nothing (overlap: skip). The next time is the settle time plus the period, so it is fixed delay like
   `apply_repeatedly`, not a calendar. Nothing imports it. Its comment says "the runner owns the alarm", from before

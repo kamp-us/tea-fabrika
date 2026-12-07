@@ -1,4 +1,4 @@
-// P12, next/. Run Alchemy's Runtime and Workerd; only the OS spawn is replaced.
+// P12, fabrika/. Run Alchemy's Runtime and Workerd; only the OS spawn is replaced.
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";

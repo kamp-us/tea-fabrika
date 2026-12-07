@@ -1003,7 +1003,7 @@ const failingTableWrites = (
   },
 });
 
-describe("T843 sender budget, next/", () => {
+describe("T843 sender budget, fabrika/", () => {
   const small = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 }));
 
   const schedule = Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).check(
@@ -6119,7 +6119,7 @@ describe("P10 refusal records and checked writes", () => {
   );
 });
 
-// --- P18 slice 2, next/ (ticket 979): the door's `process.monitor` ---------------------------------
+// --- P18 slice 2, fabrika/ (ticket 979): the door's `process.monitor` ---------------------------------
 //
 // The shape these laws hold `gateway/Gateway.ts` to, from the approved plan (the build may add more):
 // - `process.monitor {ref, pid}` is a public method for a window or an agent; a hands client is

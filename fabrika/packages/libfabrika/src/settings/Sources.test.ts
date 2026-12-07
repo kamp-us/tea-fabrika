@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L5 and L6 of the approved plan, for `settings/Sources.ts`. Written
+// T664, P38 slice 1, fabrika/: L5 and L6 of the approved plan, for `settings/Sources.ts`. Written
 // before the module. The oracle is the plan's precedence table: flag, env, repo, person, default.
 //
 // The shape these tests hold the module to:

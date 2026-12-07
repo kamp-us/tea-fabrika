@@ -1,4 +1,4 @@
-// One hands Cmd's delivery, next/ (0037, 0046). The runner saves `pending` or `waiting` on the
+// One hands Cmd's delivery, fabrika/ (0037, 0046). The runner saves `pending` or `waiting` on the
 // dispatched Cmd and steps this machine with each reply the Project's `ask` gives. Only `pending` is
 // owed, so only it keeps the backoff alarm; a `waiting` task is asked again on a wake or a due. A
 // `result` is never saved: its answer letter is placed in the same turn, and that letter's fold drops

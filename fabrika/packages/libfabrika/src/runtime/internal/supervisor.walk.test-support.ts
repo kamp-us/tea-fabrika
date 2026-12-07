@@ -1,4 +1,4 @@
-// The supervisor walk, next/: a fast-check decision tape folded through the real `supervisor` init
+// The supervisor walk, fabrika/: a fast-check decision tape folded through the real `supervisor` init
 // and reducer, shared by the supervisor laws files. Moved out of `supervisor.laws.test.ts` (ticket 2927).
 //
 // Test contract (the plan names the Msgs; their fields are fixed here, and the builder follows them):

@@ -1,4 +1,4 @@
-// P13 slice 2, next/. Project audit laws take scoped storage and RPC handles from their driver (0062).
+// P13 slice 2, fabrika/. Project audit laws take scoped storage and RPC handles from their driver (0062).
 import { Machine } from "@demlik/tea/effect";
 import { Stub } from "@kampus/vitest";
 import { Effect, Layer, Schema, type Scope, Stream } from "effect";

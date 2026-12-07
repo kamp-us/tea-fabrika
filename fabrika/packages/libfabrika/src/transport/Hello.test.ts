@@ -428,7 +428,7 @@ describe("P10 hello", () => {
   }
 });
 
-// T737 D1, next/. The origin check decodes its URL with Effect Schema now. An independent copy of the
+// T737 D1, fabrika/. The origin check decodes its URL with Effect Schema now. An independent copy of the
 // check before that change is the oracle: the same answer for every generated origin, allowlist and
 // host relation, in the same order of checks (host first, then null, then the URL).
 const oldSameOrigin = (a: Parameters<typeof sameOrigin>[0]): boolean => {
@@ -487,7 +487,7 @@ const Origins = fc.record({
   forwardedHost: fc.option(fc.constantFrom("127.0.0.1:8123", "evil.test:8123"), { nil: undefined }),
 });
 
-describe("T737 D1 origin acceptance equals the old check, next/", () => {
+describe("T737 D1 origin acceptance equals the old check, fabrika/", () => {
   it("sameOrigin answers as the old URL check did for generated origins, allowlists and hosts", () => {
     const seen = new Set<string>();
     fc.assert(

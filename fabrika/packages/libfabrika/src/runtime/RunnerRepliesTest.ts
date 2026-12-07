@@ -1,4 +1,4 @@
-// P13 slice 1, next/. The runner's terminal-reply laws, a suite that the module owning a real
+// P13 slice 1, fabrika/. The runner's terminal-reply laws, a suite that the module owning a real
 // SQLite driver runs (0062): `RunnerRepliesTest.suite(harness)`. A small drafts program keeps one
 // version per note and refuses a save on any other base. Each walk picks its next move from the
 // state it has reached (current versions, answered letters, stored refusals whose base is still

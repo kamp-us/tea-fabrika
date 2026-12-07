@@ -1,4 +1,4 @@
-// T843, next/. The independent account keeps admitted times, rather than the machine's used field.
+// T843, fabrika/. The independent account keeps admitted times, rather than the machine's used field.
 import { applyCell } from "@demlik/tea";
 import { propertyTrace } from "@demlik/tea/pbt";
 import { expect, it } from "@effect/vitest";

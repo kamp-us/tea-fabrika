@@ -1,4 +1,4 @@
-// next/. The driver owns SQLite; runtime's suite owns the laws (0062).
+// fabrika/. The driver owns SQLite; runtime's suite owns the laws (0062).
 import { Machine } from "@demlik/tea/effect";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";

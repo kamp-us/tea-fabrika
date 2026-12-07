@@ -1,4 +1,4 @@
-// P12, next/. Unit checks own the outbox and memory sampling. Child cleanup uses the real dev.ts.
+// P12, fabrika/. Unit checks own the outbox and memory sampling. Child cleanup uses the real dev.ts.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it, afterEach } from "@effect/vitest";
 import { Effect, FileSystem, Path, Array as Arr, String as Str, Option } from "effect";

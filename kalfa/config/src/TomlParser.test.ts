@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L9 of the approved plan, for the `Toml` service (`settings/Toml.ts`)
+// T664, P38 slice 1, fabrika/: L9 of the approved plan, for the `Toml` service (`settings/Toml.ts`)
 // and its first Layer on toml-eslint-parser 1.0.3 (`settings/TomlParser.ts`). Written before them.
 //
 // The shape these tests hold the modules to:

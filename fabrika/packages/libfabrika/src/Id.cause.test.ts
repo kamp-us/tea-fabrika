@@ -1,4 +1,4 @@
-// T695, next/. The ID generator keeps the failure behind an `entropy` IdError (decision 0043 rule
+// T695, fabrika/. The ID generator keeps the failure behind an `entropy` IdError (decision 0043 rule
 // 12). Audit site: the generator's draw from SecureRandom, where a throw from the random source is
 // a defect the generator translates. Decoding an ID the generator built from its own registered
 // prefix is the other site, and no generated input can make it fail.

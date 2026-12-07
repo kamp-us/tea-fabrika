@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "Adding a service or its Layer, deciding which file a Layer or adapter goes in, or giving an object class its runtime"
 ---
 
@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 ```ts
-// next/packages/libfabrika/src/ledger/Ledger.ts:81-94: the contract, its type written out (doc comments cut).
+// fabrika/packages/libfabrika/src/ledger/Ledger.ts:81-94: the contract, its type written out (doc comments cut).
 export class Ledger extends Context.Service<
   Ledger,
   {
@@ -37,7 +37,7 @@ export class Ledger extends Context.Service<
   }
 >()("@kampus/libfabrika/ledger/Ledger") {}
 
-// next/packages/libfabrika/src/ledger/LedgerSql.ts:23-35: one implementation, a sibling file.
+// fabrika/packages/libfabrika/src/ledger/LedgerSql.ts:23-35: one implementation, a sibling file.
 export const layer = (sql: Sql, caller: { readonly reader: string }): Layer.Layer<Ledger, never, Doorbell> =>
   Layer.effect(
     Ledger,
@@ -51,7 +51,7 @@ export const layer = (sql: Sql, caller: { readonly reader: string }): Layer.Laye
     }),
   ).pipe(Layer.provide(RefereeSql.layer(sql)));
 
-// next/packages/libfabrika/src/cloudflare/runtime.ts:904-909 and :2455: callers read each by its module.
+// fabrika/packages/libfabrika/src/cloudflare/runtime.ts:904-909 and :2455: callers read each by its module.
 const ledgerLayer = Layer.mergeAll(
   LedgerSql.layer(sql, { reader: `project:${name}` }),
   LedgerTransactionSql.layer(sql),
@@ -63,7 +63,7 @@ const ledger = LedgerRemote.layer(stub, { reader: saved.id });
 
 A service is a class that extends `Context.Service`, with its type written out. Its file holds the
 contract and nothing that runs: the class, its own error, and the types and small ports it speaks
-in. `next/packages/libfabrika/src/ledger/Ledger.ts` is the model: `LedgerError` (`:24-34`), the
+in. `fabrika/packages/libfabrika/src/ledger/Ledger.ts` is the model: `LedgerError` (`:24-34`), the
 `Doorbell` port (`:48-51`), the `LedgerCalls` platform port (`:64-68`) and `Ledger` (`:81-94`).
 It imports `Effect`, `Stream`, `Rev` and the log types as types only (`:8-10`), so a browser bundle
 of it holds `effect` and this one file, never `Referee` or the SQL store.
@@ -77,15 +77,15 @@ Promise stub at the service boundary, so no caller sees a Promise. Code both lay
 `internal/`: `pages` (`ledger/internal/ledgerPages.ts:9`) and the span keys `STREAM` and `tag`
 (`ledger/internal/ledgerTrace.ts:5-8`). A Layer asks for what it needs with `yield*` and is
 composed with `Layer.provide` and `Layer.mergeAll`. The whole graph is provided once, at the edge:
-on workerd, each Project object holds what `projectRuntime` returns (`next/apps/fabrika/src/brain.ts:38`).
-The app's `projectRuntime` (`next/apps/fabrika/src/runtime.ts:39`) passes its checked settings
-read to libfabrika's (`next/packages/libfabrika/src/cloudflare/runtime.ts:2364`), which makes two
+on workerd, each Project object holds what `projectRuntime` returns (`fabrika/apps/fabrika/src/brain.ts:38`).
+The app's `projectRuntime` (`fabrika/apps/fabrika/src/runtime.ts:39`) passes its checked settings
+read to libfabrika's (`fabrika/packages/libfabrika/src/cloudflare/runtime.ts:2364`), which makes two
 runtimes with `SettingsRuntime.runtime`, each one `ManagedRuntime` (`cloudflare/SettingsRuntime.ts:52-57`):
 a small one for the settings calls (`runtime.ts:2372`) and the full one (`:2394`). The object's
 RPC methods run through `settingsWire` on the full one's context (`brain.ts:39`,
 `cloudflare/runtime.ts:317-326`). On Node,
-`NodeRuntime.runMain` (`next/apps/fabrika/grant.ts:133`); in a tab, `BrowserRuntime.runMain`,
-re-exported by `@kampus/tuval/browser` (`next/apps/fabrika/src/entry/browser.tsx:31`).
+`NodeRuntime.runMain` (`fabrika/apps/fabrika/grant.ts:133`); in a tab, `BrowserRuntime.runMain`,
+re-exported by `@kampus/tuval/browser` (`fabrika/apps/fabrika/src/entry/browser.tsx:31`).
 
 Rules:
 
@@ -94,7 +94,7 @@ Rules:
   service is named otherwise than its file: `@kampus/libfabrika/ledger/Ledger`,
   `@kampus/libfabrika/ledger/Ledger.Doorbell`, `@kampus/libfabrika/Id.Generator` (Effect's own
   advice, `node_modules/effect/AGENTS.md`, "Context.Service", which
- has `next/` follow). Moving the file
+ has `fabrika/` follow). Moving the file
   changes the key. No lint checks the key today.
 - **Write the service's type out.** The contract is the type, so it is never inferred from an
   implementation: no `make` option and no `Effect.Success<ReturnType<...>>` shape.
@@ -103,7 +103,7 @@ Rules:
   a sibling file read through its module: `import * as LedgerSql from "./LedgerSql.ts"`, then
   `LedgerSql.layer(...)`. A memory or test layer is a sibling too.
 - **A platform's adapter lives in its platform's folder.** `cloudflareSql`, which turns a Durable
-  Object's storage into our `Sql`, is `next/packages/libfabrika/src/cloudflare/CloudflareSql.ts:3`.
+  Object's storage into our `Sql`, is `fabrika/packages/libfabrika/src/cloudflare/CloudflareSql.ts:3`.
 - **Compose, never build.** No `Layer.build` then `Context.get` then `Effect.provideContext` on each
   call: that is what `Layer.provide` does. A service that needs another captures it once with
   `yield*` in its own Layer (`ledger/LedgerSql.ts:27`).
@@ -119,23 +119,23 @@ Rules:
   missing one is a type error, not an `Effect.die` or an `Option.getOrThrow` deep in a call.
 - **Ordered setup is `Layer.unwrap`.** When a Layer depends on a value read first (settings, a
   saved descriptor), read it in an Effect and return the Layer from it
-  (`next/packages/libfabrika/src/cloudflare/runtime.ts:2374`,
+  (`fabrika/packages/libfabrika/src/cloudflare/runtime.ts:2374`,
   `ai-docs/src/01_effect/03_services/20_layer-unwrap.ts`).
 - **Config at the edge.** On workerd the platform's config is a binding, so `env.INSTANCE` is
-  decoded once with Schema (`settings`, `next/packages/libfabrika/src/cloudflare/runtime.ts:200`). On Node it is `Config`; never mix
+  decoded once with Schema (`settings`, `fabrika/packages/libfabrika/src/cloudflare/runtime.ts:200`). On Node it is `Config`; never mix
   `process.env.X ??` with `Config` on one line.
 - **A resource lives in a Layer.** `Effect.acquireRelease` inside `Layer.effect`, so teardown runs
   when the runtime is disposed (`ai-docs/src/01_effect/05_resources/10_acquire-release.ts`).
 - **The object class stays thin.** Every method is one call into the object's runtime:
-  `this.runtime.runPromise(...)` (`next/apps/fabrika/src/brain.ts:49-51`), or
+  `this.runtime.runPromise(...)` (`fabrika/apps/fabrika/src/brain.ts:49-51`), or
   `Effect.runPromise` of an Effect the runtime already provided (`this.owner.settingsStart`,
   `:41-43`). A bare `Effect.runPromise` of unprovided work gets none of the runtime's Layers,
   tracer included. An object already
   on Alchemy's Effect form has no method of its own: its class is one bridge line, as
   `export class Connection extends Bridge("Connection") {}` and `export class Process extends
-  Bridge("Process") {}` in `next/apps/fabrika/src/brain.ts`, and its Layer is a sibling file read
+  Bridge("Process") {}` in `fabrika/apps/fabrika/src/brain.ts`, and its Layer is a sibling file read
   through its module, as `ConnectionObject.layer({ input })` and `ProcessObject.layer({ programs,
-  input })` (`next/packages/libfabrika/src/cloudflare/ConnectionObject.ts`, `ProcessObject.ts`),
+  input })` (`fabrika/packages/libfabrika/src/cloudflare/ConnectionObject.ts`, `ProcessObject.ts`),
   made in the app's `runtime.ts` with its checked read of the setting and provided once in its
   `objects.ts`. Each Layer builds its service with `ObjectService.make`, which builds on the first
   call and tries a failed build again. Each Layer returns an Effect for
@@ -143,18 +143,18 @@ Rules:
 
 ## Where it applies
 
-Every service and every runtime in `next/`. Stops at tea: a program's state lives in its tea machine;
+Every service and every runtime in `fabrika/`. Stops at tea: a program's state lives in its tea machine;
 a service is what the host gives that machine.
 
 ## Services awaiting their slice
 
 `Ledger` (ticket 702, slice 1), `Referee` and `LedgerTransaction` (ticket 723, slice 3) are
 converted alongside ClientManager (ticket 731) so far. The rest still carry static members, and
-each module moves in its own slice. Read by hand on 2026-11-30 over `next/packages/libfabrika/src/`
+each module moves in its own slice. Read by hand on 2026-11-30 over `fabrika/packages/libfabrika/src/`
 outside tests: 26 static members on classes that extend `Context.Service`, 20 static layers and
 6 `static make`. `static sign` at `access/SessionManager.ts:205` sits on a class that extends
 `Schema.Opaque`, so it is not a service class and stays. All paths are under
-`next/packages/libfabrika/src/`:
+`fabrika/packages/libfabrika/src/`:
 
 | Module | Count | Where |
 |---|---|---|
@@ -168,14 +168,14 @@ outside tests: 26 static members on classes that extend `Context.Service`, 20 st
 | `cloudflare` | 7 | `connection.ts:108`, `platform.ts:109`, `:177`, `:213`, `:246`, `:272`, `:302` (`static make`) |
 
 `platform.ts` goes when the Alchemy port (ticket 502) deletes it. The Node adapter,
-`next/packages/libfabrika/src/ledger/NodeSqlite.ts`, still sits in `ledger/`; slice 2 moves it. New
+`fabrika/packages/libfabrika/src/ledger/NodeSqlite.ts`, still sits in `ledger/`; slice 2 moves it. New
 code follows this doc now.
 
 `Layer.build` is still used in product code, among others at `cloudflare/runtime.ts:816`, `:964`
 and `:2468`, `cloudflare/connection.ts:146`, `cloudflare/fetch.ts:36`, `cloudflare/quotas.ts:35`
 and `node/dev/dev-recording.ts:55` (ticket 442).
 
-A layer still provides inside its own body in `next/packages/libfabrika/src/runtime/Runner.ts:639`
+A layer still provides inside its own body in `fabrika/packages/libfabrika/src/runtime/Runner.ts:639`
 and `:654`: `Replies` and `Watchers` are built from `RepliesSql.layer(...)` and
 `WatchersSql.layer(...)` with `Effect.provide` in the body, so they are missing from the layer's
 requirements (`Runner.layer`, `:569`). The same file finds `SessionManager` at run time with
@@ -204,7 +204,7 @@ in reading: each call site must remember to provide, and a forgotten one is a mi
 at run time, not a type error.
 
 ClientManager keeps Founder, Written and its explicit service type in
-`next/packages/libfabrika/src/access/ClientManager.ts:74`. Its ledger implementation is
+`fabrika/packages/libfabrika/src/access/ClientManager.ts:74`. Its ledger implementation is
 `access/ClientManagerLedger.ts:118`, consumed as `ClientManagerLedger.layer(founder)`.
 Building captures Ledger without writing; founding, replay and write spans retain their timing.
 Gateway imports the sibling only as a type for its founder argument.
@@ -217,11 +217,11 @@ Referee, RefereeSql, LedgerTransactionSql and ledgerStore.
 ## Holds it
 
 - Bundle exam: `pinned: contract only Ledger reaches no store` in
-  `next/apps/fabrika/src/exam/deps.integration.test.ts:365` bundles `Ledger.ts` alone and fails if any Ledger layer,
+  `fabrika/apps/fabrika/src/exam/deps.integration.test.ts:365` bundles `Ledger.ts` alone and fails if any Ledger layer,
   helper, `Referee` or the store is loaded or kept.
-- Type test: `next/packages/libfabrika/src/ledger/Ledger.types.test.ts` holds the written-out
+- Type test: `fabrika/packages/libfabrika/src/ledger/Ledger.types.test.ts` holds the written-out
   service type, both layer types and the absence of `Ledger.sql` and `Ledger.remote`.
-- Package exports: `next/packages/libfabrika/package.json:20` maps `./ledger/internal/*` to
+- Package exports: `fabrika/packages/libfabrika/package.json:20` maps `./ledger/internal/*` to
   `null`, so no other package can import a ledger module's `internal/`.
 - Layer lint: `layer-rules.json` lets `next-ledger` import only `next-telemetry`, `next-shared`
   and `next-vitest`, so `ledger/` cannot import `cloudflare/` (`pnpm lint:layers`).

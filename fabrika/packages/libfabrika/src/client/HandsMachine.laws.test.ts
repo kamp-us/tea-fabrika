@@ -1,4 +1,4 @@
-// P39 slice 4a, next/: the hands machine's laws H1, H3 and H4, on its real `init` and `update`.
+// P39 slice 4a, fabrika/: the hands machine's laws H1, H3 and H4, on its real `init` and `update`.
 //
 // What these laws hold `client/HandsMachine.ts` to, from the approved plan (the build may add more):
 // - It exports `handsMachine`, one tea machine (0046) made with `Machine.make`, whose `init(null, {})`

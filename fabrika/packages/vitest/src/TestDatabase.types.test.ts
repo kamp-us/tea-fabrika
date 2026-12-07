@@ -1,4 +1,4 @@
-// Ticket 1029, next/: T1 of the approved plan, written before the build. The plan places T1 on
+// Ticket 1029, fabrika/: T1 of the approved plan, written before the build. The plan places T1 on
 // `TestDatabase.ts`; a type law lives in a test file, so it sits here beside it and only the
 // compiler checks it. `make` opens a file the test owns, so it has no error channel and a caller needs
 // no handler; `open` fails typed; neither the module nor the package root hands out libfabrika's

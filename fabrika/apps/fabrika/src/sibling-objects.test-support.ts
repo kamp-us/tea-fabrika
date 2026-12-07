@@ -1,4 +1,4 @@
-// T502 PR 2, next/. Test fixtures only; both namespaces are taken in Layer init.
+// T502 PR 2, fabrika/. Test fixtures only; both namespaces are taken in Layer init.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Cause, Effect, Layer } from "effect";
 import { HttpServerResponse } from "effect/http";

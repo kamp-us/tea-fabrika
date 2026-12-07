@@ -1,4 +1,4 @@
-// T878, next/, L5/L6. Shared laws take a scoped real SQL driver (0062).
+// T878, fabrika/, L5/L6. Shared laws take a scoped real SQL driver (0062).
 // No second trust reducer lives here: the opening machine consumes these saved events.
 import { describe, expect, it } from "@effect/vitest";
 import * as LoadSnapshot from "@kalfa/config/Snapshot";

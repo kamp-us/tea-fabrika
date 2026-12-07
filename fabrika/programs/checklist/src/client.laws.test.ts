@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the checklist through libfabrika's real program client, law L23 of
+// P14 slice 2, fabrika/ (ticket 828): the checklist through libfabrika's real program client, law L23 of
 // the approved plan. Written before `Client.ts`, `checklistView` and `window.tsx`.
 //
 // The shape this law holds the code to, from the plan (the build may add more):

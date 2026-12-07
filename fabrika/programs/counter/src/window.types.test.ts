@@ -1,4 +1,4 @@
-// P14 slice 1, next/ (ticket 698): S1.4, the counter's window contract. The types are checked by
+// P14 slice 1, fabrika/ (ticket 698): S1.4, the counter's window contract. The types are checked by
 // `tsc` over this file (the counter's tsconfig includes `src`); the runtime half checks the
 // registration's decoder and key rows against the real program with generated values.
 //

@@ -1,4 +1,4 @@
-// next/, p90's one scoped hold. The Worker drives it; this file performs no I/O.
+// fabrika/, p90's one scoped hold. The Worker drives it; this file performs no I/O.
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
 

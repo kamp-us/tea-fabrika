@@ -1,4 +1,4 @@
-// next/. SQLite laws, with no driver (0062). A decision tape chooses only a move allowed by
+// fabrika/. SQLite laws, with no driver (0062). A decision tape chooses only a move allowed by
 // the calls so far. The oracle reads committed health and span rows, never the sink's model.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -104,7 +104,7 @@ const sample = (process: string, cpuMs: number): typeof IsolateUsage.Usage.Type 
 });
 
 export const suite = (rig: Rig) =>
-  describe("next/ isolate usage on real SQLite", () => {
+  describe("fabrika/ isolate usage on real SQLite", () => {
     // fast-check shrinks the decision tape; each replay picks only moves legal in its current state.
     it.effect("U1 names own their rows; replacements and late batches keep the process from the load", () =>
       Effect.gen(function* () {

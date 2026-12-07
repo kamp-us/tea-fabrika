@@ -1,4 +1,4 @@
-// 0535, next/. The contract that holds memory git to real git: one generated session of git
+// 0535, fabrika/. The contract that holds memory git to real git: one generated session of git
 // commands runs on each, and every answer must match. It starts real git in a temp folder, so it is
 // `.integration.` and runs on main's full run only (0584).
 import { describe, expect, it } from "@effect/vitest";

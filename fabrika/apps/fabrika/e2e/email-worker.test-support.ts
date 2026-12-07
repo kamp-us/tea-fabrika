@@ -1,4 +1,4 @@
-// next/. Alchemy owns the local runtime, as in src/instance.ts.
+// fabrika/. Alchemy owns the local runtime, as in src/instance.ts.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { testKey } from "@kampus/libfabrika/email/Email.test-support";
 import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";

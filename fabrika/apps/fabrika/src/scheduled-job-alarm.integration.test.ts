@@ -1,4 +1,4 @@
-// next/, L5: real workerd storage and alarms cannot be exercised by the pure machine laws.
+// fabrika/, L5: real workerd storage and alarms cannot be exercised by the pure machine laws.
 // The founder's key comes from person-key.test-support.ts, on Effect's Signature.
 import { NodeServices } from "@effect/platform-node";
 import type { From } from "@kampus/libfabrika/processes/Mailbox";
@@ -75,7 +75,10 @@ it("scenario: L5 real local alarms write three beats and save the idle model's n
       const { raw, line: founder, fingerprint } = yield* SshsigTest.identity;
       yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
       const module = path.join(home, "beat.ts");
-      const fixture = path.resolve(import.meta.dirname, "../../../../fixtures/next/packs/schedules/beat.ts");
+      const fixture = path.resolve(
+        import.meta.dirname,
+        "../../../../fabrika/apps/fabrika/fixtures/packs/schedules/beat.ts",
+      );
       // Build beside the app's dependencies; the fixture directory has no package links.
       // The app builder selects `program`, so the copy exports the fixture's `beat` under that name.
       yield* fs.writeFileString(module, `${yield* fs.readFileString(fixture)}\nexport { beat as program };\n`);

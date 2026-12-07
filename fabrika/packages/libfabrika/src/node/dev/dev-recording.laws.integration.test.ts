@@ -1,4 +1,4 @@
-// P12, next/. The real recorder must use the supplied platform services, including errors.
+// P12, fabrika/. The real recorder must use the supplied platform services, including errors.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

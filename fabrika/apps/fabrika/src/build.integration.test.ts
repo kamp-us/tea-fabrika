@@ -1,4 +1,4 @@
-// P12 and P16, next/. Exercise the real build entry, with real Rolldown and temp folders, so this
+// P12 and P16, fabrika/. Exercise the real build entry, with real Rolldown and temp folders, so this
 // file runs on the schedule (0536); the entry's format law is the lint rule fabrika/one-page-runtime. A Compiler
 // failure must preserve every last-good byte. P16: the app's build hands its selections to
 // libfabrika's one-file build, so only brain.mjs is published, and every failure is BuildError
@@ -410,7 +410,7 @@ describe("P12 Rolldown build", () => {
   });
 });
 
-// P14 slice 2, next/ (ticket 828): law L18 of the approved plan, on the app's real entry. The shape it
+// P14 slice 2, fabrika/ (ticket 828): law L18 of the approved plan, on the app's real entry. The shape it
 // holds `build.ts` to: the app's build passes libfabrika's `tab` option, `src/entry/browser.tsx` with
 // three stylesheets in order (Manti's styles, the design package's tokens, Tuval's own), so the built
 // tables carry `/index.html` as text/html and `/window.js` as text/javascript, each with the SHA-256 of

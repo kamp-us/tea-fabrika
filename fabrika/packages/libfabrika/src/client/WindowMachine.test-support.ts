@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): the window parent, moved from Tuval into the library with its
+// P18 slice 1, fabrika/ (ticket 290): the window parent, moved from Tuval into the library with its
 // laws. P14 slice 2's laws (ticket 828: L8 connection, L9 records) keep every assertion (P18 L1); P18
 // adds L3 (each frame reaches one owner), L6 (a cut Model continues the same), L10 (the wire's
 // frame families) and L11 (a closed dial's connect row keeps its code), at the end of this file.

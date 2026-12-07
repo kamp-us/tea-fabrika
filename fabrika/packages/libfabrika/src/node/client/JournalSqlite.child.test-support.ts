@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the child J2 kills (`JournalSqlite.integration.test.ts`). Run as
+// P39 slice 4b, fabrika/: the child J2 kills (`JournalSqlite.integration.test.ts`). Run as
 // `node JournalSqlite.child.test-support.ts <file>`, it opens the journal file and writes whole
 // entries in a loop, round the same sixteen tasks, each entry large enough that a write in place could
 // be cut halfway. Write `n` goes to task `n % 16`, with execution `execution-<n>` and a version that

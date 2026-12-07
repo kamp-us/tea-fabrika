@@ -1,4 +1,4 @@
-// Slice A of the two-flakes plan, next/ (tickets 1166 and L33, decision 0036): T1, the law on the
+// Slice A of the two-flakes plan, fabrika/ (tickets 1166 and L33, decision 0036): T1, the law on the
 // tezgah helpers' own read. `drawn` and `foldDrawn` (`tezgah.test-support.ts`) read what the tab draws
 // for the tezgah laws, which poll them in `settle`. A read that waits inside that poll blocks it: a
 // region that left the page after the snapshot made Playwright's per-name `boundingBox` wait its full

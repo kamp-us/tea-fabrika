@@ -1,4 +1,4 @@
-// Ticket 806, slice 1, next/: the checklist's laws on its real machine and declarations (0125).
+// Ticket 806, slice 1, fabrika/: the checklist's laws on its real machine and declarations (0125).
 // Every list is a walk: it folds the real reducer from its real `init` and picks each next move
 // from the items that exist at that point, so a `check` names an item that is there, an `uncheck` a
 // checked one, a `rename` a free name. L9 and L10 run at the runner, in `RunnerTest.ts`.

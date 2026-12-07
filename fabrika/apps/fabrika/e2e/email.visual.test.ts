@@ -1,4 +1,4 @@
-// P36, next/: real local cloud instance, then three independent Electron homes.
+// P36, fabrika/: real local cloud instance, then three independent Electron homes.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import {

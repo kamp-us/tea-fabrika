@@ -18,7 +18,7 @@ _Avoid_: plugin, extension, package (npm's), app (Configuration's), extension pa
 
 **Core pack**:
 The pack named `fabrika`, which ships with Fabrika the way a standard library ships with a language. **Built**: the
-programs in `next/` today are all in it.
+programs in `fabrika/` today are all in it.
 _Avoid_: core (libfabrika is never the core), built-ins, standard pack, fabrika pack
 
 **Pack name**:

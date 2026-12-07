@@ -1,4 +1,4 @@
-// P15 slice 1, next/. Runs runtime's CodeStore laws on a real SQLite file (0062). Each walk gets a
+// P15 slice 1, fabrika/. Runs runtime's CodeStore laws on a real SQLite file (0062). Each walk gets a
 // fresh temporary folder; each open is a new connection to the same file, closed with its scope.
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

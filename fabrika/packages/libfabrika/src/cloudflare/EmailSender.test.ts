@@ -1,4 +1,4 @@
-// P36, next/: EmailSender receives a binding as data. It cannot choose live mail from env.
+// P36, fabrika/: EmailSender receives a binding as data. It cannot choose live mail from env.
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 import {

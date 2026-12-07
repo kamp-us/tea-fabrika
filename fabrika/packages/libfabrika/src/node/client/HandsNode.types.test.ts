@@ -1,4 +1,4 @@
-// P39 slice 4b, next/, T2 (0095, 0043): the three node layers of the hands client supply the client
+// P39 slice 4b, fabrika/, T2 (0095, 0043): the three node layers of the hands client supply the client
 // module's own contracts, `Commands`, `ClientKey` and Effect's `KeyValueStore`, and a platform's
 // `PlatformError` is translated inside each, never left in what a caller sees: not in a contract's
 // calls, and not in a layer's error or what it needs past its own build. CI's typecheck is this

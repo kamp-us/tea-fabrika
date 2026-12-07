@@ -1,4 +1,4 @@
-// P17b slice 2, next/. Public runner laws; the app supplies real SQLite and the real checklist.
+// P17b slice 2, fabrika/. Public runner laws; the app supplies real SQLite and the real checklist.
 // After build plants: dispatch before save/publish; replay a folded fire; turn a failed check
 // into done; retry interrupted fire; leak a marker into each saved answer/view/report/reason.
 import { Outcome } from "@demlik/tea";

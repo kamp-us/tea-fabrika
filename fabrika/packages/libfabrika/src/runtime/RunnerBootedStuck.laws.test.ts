@@ -1,4 +1,4 @@
-// T2952, next/. A throw in init opens a `<pid>/init` attempt; when its `threw` save fails on
+// T2952, fabrika/. A throw in init opens a `<pid>/init` attempt; when its `threw` save fails on
 // storage, the same runner's next call must start from a journal with no stale attempt: it records
 // a second crash, or, when init returns, answers with the journal idle.
 import { describe, expect, it } from "@effect/vitest";

@@ -1,4 +1,4 @@
-// P13 slice 2, next/. The real build, Alchemy and local instance run under plain vitest.
+// P13 slice 2, fabrika/. The real build, Alchemy and local instance run under plain vitest.
 import { NodeServices } from "@effect/platform-node";
 import { Start } from "@kampus/libfabrika/processes/Process";
 import { KeyLine, writeSshsig } from "@kampus/libfabrika/transport/Sshsig";

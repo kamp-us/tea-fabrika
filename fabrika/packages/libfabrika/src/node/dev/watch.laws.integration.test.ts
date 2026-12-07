@@ -1,4 +1,4 @@
-// P15 slice 1, next/. The watcher: laws L10 and L18 of the approved plan, through the real Rolldown
+// P15 slice 1, fabrika/. The watcher: laws L10 and L18 of the approved plan, through the real Rolldown
 // watcher and the real program build on fixture programs in a temp folder. Only the brain is a
 // double here: `install` and `failed` record what the watcher sent and answer as the brain would.
 //
@@ -205,7 +205,10 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, "node_modules/@p15"), { recursive: true });
 
   for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run"]) {
-    yield* fs.symlink(path.join(ROOT, "next/apps/fabrika/node_modules", name), path.join(home, "node_modules", name));
+    yield* fs.symlink(
+      path.join(ROOT, "fabrika/apps/fabrika/node_modules", name),
+      path.join(home, "node_modules", name),
+    );
   }
 
   yield* fs.makeDirectory(path.join(home, "shared"), { recursive: true });

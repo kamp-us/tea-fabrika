@@ -1,4 +1,4 @@
-// Ticket 884, next/: the app supplies real runner wiring so this program imports only the library's front (0062).
+// Ticket 884, fabrika/: the app supplies real runner wiring so this program imports only the library's front (0062).
 import { describe, expect, it } from "@effect/vitest";
 import type { Incoming, ProgramRunner } from "@kampus/libfabrika";
 import { Arbitrary, Effect, Formatter, Schema, type Scope } from "effect";

@@ -1,4 +1,4 @@
-// P15 slice 1, next/: the Project's boot pushes and its pending starts. The harness is reload.test-support.ts.
+// P15 slice 1, fabrika/: the Project's boot pushes and its pending starts. The harness is reload.test-support.ts.
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

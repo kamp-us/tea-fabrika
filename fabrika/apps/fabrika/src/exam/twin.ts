@@ -1,4 +1,4 @@
-// P12, next/. Read the real stack and the installed provider registrations.
+// P12, fabrika/. Read the real stack and the installed provider registrations.
 // This exam fails closed on syntax it cannot follow. It does not keep a second resource list.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { String as Str, pipe, Array as Arr, Record as Rec, Console, Effect, FileSystem, Path, Predicate } from "effect";

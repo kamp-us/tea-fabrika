@@ -1,4 +1,4 @@
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): laws L6, L7, L8's
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): laws L6, L7, L8's
 // pure half, L9 and L11's program half of the approved plan, on the real program through the
 // library's own `stepper`, the pure step the runner itself takes: a fresh letter is checked, maybe
 // refused, then stepped; an answer to a Cmd is folded as the runner saves it. Written before
@@ -874,7 +874,7 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
   );
 });
 
-// Desk S3, next/: law L27, each tile's cursor (0165), and the focus moves' rows in tezgah's one
+// Desk S3, fabrika/: law L27, each tile's cursor (0165), and the focus moves' rows in tezgah's one
 // commands table, on the real program through the same `stepper`. Written before tezgah takes a
 // focus move. The shape these laws hold `program.ts` and `commands.ts` to, from the plan's "The
 // shape" and "The lead's lean" (the build may add more):

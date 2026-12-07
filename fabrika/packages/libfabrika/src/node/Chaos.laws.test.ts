@@ -1,4 +1,4 @@
-// next/, P17b. Pure laws for the test controller, independent of the not-yet-built hook.
+// fabrika/, P17b. Pure laws for the test controller, independent of the not-yet-built hook.
 import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";

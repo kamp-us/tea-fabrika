@@ -95,7 +95,7 @@ describe("p22 whole view plus patches", () => {
   });
 });
 
-// P14 slice 2, next/ (ticket 828): laws L6 and L7 of the approved plan, written before `apply`. The shape
+// P14 slice 2, fabrika/ (ticket 828): laws L6 and L7 of the approved plan, written before `apply`. The shape
 // they hold `Patch.ts` to: `apply(before, ops)` takes a view and the operations as they arrived
 // (unknown) and answers `Result.succeed(after)`, or `Result.fail(PatchError)` when any part is
 // malformed, a pointer is not RFC 6901, a key is `__proto__`, `constructor` or `prototype`, or a target

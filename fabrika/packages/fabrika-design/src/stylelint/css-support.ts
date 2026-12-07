@@ -9,7 +9,7 @@ type Root = Parameters<ReturnType<stylelint.Rule>>[0];
 
 type Declaration = Extract<Root["nodes"][number], { type: "decl" }>;
 
-const TOKENS = "next/packages/fabrika-design/src/tokens.css";
+const TOKENS = "fabrika/packages/fabrika-design/src/tokens.css";
 
 // Paths are read from the repo root, as the rule file names them, wherever the run started.
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");

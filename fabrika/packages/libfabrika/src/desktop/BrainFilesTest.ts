@@ -1,4 +1,4 @@
-// L6, next/. The driver owner supplies real files and the adapter; desktop imports no platform.
+// L6, fabrika/. The driver owner supplies real files and the adapter; desktop imports no platform.
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";

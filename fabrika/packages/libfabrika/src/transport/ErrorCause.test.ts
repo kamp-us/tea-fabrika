@@ -1,4 +1,4 @@
-// T695, next/. The transport's WebCrypto edge and its passkey writer keep the failure they translate
+// T695, fabrika/. The transport's WebCrypto edge and its passkey writer keep the failure they translate
 // (decision 0043 rule 12). Audit sites: `internal/binary.ts:106` (the one callback digest, importKey
 // and verify share) and `Webauthn.ts:176` (client data that does not decode). Each run makes its
 // own passkey and signs with it, so only the client data is damaged. A rejection is injected through

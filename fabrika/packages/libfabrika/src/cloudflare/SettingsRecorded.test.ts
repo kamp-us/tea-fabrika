@@ -1,4 +1,4 @@
-// T753, next/, L4 and L14. RecordedStart is granted only after the checked append succeeds.
+// T753, fabrika/, L4 and L14. RecordedStart is granted only after the checked append succeeds.
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Match } from "effect";
 import { Digest } from "effect/crypto";
@@ -14,7 +14,7 @@ class Consumer extends Context.Service<Consumer, { readonly port: number }>()(
   "@kampus/libfabrika/cloudflare/SettingsRecorded.test.Consumer",
 ) {}
 
-describe("recorded settings dependency, next/", () => {
+describe("recorded settings dependency, fabrika/", () => {
   StartsTest.law(
     "L4 a refused or failed append never supplies consumers, including concurrent entries",
     fc.tuple(StartsTest.recipe, fc.array(fc.nat(), { minLength: 8, maxLength: 30 }), fc.jsonValue()),

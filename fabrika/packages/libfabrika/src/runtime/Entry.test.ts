@@ -1,4 +1,4 @@
-// P11, next/. A watcher cannot silently turn an unchecked view into a typed value.
+// P11, fabrika/. A watcher cannot silently turn an unchecked view into a typed value.
 import { expectTypeOf, it } from "@effect/vitest";
 import { type View } from "./Entry.ts";
 import { type Opened } from "./Runner.ts";

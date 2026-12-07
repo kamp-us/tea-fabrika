@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): what the tezgah frame's
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): what the tezgah frame's
 // end-to-end law reads, on top of `p14.test-support.ts`'s scoped resources. tezgah's own view, read
 // from the real brain by a granted reader as any client reads it; the tab's drawn workspace, read by
 // role and accessible name as a person or a screen reader meets it; the keys a person presses; and
@@ -337,7 +337,7 @@ export const shoot = (page: Page, state: string, layout: Shot) =>
     ),
   );
 
-// Desk S3, next/: what the focus law reads on top of the frame's helpers.
+// Desk S3, fabrika/: what the focus law reads on top of the frame's helpers.
 
 /** A registered process's id, from `processes/<name>`, as a window finds it. */
 export const processId = (r: Reader, name: string) =>
@@ -394,7 +394,7 @@ export const domSettles = (page: Page, check: (f: DomFocus) => boolean, label: s
     }
   });
 
-// Desk S4, next/: what the fold law reads on top of the frame's helpers.
+// Desk S4, fabrika/: what the fold law reads on top of the frame's helpers.
 
 /** The readability floor from fold, not tabs: a tile drawn under it in a window is a strip there. */
 const SMALLEST = { width: 220, height: 120 } as const;

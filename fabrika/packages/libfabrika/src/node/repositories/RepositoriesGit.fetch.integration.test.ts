@@ -1,4 +1,4 @@
-// T878, next/, L14–L16. An open fetches on a miss, including when a blobless clone lacks a reused
+// T878, fabrika/, L14–L16. An open fetches on a miss, including when a blobless clone lacks a reused
 // settings blob. L14 and L15 use memory git at every depth and real git at `full` (0535). The
 // blobless scenarios need real git. These laws make temp folders, so they are `.integration.` (0584).
 import { describe, expect, it } from "@effect/vitest";

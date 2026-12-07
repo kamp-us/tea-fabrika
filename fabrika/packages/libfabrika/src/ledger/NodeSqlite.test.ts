@@ -1,4 +1,4 @@
-// Ticket 2753, next/: `nodeSql` hands back each row as a plain object, the columns in SELECT order,
+// Ticket 2753, fabrika/: `nodeSql` hands back each row as a plain object, the columns in SELECT order,
 // and refuses a blob. On an in-memory node:sqlite database.
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";

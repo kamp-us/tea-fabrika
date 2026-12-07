@@ -1,4 +1,4 @@
-// next/, Q13. Lead host/container run: real workerd and object RPC are required.
+// fabrika/, Q13. Lead host/container run: real workerd and object RPC are required.
 // This scenario is intentionally not replaced by a Node-only runner.
 // It signs in with a fresh test identity from Effect's Signature (person-key.test-support.ts).
 import { NodeServices } from "@effect/platform-node";

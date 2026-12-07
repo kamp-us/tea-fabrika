@@ -1,4 +1,4 @@
-// P39 slice 4a, next/, T1 (0095, 0043): `Journal.ts` and `Commands.ts` hold the hands client's two
+// P39 slice 4a, fabrika/, T1 (0095, 0043): `Journal.ts` and `Commands.ts` hold the hands client's two
 // contracts, each in the client module's own error and the shared names. Effect's `KeyValueStore`
 // and its `PlatformError` are translated at `JournalStore.layer`, with the cause kept, and never
 // part of the contract; a command that cannot start is a `failed` Result, never an error. CI's

@@ -1,4 +1,4 @@
-// T753, next/. The caller owns the SQLite driver; settings/StartsTest owns the shared laws.
+// T753, fabrika/. The caller owns the SQLite driver; settings/StartsTest owns the shared laws.
 import { DatabaseSync } from "node:sqlite"; // edge: the ledger's synchronous Sql driver needs node:sqlite
 import { describe, expect } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -280,7 +280,7 @@ StartsTest.law(
     }),
 );
 
-describe("L5 minimal start path, next/", () => {
+describe("L5 minimal start path, fabrika/", () => {
   StartsTest.law(
     "recording requires no Project, program loader, telemetry, RecordPart or recursive RPC",
     fc.tuple(StartsTest.recipe, fc.array(fc.nat(), { minLength: 2, maxLength: 20 })),
@@ -385,7 +385,7 @@ StartsTest.law(
     }).pipe(Effect.provide(Digest.layerWebCrypto)),
 );
 
-// T1075 E99, next/. Effect shares a built layer by reference (effect/Layer.ts, MemoMap), and a
+// T1075 E99, fabrika/. Effect shares a built layer by reference (effect/Layer.ts, MemoMap), and a
 // context that Layer.build answers carries its memo map on. So a second ledger built inside the
 // first one's context must still get Starts of its own, over its own Sql, as `fromLedger` answers
 // when each call makes a new layer. The walk records into either ledger and reads any known start

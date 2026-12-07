@@ -1,4 +1,4 @@
-// P16, next/. Fixtures are disposable. Compiler and Rolldown are the installed implementations.
+// P16, fabrika/. Fixtures are disposable. Compiler and Rolldown are the installed implementations.
 // Builder contract: `build.ts` as in build-one-file.test.ts; `workers/index.ts` exports
 // `serveAsset(assets, request)`; `node/build.ts`'s `bundle` records its phase and tool versions.
 import assert from "node:assert/strict";
@@ -175,7 +175,7 @@ const fixture = (name: string, value: string) => {
   mkdirSync(join(home, "node_modules/@p16"), { recursive: true });
 
   for (const pkg of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    symlinkSync(join(ROOT, "next/apps/fabrika/node_modules", pkg), join(home, "node_modules", pkg), "dir");
+    symlinkSync(join(ROOT, "fabrika/apps/fabrika/node_modules", pkg), join(home, "node_modules", pkg), "dir");
   }
 
   symlinkSync(join(import.meta.dirname, "../../../node_modules/react"), join(home, "node_modules/react"));
@@ -198,7 +198,7 @@ const fixture = (name: string, value: string) => {
   );
   writeFileSync(join(pkg, "chunk.ts"), `export const text=${JSON.stringify(value)};`);
   writeFileSync(join(pkg, "window.css"), `b { color: rgb(12, 34, 56); }`);
-  cpSync(join(ROOT, "next/apps/fabrika/src"), join(home, "src"), {
+  cpSync(join(ROOT, "fabrika/apps/fabrika/src"), join(home, "src"), {
     recursive: true,
     filter: (p) => !Function.pipe(p, Str.endsWith(".test.ts")),
   });
@@ -587,18 +587,19 @@ describe("P16 assets and Compiler", () => {
     fc.assert(
       fc.property(names, values, (name, value) => {
         const clean = `export const ${name}=(p:{text:string})=><b>{p.text+${JSON.stringify(value)}}</b>`;
-        expect(check(new Map([["next/view.tsx", clean]]), [])).toEqual([]);
+        expect(check(new Map([["fabrika/view.tsx", clean]]), [])).toEqual([]);
 
         for (const source of [
           `export const ${name}=()=> <b>{Date.now()}</b>`,
           `export const ${name}=()=>{'use no memo';return <b>x</b>}`,
           `import {useRef} from 'react';export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
         ]) {
-          expect(check(new Map([["next/view.tsx", source]]), []).length).toBeGreaterThan(0);
+          expect(check(new Map([["fabrika/view.tsx", source]]), []).length).toBeGreaterThan(0);
         }
 
         expect(
-          check(new Map([["next/view.tsx", clean]]), [{ file: "next/view.tsx", fn: name, reason: "plant" }]).length,
+          check(new Map([["fabrika/view.tsx", clean]]), [{ file: "fabrika/view.tsx", fn: name, reason: "plant" }])
+            .length,
         ).toBeGreaterThan(0);
       }),
       { ...runs, numRuns: 12 },
@@ -1209,14 +1210,14 @@ const windowHome = Effect.fn("p40.windowHome")(function* () {
   yield* fs.makeDirectory(path.join(home, "programs"));
 
   for (const pkg of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    yield* fs.symlink(path.join(ROOT, "next/apps/fabrika/node_modules", pkg), path.join(home, "node_modules", pkg));
+    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", pkg), path.join(home, "node_modules", pkg));
   }
 
   yield* fs.symlink(
     path.join(import.meta.dirname, "../../../node_modules/react"),
     path.join(home, "node_modules/react"),
   );
-  yield* fs.copy(path.join(ROOT, "next/apps/fabrika/src"), path.join(home, "src"));
+  yield* fs.copy(path.join(ROOT, "fabrika/apps/fabrika/src"), path.join(home, "src"));
 
   return home;
 });

@@ -1,4 +1,4 @@
-// The memory restart plan (.kalfa/quests/memory-restart-PLAN.md), next/, L5, L6 and L12. `terminate`
+// The memory restart plan (.kalfa/quests/memory-restart-PLAN.md), fabrika/, L5, L6 and L12. `terminate`
 // is the brain's bounded stop: SIGTERM once, a grace, then SIGKILL, each sent in one step on the
 // brain's real life state, and only while that state still says the pid is being replaced. These laws
 // run it on a real `lifeCell` with a stand-in process on the test clock and record every signal with
@@ -84,7 +84,7 @@ const refuses = (code: string) => (): true => {
   throw Object.assign(new Error(`kill ${code}`), { code, syscall: "kill" });
 };
 
-describe("the memory restart's bounded stop, next/", () => {
+describe("the memory restart's bounded stop, fabrika/", () => {
   // L5. Plant: sleep half the grace, or drop the SIGKILL step, or record the kill after its signal,
   // or send the SIGKILL whatever the `killed` step answers.
   it.effect.prop(

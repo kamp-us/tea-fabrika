@@ -1,4 +1,4 @@
-// next/. Contract: tail(env, {project, name, process}, items) returns an Effect<void>.
+// fabrika/. Contract: tail(env, {project, name, process}, items) returns an Effect<void>.
 // Only the platform is doubled. Decoding, routing and the loader are the product's public calls.
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

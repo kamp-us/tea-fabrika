@@ -1,4 +1,4 @@
-// Ticket 2957, next/: the supervisor reads its journal through the union's own guards. A guard
+// Ticket 2957, fabrika/: the supervisor reads its journal through the union's own guards. A guard
 // rewrite can break one thing, which Msg each journal state takes, so these laws pin it on the real
 // `supervisor` reducer: T2957 L1 (the accept table), L2 (a swapping model keeps its previous build)
 // and L3 (a person's restart, start to finish). They hold on today's code and must stay green after it.

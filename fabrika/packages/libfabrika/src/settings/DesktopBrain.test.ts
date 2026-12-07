@@ -1,4 +1,4 @@
-// L14 next/. Only the declarations and lower settings services belong in this law. The memory restart
+// L14 fabrika/. Only the declarations and lower settings services belong in this law. The memory restart
 // plan (.kalfa/quests/memory-restart-PLAN.md) adds L9: the memory limit and the grace.
 import { expect, it } from "@effect/vitest";
 import * as Files from "@kalfa/config/Files";

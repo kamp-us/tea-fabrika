@@ -1,4 +1,4 @@
-// next/, 0140. The real sink on SQLite, through SpanSink's public calls.
+// fabrika/, 0140. The real sink on SQLite, through SpanSink's public calls.
 // node:sqlite is the edge: Effect has no synchronous in-memory SQLite handle.
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "@effect/vitest";

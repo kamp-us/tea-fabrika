@@ -1,4 +1,4 @@
-// T936 slice 1, next/: L3 and L4, the ledger turn's two indexed reads on node:sqlite (0062). This
+// T936 slice 1, fabrika/: L3 and L4, the ledger turn's two indexed reads on node:sqlite (0062). This
 // module owns the driver, so the laws open node:sqlite themselves, as LedgerTransaction.test.ts does.
 //
 // L3: `get(stream, id)` and `head(stream)` answer what `read(stream, 0)` holds, inside the turn that

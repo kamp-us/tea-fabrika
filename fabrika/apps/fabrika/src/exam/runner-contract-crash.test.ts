@@ -1,7 +1,7 @@
-// P8, next/. Real P11/P12 regressions: p25's ProgramDown laws, when the runner is down. The runner
+// P8, fabrika/. Real P11/P12 regressions: p25's ProgramDown laws, when the runner is down. The runner
 // contract laws run in four files by law group (ticket 2814): refusals (runner-contract.test.ts),
 // replay, crash and delivery. All four share runner-contract.test-support.ts.
-// Source: next/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
+// Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { expect, it } from "@effect/vitest";
 import { ProgramDown } from "@kampus/libfabrika";
 import { Arbitrary, Array as Arr, Effect, Schema } from "effect";

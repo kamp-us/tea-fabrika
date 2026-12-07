@@ -1,4 +1,4 @@
-// Ticket 893 slice 1, next/. Runs runtime's watcher laws on real SQLite files (0062). Each walk gets a fresh
+// Ticket 893 slice 1, fabrika/. Runs runtime's watcher laws on real SQLite files (0062). Each walk gets a fresh
 // temporary folder; each open is a new connection to the same files, closed with its scope.
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

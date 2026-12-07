@@ -1,4 +1,4 @@
-// P11, next/. All runner integration laws share one real SQLite world in this file.
+// P11, fabrika/. All runner integration laws share one real SQLite world in this file.
 // The plan leaves adapter signatures open. These tests use ProgramRunner.layer(descriptor),
 // ProgramLoader.layer(programs, handlers), and entry.ts's CheckedWriter, WatcherManager,
 // Alarm and Recording services. Watchers receive publish(client, whole-or-patch).
@@ -1036,7 +1036,7 @@ const onDisks = <A>(
   body: (world: (options?: Parameters<typeof worldOn>[1]) => ReturnType<typeof worldOn>) => Promise<A>,
 ) => disks.pipe(Effect.flatMap((disks) => Effect.promise(() => body((options) => worldOn(disks, options)))));
 
-describe("ticket 884, next/ brain mail", () => {
+describe("ticket 884, fabrika/ brain mail", () => {
   // Independent of the new helper: this is the reserved wire format in A-BrainMail.
   const notice = (key: string) => JSON.stringify(["notice", key]);
 

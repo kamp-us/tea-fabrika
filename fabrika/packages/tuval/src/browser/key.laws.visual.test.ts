@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the browser's key store, law L3 of the approved plan, in headless
+// P14 slice 2, fabrika/ (ticket 828): the browser's key store, law L3 of the approved plan, in headless
 // Chromium. Written before `browser/key.ts`.
 //
 // The shape this law holds the browser layer to, from the plan (the build may add more):

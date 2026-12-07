@@ -1,5 +1,5 @@
 // Today's CI, serving both versions. The full run's report (the merge line runs only the tests a change reaches, and a schedule runs every test): scheduled.yaml runs all of
-// next/ and every tooling test on main, started by a push to main or the hourly catch-up at most
+// fabrika/ and every tooling test on main, started by a push to main or the hourly catch-up at most
 // once an hour through its gate (main's full run starts on a push to main and an hourly catch-up, gate.mjs), and its report job runs this. A run whose gate
 // said `false` skips the report, so it leaves the issue as it was. A red run opens
 // one GitHub issue labeled `ci-scheduled` naming the commits since the last green scheduled run and
@@ -383,7 +383,7 @@ export const body = (run) => {
         ];
 
   return [
-    `The scheduled run of every next/ and tooling test is red on main at ${run.sha} ([run](${run.run})).`,
+    `The scheduled run of every fabrika/ and tooling test is red on main at ${run.sha} ([run](${run.run})).`,
     "",
     range(run),
     "",

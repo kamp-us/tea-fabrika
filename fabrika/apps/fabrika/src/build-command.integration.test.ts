@@ -1,4 +1,4 @@
-// P16, next/. Vitest transpiles TypeScript; the app's real command must also work in plain Node.
+// P16, fabrika/. Vitest transpiles TypeScript; the app's real command must also work in plain Node.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Path, Stream } from "effect";

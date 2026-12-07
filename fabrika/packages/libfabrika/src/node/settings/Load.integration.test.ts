@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L11, the file failures and the source integration of the approved plan,
+// T664, P38 slice 1, fabrika/: L11, the file failures and the source integration of the approved plan,
 // for `node/settings/Load.ts`, plus L7's overriding flags. Written before the module.
 //
 // The shape these tests hold the module to:

@@ -1,4 +1,4 @@
-// P34c slice 1, next/: the exit reason's own boundary. L1 and L7 decode generated reasons and
+// P34c slice 1, fabrika/: the exit reason's own boundary. L1 and L7 decode generated reasons and
 // mutations of them against the fixture's independent copy of the schema; L9 is checked by tsc on
 // the uncalled cases below. The real-store halves of L1 and L7 are in ExitReasonTest.ts.
 import { describe, expect, it } from "@effect/vitest";

@@ -7,7 +7,7 @@ summary: How text looks in a program's view and over the panes, with six named t
 How text looks in a program's view and in what opens over the panes: six named text styles, which one leads a block,
 how a heading's look and its meaning stay apart, and how a row squeezes. Fonts, the two text grays, and "monospace
 only for what a person types" are on [themes and design language](./themes-and-design-language.md); this page does not
-repeat them. Each rule says **Built** when `next/` or the design package it reads has it, or **Designed** when it is
+repeat them. Each rule says **Built** when `fabrika/` or the design package it reads has it, or **Designed** when it is
 decided with no code yet.
 
 ```text
@@ -73,7 +73,7 @@ a screen reader hears the h2 first, then "Recommended, Approve"
 
 ## What this page cannot tell us
 
-- No text style is built: `next/` has the size scale and its lint, not the six styles or the description list.
+- No text style is built: `fabrika/` has the size scale and its lint, not the six styles or the description list.
 - Whether 13 is big enough for a long ticket body or a long Markdown page, and whether 22 or Linear's 24 is the better
   title. A shot of each may change the rule.
 - Whether the trace view's waterfall needs a seventh style; it was read, not built.

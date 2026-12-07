@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): law L20 of the approved
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L20 of the approved
 // plan. Written before `window/Layout.tsx`.
 //
 // The shape this law holds `Layout.tsx` to, from the plan and 0503 (the build may add more props):
@@ -339,7 +339,7 @@ describe("L20: one main, one region per open tile named by tileName, aria-curren
   });
 });
 
-// Desk S4, next/: law L31's markup half, written before `Layout.tsx` draws a strip. The library's
+// Desk S4, fabrika/: law L31's markup half, written before `Layout.tsx` draws a strip. The library's
 // `tezgah/Fold.laws.test.ts` holds which tiles fold. The shape this law holds `Layout.tsx` to, from
 // the plan, 0506's lessons and the brief (the build may add more props):
 // - `Layout` takes `strips`, the tiles this window draws as strips (`fold(workspace, size)`, which the

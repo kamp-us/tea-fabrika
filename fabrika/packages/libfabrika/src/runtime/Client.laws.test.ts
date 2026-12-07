@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the program client, laws L4 (p1, letters) and L5 (p3, views) of the
+// P14 slice 2, fabrika/ (ticket 828): the program client, laws L4 (p1, letters) and L5 (p3, views) of the
 // approved plan. Written before `runtime/Client.ts`.
 //
 // The shape these laws hold `Client.ts` to, from the plan (the build may add more):
@@ -752,7 +752,7 @@ describe("L5: client views (p3)", () => {
   });
 });
 
-// --- P18 slice 2, next/ (ticket 979): F1, a name's fold over pages ---------------------------------
+// --- P18 slice 2, fabrika/ (ticket 979): F1, a name's fold over pages ---------------------------------
 //
 // The shape this law holds `Client.ts` to, from the approved plan (the build may add more):
 // `foldName(fold, entries, name, by)` folds one page of `processes/<name>` as `ledger.read` sent it

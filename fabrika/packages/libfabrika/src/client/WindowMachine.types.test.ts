@@ -1,4 +1,4 @@
-// P18 slice 2, next/ (ticket 979): T2. A tile's reach makes the invalid states unrepresentable: an
+// P18 slice 2, fabrika/ (ticket 979): T2. A tile's reach makes the invalid states unrepresentable: an
 // `opening` or `open` tile always holds the ref of the watch it made, and an `ended` tile always
 // holds the exit reason it shows. The type checker reads the law; Vitest does not typecheck, so the
 // lead and CI run it with `pnpm typecheck`.

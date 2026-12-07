@@ -40,7 +40,7 @@ const planter = Effect.acquireRelease(
         "package.json": JSON.stringify({ name: "plant", private: true }),
         "tsconfig.json": JSON.stringify({
           compilerOptions: { strict: true, module: "nodenext", allowImportingTsExtensions: true, noEmit: true },
-          include: ["next/**/*.ts", "next/**/*.tsx"],
+          include: ["fabrika/**/*.ts", "fabrika/**/*.tsx"],
         }),
         // The real file, read fresh each run, so a plant in it is seen.
         "node-kinds.json": readFileSync(join(ROOT, "node-kinds.json"), "utf8"),
@@ -119,7 +119,7 @@ const Segment = Schema.String.check(
   Schema.makeFilter((s) => !TEST_PLACE.test(s) && !NEVER_JUDGED.has(s)),
 );
 
-/** A folder below next/: one to three generated segments deep. */
+/** A folder below fabrika/: one to three generated segments deep. */
 const Folder = Schema.Array(Segment).check(Schema.isMinLength(1), Schema.isMaxLength(3));
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{1,8}$/));
@@ -182,20 +182,20 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
     ({ folder, helpers, one, base }) =>
       Effect.gen(function* () {
         const { plant } = yield* planter;
-        const nested = ["next", ...folder].join("/");
+        const nested = ["fabrika", ...folder].join("/");
         const support = `${base}.test-support.ts`;
 
-        // One helper at next/'s top, and a file of several in a nested folder, each used by its test.
+        // One helper at fabrika/'s top, and a file of several in a nested folder, each used by its test.
         const files = {
-          [`next/${support}`]: source([`t${one}`]),
-          [`next/${base}.test.ts`]: user([[support, `t${one}`]]),
+          [`fabrika/${support}`]: source([`t${one}`]),
+          [`fabrika/${base}.test.ts`]: user([[support, `t${one}`]]),
           [`${nested}/${support}`]: source(helpers.map((h) => `h${h}`)),
           [`${nested}/${base}.test.ts`]: user(helpers.map((h) => [support, `h${h}`])),
         };
 
         const supports = Object.keys(files).filter((path) => path.endsWith(".test-support.ts"));
-        // The cases the law must meet: a helper at next/'s top, one deeper, and a file of several.
-        expect(supports, "no case planted a helper at next/'s top").toContain(`next/${support}`);
+        // The cases the law must meet: a helper at fabrika/'s top, one deeper, and a file of several.
+        expect(supports, "no case planted a helper at fabrika/'s top").toContain(`fabrika/${support}`);
         expect(
           supports.some((path) => path.split("/").length > 2),
           "no case planted a helper in a nested folder",
@@ -219,10 +219,10 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
     ({ folder, deads, base }) =>
       Effect.gen(function* () {
         const { plant } = yield* planter;
-        // The cases the law must meet: dead exports at next/'s top and in a nested folder.
-        const dirs = ["next", ["next", ...folder].join("/")];
+        // The cases the law must meet: dead exports at fabrika/'s top and in a nested folder.
+        const dirs = ["fabrika", ["fabrika", ...folder].join("/")];
         expect(
-          dirs.filter((dir) => dir !== "next"),
+          dirs.filter((dir) => dir !== "fabrika"),
           "no case planted a dead export in a nested folder",
         ).not.toEqual([]);
 
@@ -256,7 +256,7 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
     ({ folder, helpers, base, suffix }) =>
       Effect.gen(function* () {
         const { plant } = yield* planter;
-        const dir = ["next", ...folder].join("/");
+        const dir = ["fabrika", ...folder].join("/");
         // Each extension in a folder of its own, so `test-helper.ts` and `test-helper.tsx` never meet.
         const places = EXTENSIONS.flatMap((ext) => spellings(base, suffix, ext).map((path) => `${dir}/${ext}/${path}`));
         const test = `${dir}/${base}.test.ts`;
@@ -313,9 +313,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
       Effect.gen(function* () {
         const { plant } = yield* planter;
         const support = `${base}.test-support.ts`;
-        // A helper file at next/'s top and one in a nested folder, each with a used helper, unused
+        // A helper file at fabrika/'s top and one in a nested folder, each with a used helper, unused
         // functions and unused constants, and a test beside it that calls only the used helper.
-        const dirs = ["next", ["next", ...folder].join("/")];
+        const dirs = ["fabrika", ["fabrika", ...folder].join("/")];
         const fns = (i: number) => unused.map((u) => `u${i}${u}`);
         const consts = (i: number) => unused.map((u) => `c${i}${u}`);
 
@@ -332,10 +332,10 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
           ]),
         );
 
-        // Coverage: a helper file at next/'s top and one nested, each holding unused functions and
+        // Coverage: a helper file at fabrika/'s top and one nested, each holding unused functions and
         // unused constants beside a used helper.
         expect(
-          dirs.filter((dir) => dir !== "next"),
+          dirs.filter((dir) => dir !== "fabrika"),
           "no case planted a helper file in a nested folder",
         ).not.toEqual([]);
 

@@ -1,6 +1,6 @@
 import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
-// next/, P17b. The app composes the real checklist and both suites (0062, amendment A2).
+// fabrika/, P17b. The app composes the real checklist and both suites (0062, amendment A2).
 import * as RunnerTest from "@kampus/chaos/RunnerTest";
 import * as TargetsTest from "@kampus/chaos/TargetsTest";
 import { checklist } from "@kampus/checklist";

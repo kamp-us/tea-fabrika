@@ -1,4 +1,4 @@
-// next/, test support. A real child process a law starts and watches, such as dev.ts, through
+// fabrika/, test support. A real child process a law starts and watches, such as dev.ts, through
 // Effect's ChildProcess. Read through its module, as port.test-support is.
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Exit, Scope, Stream } from "effect";

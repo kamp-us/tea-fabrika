@@ -1,4 +1,4 @@
-// Ticket 884, slice 1, next/: rows, input ports and view. I2 runs through RunnerTest (0062).
+// Ticket 884, slice 1, fabrika/: rows, input ports and view. I2 runs through RunnerTest (0062).
 import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";

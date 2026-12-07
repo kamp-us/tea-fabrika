@@ -1,4 +1,4 @@
-// T878, next/, L1/L2/L10/L17. Git owns the objects; failures are injected at its process edge.
+// T878, fabrika/, L1/L2/L10/L17. Git owns the objects; failures are injected at its process edge.
 // The repository laws run on memory git, and on real git too at depth `full` (0535, GitLaws). Its
 // spawner passes commands to Node's real one and it makes temp folders, so it is `.integration.` (0584).
 import { NodeServices } from "@effect/platform-node";

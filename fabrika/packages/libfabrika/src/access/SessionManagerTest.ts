@@ -3,7 +3,7 @@
 // Plants: last sender wins; any process borrows a parent; person comment can approve; a Map
 // forgets spends; receipt saved after spending; a cached receipt survives revocation.
 //
-// Ticket 921 slice 1, next/. A suite on any `Sql`, read through its module as
+// Ticket 921 slice 1, fabrika/. A suite on any `Sql`, read through its module as
 // `SessionManagerTest.suite(open)`: the module that owns the driver runs it, so this file names no
 // driver and no ledger file (0043 rule 11, 0062).
 import { describe, expect, it } from "@effect/vitest";

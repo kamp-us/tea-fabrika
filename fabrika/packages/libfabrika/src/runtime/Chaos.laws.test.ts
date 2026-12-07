@@ -1,4 +1,4 @@
-// P17b slice 1, next/. Pure public contracts; database reads belong to NemesisTest.
+// P17b slice 1, fabrika/. Pure public contracts; database reads belong to NemesisTest.
 // After build, run each plant once and restore by copy:
 // Start/Fault: allow zero, unsafe integers, an oversized seed or a non-checklist target.
 // Counts/vector: count IDs by body or rev, or count gaps from zero.

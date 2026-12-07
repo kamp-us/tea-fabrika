@@ -1,4 +1,4 @@
-// P25 slice 1, next/: the real program declarations decide which tools exist. The shared harness of the
+// P25 slice 1, fabrika/: the real program declarations decide which tools exist. The shared harness of the
 // Tools law files: drawn declarations, the drawn forms and their wire values, and one JSON Schema validator.
 import { Machine } from "@demlik/tea/effect";
 import { expect } from "@effect/vitest";

@@ -1,4 +1,4 @@
-// Ticket 866, next/. Exercise the real Cloudflare Alarm through the Process layer and its runtime.
+// Ticket 866, fabrika/. Exercise the real Cloudflare Alarm through the Process layer and its runtime.
 import {
   DurableObjectState as ObjectState,
   fromDurableObjectState,
@@ -286,7 +286,7 @@ it("A1: supported alarm operations preserve the logical wake and schedule or cle
   );
 });
 
-// Ticket 502 slice S2, law 10, next/. The Process object's Layer hands the platform alarm to the
+// Ticket 502 slice S2, law 10, fabrika/. The Process object's Layer hands the platform alarm to the
 // service through Alchemy's `alarm` slot, whose type has no failure. So an alarm that fails must die
 // as a defect: the bridge then rejects, and the platform delivers the alarm again. An alarm that
 // answers done is never delivered again, so a caught failure would lose the wake.
@@ -378,7 +378,7 @@ it("A2: an alarm that fails dies as a defect, one that is done ran its saved wak
             settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(start) }),
           });
 
-          // The app's checked read of the instance setting, as next/apps/fabrika/src/runtime.ts has it.
+          // The app's checked read of the instance setting, as fabrika/apps/fabrika/src/runtime.ts has it.
           const constructor: Constructor = ProcessObject.implementation({
             programs: {},
             input: (env) =>

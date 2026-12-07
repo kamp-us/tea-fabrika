@@ -1,7 +1,7 @@
-// P39 slice 4b, next/: a fake `ChildProcessSpawner` for the real command layer's merge-line laws (C1
+// P39 slice 4b, fabrika/: a fake `ChildProcessSpawner` for the real command layer's merge-line laws (C1
 // and C2 in `CommandsNode.laws.test.ts`), made with Effect's own `ChildProcessSpawner.make`. It starts
 // no process: each child is a script of chunks, an exit code, and a scope whose close is counted.
-// It also reads the real git lines C4's runs saved (`next/packages/libfabrika/fixtures/hands/git-version.json`).
+// It also reads the real git lines C4's runs saved (`fabrika/packages/libfabrika/fixtures/hands/git-version.json`).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as Arr from "effect/Array";

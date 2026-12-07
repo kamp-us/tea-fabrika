@@ -1,4 +1,4 @@
-// Ticket 2928, next/: a begin the journal takes opens exactly its own attempt, and one it refuses
+// Ticket 2928, fabrika/: a begin the journal takes opens exactly its own attempt, and one it refuses
 // answers the same model. The runner's `booted` rests on this: after `complete(begin)` the journal
 // is stepping on the begin's own letter, so it checks no letter again. Law J14 of the plan, on the
 // real `supervisor` init and reducer.

@@ -1,4 +1,4 @@
-// Ticket 762, amendment A2, next/. A process's first turn is the runner's `init`, OTP's init/1:
+// Ticket 762, amendment A2, fabrika/. A process's first turn is the runner's `init`, OTP's init/1:
 // a start alone, or a restart alone, loads the program and arms the object's one alarm.
 // Real runner, manager and ledger; only the alarm is a recording double. The driver's module runs
 // RunnerInitTest.suite(files), acquiring each world's database files in its own scope (0062, 0061).

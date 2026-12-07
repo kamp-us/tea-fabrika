@@ -1,6 +1,6 @@
-// P8, next/. p61/p64/p65. Observe every Rolldown call of the real one-file build (P16, PR 687): the
+// P8, fabrika/. p61/p64/p65. Observe every Rolldown call of the real one-file build (P16, PR 687): the
 // brain, each program and each window script the brain carries as a text module.
-// Source: next/apps/fabrika/src/build.test.ts at 9b48d622b5d4. Existing p65 laws stay intact.
+// Source: fabrika/apps/fabrika/src/build.test.ts at 9b48d622b5d4. Existing p65 laws stay intact.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { build as buildOne, type Built } from "@kampus/libfabrika/build";

@@ -1,4 +1,4 @@
-// P12, next/. Saved and wire values enter the real services over in-memory platform handles.
+// P12, fabrika/. Saved and wire values enter the real services over in-memory platform handles.
 // The settings entry flows (L10, L16) are in entry-flows.laws.test.ts, split out unchanged so each
 // file stays under about 60 s on a CI leg. T753 L3 runs here for the snapshot and flag kinds, and in
 // readers.origins.laws.test.ts for every other kind; the world and fixtures are in readers.test-support.ts.

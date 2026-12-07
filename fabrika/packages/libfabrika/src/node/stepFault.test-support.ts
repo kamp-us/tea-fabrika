@@ -1,4 +1,4 @@
-// next/, P17b. The controller belongs to the test scope, so replacements share one arm.
+// fabrika/, P17b. The controller belongs to the test scope, so replacements share one arm.
 import { Machine } from "@demlik/tea/effect";
 import * as Schema from "effect/Schema";
 

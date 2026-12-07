@@ -1,4 +1,4 @@
-// T878, next/, L8 against real git: refusal, consent and retries never run a command the clone's
+// T878, fabrika/, L8 against real git: refusal, consent and retries never run a command the clone's
 // git config names (hooks, fsmonitor, ssh command, upload-pack). Only real git can show that git
 // itself leaves them alone, so this law drives git, temp folders and a spawned process, and runs on
 // the schedule (0536). OpenRepository.composed.integration.test.ts keeps L3, L9 and the injected L8,

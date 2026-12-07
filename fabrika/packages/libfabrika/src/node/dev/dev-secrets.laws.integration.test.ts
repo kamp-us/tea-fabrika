@@ -1,4 +1,4 @@
-// P12, next/. [secrets] Generated flows through the real instance, control route, Connection and sinks.
+// P12, fabrika/. [secrets] Generated flows through the real instance, control route, Connection and sinks.
 // Only platform deployment, HTTP/RPC transport, child RSS and Cloudflare handles are supplied.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

@@ -1,4 +1,4 @@
-// P19 next/. Host-only. The brain launchd starts, in a file of its own, so under Electron it loads
+// P19 fabrika/. Host-only. The brain launchd starts, in a file of its own, so under Electron it loads
 // only the local instance and not the host check's bundler or launchd code.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { BuiltProgram } from "@kampus/libfabrika/runtime/Built";

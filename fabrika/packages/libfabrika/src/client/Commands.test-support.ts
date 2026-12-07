@@ -1,5 +1,5 @@
 import * as Arr from "effect/Array";
-// P39 slice 4a, next/: the hands client's fake `Commands`, the only `Commands` layer in 4a, and the
+// P39 slice 4a, fabrika/: the hands client's fake `Commands`, the only `Commands` layer in 4a, and the
 // cut points the laws put around `Commands` and `Journal`. A cut fails, stops or pauses a call
 // before or after it delegates: before, the command never ran or the entry was never saved; after,
 // it ran or was saved and the caller has not heard yet. A stop is the process dying there: the call

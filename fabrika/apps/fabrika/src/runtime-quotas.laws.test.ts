@@ -1,4 +1,4 @@
-// P34c Q12, next/. The app's real Project and Process services, its door and the runner on SQLite,
+// P34c Q12, fabrika/. The app's real Project and Process services, its door and the runner on SQLite,
 // assembled the way brain.ts hands off to them. Only Cloudflare's handles, the platform alarm and
 // the loader's transport are supplied here; no quota decision is made in this file.
 // The accounts are read with the public quota services from the two stores the objects wrote, and

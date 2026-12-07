@@ -1,4 +1,4 @@
-// P41 slices 1 and 2 (tickets 744 and 764), next/: program mail's shared driver on node:sqlite (0062). This module owns
+// P41 slices 1 and 2 (tickets 744 and 764), fabrika/: program mail's shared driver on node:sqlite (0062). This module owns
 // the driver, so it acquires every store and the alarm driver in a scope, and the scope gives each
 // file and handle back (0061). The alarm driver saves an alarm in its own real database before it
 // answers, so a reopen keeps it, as the platform keeps an object's alarm.

@@ -1,4 +1,4 @@
-// P39 slice 4a, next/: the hands start's laws H2 and H5, on the real start over Effect's own socket,
+// P39 slice 4a, fabrika/: the hands start's laws H2 and H5, on the real start over Effect's own socket,
 // the real journal on Effect's memory `KeyValueStore`, and the fake `Commands`.
 //
 // What these laws hold `client/HandsStart.ts` to, from the approved plan (the build may add more):

@@ -1,4 +1,4 @@
-// P33 / p79 and p80, next/: real restart policy and recovery functions.
+// P33 / p79 and p80, fabrika/: real restart policy and recovery functions.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
 import * as Str from "effect/String";
@@ -155,7 +155,7 @@ describe("p79, saved activity is not a crash detector", () => {
   );
 });
 
-describe("T540, next/ process UUIDv7 refusals", () => {
+describe("T540, fabrika/ process UUIDv7 refusals", () => {
   const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
   it.prop(
     "plant, relax the process ID pattern: decode refuses each malformed part",
@@ -331,7 +331,7 @@ describe("p80, supplied policy events", () => {
   );
 });
 
-describe("T319, next/ complete dead values", () => {
+describe("T319, fabrika/ complete dead values", () => {
   const text = fc.string({ minLength: 1, maxLength: 256 });
 
   const complete = fc

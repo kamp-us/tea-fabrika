@@ -1,4 +1,4 @@
-// P12, next/. A browser protocol driver, not P14's window or P19's Electron test.
+// P12, fabrika/. A browser protocol driver, not P14's window or P19's Electron test.
 // The key is nonextractable and lives in real IndexedDB. grant.ts alone signs with a key path.
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

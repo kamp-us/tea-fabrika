@@ -1,5 +1,5 @@
 import { createRequire } from "node:module"; // edge: Electron exports its executable through Node's require resolution
-// P19 next/. Host-only. The guard is a separate process, so worker SIGKILL cannot skip cleanup; its
+// P19 fabrika/. Host-only. The guard is a separate process, so worker SIGKILL cannot skip cleanup; its
 // own entry is P19Guard.test-support.ts, so the guard's bundle carries no compiler.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import * as Snapshot from "@kalfa/config/Snapshot";
@@ -86,7 +86,7 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
                 const from =
                   importer !== undefined && path.isAbsolute(importer)
                     ? importer
-                    : path.join(root, "next/apps/fabrika/package.json");
+                    : path.join(root, "fabrika/apps/fabrika/package.json");
 
                 const outside = (resolved: string) => {
                   if (!dependencies.has(resolved)) {
@@ -562,7 +562,7 @@ export const check = Effect.fn("P19Host.check")(function* () {
   const fixtureAt = yield* Clock.currentTimeMillis;
   const fixture = `${home}/fixture.mjs`;
   yield* bundle(
-    `import ${Formatter.formatJson(path.join(root, "fixtures/next/p19-launchd/brain.ts"))};`,
+    `import ${Formatter.formatJson(path.join(root, "fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts"))};`,
     fixture,
     root,
   );

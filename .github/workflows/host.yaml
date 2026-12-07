@@ -1,6 +1,6 @@
 name: host
 
-# P19's law L13 (next/apps/fabrika/e2e/electron-launchd.visual.test.ts) on GitHub's macOS runner: real
+# P19's law L13 (fabrika/apps/fabrika/e2e/electron-launchd.visual.test.ts) on GitHub's macOS runner: real
 # launchd and the real Electron, on a machine nobody uses. On 2026-11-13 that test's cleanup, run on
 # a laptop, signaled process group 1 and ended every process its user had open. Here a wrong signal
 # can only hit a runner that is thrown away after the job.
@@ -16,12 +16,12 @@ name: host
 on:
   pull_request:
     paths:
-      - next/packages/libfabrika/src/node/launchd/**
-      - next/apps/fabrika/e2e/electron-launchd.visual.test.ts
-      - next/apps/fabrika/e2e/node/P19Launchd.test-support.ts
-      - next/apps/fabrika/e2e/node/P19Guard.test-support.ts
-      - next/apps/fabrika/e2e/node/P19Brain.test-support.ts
-      - fixtures/next/p19-launchd/brain.ts
+      - fabrika/packages/libfabrika/src/node/launchd/**
+      - fabrika/apps/fabrika/e2e/electron-launchd.visual.test.ts
+      - fabrika/apps/fabrika/e2e/node/P19Launchd.test-support.ts
+      - fabrika/apps/fabrika/e2e/node/P19Guard.test-support.ts
+      - fabrika/apps/fabrika/e2e/node/P19Brain.test-support.ts
+      - fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts
       - .github/workflows/host.yaml
   workflow_dispatch:
     inputs:
@@ -80,7 +80,7 @@ jobs:
       # Asking for the path downloads the binary and starts nothing, so the test's first start does
       # not also pay for the download.
       - name: electron binary
-        working-directory: next/apps/fabrika
+        working-directory: fabrika/apps/fabrika
         run: node -e 'console.log(require("electron"))'
 
       # The same command a person runs on a Mac. The test skips itself when CI is set, so that no
@@ -88,7 +88,7 @@ jobs:
       # While it runs, a loop reads what launchd prints for the test's own job, five times a second,
       # and the last step counts each state it saw. The loop only reads.
       - name: L13
-        working-directory: next/apps/fabrika
+        working-directory: fabrika/apps/fabrika
         env:
           CI: ""
           FABRIKA_P19_HOST: "1"
@@ -146,7 +146,7 @@ jobs:
           KALFA_QUALITY_VITEST_DEPTH: full
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"
-          pnpm --dir next/apps/fabrika exec vitest run --config vitest.integration.config.ts --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
+          pnpm --dir fabrika/apps/fabrika exec vitest run --config vitest.integration.config.ts --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
             src/brain-life.integration.test.ts \
             src/instance-wire.integration.test.ts \
             src/worker-supervision.integration.test.ts

@@ -1,4 +1,4 @@
-// next/, ticket 887, P21 slice 1. Each plant named here runs after Menu.ts exists.
+// fabrika/, ticket 887, P21 slice 1. Each plant named here runs after Menu.ts exists.
 import { arbGuidedSequence, foldEvents, propertyInvariant, propertyTrace } from "@demlik/tea/pbt";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";

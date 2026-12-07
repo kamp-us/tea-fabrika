@@ -1,4 +1,4 @@
-// P12, next/. Outside only: real workerd, sockets and private local object capabilities.
+// P12, fabrika/. Outside only: real workerd, sockets and private local object capabilities.
 // No control method below is an unauthenticated HTTP route. All record calls hit real local objects.
 // The small record cap belongs to this fixture; the default remains P37's 1 GB.
 import { DatabaseSync } from "node:sqlite";

@@ -1,4 +1,4 @@
-// T753, next/: L1–L4. File input and recorded JSON share one declaration.
+// T753, fabrika/: L1–L4. File input and recorded JSON share one declaration.
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import * as Codec from "@kalfa/config/Codec";
 import type { Config } from "effect";

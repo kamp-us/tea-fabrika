@@ -1,4 +1,4 @@
-// next/, test support. The guard law 5's writer runs before it saves a home: every place in a
+// fabrika/, test support. The guard law 5's writer runs before it saves a home: every place in a
 // folder that names a machine path, so a saved home that would leak one is never committed.
 // Its law is port-home-guard.test.ts.
 //

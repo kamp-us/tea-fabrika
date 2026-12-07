@@ -1,4 +1,4 @@
-// P12, next/. A single real SQLite part, reopened as an object would be on storage wake.
+// P12, fabrika/. A single real SQLite part, reopened as an object would be on storage wake.
 // P37 already owns manager traversal. Here the new adapter must not alias multiple parts.
 // The laws, and no driver (0062): a runner in the module that owns a driver calls
 // `RecordPartTest.suite(open)`, and `open` acquires each store in a scope (0061).

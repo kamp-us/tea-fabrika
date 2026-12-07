@@ -1,4 +1,4 @@
-// next/, the laws of the test port helper. An instance test's port must not be one the OS, or another
+// fabrika/, the laws of the test port helper. An instance test's port must not be one the OS, or another
 // test process, can be given while the instance is still starting.
 import { createServer } from "node:net";
 import { Array as Arr, Effect } from "effect";

@@ -1,4 +1,4 @@
-// The browser's window key, next/ (Tier 1, P14; experiment 215). One Ed25519 key pair per browser
+// The browser's window key, fabrika/ (Tier 1, P14; experiment 215). One Ed25519 key pair per browser
 // profile, made with `extractable: false` and kept in IndexedDB as the `CryptoKeyPair` itself, so
 // the private half can sign and can never be read out. Only the public half leaves: as the raw
 // bytes in canonical base64url for the hello, and as its SSH key line for SSHSIG.

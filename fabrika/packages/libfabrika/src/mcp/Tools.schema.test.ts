@@ -1,4 +1,4 @@
-// P25 slice 1, next/: the listed JSON Schema agrees with the decoder.
+// P25 slice 1, fabrika/: the listed JSON Schema agrees with the decoder.
 import { expect, it } from "@effect/vitest";
 import * as Tools from "./Tools.ts";
 

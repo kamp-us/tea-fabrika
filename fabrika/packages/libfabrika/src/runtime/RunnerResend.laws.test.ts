@@ -1,4 +1,4 @@
-// Ticket 2753, next/: a resent letter reads its inbox as few times as its answer needs. Real runner,
+// Ticket 2753, fabrika/: a resent letter reads its inbox as few times as its answer needs. Real runner,
 // mailbox, checkpoint and in-memory SQLite, as P34 in RunnerRecovery.laws.test.ts. The ledger is
 // the real one inside a Recorder, so a law reads the list of inbox reads (`after` values), never SQL
 // text or wall time. The world is in RunnerWorld.test-support.ts.

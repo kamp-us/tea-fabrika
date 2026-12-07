@@ -1,4 +1,4 @@
-// next/, p90 only. Keep the real entry and replace only its gateway's policy callback.
+// fabrika/, p90 only. Keep the real entry and replace only its gateway's policy callback.
 import { applyCell } from "@demlik/tea";
 import { RecordedStart } from "@kampus/libfabrika";
 import { Gateway } from "@kampus/libfabrika/gateway/Gateway";

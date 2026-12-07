@@ -1,4 +1,4 @@
-// P41 slices 1 and 2, next/ (tickets 744 and 764): two real runners exchange a request and its answer through durable
+// P41 slices 1 and 2, fabrika/ (tickets 744 and 764): two real runners exchange a request and its answer through durable
 // mailboxes, and no driver. A runner in the module that owns a driver calls
 // `ProgramMailTest.suite(open)`; `open` acquires real stores and the scoped alarm driver in a scope
 // and gives them back when that scope closes (0061, 0062).

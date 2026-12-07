@@ -1,5 +1,5 @@
 ---
-where: "next/ domain code"
+where: "fabrika/ domain code"
 when: "Writing a rule, a fold or a tea `update` that can refuse"
 ---
 
@@ -16,7 +16,7 @@ flowchart LR
 ```
 
 ```ts
-// next/packages/libfabrika/src/access/Access.ts:264-280: a rule answers with a Result, never a throw.
+// fabrika/packages/libfabrika/src/access/Access.ts:264-280: a rule answers with a Result, never a throw.
 const standing = (model: Founded, signer: string, person: string): Result.Result<Rank, Reason> => {
   const known = model.keys.get(signer);
 
@@ -42,7 +42,7 @@ const standing = (model: Founded, signer: string, person: string): Result.Result
     return replied(model, Reply.cases.refused.make({ reason: keys.failure }));
   }
 
-// next/packages/libfabrika/src/access/Authorization.ts:43: the Effect edge makes it a failure.
+// fabrika/packages/libfabrika/src/access/Authorization.ts:43: the Effect edge makes it a failure.
     const appended = yield* Effect.fromResult(result);
 ```
 
@@ -70,7 +70,7 @@ Rules:
 
 ## Where it applies
 
-Domain folds, rules and tea `update`s in `next/`, and synchronous ledger steps
+Domain folds, rules and tea `update`s in `fabrika/`, and synchronous ledger steps
 ([0011](../decisions/0011-ledger-step-is-plain-function.md)). Stops inside a SQLite
 transaction, where a throw is how the transaction rolls back
 ([effect-errors-keep-their-cause.md](./effect-errors-keep-their-cause.md), "Fail by yielding"), and
@@ -78,11 +78,11 @@ at a load-time check of a declaration, where a throw is a defect on purpose.
 
 ## Not yet
 
-- `next/packages/libfabrika/src/processes/internal/processTable.ts:120` throws `LedgerError` inside
+- `fabrika/packages/libfabrika/src/processes/internal/processTable.ts:120` throws `LedgerError` inside
   the fold, and `:153` decodes with `decodeUnknownSync` (`:110`). It works only because the whole
   fold runs inside the store's `Effect.try`.
-- `next/packages/libfabrika/src/runtime/State.ts:36-76` throws `ProgramDown` from plain code, and
-  `next/packages/libfabrika/src/runtime/Program.ts:316-319` throws a failure and decodes with
+- `fabrika/packages/libfabrika/src/runtime/State.ts:36-76` throws `ProgramDown` from plain code, and
+  `fabrika/packages/libfabrika/src/runtime/Program.ts:316-319` throws a failure and decodes with
   `decodeUnknownSync`. Whether each can become a `Result` without a wider change is not checked.
 
 ## Why it is not obvious

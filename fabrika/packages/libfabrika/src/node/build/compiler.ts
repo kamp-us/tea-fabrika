@@ -2,8 +2,8 @@
  * The React Compiler's one compile step, and the check on what it skipped.
  *
  * `compile` is what the build calls on every `.tsx` file (`build.ts`). `check` is what
- * `pnpm lint:compiler` runs over `next/**\/*.tsx`, with no bundle, through the app's exam command
- * (`next/apps/fabrika/src/exam/compiler.ts`). The build runs `check` too, so both fail on the same
+ * `pnpm lint:compiler` runs over `fabrika/**\/*.tsx`, with no bundle, through the app's exam command
+ * (`fabrika/apps/fabrika/src/exam/compiler.ts`). The build runs `check` too, so both fail on the same
  * findings:
  *
  * - a function the Compiler skipped, with its reason and line;

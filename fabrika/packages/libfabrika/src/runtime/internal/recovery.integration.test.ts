@@ -1,4 +1,4 @@
-// P34, next/. Coordination owns protected dead writes and referee-authored status.
+// P34, fabrika/. Coordination owns protected dead writes and referee-authored status.
 // P33's existing monitor/window tests stay untouched. These add the ended-process read and
 // fixed dead operation that supervision needs, including file reopen and foreign ledger rows.
 import { describe, expect, it } from "@effect/vitest";
@@ -141,7 +141,7 @@ const seeded = Effect.fnUntraced(function* (h: History) {
   return { disk, layer, starts: h.reverse ? starts.reverse() : starts };
 });
 
-describe("T319, next/ dead-letter identity", () => {
+describe("T319, fabrika/ dead-letter identity", () => {
   it("plant, drop bad_text: invalid dead input returns a typed refusal and writes nothing", async () => {
     await fc.assert(
       fc.asyncProperty(invalidInputs, (values) => {

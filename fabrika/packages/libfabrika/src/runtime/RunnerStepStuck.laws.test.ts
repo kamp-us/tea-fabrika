@@ -1,4 +1,4 @@
-// T2993, next/. A throw in a step's update or fresh check leaves a `stepping` or `checking` attempt;
+// T2993, fabrika/. A throw in a step's update or fresh check leaves a `stepping` or `checking` attempt;
 // when its `threw` or `check_threw` save fails on storage, the same runner's next msg must start
 // from a journal with no stale attempt: it records a second crash, or, when the program returns,
 // answers with the journal idle. `booted` never runs here: the runner stays live.

@@ -1,4 +1,4 @@
-// P34c slice 2, next/. One saved recovery journal: the `supervisor` machine owns it whole (0037, 0046).
+// P34c slice 2, fabrika/. One saved recovery journal: the `supervisor` machine owns it whole (0037, 0046).
 // Laws J1, J3, J8, J10, J11 and J13 of the approved plan, on the real `init` and reducer. The walk
 // they fold, with its test and generator contract, is in `supervisor.walk.test-support.ts`.
 import { applyCell } from "@demlik/tea";

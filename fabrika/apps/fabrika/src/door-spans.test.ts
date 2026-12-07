@@ -1,4 +1,4 @@
-// T285, PR 1, next/. These laws keep the five partial door spans at their current scope.
+// T285, PR 1, fabrika/. These laws keep the five partial door spans at their current scope.
 // Plants: widen initialize, rename a span, lose its parent/link/tags, or recover inside it.
 import { DatabaseSync } from "node:sqlite";
 import { Id } from "@kampus/libfabrika";
@@ -526,7 +526,7 @@ const saw = (a: Sample) =>
     has: ["verify"],
   });
 
-describe("door partial spans, next/ tracing keep-laws", () => {
+describe("door partial spans, fabrika/ tracing keep-laws", () => {
   it("generated unknown and invalid hellos never open gateway.initialize, before or after founding", async () => {
     await fc.assert(
       fc.asyncProperty(sample, async (a) =>

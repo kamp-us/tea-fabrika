@@ -1,4 +1,4 @@
-// L11, next/. These imports are the public contracts a second client needs.
+// L11, fabrika/. These imports are the public contracts a second client needs.
 import { it, expectTypeOf } from "@effect/vitest";
 import type { BrainControlError } from "@kampus/libfabrika/desktop/BrainControl";
 import type { BrainProbeError } from "@kampus/libfabrika/desktop/BrainProbe";

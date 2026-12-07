@@ -1,4 +1,4 @@
-// Ticket 1061, slice 2, next/. Laws K2, K2b and K2c: the patched tea (demlik 949) routes
+// Ticket 1061, slice 2, fabrika/. Laws K2, K2b and K2c: the patched tea (demlik 949) routes
 // a Msg to its cell, a Cmd to its interpreter, a Sub to its runner and a state to its table row by
 // `_tag`, and tea's own pbt draws carry `_tag`. K2c's plants are written above it.
 // K2 plants, one at a time in the installed tea: (a) `chunk-SKI5V64W.js` `record[msg._tag]` back to

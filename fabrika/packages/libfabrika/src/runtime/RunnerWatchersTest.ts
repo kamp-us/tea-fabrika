@@ -1,4 +1,4 @@
-// next/, W2/W6. No driver imports: Node supplies the scoped database and lower services (0062).
+// fabrika/, W2/W6. No driver imports: Node supplies the scoped database and lower services (0062).
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -271,7 +271,7 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
 });
 
 export const suite = (harness: Harness) =>
-  describe("runner watchers across sleep, next/", () => {
+  describe("runner watchers across sleep, fabrika/", () => {
     it.live.prop(
       "W2: all Layers and SQL connections can be discarded without losing live watchers",
       [Walk],

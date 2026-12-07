@@ -1,4 +1,4 @@
-// P25 slice 1, next/: a tool's write decodes with the Msg's own closed JSON codec.
+// P25 slice 1, fabrika/: a tool's write decodes with the Msg's own closed JSON codec.
 import { expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";

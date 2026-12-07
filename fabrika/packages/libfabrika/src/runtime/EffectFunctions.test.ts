@@ -1,4 +1,4 @@
-// T285, PR 1, next/. These are keep-laws for the tracing rewrite.
+// T285, PR 1, fabrika/. These are keep-laws for the tracing rewrite.
 // Every behavior law uses generated calls, attributes or failure points.
 import { DatabaseSync } from "node:sqlite";
 import { Outcome } from "@demlik/tea";

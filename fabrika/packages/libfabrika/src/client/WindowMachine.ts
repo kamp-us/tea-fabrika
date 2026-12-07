@@ -321,7 +321,7 @@ const ByKeys = Schema.TaggedStruct("key", { keys: Schema.String });
 
 const ByClick = Schema.TaggedStruct("click", {});
 
-/** What this window sends tezgah, in tezgah's own inputs (next/programs/tezgah): a first look at a
+/** What this window sends tezgah, in tezgah's own inputs (fabrika/programs/tezgah): a first look at a
  *  workspace, and a split, a focus move or a close given in a tile. */
 const TezgahAttach = Schema.TaggedStruct("attach", { workspace: Schema.Int, tile: Schema.String });
 

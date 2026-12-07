@@ -1,4 +1,4 @@
-// T703, next/. The connection's busy state and saved waits are one tea machine (0037, 0046).
+// T703, fabrika/. The connection's busy state and saved waits are one tea machine (0037, 0046).
 // Each walk folds generated choices through the real init and update. Every choice is read against
 // the state the fold has reached, so it picks a current wait, a completed one or a reused id (0093).
 // The reference is the attachment edit the driver made before this machine: what it saved is what

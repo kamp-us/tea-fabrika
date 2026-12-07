@@ -1,4 +1,4 @@
-// P12, next/. Corrupt saved rows at each synchronous decoder in the changed record files.
+// P12, fabrika/. Corrupt saved rows at each synchronous decoder in the changed record files.
 import { DatabaseSync } from "node:sqlite";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";

@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the hands key file on the real file system, K3 (0536: the schedule). It
+// P39 slice 4b, fabrika/: the hands key file on the real file system, K3 (0536: the schedule). It
 // sends no signal and starts no process: each run is two layers in this process over a fresh
 // temp folder.
 //

@@ -1,4 +1,4 @@
-// next/, P17b slice 3. The app supplies the real checklist and scoped SQLite wiring (0062).
+// fabrika/, P17b slice 3. The app supplies the real checklist and scoped SQLite wiring (0062).
 // After build plants: omit StepFault.before, charge saved folds, reset the arm per process,
 // wrap the original error class, repeat a dead write, recompute a saved refusal, drop a note.
 import { describe, expect, it } from "@effect/vitest";

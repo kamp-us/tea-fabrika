@@ -7,8 +7,8 @@ summary: Who decides where a program shows up, so a program offers views, the pe
 Who decides where a program shows up: a program offers views, the person places them, and the chassis draws them. Its
 first case is the inbox, a program with a pane view and a small glance view in the top bar. The top bar's glance slot
 and the float are on [window and chassis](../components/window-and-chassis.md) and [layers and popovers](../components/layers-and-popovers.md);
-this page does not repeat them. Each rule says **Built** when `next/` has it, **Designed** when it is decided with no
-`next/` code yet, or **Lean** when it was only proposed. `next/` has a thin inbox program that holds rows and draws
+this page does not repeat them. Each rule says **Built** when `fabrika/` has it, **Designed** when it is decided with no
+`fabrika/` code yet, or **Lean** when it was only proposed. `fabrika/` has a thin inbox program that holds rows and draws
 nothing yet.
 
 ```text

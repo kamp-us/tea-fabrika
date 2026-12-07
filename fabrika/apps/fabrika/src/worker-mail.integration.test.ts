@@ -1,4 +1,4 @@
-// P41 slice 2, next/. Real workerd, sockets, object storage,
+// P41 slice 2, fabrika/. Real workerd, sockets, object storage,
 // alarms and the private local instance capability, set up the way P12's instance-records test is.
 // No directly constructed runner and no raw Miniflare stands in for the instance.
 import { NodeServices } from "@effect/platform-node";

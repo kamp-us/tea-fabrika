@@ -1,4 +1,4 @@
-// P19 next/. L1/L2/L4/L5 drive the real service through held native replies and TestClock.
+// P19 fabrika/. L1/L2/L4/L5 drive the real service through held native replies and TestClock.
 import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";

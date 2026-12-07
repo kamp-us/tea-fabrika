@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the checklist window's markup, law L24 of the approved plan (W1,
+// P14 slice 2, fabrika/ (ticket 828): the checklist window's markup, law L24 of the approved plan (W1,
 // W3). Written before `window.tsx`. It renders through `createElement` and `react-dom/server`, so no
 // test file holds JSX, and reads the static markup: no DOM.
 //

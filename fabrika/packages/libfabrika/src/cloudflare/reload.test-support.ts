@@ -1,4 +1,4 @@
-// P15 slice 1, next/. The brain installs and selects a program's code: laws L8, L9 and L12 of the
+// P15 slice 1, fabrika/. The brain installs and selects a program's code: laws L8, L9 and L12 of the
 // approved plan, on the real Project composition and SQLite. Only the platform's handles are
 // supplied: storage over node:sqlite, each Process object as a recorder of what the brain pushed, and
 // Worker Loader as a double that answers `describe()` from the candidate's source and counts every
@@ -578,7 +578,7 @@ export const walk = Effect.fnUntraced(function* (g: fc.GeneratorValue, steps: nu
           program: PROGRAM,
           hash: null,
           reason: move,
-          path: "next/programs/counter/src/program.ts",
+          path: "fabrika/programs/counter/src/program.ts",
           line,
         }),
       );

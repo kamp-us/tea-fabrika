@@ -6,7 +6,7 @@ summary: How fabrika's look is built and named, from the design language, tokens
 
 How fabrika's look is built and named, and how a person brings their own colors: the design language's levels, the
 tokens, fonts, color meanings, and themes. The design package holds the tokens both versions read. Each rule says
-**Built** when `next/` or the design package it reads has it, or **Designed** when it is decided with no code yet.
+**Built** when `fabrika/` or the design package it reads has it, or **Designed** when it is decided with no code yet.
 
 ```text
 a theme, traced (designed)

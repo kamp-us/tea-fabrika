@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): laws L15 and L16 of the
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): laws L15 and L16 of the
 // approved plan, the key table half. Written before `client/Keys.ts` and `client/Prefix.ts`.
 //
 // The shape these laws hold `client/Keys.ts` to, from the plan's "The shape" (the build may add more):

@@ -1,4 +1,4 @@
-// P36, next/: Gateway request edge and real SSHSIG. Signatures are made in memory.
+// P36, fabrika/: Gateway request edge and real SSHSIG. Signatures are made in memory.
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import {

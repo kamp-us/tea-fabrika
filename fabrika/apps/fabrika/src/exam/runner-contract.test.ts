@@ -1,7 +1,7 @@
-// P8, next/. Real P11/P12 regressions: p22's refusals, where a fresh input the runner or program
+// P8, fabrika/. Real P11/P12 regressions: p22's refusals, where a fresh input the runner or program
 // refuses changes nothing. The runner contract laws run in four files by law group (ticket 2814):
 // refusals (this file), replay, crash and delivery. All four share runner-contract.test-support.ts.
-// Source: next/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
+// Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { expect, it } from "@effect/vitest";
 import { stepper, type Incoming, type ProgramRunner, type Refusal } from "@kampus/libfabrika";
 import { Writer } from "@kampus/libfabrika/access/SessionManager";

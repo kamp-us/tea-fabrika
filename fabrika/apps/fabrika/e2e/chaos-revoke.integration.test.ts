@@ -1,4 +1,4 @@
-// next/, P17b p90. Lead runs the real platform scenario and its final-admission plant on the host.
+// fabrika/, P17b p90. Lead runs the real platform scenario and its final-admission plant on the host.
 // edge: Effect's WebSocket adapter cannot ignore a peer's Close frame.
 import { createConnection } from "node:net";
 import { NodeServices } from "@effect/platform-node";

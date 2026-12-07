@@ -1,5 +1,5 @@
 // The ratchet on the list files (no check reads a list that lets broken code pass; an old lint break is fixed, never kept in a list): a list of old findings only shrinks until it is
-// deleted. CI's `check` job runs it as `node next/apps/fabrika/src/exam/ratchet.ts --base "$BASE"`.
+// deleted. CI's `check` job runs it as `node fabrika/apps/fabrika/src/exam/ratchet.ts --base "$BASE"`.
 //
 // For each list it reads the file at the base and at the committed `HEAD`, never the working tree,
 // keys each row the way that list's own reader matches it, and counts: a row the head holds beyond

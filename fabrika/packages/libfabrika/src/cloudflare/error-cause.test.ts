@@ -8,7 +8,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
-// T695, next/. The Cloudflare adapters keep the failure they translate (decision 0043 rule 12).
+// T695, fabrika/. The Cloudflare adapters keep the failure they translate (decision 0043 rule 12).
 // Only the platform is fake: each stub, storage, bucket, loader and object state is a plain value
 // whose calls reject or answer as the generator says, and the real adapter code runs on it.
 // Audit sites: `platform.ts:12` (the one `unreachable` callback every client call shares),

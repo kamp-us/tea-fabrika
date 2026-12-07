@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/, T1 (0095, 0043): `HandsTasks.ts` holds the contract the runner
+// P39 slice 3 (ticket 1040), fabrika/, T1 (0095, 0043): `HandsTasks.ts` holds the contract the runner
 // talks to, in the runtime module's own types and error and the shared names. The tasks module's
 // `TasksError` and the ledger's `LedgerError` are translated at the service, never part of it, and
 // its one layer is the sibling `HandsTasksLive.ts`, read through its module. CI's typecheck is this

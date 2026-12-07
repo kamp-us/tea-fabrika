@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): the window start's laws. P14 slice 2's laws of the page's run
+// P18 slice 1, fabrika/ (ticket 290): the window start's laws. P14 slice 2's laws of the page's run
 // (ticket 828: L2 retry timing, L10 real runtime progress, L9 failure classes, L12 wire formats)
 // moved here with the start, every assertion kept, on Effect's own socket through an injected
 // `Socket.WebSocketConstructor` (P18 L1). Then P18's own: L4, one Effect socket per dial, and L5,
@@ -1462,7 +1462,7 @@ describe("P18 L5 [secrets]: no row, span, URL or failure holds a secret", () => 
   );
 });
 
-// --- P18 slice 2, next/ (ticket 979): the window's two new calls on the wire ------------------------
+// --- P18 slice 2, fabrika/ (ticket 979): the window's two new calls on the wire ------------------------
 //
 // The shape this law holds `client/WindowStart.ts` to, from the approved plan (the build may add
 // more): the start passes its tab in the window's ctx, `{tiles, tab}`, the same tab its dial URL
@@ -1567,7 +1567,7 @@ describe("P18 slice 2: the start's wire for wait and monitor", () => {
   );
 });
 
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): law L10's start half.
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L10's start half.
 // `start` takes `tezgah: {workspace}` (plan amendment after S2a's first review: never `desk`) and
 // hands it to the window parent as its ctx, so a window with it, once the door admits its hello, reads the admitted person's tezgah,
 // `processes/tezgah:<person>`, and reads none of the given tiles. How a person's id is spelled in

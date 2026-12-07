@@ -1,4 +1,4 @@
-// P34c Q9, next/. Real sink and SQL; the archive double only records external I/O.
+// P34c Q9, fabrika/. Real sink and SQL; the archive double only records external I/O.
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

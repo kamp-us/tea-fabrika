@@ -1,4 +1,4 @@
-// T502 S1, next/. Law 3 of docs/plan/ticket-502-alchemy-port.md, on Node: the two plain helpers
+// T502 S1, fabrika/. Law 3 of docs/plan/ticket-502-alchemy-port.md, on Node: the two plain helpers
 // every object shell uses. Only the Project stub is fake; the settings decode, the start record,
 // the retrying runtime and Alchemy's own request runner are the real ones.
 //
@@ -163,7 +163,7 @@ const processCalls = {
 
 const processCallNames = Struct.keys(processCalls);
 
-describe("T502 S1, the helpers every object shell uses, next/", () => {
+describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
   StartsTest.law(
     "law 3: any bad instance setting fails each call with its wire failure; building waits for a call, is tried again, and never falls back",
     fc.record({
@@ -333,7 +333,7 @@ describe("T502 S1, the helpers every object shell uses, next/", () => {
 
         const constructor: ProcessConstructor = ProcessObject.implementation({
           programs: {},
-          // The app's checked read, as next/apps/fabrika/src/runtime.ts hands it in, of the law's text.
+          // The app's checked read, as fabrika/apps/fabrika/src/runtime.ts hands it in, of the law's text.
           input: () =>
             Effect.suspend(() => {
               reads++;

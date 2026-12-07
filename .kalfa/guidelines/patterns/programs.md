@@ -10,7 +10,7 @@ back, how programs join on pipes, what every program gets for free, and its name
 where a person places a program's views is [customization](./customization.md); the palette's one index is
 [palette and picker](../components/palette-and-picker.md). The words are the
 [Program](../../../kalfa/program/GLOSSARY.md) and [Window](../../../kalfa/window/GLOSSARY.md) glossaries'. Each rule
-says **Built** when `next/` has it, or **Designed** when it is decided with no `next/` code yet.
+says **Built** when `fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet.
 
 ```text
 one sitting, traced (designed; tickets made up)
@@ -95,7 +95,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   its top level a program may bind a `leave` input, and focus goes back. A terminal keeps Esc for itself (decided
   2026-11-03).
 - **Built.** `<prefix> ;` goes back to the pane focused before. Each workspace keeps its focus history, newest first
-  (`next/packages/libfabrika/src/tezgah/Layout.ts`, `recent`). Where focus goes after a close is on
+  (`fabrika/packages/libfabrika/src/tezgah/Layout.ts`, `recent`). Where focus goes after a close is on
   [window and chassis](../components/window-and-chassis.md).
 - **Designed.** Back inside a pane walks that pane's own locations. The two scopes, inside a pane and between panes,
   are one key each, the same in every program.
@@ -124,7 +124,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 ### What every program gets
 
 - **Built.** A button shows its input's key from the window's bindings, never typed by hand
-  (`next/programs/counter/src/window.tsx`).
+  (`fabrika/programs/counter/src/window.tsx`).
 - **Designed.** From its key rows a program gets its bindings, its palette rows, its fabsh words, its rows in the keys
   editor and `aria-keyshortcuts`, all from one table. No program types a footer of keys by hand, and the status bar's
   keys line shows only the inputs the program would take now.
@@ -146,7 +146,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   word, the title, the start of the pane's accessible name, and the key open or focus matches on. Its full name is
   `<pack>/<program>` ([decision 0114](../../decisions/0114-a-pack-is-a-dependency-a-project-lists-pins-and-locks.md)).
 - **Built.** A program's full name is checked as two parts, `<pack>/<program>`
-  (`next/packages/libfabrika/src/packs/ProgramName.ts`). It still takes capital letters and underscores, which the
+  (`fabrika/packages/libfabrika/src/packs/ProgramName.ts`). It still takes capital letters and underscores, which the
   rule above does not.
 - **Designed.** A phrase around the name is written from the noun, never by gluing a number or a verb onto it: "3 in
   inbox", read as "inbox, 3 wait on you".
@@ -158,7 +158,7 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
 
 ## What this page cannot tell us
 
-- Nothing ran in the app. The design was tried in a browser sketch of the window manager, not in `next/`, which has no
+- Nothing ran in the app. The design was tried in a browser sketch of the window manager, not in `fabrika/`, which has no
   open yet.
 - No screen reader has run. The order of a focus move and a polite status needs VoiceOver and NVDA.
 - "The same pane" was walked only for the inbox.

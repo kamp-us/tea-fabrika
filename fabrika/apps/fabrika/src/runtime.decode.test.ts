@@ -1,4 +1,4 @@
-// T737 D7, next/. The app names a door input by its `_tag` with Predicate now. This law takes the
+// T737 D7, fabrika/. The app names a door input by its `_tag` with Predicate now. This law takes the
 // callback the runtime really composes: `projectRuntime` builds its project layer, the layer's door
 // builds the Gateway layer, and both are captured here. An independent copy of the guard before that
 // change is the oracle: the same name, and the same reads of `_tag` in the same order.
@@ -196,7 +196,7 @@ const answer = (f: (m: unknown) => string | undefined, r: Message) => {
   return { name: Result.isSuccess(got) ? got.success : ("thrown" as const), trace };
 };
 
-describe("T737 D7 the app's message-name callback equals its old guard, next/", () => {
+describe("T737 D7 the app's message-name callback equals its old guard, fabrika/", () => {
   it("names generated messages as the old guard did, with the same reads of _tag", async () => {
     const name = await composedName();
     const seen = new Set<string>();

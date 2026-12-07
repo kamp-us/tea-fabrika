@@ -1,7 +1,7 @@
-// P39 slice 4b, next/: the real command layer on a real process, C4 and C5 (0536: the schedule).
+// P39 slice 4b, fabrika/: the real command layer on a real process, C4 and C5 (0536: the schedule).
 //
 // C4 runs the runner's own `git --version` through the real spawner: no signal, no instance. Its
-// line is the shape of `next/packages/libfabrika/fixtures/hands/git-version.json`, the vectors C1 replays.
+// line is the shape of `fabrika/packages/libfabrika/fixtures/hands/git-version.json`, the vectors C1 replays.
 //
 // C5 is host-only: closing the child's scope sends a real child a real signal, so it runs only in
 // CI's full run, in its container (0045), never on a laptop.

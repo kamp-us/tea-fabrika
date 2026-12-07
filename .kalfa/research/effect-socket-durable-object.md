@@ -131,12 +131,12 @@ From [WebSockets best practices](https://developers.cloudflare.com/durable-objec
 
 ### `next/` (fabrika's own object)
 
-[`next/packages/libfabrika/src/cloudflare/connection.ts`](../../next/packages/libfabrika/src/cloudflare/connection.ts)
+[`next/packages/libfabrika/src/cloudflare/connection.ts`](../../fabrika/packages/libfabrika/src/cloudflare/connection.ts)
 does not use the transport gateway. It accepts with tags `[session, tab, key]`, sets a `ping`/`pong` auto-response,
 reads the auto-response timestamp as the last ping, and pushes to sockets it finds with `ctx.getWebSockets(tag)`
 (lines 154 to 440). Its browser side uses Effect's `Socket.layerWebSocketConstructorGlobal`
-([`next/apps/fabrika/src/entry/browser.tsx`](../../next/apps/fabrika/src/entry/browser.tsx), line 28, and
-[`next/packages/libfabrika/src/client/Headless.ts`](../../next/packages/libfabrika/src/client/Headless.ts)).
+([`next/apps/fabrika/src/entry/browser.tsx`](../../fabrika/apps/fabrika/src/entry/browser.tsx), line 28, and
+[`next/packages/libfabrika/src/client/Headless.ts`](../../fabrika/packages/libfabrika/src/client/Headless.ts)).
 
 `kalfa/ledger` has no WebSocket code: a grep for `webSocketMessage`, `acceptWebSocket` and `layerWebSocket` under
 `kalfa/` finds only `kalfa/transport`.
@@ -189,7 +189,7 @@ doesn't fit". The user's spec says "Each open page holds a WebSocket, and the ob
   [Durable Object state](https://developers.cloudflare.com/durable-objects/api/state/),
   [Durable Object base class](https://developers.cloudflare.com/durable-objects/api/base/).
 - This repo: [`kalfa/transport/`](../../kalfa/transport/),
-  [`next/packages/libfabrika/src/cloudflare/connection.ts`](../../next/packages/libfabrika/src/cloudflare/connection.ts),
+  [`next/packages/libfabrika/src/cloudflare/connection.ts`](../../fabrika/packages/libfabrika/src/cloudflare/connection.ts),
   [0018](../decisions/0018-cloudflare-only-through-alchemy.md),
   [3177](https://github.com/kamp-us/tea-fabrika/issues/3177),
   [3179](https://github.com/kamp-us/tea-fabrika/issues/3179).

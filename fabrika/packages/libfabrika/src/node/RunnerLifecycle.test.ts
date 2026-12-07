@@ -1,4 +1,4 @@
-// T753 L16 full-depth fix, next/. The runner's lifecycle laws on in-memory SQLite (0062): the real runner,
+// T753 L16 full-depth fix, fabrika/. The runner's lifecycle laws on in-memory SQLite (0062): the real runner,
 // process table and ledger, with only the platform's alarm and the program loader's handler doubled.
 import { DatabaseSync } from "node:sqlite";
 import { Outcome } from "@demlik/tea";

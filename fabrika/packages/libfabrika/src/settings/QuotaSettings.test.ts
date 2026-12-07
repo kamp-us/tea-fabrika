@@ -1,4 +1,4 @@
-// P34c slice 4, next/. Calibration is copied from A-Numbers, never read from product defaults.
+// P34c slice 4, fabrika/. Calibration is copied from A-Numbers, never read from product defaults.
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
 import { Toml } from "@kalfa/config/Toml";

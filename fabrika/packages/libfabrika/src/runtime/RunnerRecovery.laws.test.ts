@@ -1,4 +1,4 @@
-// P12, next/. Real runner, mailbox, checkpoint and SQLite. Only Worker RPC can fail.
+// P12, fabrika/. Real runner, mailbox, checkpoint and SQLite. Only Worker RPC can fail.
 // Ticket 1181: S1 runs the runner's code swap on the same in-memory stand-ins.
 import { DatabaseSync } from "node:sqlite";
 import { Machine } from "@demlik/tea/effect";

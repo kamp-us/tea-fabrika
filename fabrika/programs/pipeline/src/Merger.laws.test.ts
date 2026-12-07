@@ -676,7 +676,7 @@ const inspect = (p: Program, w: World, msgs: ReadonlyArray<Msg>, law: string) =>
   return reached;
 };
 
-describe("the merger, next/", () => {
+describe("the merger, fabrika/", () => {
   for (const law of ["L1", "L2", "L3", "L4", "L8", "L9", "L10", "L13", "L16"]) {
     it(`${law}: generated worlds obey the merger's contract at every prefix`, () => {
       const walks = world.chain((w) => {

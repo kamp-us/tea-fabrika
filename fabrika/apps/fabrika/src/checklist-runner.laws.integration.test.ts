@@ -1,4 +1,4 @@
-// Ticket 806, slice 1, next/: runs the checklist's runner laws (L9, L10) on real SQLite files
+// Ticket 806, slice 1, fabrika/: runs the checklist's runner laws (L9, L10) on real SQLite files
 // (0062, plan amendment A2). A library test may not import a program, and a program may not import
 // the library's inner pieces, so the app owns the runner's wiring and runs the suite. Each run
 // gets a fresh temporary folder; each open is a new connection to the same file, closed with its scope,

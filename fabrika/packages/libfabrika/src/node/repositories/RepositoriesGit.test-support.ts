@@ -1,4 +1,4 @@
-// T878, next/. The git fixture and reader RepositoriesGit.integration.test.ts and
+// T878, fabrika/. The git fixture and reader RepositoriesGit.integration.test.ts and
 // RepositoriesGit.identity.integration.test.ts share, moved out of RepositoriesGit.test.ts unchanged so each
 // file stays under about 60 s on a CI leg. Each runs on the git layers of GitLaws (0535).
 import * as Arr from "effect/Array";

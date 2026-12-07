@@ -1,4 +1,4 @@
-// Ticket 884, next/: runs the inbox program's suite on SQLite, as checklist-runner does (0062).
+// Ticket 884, fabrika/: runs the inbox program's suite on SQLite, as checklist-runner does (0062).
 import { NodeServices } from "@effect/platform-node";
 import type { inbox } from "@kampus/inbox";
 import * as RunnerTest from "@kampus/inbox/RunnerTest";

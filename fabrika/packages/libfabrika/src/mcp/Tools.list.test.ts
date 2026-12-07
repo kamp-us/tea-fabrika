@@ -1,4 +1,4 @@
-// P25 slice 1, next/: which tools a program's declaration lists, under which names, and which fail the list.
+// P25 slice 1, fabrika/: which tools a program's declaration lists, under which names, and which fail the list.
 import { Machine } from "@demlik/tea/effect";
 import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";

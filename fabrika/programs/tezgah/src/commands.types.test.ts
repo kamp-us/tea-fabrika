@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): law L19 of the approved
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L19 of the approved
 // plan. Written before `commands.ts`. The types are checked by `tsc` over this file (CI's typecheck
 // job, 0133); the runtime half checks the rows themselves.
 //

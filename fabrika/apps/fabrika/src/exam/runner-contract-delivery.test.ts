@@ -1,8 +1,8 @@
-// P8, next/. Real P11/P12 regressions: p25's delivery limit. Three fresh failures, then dead, and the
+// P8, fabrika/. Real P11/P12 regressions: p25's delivery limit. Three fresh failures, then dead, and the
 // real Gateway's settled dead answer that no fourth delivery reaches. The runner contract laws run in
 // four files by law group (ticket 2814): refusals (runner-contract.test.ts), replay, crash and
 // delivery. All four share runner-contract.test-support.ts.
-// Source: next/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
+// Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { expect, it } from "@effect/vitest";
 import { Gateway, Id, type ProgramRunner } from "@kampus/libfabrika";
 import * as ClientManagerLedger from "@kampus/libfabrika/access/ClientManagerLedger";
@@ -168,7 +168,7 @@ const openDoor = Effect.fnUntraced(function* (w: World, runner: typeof ProgramRu
   };
 });
 
-// Source: next/packages/libfabrika/src/workers/supervision.laws.test.ts at 9b48d622b5d4.
+// Source: fabrika/packages/libfabrika/src/workers/supervision.laws.test.ts at 9b48d622b5d4.
 it.effect.prop(
   "p25: default delivery limit counts three fresh failures, then returns dead",
   { body: Arbitrary.schema(Body) },

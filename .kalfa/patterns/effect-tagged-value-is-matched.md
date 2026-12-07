@@ -1,5 +1,5 @@
 ---
-where: "next/ and our tooling"
+where: "fabrika/ and our tooling"
 when: "Branching on a value's `_tag`, a tea Msg's included: an `if`, a ternary, a `switch`, or a tea machine's `update` handler"
 ---
 
@@ -17,11 +17,11 @@ flowchart TD
 ```
 
 ```ts
-// next/packages/libfabrika/src/telemetry/Trace.ts:42: the union's own match, one key per case.
+// fabrika/packages/libfabrika/src/telemetry/Trace.ts:42: the union's own match, one key per case.
 export const chainName = (chain: Chain): string =>
   Chain.match(chain, { job: ({ process }) => `job/${process}`, spans: () => "spans" });
 
-// next/packages/libfabrika/src/transport/Answer.ts:76 and :88: Effect's own guard for an Exit,
+// fabrika/packages/libfabrika/src/transport/Answer.ts:76 and :88: Effect's own guard for an Exit,
 // then the answer inside it matched by its own union.
   if (Exit.isFailure(exit)) {
     // ...
@@ -43,40 +43,40 @@ since tea 0.28.0 it is keyed by `_tag` (`pnpm-workspace.yaml:43`), and tea's own
 
 1. **The union's own matcher first.**
    - `Union.match(value, {...})`: one key per case. A case with no key does not compile, and the
-     error names it. In use at `next/packages/libfabrika/src/access/Access.ts:358`,
-     `next/packages/libfabrika/src/ledger/internal/ledgerStore.ts:353` and across `next/`.
+     error names it. In use at `fabrika/packages/libfabrika/src/access/Access.ts:358`,
+     `fabrika/packages/libfabrika/src/ledger/internal/ledgerStore.ts:353` and across `fabrika/`.
    - `Union.matchOrElse(value, {...}, orElse)`: some cases, then the rest
      (`Schema.ts:6444`). The fallback gets the value narrowed to the cases that have no key. In use
-     at `next/programs/pipeline/src/Merger.ts:88`.
+     at `fabrika/programs/pipeline/src/Merger.ts:88`.
    - `Union.isAnyOf([...])`: a yes or no for a subset of cases, which also narrows
      (`Schema.ts:6436`). A check for one case is a subset of one. Its keys must be the union's tags,
      so a misspelled tag does not compile. In use at
-     `next/packages/libfabrika/src/runtime/internal/supervisor.ts:105`.
+     `fabrika/packages/libfabrika/src/runtime/internal/supervisor.ts:105`.
    - One of Effect's own types uses its own module: `Exit.match` and `Exit.isSuccess`
      (`Exit.ts:776`, `:406`), `Option.match` and `Option.isSome` (`Option.ts:418`, `:385`),
      `Result.match` and `Result.isSuccess` (`Result.ts:1218`, `:744`). In use at
-     `next/packages/libfabrika/src/transport/Answer.ts:76`.
+     `fabrika/packages/libfabrika/src/transport/Answer.ts:76`.
 2. **The `Match` module second.**
    - `Match.valueTags(value, {...})` (`Match.ts:476`), where the value is already narrowed to some
      of the union's cases, or the union has no matcher of its own. `Union.match` wants a key for
      every case of the union, the ones the value can no longer be included. In use at
-     `next/programs/pipeline/src/Merger.ts:150`, on a narrowed state.
+     `fabrika/programs/pipeline/src/Merger.ts:150`, on a narrowed state.
    - A tea Msg: the machine's `update` table is itself keyed by the Msg's `_tag`, one handler per
-     Msg (`next/programs/pipeline/src/Merger.ts:406`), so the table is the Msg's match: give each
+     Msg (`fabrika/programs/pipeline/src/Merger.ts:406`), so the table is the Msg's match: give each
      Msg its own entry. A handler that must still branch on the Msg uses `Match.valueTags` with
      a key for every case, or `Match.value(m).pipe(Match.tag(...), Match.orElse(...))`, since a
      Msg union built with `Schema.Union` (`Merger.ts:130`) has no matcher of its own.
 3. **Each inner answer is matched by its own union,** inside the case that holds it: the outer
    matcher picks the state, and the answer the Msg carries is matched with that answer's union.
-   In use at `next/packages/libfabrika/src/transport/Answer.ts:88`.
+   In use at `fabrika/packages/libfabrika/src/transport/Answer.ts:88`.
 4. **Never `Predicate.isTagged` on a value whose type is known.** Its input is `unknown`
    (`Predicate.ts:1452`), so it checks nothing about the tag you wrote. It is for a value from
-   outside, as at `next/apps/fabrika/src/local-instance.ts:16`, where the error is `unknown`.
+   outside, as at `fabrika/apps/fabrika/src/local-instance.ts:16`, where the error is `unknown`.
 
 ## Points 1 and 3 in one handler
 
 A sketch, not on main, and not type-checked against today's `Merger.ts`. It is the merge
-machine's `update_ok` Msg (`next/programs/pipeline/src/Merger.ts:291` today, inside one `reduce`
+machine's `update_ok` Msg (`fabrika/programs/pipeline/src/Merger.ts:291` today, inside one `reduce`
 that compares by hand), rewritten as its own entry in the `update` table, so the Msg needs no
 check. `check(...)` and the comments stand for today's `ask(...)` calls.
 
@@ -96,20 +96,20 @@ check. `check(...)` and the comments stand for today's `ask(...)` calls.
 
 ## Where it applies
 
-`next/`, and our tooling under `.agents/`, `kalfa/` and `.github/ci/`, tests included. It
+`fabrika/`, and our tooling under `.agents/`, `kalfa/` and `.github/ci/`, tests included. It
 covers every branch on a `_tag`, a tea Msg's included, and a tea machine's `update` handler like
 any other code. It stops at a value of unknown type (point 4), and at today's app.
 
 **Not yet.** Most of the tree still compares by hand, and nothing blocks it until a folder's
 cleanup lands:
 
-- `next/packages/libfabrika/src/runtime/BrainLife.ts:41`: `s._tag === "braked" || s._tag === "stopped"`,
+- `fabrika/packages/libfabrika/src/runtime/BrainLife.ts:41`: `s._tag === "braked" || s._tag === "stopped"`,
   which is `BrainState.isAnyOf(["braked", "stopped"])`.
-- `next/packages/libfabrika/src/transport/Answer.ts:84`: `exit.value._tag === "refused"`, four
+- `fabrika/packages/libfabrika/src/transport/Answer.ts:84`: `exit.value._tag === "refused"`, four
   lines above that value's own `match`.
-- `next/packages/libfabrika/src/runtime/Runner.ts:2387`: `exit._tag === "Failure"`, which is
+- `fabrika/packages/libfabrika/src/runtime/Runner.ts:2387`: `exit._tag === "Failure"`, which is
   `Exit.isFailure(exit)`.
-- `next/programs/pipeline/src/Merger.ts:199`, the merge machine's `reduce`: its Msg checks
+- `fabrika/programs/pipeline/src/Merger.ts:199`, the merge machine's `reduce`: its Msg checks
   (`m._tag === "land"`) and its state checks, the branch rewritten above among them.
 
 ## Intended scope

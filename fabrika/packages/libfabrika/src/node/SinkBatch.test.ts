@@ -1,4 +1,4 @@
-// T753 L16 full-depth fix, next/. The span sink's batch laws on in-memory SQLite (0062): this driver owns the
+// T753 L16 full-depth fix, fabrika/. The span sink's batch laws on in-memory SQLite (0062): this driver owns the
 // database, and telemetry's suite owns the laws.
 import { DatabaseSync } from "node:sqlite";
 import { runsFor } from "@kampus/vitest";

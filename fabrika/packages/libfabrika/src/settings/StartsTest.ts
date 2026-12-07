@@ -1,4 +1,4 @@
-// T753, next/. Shared start laws take their storage driver from the calling module (0062).
+// T753, fabrika/. Shared start laws take their storage driver from the calling module (0062).
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
 import { Origin } from "@kalfa/config/Sources";
@@ -359,7 +359,7 @@ export interface Driver {
  * from `runsFor`: a walk of up to 50 moves is slow, so no one law holds all of its runs.
  */
 export const suite = <E>(open: Effect.Effect<Driver, E, Scope.Scope>, runs = 100, parts = 1) =>
-  describe("L5 L6 instance starts, next/", () => {
+  describe("L5 L6 instance starts, fabrika/", () => {
     for (let part = 1; part <= parts; part++) {
       law(
         `reachable deployments and lost replies retain immutable starts and original metadata${parts > 1 ? `, part ${part} of ${parts}` : ""}`,

@@ -1,4 +1,4 @@
-# SSHSIG vectors for `next/`
+# SSHSIG vectors for `fabrika/`
 
 Saved signatures made once by real `ssh-keygen -Y sign` (OpenSSH), for the grant law p27 and the
 signature shape law p44 in the Tier 1 detail.

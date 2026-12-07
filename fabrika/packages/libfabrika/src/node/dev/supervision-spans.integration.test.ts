@@ -1,4 +1,4 @@
-// P34, next/. These are runner calls through P37's actual sink and JobRecords, not a span mock.
+// P34, fabrika/. These are runner calls through P37's actual sink and JobRecords, not a span mock.
 // Only this file owns content deletion and trace attribution; other laws inspect lifecycle events.
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";

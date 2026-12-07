@@ -1,4 +1,4 @@
-// Ticket 704, next/. The process table's fold is one tea machine (0037, 0046). Every law walks it
+// Ticket 704, fabrika/. The process table's fold is one tea machine (0037, 0046). Every law walks it
 // (0093): each choice is read against the state folded so far, so it names a process, watch or
 // name the fold has reached, or one it has not, on purpose. The expected state is this file's own
 // reading of the plan's transition table, never the machine or its driver.

@@ -1,7 +1,7 @@
 # @kampus/fabrika-design
 
 fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti UI's tokens set
-from them. This is `next/`'s copy: its windows import it, until `@kalfa/design` replaces it (0115). Today's app keeps
+from them. This is `fabrika/`'s copy: its windows import it, until `@kalfa/design` replaces it (0115). Today's app keeps
 its own, in `frozen/packages/fabrika-design`. What it holds comes from the settled themes
 and color principles, not from how today's app is built.
 

@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the real `Commands` layer's merge-line laws C1, C2 and C3, over a fake
+// P39 slice 4b, fabrika/: the real `Commands` layer's merge-line laws C1, C2 and C3, over a fake
 // `ChildProcessSpawner.make` (`Spawner.test-support.ts`) and the in-memory file system (`MemoryFiles.test-support.ts`). No real
 // process starts here; C4 and C5 run the real spawner on the schedule.
 //

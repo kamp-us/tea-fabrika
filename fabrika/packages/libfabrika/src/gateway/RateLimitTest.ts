@@ -1,4 +1,4 @@
-// T843, next/. The driver owner supplies a scoped persistent Sql and its reopen operation (0062).
+// T843, fabrika/. The driver owner supplies a scoped persistent Sql and its reopen operation (0062).
 import { describe, expect, it } from "@effect/vitest";
 import { Duration, Effect, Exit, Layer, Option, Schema, type Scope } from "effect";
 import * as Arr from "effect/Array";

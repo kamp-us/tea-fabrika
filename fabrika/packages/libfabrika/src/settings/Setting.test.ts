@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L1 to L4 of the approved plan, for `settings/Setting.ts` and
+// T664, P38 slice 1, fabrika/: L1 to L4 of the approved plan, for `settings/Setting.ts` and
 // `settings/Declarations.ts`. Written before the modules.
 //
 // The shape these tests hold the modules to:

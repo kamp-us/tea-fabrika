@@ -1,4 +1,4 @@
-// P36, next/ only. Test contracts, fixtures and observations. Nothing here decides whether an
+// P36, fabrika/ only. Test contracts, fixtures and observations. Nothing here decides whether an
 // email request is allowed. P28/P24/P26 stand-ins return only the answers P36 consumes.
 import { existsSync } from "node:fs";
 import { join } from "node:path";

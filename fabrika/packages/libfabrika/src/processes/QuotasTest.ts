@@ -1,4 +1,4 @@
-// P34c, next/. Public assembly contract for the builder:
+// P34c, fabrika/. Public assembly contract for the builder:
 // QuotasSql.layer(sql, { limits, brain }) provides Quotas and ledger WritePolicy.
 // Quotas.program(fullIdentity) reads { writes, bytes, ahead: {writes, bytes} }.
 // Counts are restored from committed data before first admission. No fake quota implementation.

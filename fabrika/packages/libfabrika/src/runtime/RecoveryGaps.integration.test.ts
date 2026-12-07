@@ -1,4 +1,4 @@
-// P34, next/. Cuts are injected through trusted wiring, never a public fault endpoint.
+// P34, fabrika/. Cuts are injected through trusted wiring, never a public fault endpoint.
 // fault(cut) runs after the named durable operation and can lose its reply. The real operation
 // must already have happened. Retry uses the saved action ID, then survives another SQLite reopen.
 import { Outcome } from "@demlik/tea";

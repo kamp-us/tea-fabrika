@@ -1,5 +1,5 @@
-// P15 slice 1, next/. The real hot-reload path's world for `reload.visual.test.ts`: a fixture copy of the
-// counter (the real `next/programs/counter` files are only read), a scoped home with its own key and
+// P15 slice 1, fabrika/. The real hot-reload path's world for `reload.visual.test.ts`: a fixture copy of the
+// counter (the real `fabrika/programs/counter` files are only read), a scoped home with its own key and
 // port, the instance built and started as dev.ts does it with the copy selected, the watcher on the
 // copy, and P12's browser protocol driver. Every folder, instance, watcher, child and browser is
 // acquired in a scope and given back by it (0061).
@@ -43,7 +43,7 @@ const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 export const counterSource = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
 
-  return yield* fs.readFileString(`${ROOT}/next/programs/counter/src/program.ts`);
+  return yield* fs.readFileString(`${ROOT}/fabrika/programs/counter/src/program.ts`);
 });
 
 /** A copy of the counter in its own short folder, given back with the scope. Its `program.ts` is

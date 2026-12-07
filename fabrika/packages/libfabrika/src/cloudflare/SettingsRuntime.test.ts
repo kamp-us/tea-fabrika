@@ -1,4 +1,4 @@
-// T753, next/, L16. Exercise the scoped holder, including another entry on the same owner.
+// T753, fabrika/, L16. Exercise the scoped holder, including another entry on the same owner.
 import { describe, expect } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope, ScopedCache } from "effect";
 import * as fc from "fast-check";
@@ -9,7 +9,7 @@ class Consumer extends Context.Service<Consumer, { readonly build: number }>()(
   "@kampus/libfabrika/cloudflare/SettingsRuntime.test.Consumer",
 ) {}
 
-describe("L16 shared settings context, next/", () => {
+describe("L16 shared settings context, fabrika/", () => {
   StartsTest.law(
     "reachable entries share successes, retry failed construction and release each attempt",
     fc.tuple(fc.array(fc.nat(), { minLength: 10, maxLength: 60 })),

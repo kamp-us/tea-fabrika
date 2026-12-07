@@ -112,7 +112,7 @@
     { "name": "--turn-text", "owner": "design" },
     { "name": "--wire", "owner": "design" }
   ],
-  "parts": { "tile": ["next/packages/tuval/src/window/style.css"] },
+  "parts": { "tile": ["fabrika/packages/tuval/src/window/style.css"] },
   "steps": [
     "--amber-1",
     "--amber-a1",

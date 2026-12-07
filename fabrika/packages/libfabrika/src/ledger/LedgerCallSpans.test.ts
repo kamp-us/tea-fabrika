@@ -1,4 +1,4 @@
-// T285, PR 1, next/. Keep remote calls traced once, including decoding failures.
+// T285, PR 1, fabrika/. Keep remote calls traced once, including decoding failures.
 // Plants: duplicate forwarding spans, missing argument tags, or recovery inside ledger.call.
 import { Cause, Effect, Exit, Option, Stream, Tracer } from "effect";
 import * as Arr from "effect/Array";
@@ -51,7 +51,7 @@ const line = (traceId: string, body: string) =>
     body,
   });
 
-describe("ledger.call, next/ tracing keep-laws", () => {
+describe("ledger.call, fabrika/ tracing keep-laws", () => {
   it("generated calls and pages have one span with argument tags already set at send", () =>
     fc.assert(
       fc.asyncProperty(

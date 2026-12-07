@@ -1,4 +1,4 @@
-// T878, next/, L11. Lead runs this scenario on the host: it needs workerd, sockets and a PTY.
+// T878, fabrika/, L11. Lead runs this scenario on the host: it needs workerd, sockets and a PTY.
 // No substitute for the real dev subprocess or private append transport is used.
 import { stripVTControlCharacters } from "node:util"; // edge: decode script's terminal output before reading JSON lines
 import { NodeServices } from "@effect/platform-node";

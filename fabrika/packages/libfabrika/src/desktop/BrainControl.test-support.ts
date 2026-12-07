@@ -1,4 +1,4 @@
-// P19 next/. Only outside facts live here. Every policy decision stays in BrainServiceManaged.
+// P19 fabrika/. Only outside facts live here. Every policy decision stays in BrainServiceManaged.
 import { applyCell } from "@demlik/tea";
 import { Machine } from "@demlik/tea/effect";
 import * as Deferred from "effect/Deferred";

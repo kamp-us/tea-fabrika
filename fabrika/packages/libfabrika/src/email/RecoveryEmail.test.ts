@@ -1,4 +1,4 @@
-// P36, next/: the asking-device child starts at init and waits only for an appended added.
+// P36, fabrika/: the asking-device child starts at init and waits only for an appended added.
 import { acceptedTypes, applyCell } from "@demlik/tea";
 import { arbMsg, arbGuidedSequence, type MsgArbitraryTable } from "@demlik/tea/pbt";
 import { expect, it } from "@effect/vitest";

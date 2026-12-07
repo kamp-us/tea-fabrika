@@ -1,4 +1,4 @@
-// The checkpointing step of a replacement, next/ (ticket 2996): what moves from the old process's
+// The checkpointing step of a replacement, fabrika/ (ticket 2996): what moves from the old process's
 // checkpoint to its successor's, reading a checkpoint only where the step uses it.
 import { type Context, Effect, Option, Schema, Stream } from "effect";
 import * as Match from "effect/Match";

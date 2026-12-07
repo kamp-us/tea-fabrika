@@ -1,4 +1,4 @@
-// next/, U9. Host/container only: only workerd can deliver loader tail events. This file must not
+// fabrika/, U9. Host/container only: only workerd can deliver loader tail events. This file must not
 // replace a zero CPU reading with a weaker assertion. The build's probe runs before this scenario.
 // The person's key is a fresh one from Effect's Signature (person-key.test-support.ts); no person's
 // own key is read.

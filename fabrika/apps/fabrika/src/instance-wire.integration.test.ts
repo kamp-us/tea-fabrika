@@ -1,4 +1,4 @@
-// P12, next/. Outside only: every law needs workerd, sockets and a fresh FABRIKA_HOME.
+// P12, fabrika/. Outside only: every law needs workerd, sockets and a fresh FABRIKA_HOME.
 // Every wire law starts the real dev.ts, never a raw Miniflare substitute.
 // CLI fixture contract: --name, --person, --founder (public SSH line), --window (public raw key),
 // and the plan's --port. These are bootstrap settings, never a public signing capability.

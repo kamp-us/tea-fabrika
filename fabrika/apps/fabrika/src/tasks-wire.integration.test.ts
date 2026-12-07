@@ -1,4 +1,4 @@
-// A14, next/. Host-only under 0045: real sockets, workerd and persistent object storage are the subject.
+// A14, fabrika/. Host-only under 0045: real sockets, workerd and persistent object storage are the subject.
 // This scenario executes no child command. The isolated local instance uses generated keys only.
 // Effect's Signature makes the test identities (person-key.test-support.ts); these keys never touch a
 // file or an account.

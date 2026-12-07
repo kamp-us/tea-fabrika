@@ -1,4 +1,4 @@
-// T714, next/. A5 uses the real ledger and discovery layer, with the driver's scope owned above us.
+// T714, fabrika/. A5 uses the real ledger and discovery layer, with the driver's scope owned above us.
 // Page, wildcard-prefix and error-cause plant trials are recorded in the tests-step report.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";

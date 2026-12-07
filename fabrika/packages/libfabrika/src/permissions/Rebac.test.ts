@@ -1,4 +1,4 @@
-// T953 slice 1, next/: the permission core's check, laws L1 to L4 of the approved plan
+// T953 slice 1, fabrika/: the permission core's check, laws L1 to L4 of the approved plan
 // (.kalfa/quests/t953-PLAN.md), on generated relation histories.
 //
 // The contract these laws pin, from the plan's "The shape":

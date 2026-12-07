@@ -1,4 +1,4 @@
-// next/, W5: Project route absence is evidence of departure; RPC failure is not.
+// fabrika/, W5: Project route absence is evidence of departure; RPC failure is not.
 //
 // Ticket 1053 slice 1, L7 of the plan (.kalfa/quests/t1053-PLAN.md), written before the build.
 // The contract L7 pins, in cloudflare/Publish.ts: `make(sql, send)` gives two fronts over one route
@@ -47,7 +47,7 @@ const routed = (routes: ReadonlyMap<string, string>): Sql => ({
 
 const anyPublished = Arbitrary.schema(Published);
 
-describe("watcher delivery evidence, next/", () => {
+describe("watcher delivery evidence, fabrika/", () => {
   it.live.prop(
     "W5: only missing routes give gone; normal notify returns sent, including no socket",
     [Walk],

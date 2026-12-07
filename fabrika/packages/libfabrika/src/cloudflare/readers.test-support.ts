@@ -1,4 +1,4 @@
-// P12, next/. The pieces readers.laws.test.ts and readers.origins.laws.test.ts share: the fixture
+// P12, fabrika/. The pieces readers.laws.test.ts and readers.origins.laws.test.ts share: the fixture
 // config, the in-memory platform world, and T753 L3, which runs by corruption kind in the two files so
 // Vitest spreads them over workers. Moved out of readers.laws.test.ts (ticket 3368).
 import { DatabaseSync } from "node:sqlite";

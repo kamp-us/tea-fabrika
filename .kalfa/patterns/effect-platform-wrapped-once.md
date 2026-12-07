@@ -1,5 +1,5 @@
 ---
-where: "next/ platform edges"
+where: "fabrika/ platform edges"
 when: "Calling a Promise, callback or throwing API from a platform or a library"
 ---
 
@@ -17,7 +17,7 @@ flowchart LR
 ```
 
 ```ts
-// next/packages/libfabrika/src/ledger/NodeSqlite.ts:3 and :15-32: the platform type, imported once
+// fabrika/packages/libfabrika/src/ledger/NodeSqlite.ts:3 and :15-32: the platform type, imported once
 // and only as a type, becomes our `Sql` in one function. Nothing past it sees a DatabaseSync.
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite"; // edge: Effect SQL has no synchronous SQLite handle for the referee's transactions
 
@@ -32,12 +32,12 @@ export const nodeSql = (db: DatabaseSync): Sql => {
         .all(...params)
         .map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, value(v)]))),
 
-// next/packages/libfabrika/src/ledger/LedgerRemote.ts:24-26: a Promise stub, one helper for every method.
+// fabrika/packages/libfabrika/src/ledger/LedgerRemote.ts:24-26: a Promise stub, one helper for every method.
     const fail = () => new LedgerError({ reason: "unreachable" });
     // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
     const io = Effect.tryPromise({ try: () => Reflect.apply(stub[name], stub, args), catch: fail });
 
-// next/packages/libfabrika/src/settings/TomlParser.ts:30-37: a library that throws; the cause is kept.
+// fabrika/packages/libfabrika/src/settings/TomlParser.ts:30-37: a library that throws; the cause is kept.
       Effect.try({
         try: () => parseTOML(text),
         catch: (cause) =>
@@ -70,21 +70,21 @@ Rules:
   `effectify(NFS.access, handleErrnoException("FileSystem", "access"), handleBadArgument("access"))`
   (`@effect/platform-node-shared/src/NodeFileSystem.ts:66-70`), and the mapper keeps the Node error
   as `cause` (`internal/utils.ts:50`). A callback that is not error-first takes `Effect.callback`
-  (`Effect.ts:1897`). No `next/` product file uses either yet.
+  (`Effect.ts:1897`). No `fabrika/` product file uses either yet.
 - **A synchronous throw crosses into Effect at one border.** `nodeSql`'s `transaction` throws, as a
   SQLite transaction must to roll back (`NodeSqlite.ts:33-49`). The store catches it once with
   `Effect.try` (`ledgerStore.ts:180`) and turns it into a `LedgerError`.
 
 ## Where it applies
 
-Every platform object in `next/`: SQLite handles, Durable Object stubs, WebCrypto, `fetch`, Node
+Every platform object in `fabrika/`: SQLite handles, Durable Object stubs, WebCrypto, `fetch`, Node
 APIs and third-party parsers. Stops where Effect already ships the wrapper: use `FileSystem`,
 `Path`, `ChildProcess`, `HttpClient` and `effect/crypto` instead of wrapping the platform again (see
 [effect-reach-for-what-ships.md](./effect-reach-for-what-ships.md)).
 
 ## Not yet
 
-- `next/packages/libfabrika/src/cloudflare/platform.ts` writes one `Effect.tryPromise` per stub
+- `fabrika/packages/libfabrika/src/cloudflare/platform.ts` writes one `Effect.tryPromise` per stub
   method, each with its own edge comment, starting at `:20-41`, and every one fails with
   `catch: unreachable` (`:12`), which drops the cause. One helper over the stub's methods, like
   `LedgerRemote`'s `call`, replaces them. Whether that helper needs a type cast is not checked.

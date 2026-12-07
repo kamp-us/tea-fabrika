@@ -1,4 +1,4 @@
-// Desk S4, next/ (the desk program fabrika/tezgah, ticket named by its title): law L33 of the approved
+// Desk S4, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L33 of the approved
 // plan (.kalfa/quests/desk-PLAN.md), and the slice's shots. Written before a window folds. Starts the
 // real `dev.ts` in its own temp home on its own port and drives headless Chromium: a 1440x900 tab
 // beside a 1024x700 tab, both on workspace 1. Every resource is acquired in one scope through

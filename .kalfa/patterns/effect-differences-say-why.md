@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "Doing something differently from Effect's own module or guide"
 ---
 
@@ -13,13 +13,13 @@ flowchart LR
 ```
 
 ```ts
-// next/packages/libfabrika/src/ledger/internal/ledgerStore.ts:5-8
+// fabrika/packages/libfabrika/src/ledger/internal/ledgerStore.ts:5-8
 // An append is decided and written in one `Sql.transaction`, so nothing runs between the number and
 // the write. A wait answers at once: `ready`, or a ring row that the next append past it takes out
 // in its own step and rings once. No fiber, timer or Deferred is left behind, so the object can
 // sleep under a parked wait. Every call ends one span with names, ids and numbers only.
 
-// next/packages/libfabrika/src/ledger/NodeSqlite.ts:3
+// fabrika/packages/libfabrika/src/ledger/NodeSqlite.ts:3
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite"; // edge: Effect SQL has no synchronous SQLite handle for the referee's transactions
 ```
 
@@ -67,15 +67,15 @@ Each of these differs from Effect's habit, and each reason is recorded.
 
 ## Where it applies
 
-Every place in `next/` that does not do what Effect does: a hand-built part where an Effect module
+Every place in `fabrika/` that does not do what Effect does: a hand-built part where an Effect module
 exists, a platform edge, a choice a decision made against Effect's guide. Stops at a plain
 difference of taste with no cost either way; that needs no comment.
 
 ## Not yet
 
-- `next/packages/libfabrika/src/runtime/Runner.ts:1-5` says what a turn does, but not why the
+- `fabrika/packages/libfabrika/src/runtime/Runner.ts:1-5` says what a turn does, but not why the
   runner is not Effect's `cluster/internal/entityManager.ts`.
-- `next/packages/libfabrika/src/runtime/internal/supervisor.ts` computes its capped backoff by hand
+- `fabrika/packages/libfabrika/src/runtime/internal/supervisor.ts` computes its capped backoff by hand
   (`:122`) with no line saying why it is not a `Schedule`.
 
 ## Why it is not obvious
@@ -90,7 +90,7 @@ Review only: whether a comment gives a real reason is judgment. A plan names the
 module for each new hand-built part, and the review reads the reason beside it.
 
 ## Decision
-: `next/` follows Effect's style, and a
+: `fabrika/` follows Effect's style, and a
 kept difference names its reason.
 
 > Derived from `effect@4.1.2` and `@effect/sql-d1@4.1.2`; re-verify on pin bump.

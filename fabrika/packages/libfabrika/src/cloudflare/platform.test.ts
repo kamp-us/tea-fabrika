@@ -1,4 +1,4 @@
-// Ticket 646, next/. Every client in platform.ts turns a rejected platform call into a LedgerError
+// Ticket 646, fabrika/. Every client in platform.ts turns a rejected platform call into a LedgerError
 // that keeps the thrown error's name and text in `message` (0043 rule 12: the cause is kept; P37 keeps
 // failure text out of tags). The methods come from each client's own keys, so a new method joins the
 // law without an edit here. Plant: `catch: unreachable` that ignores its argument, as before this ticket.
@@ -91,7 +91,7 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-// Ticket 502 slice S2, next/. ProcessClient calls the object through Alchemy's typed stub inside
+// Ticket 502 slice S2, fabrika/. ProcessClient calls the object through Alchemy's typed stub inside
 // `reach`: the object's own typed failure crosses as itself, and only a call that never got an
 // answer is `unreachable`, with Alchemy's RpcCallError kept as its cause. The methods come from the
 // client's own keys. Plants: map every failure to `unreachable`; build `unreachable` from the
@@ -145,7 +145,7 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: 119120 } },
 );
 
-// T502 S1, next/. The Connection object is called through Alchemy's typed stub and `reach`
+// T502 S1, fabrika/. The Connection object is called through Alchemy's typed stub and `reach`
 // (docs/plan/ticket-502-alchemy-port.md, "One value traced through", after S1). The methods come
 // from the client's own keys. `fetch` is left out: a typed stub serves it through its fetcher, not
 // as a call (@alchemy.run/cloudflare, Workers/Rpc.ts `makeRpcStub` and Fetcher.ts), and the law
@@ -205,7 +205,7 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: 119120 } },
 );
 
-// T502 S1, next/. A request into the Connection object goes through Alchemy's typed stub too, as
+// T502 S1, fabrika/. A request into the Connection object goes through Alchemy's typed stub too, as
 // every call to `Connection` does: the stub's own `fetch` is Alchemy's
 // fetcher (@alchemy.run/cloudflare, Workers/Rpc.ts `makeRpcStub`, Fetcher.ts `fromCloudflareFetcher`).
 // It hands the object the caller's request with an abort signal that the caller's interruption fires,
@@ -304,7 +304,7 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: 119120 } },
 );
 
-// T502 S1 and S2 [secrets], next/. What the platform throws on a call through `reach` can hold a
+// T502 S1 and S2 [secrets], fabrika/. What the platform throws on a call through `reach` can hold a
 // letter's text (for `notify`, the `news`; for a Process call, the letter it was given), and `lost`
 // puts it in the LedgerError's message. No span the call makes may keep it, in its name, attributes,
 // events or failed exit (docs/plan/ticket-502-alchemy-port.md, the `reach.ts` and `platform.test.ts`

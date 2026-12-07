@@ -1,7 +1,7 @@
 // `pnpm typecheck`: the patch and every package's type check, ported from typecheck.sh to TypeScript and Effect (0113, ticket 766). The program is in
 // `typecheck/Typecheck.ts`. This file loads it with one dynamic import, so a worktree whose
 // node_modules cannot load Effect gets one line and exit 1 rather than a stack. The commands sit
-// here. Today's tooling, following next/'s rules (0033).
+// here. Today's tooling, following fabrika/'s rules (0033).
 import type { Command } from "./typecheck/Commands.ts";
 
 /** This worktree's own install, from the warm store, with no network; it replaces a linked node_modules. */
@@ -13,7 +13,7 @@ export const PATCH: Command = { cmd: "pnpm", args: ["exec", "effect-tsgo", "patc
 // Each package keeps what its last check found in this file, relative to the package, and checks
 // again only the files whose text changed and the files that reach them. tsc keys each file by a
 // hash of its text, never its mtime, so a fresh checkout reads it too. CI keeps these files in its
-// cache (check.yaml's typecheck job). Planted on next/packages/libfabrika, 2026-11-14: an error in
+// cache (check.yaml's typecheck job). Planted on fabrika/packages/libfabrika, 2026-11-14: an error in
 // one file, an error only an unchanged importer shows, a change under the old mtime and an Effect
 // check each failed the warm run; fresh mtimes on every file kept it warm.
 /** The check of every workspace package. */

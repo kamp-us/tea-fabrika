@@ -1,4 +1,4 @@
-// P34c, next/. Test-first factory contract: make({ account, channel, limits }).
+// P34c, fabrika/. Test-first factory contract: make({ account, channel, limits }).
 // propose carries a trusted bundle's exact deltas. advance never clears a saved fault.
 // No caller constructs or edits the Model. Every candidate comes from init/applyCell.
 import { applyCell } from "@demlik/tea";

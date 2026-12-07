@@ -1,4 +1,4 @@
-// Ticket 402 (P34 on the Worker path), next/. Outside only: real workerd, sockets, object storage,
+// Ticket 402 (P34 on the Worker path), fabrika/. Outside only: real workerd, sockets, object storage,
 // alarms and the private local instance capability, set up the way P12's instance-records test is.
 // No directly constructed runner and no raw Miniflare stands in for the instance.
 import { NodeServices } from "@effect/platform-node";

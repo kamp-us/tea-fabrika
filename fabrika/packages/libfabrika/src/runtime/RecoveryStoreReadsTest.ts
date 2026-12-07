@@ -1,4 +1,4 @@
-// T936 slice 2, next/: L5 and L6 on real databases (0062), and no driver. The module that owns a driver
+// T936 slice 2, fabrika/: L5 and L6 on real databases (0062), and no driver. The module that owns a driver
 // calls `RecoveryStoreReadsTest.suite(open)`; `open` acquires one empty database in a scope and gives
 // it back when that scope closes.
 //

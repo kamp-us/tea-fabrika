@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-// P12, next/. The callbacks are real platform duties, not replacement gateway logic.
+// P12, fabrika/. The callbacks are real platform duties, not replacement gateway logic.
 // The connection must save attachments and release its turn before calling the Project.
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";

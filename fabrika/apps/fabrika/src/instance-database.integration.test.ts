@@ -1,4 +1,4 @@
-// next/, ticket 962. A test's own connection to an instance's SQLite file waits for a lock another
+// fabrika/, ticket 962. A test's own connection to an instance's SQLite file waits for a lock another
 // process holds, as A13's trigger write must wait for the live instance's short writes.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";

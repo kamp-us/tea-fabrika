@@ -1,4 +1,4 @@
-// P19 L13, next/. No native work occurs without explicit host opt-in.
+// P19 L13, fabrika/. No native work occurs without explicit host opt-in.
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";

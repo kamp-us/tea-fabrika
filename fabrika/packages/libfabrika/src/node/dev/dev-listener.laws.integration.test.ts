@@ -1,4 +1,4 @@
-// K1, next/ (ticket 2866). A caller's RuntimeLifecycle listener hears every workerd event beside the
+// K1, fabrika/ (ticket 2866). A caller's RuntimeLifecycle listener hears every workerd event beside the
 // driver's own, on a stand-in deploy. An integration file because the outbox writes real files under `home`.
 import { RuntimeLifecycle, type RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { NodeServices } from "@effect/platform-node";

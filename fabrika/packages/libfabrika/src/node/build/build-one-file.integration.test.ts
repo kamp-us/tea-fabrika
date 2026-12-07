@@ -1,4 +1,4 @@
-// P16, next/. P12's out/files/ledger inputs remain. P16 adds the client's entry, resolution
+// P16, fabrika/. P12's out/files/ledger inputs remain. P16 adds the client's entry, resolution
 // root and explicit program selections. Implementation owns those signature adjustments.
 // Builder contract: `libfabrika/src/build.ts` exports `build(options)`, an Effect that needs
 // FileSystem and Path and fails with BuildError's `reason`.
@@ -200,7 +200,7 @@ const fixture = (value: string, count = 1) => {
   mkdirSync(join(home, "node_modules/@p16"), { recursive: true });
 
   for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    symlinkSync(join(ROOT, "next/apps/fabrika/node_modules", name), join(home, "node_modules", name), "dir");
+    symlinkSync(join(ROOT, "fabrika/apps/fabrika/node_modules", name), join(home, "node_modules", name), "dir");
   }
 
   const programs: Selection[] = [];
@@ -235,7 +235,7 @@ const fixture = (value: string, count = 1) => {
     programs.push({ name, package: `@p16/${short}`, export: "program" });
   }
 
-  cpSync(join(ROOT, "next/apps/fabrika/src"), join(home, "src"), {
+  cpSync(join(ROOT, "fabrika/apps/fabrika/src"), join(home, "src"), {
     recursive: true,
     filter: (p) => !Function.pipe(p, Str.endsWith(".test.ts")),
   });
@@ -1366,14 +1366,17 @@ const p40Home = Effect.fn("p40.home")(function* () {
   yield* fs.makeDirectory(path.join(home, "programs"));
 
   for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    yield* fs.symlink(path.join(ROOT, "next/apps/fabrika/node_modules", name), path.join(home, "node_modules", name));
+    yield* fs.symlink(
+      path.join(ROOT, "fabrika/apps/fabrika/node_modules", name),
+      path.join(home, "node_modules", name),
+    );
   }
 
   yield* fs.symlink(
     path.join(import.meta.dirname, "../../../node_modules/react"),
     path.join(home, "node_modules/react"),
   );
-  yield* fs.copy(path.join(ROOT, "next/apps/fabrika/src"), path.join(home, "src"));
+  yield* fs.copy(path.join(ROOT, "fabrika/apps/fabrika/src"), path.join(home, "src"));
 
   return home;
 });

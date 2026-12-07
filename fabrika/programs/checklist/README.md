@@ -1,6 +1,6 @@
 # The checklist
 
-The example program for `next/`, the new version of fabrika. It is small, and it uses the parts a
+The example program for `fabrika/`, the new version of fabrika. It is small, and it uses the parts a
 program has: saved state, a view, refusals, inputs only a person may send, a wake time, a query and
 an output. Read [`src/program.ts`](./src/program.ts) beside this page; it is one file.
 
@@ -111,4 +111,4 @@ still holds it, with who wrote it and when.
 `src/program.laws.test.ts` checks the machine, `refuse`, `wake`, the query and the output over
 generated lists of inputs. `src/RunnerTest.ts` runs it at the real runner: who may send what, and a
 restart that keeps every item and its time. The app runs that suite over SQLite, in
-`next/apps/fabrika/src/checklist-runner.laws.test.ts`.
+`fabrika/apps/fabrika/src/checklist-runner.laws.test.ts`.

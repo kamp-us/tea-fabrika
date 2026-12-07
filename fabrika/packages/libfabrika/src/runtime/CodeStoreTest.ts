@@ -1,4 +1,4 @@
-// P15 slice 1, next/. The CodeStore's database laws, a suite that the module owning a real SQLite
+// P15 slice 1, fabrika/. The CodeStore's database laws, a suite that the module owning a real SQLite
 // driver runs (0062): `CodeStoreTest.suite(database)`. Law L13 of the approved plan: each walk picks
 // put, get, corrupt and reopen from what it has stored so far, and every answer is compared with the
 // walk's own record of each hash's first bytes.

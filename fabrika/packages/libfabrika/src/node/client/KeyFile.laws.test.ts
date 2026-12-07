@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the hands key file's merge-line laws K1 and K2, over the in-memory file system
+// P39 slice 4b, fabrika/: the hands key file's merge-line laws K1 and K2, over the in-memory file system
 // (`MemoryFiles.test-support.ts`). K3, on the real file system, runs on the schedule.
 //
 // What these laws hold `node/client/KeyFile.ts` to, from the approved plan

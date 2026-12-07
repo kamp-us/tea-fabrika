@@ -1,6 +1,6 @@
 // NodeModulesTest.layer: the NodeModules service in memory. The folder's shape is one mutable cell a
 // law sets, CommandsTest's install changes, and `unlink` turns from `link` to `missing`, writing
-// `unlink` to the shared log. It touches no disk. Today's tooling (0113), following next/'s rules
+// `unlink` to the shared log. It touches no disk. Today's tooling (0113), following fabrika/'s rules
 // (0033).
 import { Effect, Layer } from "effect";
 import { NodeModules, type Shape } from "./NodeModules.ts";

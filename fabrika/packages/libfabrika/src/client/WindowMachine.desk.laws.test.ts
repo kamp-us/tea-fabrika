@@ -1,4 +1,4 @@
-// Desk S2a, R, S3, S9 and S4, next/: a window with a desk. The harness is WindowMachine.test-support.ts and its neighbors.
+// Desk S2a, R, S3, S9 and S4, fabrika/: a window with a desk. The harness is WindowMachine.test-support.ts and its neighbors.
 import { arbMsgSequence } from "@demlik/tea/pbt";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -127,7 +127,7 @@ describe("Desk S2a L10: a window with a desk takes its tiles from tezgah", () =>
   });
 });
 
-// Desk round R, next/: plan amendment 11, point 2. The boot starts only the founder's tezgah, so a
+// Desk round R, fabrika/: plan amendment 11, point 2. The boot starts only the founder's tezgah, so a
 // window whose person has none finds no process at `processes/tezgah:<person>`. The walk is L10's,
 // started with no tezgah for the window's person; one of its moves has the brain start it later.
 describe("Desk R: a window whose person has no tezgah says so, and follows tezgah once it exists", () => {
@@ -398,7 +398,7 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
   });
 });
 
-// P18 slice 2's fix round, next/: the tile guideline's live-region row is "Program ends, unfocused
+// P18 slice 2's fix round, fabrika/: the tile guideline's live-region row is "Program ends, unfocused
 // tile | Polite | `tracker in t2 ended`". Focus at the moment of the end is known only in the window's step, on its drawn workspace,
 // so the machine holds the rule: an end is a status message only for a tile that is not the drawn
 // focus then. The guideline has no row for the focused tile's own end, so nothing extra is said; the

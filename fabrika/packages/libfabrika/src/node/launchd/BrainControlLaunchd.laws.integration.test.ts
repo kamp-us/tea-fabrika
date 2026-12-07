@@ -1,4 +1,4 @@
-// P19 next/. These unit laws replace only the native process boundary. Native XML is L13's check.
+// P19 fabrika/. These unit laws replace only the native process boundary. Native XML is L13's check.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";

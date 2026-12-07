@@ -1,8 +1,8 @@
-// P39 slice 4b, next/: the real hands launcher end to end, E2 and S2. Host-only under 0045 and 0536:
+// P39 slice 4b, fabrika/: the real hands launcher end to end, E2 and S2. Host-only under 0045 and 0536:
 // a real local instance on workerd, a real hands process, a real git and a real SIGTERM. It runs only
 // in CI's full run, in its container, never on a laptop.
 //
-// What these laws hold `next/apps/fabrika/hands.ts` to, from the approved plan
+// What these laws hold `fabrika/apps/fabrika/hands.ts` to, from the approved plan
 // (.kalfa/quests/p39-s5-PLAN.md, "The launcher" and "One value traced through"):
 // - `node hands.ts` takes its home from `FABRIKA_HOME`, keeps its key in `hands/key.json` and its
 //   journal in `hands/journal.sqlite`, reads `instance.port` as `dev.ts` does, and prints one JSON
@@ -16,7 +16,7 @@
 //   knock the client wrote). The hands have no span sink at the brain yet (the plan's Records), so
 //   no span reaches a place this law can read. This is the end-to-end supplement: the property over
 //   generated flows, which scans every frame as sent, every span, log line and error, is
-//   `next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts`.
+//   `fabrika/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts`.
 //
 // The key's public half is read from the key file the launcher made, to grant it, as the person's
 // approve screen will read it from the knock. The brain is `hands-launcher.test-support.ts`.

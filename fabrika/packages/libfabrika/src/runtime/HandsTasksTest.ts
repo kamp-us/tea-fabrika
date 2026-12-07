@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/, S1 on the Project's half of a hands Cmd: `HandsTasksLive.layer`
+// P39 slice 3 (ticket 1040), fabrika/, S1 on the Project's half of a hands Cmd: `HandsTasksLive.layer`
 // over a real task store, and no driver (0062). A runner in the module that owns a driver calls
 // `HandsTasksTest.suite(open)`; `open` acquires one store in a scope and gives it back when that scope
 // closes.

@@ -1,4 +1,4 @@
-// T730, P38 slice 2, next/: L7 and L8 [secrets] of the approved plan, for `node/settings/Command.ts`
+// T730, P38 slice 2, fabrika/: L7 and L8 [secrets] of the approved plan, for `node/settings/Command.ts`
 // run as a real Effect CLI command. Written before the module.
 //
 // The shape these tests hold the module to:

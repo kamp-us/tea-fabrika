@@ -1,4 +1,4 @@
-// P17b slice 1, next/. Runtime's suite on real SQLite; every connection and folder is scoped.
+// P17b slice 1, fabrika/. Runtime's suite on real SQLite; every connection and folder is scoped.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";

@@ -1,25 +1,25 @@
-# next/
+# fabrika/
 
 The new version of fabrika. libfabrika came before kalfa's glossaries and today imports only `@kalfa/config`
 (and `@kalfa/quality` in tests), so its words often differ from kalfa's. The [build order](../.kalfa/research/fabrika-family-direction.md) is kalfa's
 [small libraries](../.kalfa/decisions/0047-kalfa-is-small-libraries-usable-alone.md) first, then fabrikalfa on them,
-then `next/` taking what it needs.
+then `fabrika/` taking what it needs.
 The [root map](../AGENTS.md) holds for all of it; this page adds the rules that hold only here. It is
 the lab until a person opens it for real work, so it may be rough. "No rough first versions" in the
 root map applies from then on.
 
-`@kampus/fabrika` (`next/apps/fabrika`) is the app and `@kampus/libfabrika`
-(`next/packages/libfabrika`) is the library. Anyone can take libfabrika alone and build a client
+`@kampus/fabrika` (`fabrika/apps/fabrika`) is the app and `@kampus/libfabrika`
+(`fabrika/packages/libfabrika`) is the library. Anyone can take libfabrika alone and build a client
 that works exactly like fabrika; fabrika is one libfabrika client. So for any file in
-`next/apps/fabrika`, ask: would a from-scratch client have to write it again? If yes, it belongs in
+`fabrika/apps/fabrika`, ask: would a from-scratch client have to write it again? If yes, it belongs in
 libfabrika.
 
 ## Rethink, do not port
 
 - Follow the decisions, not today's code. Read today's code and its tests to
   learn which jobs exist and what was learned, then rethink. Never import it and never copy it
-  across, except `@kampus/fabrika-design`, whose copy `next/packages/fabrika-design` stays until `@kalfa/design`
-  replaces it. The pull request that switches a job to `next/` deletes the old part in `frozen/`
+  across, except `@kampus/fabrika-design`, whose copy `fabrika/packages/fabrika-design` stays until `@kalfa/design`
+  replaces it. The pull request that switches a job to `fabrika/` deletes the old part in `frozen/`
   ([0119](../.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
 - The shell is `fabsh`. `tsh` stays in today's version.
 - Hands, a window and an agent dial the brain, and `client` means any of them at the door.
@@ -27,7 +27,7 @@ libfabrika.
 
 ## What lint holds
 
-`pnpm lint` runs oxlint's recommended rules ([`.oxlintrc.json`](../.oxlintrc.json)) over `next/**`,
+`pnpm lint` runs oxlint's recommended rules ([`.oxlintrc.json`](../.oxlintrc.json)) over `fabrika/**`,
 as over the rest of the repo. Two rules of `pnpm lint:layers` do not say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
 .
 A part imports only the parts its row in `layer-rules.json` lists, and every library and tuval file
@@ -59,9 +59,9 @@ has a row (a row's `imports`, and `roots`).
   from them ([0116](../.kalfa/decisions/0116-kalfa-has-six-core-pieces.md)). Read it before you add a new piece.
 - A word means one thing. "Run" means an agent
   run only; one start of a program is a process, and a restart is the same process with a new pid
-  (decision 0111). Where a `next/` folder shares a kalfa context's subject, it speaks that kalfa glossary. A place,
+  (decision 0111). Where a `fabrika/` folder shares a kalfa context's subject, it speaks that kalfa glossary. A place,
   a path, a ref, a state, a reason or a total gets its own word (`place`, `path`, `ref`, `state`,
-  `reason`, `total`). `rg` the word under `next/` before you use it.
+  `reason`, `total`). `rg` the word under `fabrika/` before you use it.
 - An entry's two clocks are `arrivedAt`, the referee's, and `sentAt`, the writer's own. A ledger
   entry keeps `sentAt` from day one, but leases and limits use only `arrivedAt`.
 - `kind` on ledger entries is `_tag` here too. Today's code keeps `kind` and `why`

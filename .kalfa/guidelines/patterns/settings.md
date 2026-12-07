@@ -6,13 +6,13 @@ summary: How a person, a repo, a test and an agent set a choice in fabrika, what
 
 How a person, a repo, a test and an agent set a choice in fabrika: what is a setting and what never is, how a setting
 is declared, which source wins, and what a person sees when a value is wrong. The words are the
-[Configuration glossary](../../../kalfa/config/GLOSSARY.md)'s; `@kalfa/config` holds the engine, and `next/` declares
+[Configuration glossary](../../../kalfa/config/GLOSSARY.md)'s; `@kalfa/config` holds the engine, and `fabrika/` declares
 fabrika's settings on it. Keys and themes have their own files, on [keys](../foundations/keys.md) and
-[themes and design language](../foundations/themes-and-design-language.md). Each rule says **Built** when `next/`, or the
+[themes and design language](../foundations/themes-and-design-language.md). Each rule says **Built** when `fabrika/`, or the
 `@kalfa/config` package it reads, has it, or **Designed** when it is decided with no code yet.
 
 ```text
-one start, traced (next/ as built)
+one start, traced (fabrika/ as built)
 read     .fabrika/fabrika.toml            the repo configuration: fabrika-version first, then the whole file
 read     ~/.fabrika/fabrika.toml          the user configuration, checked whole; line 5: instance.port = 70000
 stop     ~/.fabrika/fabrika.toml, line 5: instance.port = 70000 is not a port.
@@ -55,7 +55,7 @@ $ fabrika settings
 - **Designed.** Each schema and the reference are committed, and a test fails when a committed copy no longer matches
   the declarations. For a file several packages share, the committed schema is the joined one that `config schema`
   prints (decided 2026-11-10, kept by `@kalfa/config`'s
-  [how-to](../../../kalfa/config/docs/how-to/schema-and-reference.md) of 2026-12-04). `next/` commits none yet.
+  [how-to](../../../kalfa/config/docs/how-to/schema-and-reference.md) of 2026-12-04). `fabrika/` commits none yet.
 - **Built.** A key is one short word where it fits (`port`), kebab-case when it cannot (`fabrika-version`), and does
   not repeat what its type says. The environment variable is the path with `FABRIKA_` in front, constant-cased:
   `FABRIKA_INSTANCE_PORT`.

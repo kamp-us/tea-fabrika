@@ -1,4 +1,4 @@
-// next/, P21 L11. CI compiles the uncalled bad lines; Vitest never proves a type refusal.
+// fabrika/, P21 L11. CI compiles the uncalled bad lines; Vitest never proves a type refusal.
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";

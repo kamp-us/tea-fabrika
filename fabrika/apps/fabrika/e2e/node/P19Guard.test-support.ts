@@ -1,4 +1,4 @@
-// P19 next/. Host-only. The guard is a separate process, so worker SIGKILL cannot skip cleanup.
+// P19 fabrika/. Host-only. The guard is a separate process, so worker SIGKILL cannot skip cleanup.
 // The guard's own entry: the guard and the few helpers both sides share. It imports effect, the
 // platform and the launchd status reader, and nothing that builds, so its bundle carries no
 // compiler and starts fast (ticket 1167).

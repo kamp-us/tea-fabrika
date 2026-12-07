@@ -1,4 +1,4 @@
-// P12, next/. The real Project and Process services, Gateway and runner on SQLite.
+// P12, fabrika/. The real Project and Process services, Gateway and runner on SQLite.
 // Only Cloudflare's handles and Worker Loader transport are supplied by this Node fixture.
 // No class from brain.ts, and the only fake is the box's platform base class: the services are what the classes hand off to.
 import { DatabaseSync } from "node:sqlite";

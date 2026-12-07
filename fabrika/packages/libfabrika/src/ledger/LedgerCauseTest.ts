@@ -1,4 +1,4 @@
-// T695, next/. The ledger's translated errors keep the failure they wrap (decision 0043 rule 12,
+// T695, fabrika/. The ledger's translated errors keep the failure they wrap (decision 0043 rule 12,
 // `.kalfa/patterns/effect-errors-keep-their-cause.md`). A suite on any `Sql`, read through its module as
 // `LedgerCauseTest.suite(law, fresh, corrupt)`; the module that owns the driver runs it (0062).
 //

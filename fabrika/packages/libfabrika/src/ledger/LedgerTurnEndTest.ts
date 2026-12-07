@@ -1,4 +1,4 @@
-// Ticket 1041 (pipe plumbing), next/: the ledger turn's position-only read, written before the
+// Ticket 1041 (pipe plumbing), fabrika/: the ledger turn's position-only read, written before the
 // build. The inbox cap learns where an inbox ends from it, and a full read of the newest entry was
 // 28% of a turn at 1 MiB letters (experiment 295). `LedgerTurnReads.test.ts` runs this suite on an
 // in-memory database and `LedgerTurnReads.integration.test.ts` on a real SQLite file (0536); `open`

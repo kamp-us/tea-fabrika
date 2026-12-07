@@ -21,7 +21,7 @@ const STYLES = ["@manti-ui/styles/index.css", "@kampus/fabrika-design/tokens.css
 
 type Options = {
   readonly out: string;
-  /** `.tsx` files the Compiler checks. Every `.tsx` file under `next/` by default. */
+  /** `.tsx` files the Compiler checks. Every `.tsx` file under `fabrika/` by default. */
   readonly files?: ReadonlyArray<string>;
   readonly ledger?: ReadonlyArray<Row>;
   /** More programs by name, each a module that exports `program`. */
@@ -35,7 +35,7 @@ type Options = {
  *
  * **Details**
  *
- * The Compiler checks `files`, or by default every `.tsx` file under `next/` outside
+ * The Compiler checks `files`, or by default every `.tsx` file under `fabrika/` outside
  * `node_modules` and tests. It answers libfabrika's `Built` plus `watch`, the root, entry and
  * programs a watcher rebuilds from. A failed file search or stylesheet lookup fails with a
  * `BuildError` of reason `read`, and the build's own failures pass through.
@@ -58,7 +58,7 @@ export const build = Effect.fn("build.app")(function* (options: Options) {
 
   const files =
     options.files ??
-    (yield* fs.glob("next/**/*.tsx", { root: ROOT }).pipe(
+    (yield* fs.glob("fabrika/**/*.tsx", { root: ROOT }).pipe(
       Effect.mapBoth({
         onFailure: (cause) => new BuildError({ reason: "read", cause }),
         onSuccess: (found) => Arr.filter(found, (p) => !Str.includes("node_modules")(p) && !Str.includes(".test.")(p)),

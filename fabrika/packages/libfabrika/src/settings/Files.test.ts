@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L7, L8 and L10 of the approved plan, for `settings/Files.ts`. Written
+// T664, P38 slice 1, fabrika/: L7, L8 and L10 of the approved plan, for `settings/Files.ts`. Written
 // before the module. The oracle is the plan's scope table and settings.md S5.
 //
 // The shape these tests hold the module to:
@@ -10,7 +10,7 @@
 //   `read`, and the `message` a person reads, in settings.md S5's words.
 // - L7's overriding flags are in `node/settings/Load.test.ts`: `validate` takes no flags at all.
 //
-// T730, P38 slice 2, next/: L2 of its approved plan, written before the build.
+// T730, P38 slice 2, fabrika/: L2 of its approved plan, written before the build.
 // - `Files.schema(group, file)` is the Struct `validate` decodes `file` with: the declarations whose
 //   scope holds `file`, nested by path, every table and leaf `Schema.optionalKey`, each leaf the
 //   declaration's JSON codec. Decoding never inserts a default, and with `onExcessProperty: "error"`

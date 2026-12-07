@@ -1,4 +1,4 @@
-// T753, next/, L3, L14, L17 and L19. No new declaration belongs to this cut. P39 slice 3 (ticket
+// T753, fabrika/, L3, L14, L17 and L19. No new declaration belongs to this cut. P39 slice 3 (ticket
 // 1040) declares `hands.target`, so the declared paths gain it. The memory restart plan declares
 // `desktop.brain-memory` and `desktop.brain-grace`, so they join it too.
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
@@ -10,7 +10,7 @@ import * as Start from "./Start.ts";
 import * as Starts from "./Starts.ts";
 import * as StartsTest from "./StartsTest.ts";
 
-describe("instance start envelope, next/", () => {
+describe("instance start envelope, fabrika/", () => {
   StartsTest.law(
     "L19 the envelope carries the legacy cap without declaring a record setting",
     fc.tuple(StartsTest.recipe, fc.option(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), { nil: undefined })),

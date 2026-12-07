@@ -1,4 +1,4 @@
-// P12, next/. Laws for the lint command, using installed provider registrations.
+// P12, fabrika/. Laws for the lint command, using installed provider registrations.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

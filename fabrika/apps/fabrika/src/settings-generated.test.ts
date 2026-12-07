@@ -1,4 +1,4 @@
-// T730, P38 slice 2, next/: L1 of the approved plan. Written before the build. L9 called `plant`,
+// T730, P38 slice 2, fabrika/: L1 of the approved plan. Written before the build. L9 called `plant`,
 // which spawns oxlint in a temp folder, which made the file `.integration.` (0584); 0591 moved L9 to a
 // lint rule since deleted (ticket 2619), so the file reaches no real thing and is plain again.
 //

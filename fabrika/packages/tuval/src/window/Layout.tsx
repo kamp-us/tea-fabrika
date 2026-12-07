@@ -1,5 +1,5 @@
-// next/: one workspace of tezgah's view, drawn as the window's one `main` with one region per open
-// tile, in reading order (0503's lesson, read for next/ per 0217). Each container runs in its own
+// fabrika/: one workspace of tezgah's view, drawn as the window's one `main` with one region per open
+// tile, in reading order (0503's lesson, read for fabrika/ per 0217). Each container runs in its own
 // direction and gives each part its percent. libfabrika's one `GAP` (0492's 4px divider) sits
 // between two parts and around the workspace, so what is drawn is what the room check measures
 // (plan amendment 7). A tile is the tile guidelines' look: one 1px edge, a 20px mono title bar on

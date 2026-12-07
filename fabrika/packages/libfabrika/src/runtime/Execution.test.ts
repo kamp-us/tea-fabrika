@@ -1,4 +1,4 @@
-// P12, next/. An Effect adapter must never put a Promise where P11 expects a checked Step.
+// P12, fabrika/. An Effect adapter must never put a Promise where P11 expects a checked Step.
 // These use a production RPC client interface. The real Worker Loader is checked by instance-wire.
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";

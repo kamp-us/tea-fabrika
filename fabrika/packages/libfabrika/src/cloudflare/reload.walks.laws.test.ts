@@ -1,4 +1,4 @@
-// P15 slice 1, next/: walks of installs, failures, starts and restarts. The harness is reload.test-support.ts.
+// P15 slice 1, fabrika/: walks of installs, failures, starts and restarts. The harness is reload.test-support.ts.
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

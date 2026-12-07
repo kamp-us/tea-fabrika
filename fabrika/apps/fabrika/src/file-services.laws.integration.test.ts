@@ -1,4 +1,4 @@
-// P12, next/. Run the real build and dev command with a recorded FileSystem and Path layer.
+// P12, fabrika/. Run the real build and dev command with a recorded FileSystem and Path layer.
 import { tmpdir } from "node:os";
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";

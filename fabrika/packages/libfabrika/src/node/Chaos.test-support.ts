@@ -1,4 +1,4 @@
-// P17b slice 2, next/. Real runner storage. Each session opens new scoped connections.
+// P17b slice 2, fabrika/. Real runner storage. Each session opens new scoped connections.
 import { applyCell } from "@demlik/tea";
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

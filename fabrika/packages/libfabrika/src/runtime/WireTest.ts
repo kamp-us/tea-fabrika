@@ -1,4 +1,4 @@
-// Ticket 888, Amendment A-Wire, next/. The fixture `Wire`: programs whose Msgs hold values with no
+// Ticket 888, Amendment A-Wire, fabrika/. The fixture `Wire`: programs whose Msgs hold values with no
 // JSON form of their own (a bigint, bytes, a Date, a non-finite number), and one whose two sides
 // are equal. Each program's `update` hands every Msg it is given to a recorder, so a law reads what
 // `update` received. Read through its module, as `Wire.Sent` and `Wire.make()`.

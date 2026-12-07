@@ -1,4 +1,4 @@
-// P19 next/. This tiny job proves normal exit policy; L13 also starts the full local instance.
+// P19 fabrika/. This tiny job proves normal exit policy; L13 also starts the full local instance.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Formatter, Schedule, Config, Option } from "effect";
 

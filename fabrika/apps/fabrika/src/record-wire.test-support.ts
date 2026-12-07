@@ -1,4 +1,4 @@
-// T502 PR 2, next/. Records through the normal local instance control socket.
+// T502 PR 2, fabrika/. Records through the normal local instance control socket.
 import { NodeServices } from "@effect/platform-node";
 import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
 import { SinkError } from "@kampus/libfabrika/telemetry/Sink";

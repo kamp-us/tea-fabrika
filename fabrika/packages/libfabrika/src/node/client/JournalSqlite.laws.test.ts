@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the journal file's merge-line law J1. SQLite on `:memory:` stays in the
+// P39 slice 4b, fabrika/: the journal file's merge-line law J1. SQLite on `:memory:` stays in the
 // process (0536), so this runs on pull requests; J2, a real file and a real SIGKILL, runs on the
 // schedule.
 //

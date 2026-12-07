@@ -1,4 +1,4 @@
-// next/, W3/W4. Driver-free laws run by the Node module over real scoped SQLite files.
+// fabrika/, W3/W4. Driver-free laws run by the Node module over real scoped SQLite files.
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arbitrary from "effect/Arbitrary";
@@ -87,7 +87,7 @@ const restore = (sql: Sql, saved: ReadonlyArray<Record<string, SqlValue>>) => {
 };
 
 export const suite = (database: Database) =>
-  describe("saved watchers SQL, next/", () => {
+  describe("saved watchers SQL, fabrika/", () => {
     // Only W3's fixed fill is shared, as in runtime/internal/watchers.test.ts: its 1026 opens take no
     // generated value, and each rewrites the whole saved list. The first run makes them through the
     // layer, checks them and keeps the row they leave; every later run copies that row into its own

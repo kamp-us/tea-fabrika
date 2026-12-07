@@ -1,4 +1,4 @@
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): laws L8 (its real
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): laws L8 (its real
 // half, `@kampus/tezgah/RunnerTest`'s suite) and L12 of the approved plan, on a real local
 // instance: the app's own build with the app's table, real workerd through Alchemy, real sockets.
 // A program may import only the library's front, so the instance, its door and its process table

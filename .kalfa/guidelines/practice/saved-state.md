@@ -8,10 +8,10 @@ How a process's saved state is kept honest: the law every program passes, what a
 carries, what happens when code meets a shape it does not know, and what is written when two copies part. How code
 swaps under a running process is [hot reload](../patterns/hot-reload.md). The words are the
 [Program](../../../kalfa/program/GLOSSARY.md) and [Ledger](../../../kalfa/ledger/GLOSSARY.md) glossaries'. Each rule
-says **Built** when `next/` or kalfa has it, or **Designed** when it is decided with no code yet.
+says **Built** when `fabrika/` or kalfa has it, or **Designed** when it is decided with no code yet.
 
 ```text
-one process, cut and started again (next/ and @kalfa/program)
+one process, cut and started again (fabrika/ and @kalfa/program)
 counter-1 takes "inc" four times        each step's writes are kept together, and the journal confirms each step
 the place dies during the fourth        on start, recovery reads the saved states and runs only the fourth again
 the sync test, at every cut             saved through JSON text, started from it: the rest of the run is the same
@@ -33,7 +33,7 @@ a saved state says v 4; the code knows 1 to 3    code.refused (newer): the proce
 
 - **Built.** Every program passes the sync test: for any list of messages, with a fixed seed, stop at each message,
   save the state through text, start from it, and the rest of the run matches the run that never stopped
-  (`next/packages/libfabrika/src/Testing.ts`, `syncTest`). In `@kalfa/program` the journal laws hold the same, a
+  (`fabrika/packages/libfabrika/src/Testing.ts`, `syncTest`). In `@kalfa/program` the journal laws hold the same, a
   process cut off and started again runs each step once (`kalfa/program/src/laws/journal.test-support.ts`).
 - **Designed.** A program leaves the sync test only by name, with a reason. A state that holds a function, a `Date`
   or a cache fails it, rightly.
@@ -48,13 +48,13 @@ a saved state says v 4; the code knows 1 to 3    code.refused (newer): the proce
 ### What a saved state carries
 
 - **Built.** A saved state carries the build that saved it, so its shape can be found later from the code kept by
-  hash (`next/packages/libfabrika/src/runtime/ProcessStore.ts`, `Checkpoint`).
+  hash (`fabrika/packages/libfabrika/src/runtime/ProcessStore.ts`, `Checkpoint`).
 - **Built.** Code that meets a state saved by a newer fabrika stops that process. Nothing is deleted or rewritten, the
   pane says "Saved by a newer fabrika." and offers Restart after an update. There is no downgrade (decided
   2026-11-08; `code.refused` with reason `newer`).
 - **Designed.** Before the first release, a change to a saved shape wipes the old data and starts fresh, with no
   upgrade step ([decision 0108](../../decisions/0108-before-the-first-release-a-saved-shape-change-wipes-the-data.md)).
-  `next/` still holds a numbered chain of named upgrades (`next/packages/libfabrika/src/runtime/Program.ts`), which
+  `fabrika/` still holds a numbered chain of named upgrades (`fabrika/packages/libfabrika/src/runtime/Program.ts`), which
   no change adds to until then.
 
 ### When two copies part
@@ -67,7 +67,7 @@ a saved state says v 4; the code knows 1 to 3    code.refused (newer): the proce
 
 ## What this page cannot tell us
 
-- Whether every `next/` program passes the sync test. Few programs exist yet.
+- Whether every `fabrika/` program passes the sync test. Few programs exist yet.
 - How often a fold and a saved state will part on real work. If never, the `diverged` fact is insurance.
 - The rule for a shape change after the first release is not decided; it comes up when a release is near.
 - A writer's place in the log, once kept on every entry as `seen`, is not carried: the Ledger dropped it, and a

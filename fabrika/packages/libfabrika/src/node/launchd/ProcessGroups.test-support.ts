@@ -1,5 +1,5 @@
 import * as Arr from "effect/Array";
-// P19 next/. Which process groups a host test may signal. Pure: nothing here reads or signals a process.
+// P19 fabrika/. Which process groups a host test may signal. Pure: nothing here reads or signals a process.
 // On 2026-11-13 a host run signaled group 1, and `kill -TERM -1` ended every process its user owned.
 import * as Schema from "effect/Schema";
 

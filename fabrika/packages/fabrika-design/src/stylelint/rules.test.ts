@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
-const TILE = "next/packages/tuval/src/window/style.css";
+const TILE = "fabrika/packages/tuval/src/window/style.css";
 
 const RULES = [
   "token-exists",

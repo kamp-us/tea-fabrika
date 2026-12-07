@@ -52,7 +52,7 @@ it.effect(
         "Plan: @kalfa/codehost, F7 over granted and one gitDataHost (ticket 2829, items 2 and 3)",
       );
       expect(quests.get(".kalfa/quests/accumulating-spread-PLAN.md")).toBe(
-        "oxc/no-accumulating-spread is on as an error in next/ and our tooling, and its 11 hits are rewritten",
+        "oxc/no-accumulating-spread is on as an error in fabrika/ and our tooling, and its 11 hits are rewritten",
       );
       expect(quests.get(".kalfa/quests/ci-changed-PLAN.md")).toBe(
         "Plan: CI stops selecting every test for a lockfile, package.json or tsconfig change it can narrow (ticket 2457)",

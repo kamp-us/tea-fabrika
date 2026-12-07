@@ -1,4 +1,4 @@
-// T936 slice 2, next/: L5 and L6 on node:sqlite files (0062). This module owns the driver, so it
+// T936 slice 2, fabrika/: L5 and L6 on node:sqlite files (0062). This module owns the driver, so it
 // acquires each database in a scope, and the scope closes the file and removes its folder (0061).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

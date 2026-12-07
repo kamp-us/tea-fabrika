@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: the snapshot's encoding, and L14 [secrets] of the approved plan, for
+// T664, P38 slice 1, fabrika/: the snapshot's encoding, and L14 [secrets] of the approved plan, for
 // `settings/Snapshot.ts` with `Sources.ts` and `Files.ts`. Written before the module.
 //
 // The shape these tests hold the module to:

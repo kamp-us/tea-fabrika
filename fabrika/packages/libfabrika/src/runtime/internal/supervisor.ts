@@ -1,4 +1,4 @@
-// The runner's recovery journal, next/ (P34c slice 2): one saved tea machine. Its `journal` names the
+// The runner's recovery journal, fabrika/ (P34c slice 2): one saved tea machine. Its `journal` names the
 // one unfinished job; the runner performs it and sends the completion Msg only after the write
 // succeeds. Nothing here reads a clock, a store or a service (0037, 0046).
 import { Machine } from "@demlik/tea/effect";

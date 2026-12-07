@@ -1,4 +1,4 @@
-// P13 slice 2, next/. Selection is exercised through the same execution entry used by a box.
+// P13 slice 2, fabrika/. Selection is exercised through the same execution entry used by a box.
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Schema } from "effect";

@@ -183,7 +183,7 @@ const tapes = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, m
 );
 
 export const suite = (driver: Driver) =>
-  describe("the queue on real runners, next/", () => {
+  describe("the queue on real runners, fabrika/", () => {
     it.effect.prop(
       "Q5: a real refused start stops, keeps the entry and resumes under a fresh name",
       {

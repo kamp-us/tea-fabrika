@@ -1,4 +1,4 @@
-// Ticket 979 (P18), next/. A socket's close ends its session's watches through the Project's own
+// Ticket 979 (P18), fabrika/. A socket's close ends its session's watches through the Project's own
 // `leave`, called the way the brain's object calls it: `runtime.runPromise(p.leave(client,
 // session))`, with no caller's span. The law runs the real Project composition over in-memory
 // SQLite; only the platform's handles are doubles, and the door is a stub that hands the law the

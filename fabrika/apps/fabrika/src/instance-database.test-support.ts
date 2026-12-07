@@ -1,4 +1,4 @@
-// next/, test support. A test's own connection to one SQLite file of a running local instance, the one
+// fabrika/, test support. A test's own connection to one SQLite file of a running local instance, the one
 // way a test opens such a file. Read through its module, as port.test-support is. The instance owns the
 // file, so `TestDatabase.open` sets no pragma in it.
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

@@ -1,4 +1,4 @@
-// T878, next/, L5/L6 on real SQLite. The packs module owns the laws, this module owns the driver.
+// T878, fabrika/, L5/L6 on real SQLite. The packs module owns the laws, this module owns the driver.
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";

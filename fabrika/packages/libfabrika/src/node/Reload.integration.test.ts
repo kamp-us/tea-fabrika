@@ -1,4 +1,4 @@
-// P15 slice 1, next/. Runtime's reload suite on scoped node:sqlite stores (0062).
+// P15 slice 1, fabrika/. Runtime's reload suite on scoped node:sqlite stores (0062).
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arr from "effect/Array";

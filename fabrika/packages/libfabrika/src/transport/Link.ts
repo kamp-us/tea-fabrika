@@ -1,4 +1,4 @@
-// A client's link to the brain, next/ (Tier 1, P14, law p5 with Tier 1's grant-wait amendment). A
+// A client's link to the brain, fabrika/ (Tier 1, P14, law p5 with Tier 1's grant-wait amendment). A
 // pure tea machine: it holds where the link is, and every Msg that names a dial is about that dial
 // only, so a stale close, reply or timer does nothing. The socket that carries it is a Sub keyed by
 // the dial (Tuval's browser adapter, P18's later ones), and the waits are the machine's own timers.

@@ -36,7 +36,7 @@ import {
 } from "./WindowMachine.test-support.ts";
 import { EXITS } from "./WindowMachineFollow.test-support.ts";
 
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): law L10 of the
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L10 of the
 // approved plan. Written before the window has a desk. The shape it holds `WindowMachine.ts` to,
 // from the plan (the build may add more):
 // - The ctx may carry `tezgah: {workspace}` (never `desk`). A window started with it shows no tile of
@@ -401,7 +401,7 @@ export const deskFold = (
 export const reads = (cmds: ReadonlyArray<Cmd>) =>
   Arr.flatMap(Arr.filter(cmds, isWrite), (c: Write) => (c.call._tag === "read" ? [String(c.call["stream"])] : []));
 
-// Desk S3, next/: the window's focus moves walked through the link's life, L26's window half and the
+// Desk S3, fabrika/: the window's focus moves walked through the link's life, L26's window half and the
 // lean's offline rule. Written before a window moves focus; `client/Tezgah.laws.test.ts` holds L23 to
 // L25 and L29 on two windows. The shape it holds `WindowMachine.ts` to, from the plan's "The lead's
 // lean" (the build may add more):
@@ -686,7 +686,7 @@ export const focusMoves = (
   return out;
 };
 
-// Desk S4, next/: a smaller window folds what does not fit. The `fold` client row of the plan's "What
+// Desk S4, fabrika/: a smaller window folds what does not fit. The `fold` client row of the plan's "What
 // it records" and law L32, walked on the S3 focus world. Written before a window folds. The shape
 // these hold `WindowMachine.ts` and `transport/ClientRows.ts` to, from the plan (the build may add
 // more):

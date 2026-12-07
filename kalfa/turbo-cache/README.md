@@ -23,7 +23,7 @@ export default Cloudflare.Worker(
 );
 ```
 
-This repo's Worker and stack are `next/apps/turbo-cache`.
+This repo's Worker and stack are `fabrika/apps/turbo-cache`.
 
 | Route | What it does |
 |---|---|
@@ -56,7 +56,7 @@ cache's host.
 
 ### Deploy
 
-From the app's folder (this repo's: `next/apps/turbo-cache`), with a Cloudflare token that has Workers Scripts Edit, Workers R2 Storage Edit,
+From the app's folder (this repo's: `fabrika/apps/turbo-cache`), with a Cloudflare token that has Workers Scripts Edit, Workers R2 Storage Edit,
 Account Settings Read and Secrets Store Edit on the one account. In a cloud session the proxy adds that token, so the value given here is a dummy:
 
 ```sh

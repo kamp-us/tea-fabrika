@@ -1,4 +1,4 @@
-// T953 slice 1, next/: the relation store's suite (L8) on node:sqlite (0062). This module owns the
+// T953 slice 1, fabrika/: the relation store's suite (L8) on node:sqlite (0062). This module owns the
 // driver, so it acquires the store's folder and handle in a scope, and the scope gives both back (0061).
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

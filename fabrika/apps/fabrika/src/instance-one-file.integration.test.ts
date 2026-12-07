@@ -1,4 +1,4 @@
-// P16, next/. P12's actual workerLoader, stack and localInstance contracts, not saved proof JSON.
+// P16, fabrika/. P12's actual workerLoader, stack and localInstance contracts, not saved proof JSON.
 // The door mints each stamped input ID with main's shared Id schema; this file never makes one.
 // Builder contract: the app's `build(options)` (src/build.ts) needs FileSystem and Path and
 // returns `{build, brain, programs, assets}`; the stack runs `built.brain` with `bundle: false`.

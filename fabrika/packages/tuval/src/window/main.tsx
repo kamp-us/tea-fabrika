@@ -1,4 +1,4 @@
-// next/: the page draws the library's window client. React only reads and sends Msgs; the run, its
+// fabrika/: the page draws the library's window client. React only reads and sends Msgs; the run, its
 // socket and its timers belong to the scope the caller started it in. The page draws the workspace
 // of its person's tezgah (`Layout.tsx`), reads each press for the window's own prefix (0278), and
 // says the prefix, the close ask, a refused split and the status messages of one burst (0504) in its
@@ -84,7 +84,7 @@ const Waiting = ({
   readonly fingerprint: string;
   readonly origin: string;
 }) => {
-  const command = `node next/apps/fabrika/grant.ts client ${origin} ${fingerprint} --code=${code} --key=<person-key-file>`;
+  const command = `node fabrika/apps/fabrika/grant.ts client ${origin} ${fingerprint} --code=${code} --key=<person-key-file>`;
   const clipboard = useClipboard({ value: command });
 
   return (

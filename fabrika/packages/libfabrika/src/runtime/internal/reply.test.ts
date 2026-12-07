@@ -1,4 +1,4 @@
-// P13 slice 1, next/. The reply machine is insert-only: empty + remember -> remembered(first reply),
+// P13 slice 1, fabrika/. The reply machine is insert-only: empty + remember -> remembered(first reply),
 // remembered + remember -> unchanged, and no move runs a Cmd. Each walk proposes its next reply from
 // the state it has reached: a new reply while empty, then the stored reply with one field changed.
 import { applyCell, type Machine, type Sub } from "@demlik/tea";

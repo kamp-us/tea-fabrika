@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the link to the brain, law L1 of the approved plan. Written
+// P14 slice 2, fabrika/ (ticket 828): the link to the brain, law L1 of the approved plan. Written
 // before `transport/Link.ts`.
 //
 // The shape these laws hold `Link.ts` to, from the plan (the build may add more):

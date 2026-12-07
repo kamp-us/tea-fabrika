@@ -1,4 +1,4 @@
-// T695, next/. Telemetry's translated errors keep the failure they wrap (decision 0043 rule 12).
+// T695, fabrika/. Telemetry's translated errors keep the failure they wrap (decision 0043 rule 12).
 // Audit sites: `Trace.ts:123` (`sinkError`, the sink's one thrown-value translation),
 // `Archive.ts:21` (a WebCrypto digest that rejects), `Archive.ts:58` (an R2 call that rejects),
 // `Archive.ts:68` (a `head` answer that does not decode), `Records.ts:444` (a part's answer that

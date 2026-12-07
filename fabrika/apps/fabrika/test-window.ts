@@ -1,4 +1,4 @@
-// next/ only. Electron and its temporary home belong to the caller's scope.
+// fabrika/ only. Electron and its temporary home belong to the caller's scope.
 import { createRequire } from "node:module";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { _electron, type ElectronApplication, type Page } from "playwright";

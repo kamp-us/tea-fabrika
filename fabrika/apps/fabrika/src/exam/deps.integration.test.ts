@@ -1,4 +1,4 @@
-// p65, `next/` stands alone (docs/plan/tier-1-detail.md, "Packages" and p65). `package.json` alone
+// p65, `fabrika/` stands alone (docs/plan/tier-1-detail.md, "Packages" and p65). `package.json` alone
 // stops no Node import at a top level, so this test bundles the top levels for a browser. Item 9 of
 // the detail's exam; written by the exam (Tier 1, P1). Its manifest and import halves were lint
 // all along, and their lint rules went with ticket 2619; what stays here is bundle output, which no
@@ -22,7 +22,7 @@ import { rolldown, type Plugin, type RolldownBuild } from "rolldown";
 
 const NEXT = resolve(import.meta.dirname, "../../../..");
 
-const GROUPS = ["packages", "programs", "apps"] as const; // pnpm-workspace.yaml's next/ globs
+const GROUPS = ["packages", "programs", "apps"] as const; // pnpm-workspace.yaml's fabrika/ globs
 
 const Manifest = Schema.Struct({ name: Schema.String, exports: Schema.optional(Schema.Unknown) });
 
@@ -130,7 +130,7 @@ const exportAt = (map: ReadonlyMap<string, string | undefined>, subpath: string)
 /** A path as the messages show it: relative to `from`, with `/`. */
 const shown = (from: string, file: string): string => Arr.join(Str.split(relative(from, file), sep), "/");
 
-// Planted trees: each scan is seen to fire on a planted break before it is trusted on `next/`.
+// Planted trees: each scan is seen to fire on a planted break before it is trusted on `fabrika/`.
 // A tree is planted in the scope of the test that reads it, which removes it when the test ends (anything that holds a resource is acquired in a scope, so the scope releases it).
 const plant = (files: Readonly<Record<string, string | object>>) =>
   Effect.acquireRelease(
@@ -323,7 +323,7 @@ const LEDGER_IMPLEMENTATION: ReadonlyArray<string> = [
   "packages/libfabrika/src/ledger/internal/ledgerTrace.ts",
 ];
 
-describe("the real next/", () => {
+describe("the real fabrika/", () => {
   it.live("P17a: the public door exists and bundles for a browser", () =>
     Effect.gen(function* () {
       const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");

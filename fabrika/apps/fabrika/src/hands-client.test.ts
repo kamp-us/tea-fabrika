@@ -56,7 +56,7 @@ import { KeyValueStore, RateLimiter } from "effect/persistence";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
-// P39 slice 4a, next/: E1 and S1, the hands client end to end in one process. The real hands start
+// P39 slice 4a, fabrika/: E1 and S1, the hands client end to end in one process. The real hands start
 // (`client/HandsStart.ts`) dials over the in-memory socket the window laws use
 // (`client/WindowStart.test-support.ts`) into the real transport driver (`transport/Connection.ts`)
 // and the real `Gateway` and `Tasks` on node:sqlite at `:memory:`. Its journal is the real

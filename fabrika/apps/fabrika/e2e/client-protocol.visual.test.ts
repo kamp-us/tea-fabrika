@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): law L9 of the approved plan, the P18 row's "browser client in CI".
+// P18 slice 1, fabrika/ (ticket 290): law L9 of the approved plan, the P18 row's "browser client in CI".
 // One suite, run twice on a real local instance of its own: once in a Chromium tab and once with the
 // library's headless client, through the same public start. Each backend dials, waits, is granted,
 // signs the hello, pings in text, opens the checklist, submits one `add` and reads its checked view
@@ -133,7 +133,7 @@ describe("P18 L9: one client, two backends, one real round trip", () => {
   }
 });
 
-// P18 slice 2, next/ (ticket 979): law E1 of the approved plan. On a real local instance of its own,
+// P18 slice 2, fabrika/ (ticket 979): law E1 of the approved plan. On a real local instance of its own,
 // started in this process so the test holds its control endpoint, each backend opens the checklist,
 // sees its process end as crashed, follows its successor and submits one `add` to it. The ledger
 // then holds one watch per pid for the tab, and the close ends the last one. Like L9, it needs

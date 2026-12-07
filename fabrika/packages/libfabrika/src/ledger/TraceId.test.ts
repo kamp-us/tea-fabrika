@@ -1,4 +1,4 @@
-// T246, next/: fromHere reads the writer's current span. Its entry joins P37's ledger.call
+// T246, fabrika/: fromHere reads the writer's current span. Its entry joins P37's ledger.call
 // record by traceId, including an own write. With no span, the helper fails instead of making one.
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "@effect/vitest";

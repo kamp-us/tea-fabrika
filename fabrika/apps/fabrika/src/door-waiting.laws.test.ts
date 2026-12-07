@@ -1,4 +1,4 @@
-// L15 / ticket 1163, next/. A knock that lands after a grant's drain is woken by `granted` news.
+// L15 / ticket 1163, fabrika/. A knock that lands after a grant's drain is woken by `granted` news.
 // These laws live beside door-spans.test.ts and not in libfabrika's gateway/: a gateway/ file may not
 // import ledger/ (0043, rule 11; next-ledger.json only shrinks), and the world needs its SQL layers.
 // The gateway runs on an in-memory SQLite, a stand-in, so they run on every pull request. The world

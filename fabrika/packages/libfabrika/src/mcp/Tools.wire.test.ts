@@ -1,4 +1,4 @@
-// Ticket 888, Amendment A-Wire, next/: a tool's call reaches update as the Msg a person sends.
+// Ticket 888, Amendment A-Wire, fabrika/: a tool's call reaches update as the Msg a person sends.
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -10,7 +10,7 @@ import * as Tools from "./Tools.ts";
 
 import { closed, jsonTrip, options, validator, withoutTag } from "./Tools.test-support.ts";
 
-// Ticket 888, Amendment A-Wire, next/: one JSON codec at every boundary. These are the agent's half.
+// Ticket 888, Amendment A-Wire, fabrika/: one JSON codec at every boundary. These are the agent's half.
 const wireTool = (program: Parameters<typeof Tools.list>[0][number], key: string) => {
   const result = Tools.list([program]);
   expect(Result.isSuccess(result), "the Wire program lists").toBe(true);

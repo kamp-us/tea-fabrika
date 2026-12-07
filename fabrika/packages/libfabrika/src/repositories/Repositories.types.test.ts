@@ -1,4 +1,4 @@
-// T878, next/, L13. The compiler checks the contract; the lead runs typecheck after build.
+// T878, fabrika/, L13. The compiler checks the contract; the lead runs typecheck after build.
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

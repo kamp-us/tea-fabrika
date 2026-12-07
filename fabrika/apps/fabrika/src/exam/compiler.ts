@@ -13,11 +13,11 @@ class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbo
   findings: Schema.Finite,
 }) {}
 
-/** The files `pnpm lint:compiler` reads, from the repo's root: every `.tsx` under `next/`, below no dot-named folder
+/** The files `pnpm lint:compiler` reads, from the repo's root: every `.tsx` under `fabrika/`, below no dot-named folder
  *  and no `node_modules`. Its wildcards skip a name that starts with a dot, as `glob`'s did before effect 4.2. */
-export const sourceFiles = PathFilter.select(["next/**/*.tsx", "!**/node_modules/**"]);
+export const sourceFiles = PathFilter.select(["fabrika/**/*.tsx", "!**/node_modules/**"]);
 
-/** `pnpm lint:compiler`: every `.tsx` file in `next/`, tests left out, against the ledger. */
+/** `pnpm lint:compiler`: every `.tsx` file in `fabrika/`, tests left out, against the ledger. */
 const lint = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

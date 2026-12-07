@@ -1,4 +1,4 @@
-// T695, next/. The app's own wiring keeps the failure it translates (decision 0043 rule 12).
+// T695, fabrika/. The app's own wiring keeps the failure it translates (decision 0043 rule 12).
 // Audit sites: `build.ts:34` (finding the `.tsx` files the Compiler checks) and `runtime.ts:15`
 // (the instance's settings). `local-instance.ts:20` and `:26` translate a failed module import, which no
 // generated input can cause in-process.

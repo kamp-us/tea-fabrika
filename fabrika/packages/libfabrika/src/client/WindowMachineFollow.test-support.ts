@@ -35,7 +35,7 @@ import {
 } from "./WindowMachine.test-support.ts";
 import { type WindowModel, type WindowMsg } from "./WindowMachine.ts";
 
-// --- P18 slice 2, next/ (ticket 979): a tile monitors its process and follows the restart ----------
+// --- P18 slice 2, fabrika/ (ticket 979): a tile monitors its process and follows the restart ----------
 //
 // The shape these laws hold `client/WindowMachine.ts` to, from the approved plan (the build may add more):
 // - ctx is `{tiles, tab}`. The Model gains `tab` and `inbox`: idle{after} | waiting{after, id} |

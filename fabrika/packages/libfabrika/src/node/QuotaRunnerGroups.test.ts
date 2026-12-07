@@ -1,4 +1,4 @@
-// P34c, next/: the runner quota laws run in five group files, and each group has exactly one of them.
+// P34c, fabrika/: the runner quota laws run in five group files, and each group has exactly one of them.
 import { readdirSync } from "node:fs";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";

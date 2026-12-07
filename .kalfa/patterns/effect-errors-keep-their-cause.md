@@ -1,5 +1,5 @@
 ---
-where: "next/ and kalfa/"
+where: "fabrika/ and kalfa/"
 when: "Writing an error class, a `catch:` or `mapError`, or a handler for a failure"
 ---
 
@@ -15,26 +15,26 @@ flowchart LR
 
 ```ts
 // A cause every caller has is required.
-// next/packages/libfabrika/src/processes/ProcessHistory.ts:26, :34 and :42-44
+// fabrika/packages/libfabrika/src/processes/ProcessHistory.ts:26, :34 and :42-44
 export class BadRow extends Schema.TaggedError<BadRow>()("BadRow", { cause: Schema.Defect() }) {}
 export class Storage extends Schema.TaggedError<Storage>()("Storage", { cause: Schema.Defect() }) {}
 export class ProcessHistoryError extends Schema.TaggedError<ProcessHistoryError>()("ProcessHistoryError", {
   reason: Schema.Union([Unreachable, BadRow, Storage]),
 }) {}
 
-// next/packages/libfabrika/src/processes/ProcessHistoryLedger.ts:17: one helper makes it.
+// fabrika/packages/libfabrika/src/processes/ProcessHistoryLedger.ts:17: one helper makes it.
 const badRow = (cause: unknown) => new ProcessHistoryError({ reason: new BadRow({ cause }) });
 
 // A cause that may be missing is Schema.optional, never Schema.optionalKey.
-// next/packages/libfabrika/src/ledger/Ledger.ts:32-36
+// fabrika/packages/libfabrika/src/ledger/Ledger.ts:32-36
 reason: Schema.Literals(["unreachable", "bad_row", "storage", "refused", "crypto"]),
 message: Schema.optional(Schema.String),
 cause: Schema.optional(Schema.Defect()),
 
-// next/packages/libfabrika/src/cloudflare/runtime.ts:508: a call with no cause to pass.
+// fabrika/packages/libfabrika/src/cloudflare/runtime.ts:508: a call with no cause to pass.
 Effect.catchDefect(() => Effect.fail(new LedgerError({ reason: "storage" }))),
 
-// A reason caught by its tag. next/packages/libfabrika/src/node/repositories/Sources.ts:167
+// A reason caught by its tag. fabrika/packages/libfabrika/src/node/repositories/Sources.ts:167
 Effect.catchReason("RepositoriesError", "MissingPath", () => Effect.succeed(null)),
 ```
 
@@ -75,7 +75,7 @@ Rules:
   `Effect.mapError((cause) => new X({..., cause}))`. A callback with no parameter throws the reason
   away. The cause does not go in a span tag: it rides in the span's failure. A real one:
   `Effect.mapError((cause) => new TasksError({ reason: "storage", cause }))`
-  (`next/packages/libfabrika/src/tasks/TasksLedger.ts:189`).
+  (`fabrika/packages/libfabrika/src/tasks/TasksLedger.ts:189`).
 - **A wrapper's cause is its reason.** An error that holds its inner failure in `reason` (a union of tagged errors) writes
   `override readonly cause = this.reason` in its body. A `Schema.TaggedError` passes a field named `cause` to the JavaScript `Error`
   constructor, and Effect's printer follows `error.cause` and nothing else (`node_modules/effect/src/internal/effect.ts:355-358`), so a
@@ -90,46 +90,46 @@ Rules:
   one has a cause, the field is required. If one has none, it is `Schema.optional`. Never
   `Schema.optionalKey`.
 - **Catch by tag.** `catchTag` / `catchTags`, never `catchIf(e instanceof X)`. The real use is
-  `Effect.catchTag("PlatformError", ...)` (`next/packages/libfabrika/src/node/settings/Load.ts:53`).
+  `Effect.catchTag("PlatformError", ...)` (`fabrika/packages/libfabrika/src/node/settings/Load.ts:53`).
 - **Never `instanceof` on a Schema class.** In a handler, `catchTag`. In a guard, `Schema.is(X)`
-  (`node_modules/effect/src/Schema.ts:1461`), as `next/packages/libfabrika/src/gateway/Gateway.ts:102`
+  (`node_modules/effect/src/Schema.ts:1461`), as `fabrika/packages/libfabrika/src/gateway/Gateway.ts:102`
   does. Effect's checker names this `instanceOfSchema`.
 - **Read a typed error out of a `Cause` with `Cause.findError`,** never `Cause.squash` then
   `instanceof`. `findError` returns a `Result` of the first typed error `E`
   (`node_modules/effect/src/Cause.ts:971`; `Cause.findErrorOption`, `:997`, gives an `Option`).
   `squash` picks one value, a failure, else a defect, else a made-up `Error`, and Effect's own doc
   calls it lossy (`Cause.ts:860-889`). `squash` stays only where a span names one error's class
-  (`next/packages/libfabrika/src/telemetry/Trace.ts:335`).
+  (`fabrika/packages/libfabrika/src/telemetry/Trace.ts:335`).
 - **Never widen to `unknown`.** A helper takes `Effect.Effect<A, E | NotGranted>`, not
   `Effect.Effect<A, unknown>`. Once the type is `unknown`, `catchTag` cannot be written, and
   `instanceof` is all that is left.
 - **Fail by yielding.** `return yield* new X(...)`, never `throw` inside `Effect.gen`. A throw stays only inside a sync SQLite transaction, where it
   is how the transaction rolls back, and is caught into a typed error at the Effect border.
-- **The key is `reason`** (`next/packages/libfabrika/src/ledger/Ledger.ts:32`).
+- **The key is `reason`** (`fabrika/packages/libfabrika/src/ledger/Ledger.ts:32`).
 - **A family of cases** is one service error whose `reason` is a union of tagged errors, handled with
   `Effect.catchReason` (`ai-docs/src/01_effect/04_errors/20_reason-errors.ts`).
   `ProcessHistoryError` and `RepositoriesError`
-  (`next/packages/libfabrika/src/repositories/Repositories.ts:109-110`) have that shape. Older
+  (`fabrika/packages/libfabrika/src/repositories/Repositories.ts:109-110`) have that shape. Older
   errors such as `LedgerError` still hold a string literal `reason`, which `catchReason` cannot
   reach.
 
 ## Where it applies
 
-Every error class and every error handler in `next/`. Stops at the edge where a platform hands us an
+Every error class and every error handler in `fabrika/`. Stops at the edge where a platform hands us an
 untyped value (a user's program that threw, `ProgramDown`): that value is the cause, kept as a
 `Defect`, never re-tagged by guesswork.
 
 ## Today's code breaks this
 
-A regex count on main `a16c31d54`, in `next/` product code (tests and test support left out), so a
+A regex count on main `a16c31d54`, in `fabrika/` product code (tests and test support left out), so a
 size, not a list:
 
 - 12 causes are `Schema.optionalKey(Schema.Defect())`, for example
-  `next/packages/libfabrika/src/client/Journal.ts:58` and `next/apps/fabrika/dev.ts:22`. Each
+  `fabrika/packages/libfabrika/src/client/Journal.ts:58` and `fabrika/apps/fabrika/dev.ts:22`. Each
   becomes required or `Schema.optional` once its call sites are read. The other causes are
   58 required and 14 `Schema.optional`.
 - 27 `mapError(() =>` and 80 `catch: () =>`, `catch: fail` or `catch: unreachable`. For example
-  `next/apps/fabrika/src/exam/compiler.ts:17` drops the read failure and keeps only the path.
+  `fabrika/apps/fabrika/src/exam/compiler.ts:17` drops the read failure and keeps only the path.
 - 13 `catchIf` calls, some with an `instanceof` guard.
 
 ## Why it is not obvious
@@ -150,16 +150,16 @@ of this. What does:
 
 - **Effect's checker,** run by `pnpm typecheck` through the patched compiler (`scripts/typecheck.ts:12`).
   `preferSchemaTaggedError` (`tsconfig.base.json:55`) refuses `Data.TaggedError`, and `errorPayloadShadowsName`
-  (`tsconfig.base.json:81`) holds `next/` and `kalfa/`. `instanceOfSchema` refuses `instanceof` on a Schema class in
-  each package whose own `tsconfig.json` turns it on: every `kalfa/` package, `next/packages/libfabrika` and
-  `next/apps/fabrika`. `tryCatchInEffectGen` (`tsconfig.base.json:63`) refuses a `try/catch` inside `Effect.gen`.
+  (`tsconfig.base.json:81`) holds `fabrika/` and `kalfa/`. `instanceOfSchema` refuses `instanceof` on a Schema class in
+  each package whose own `tsconfig.json` turns it on: every `kalfa/` package, `fabrika/packages/libfabrika` and
+  `fabrika/apps/fabrika`. `tryCatchInEffectGen` (`tsconfig.base.json:63`) refuses a `try/catch` inside `Effect.gen`.
   `anyUnknownInErrorContext` is not on.
 - **Laws, one per wrapper.** A package that wraps a failure proves the cause line with a law that reads the span, for
   example U1 in `kalfa/git/src/Unavailable.test.ts` and the error-cause suites in
-  `next/packages/libfabrika/src/node/ErrorCause.test.ts`. `GitHubError` is the one wrapper with no cause, and C9
+  `fabrika/packages/libfabrika/src/node/ErrorCause.test.ts`. `GitHubError` is the one wrapper with no cause, and C9
   holds that.
 - **Review,** for the rest: a dropped cause (`mapError(() =>`), `Schema.optionalKey` on a cause, a `throw` inside
-  `Effect.gen`, `Cause.squash` then `instanceof`, and a wrapper with no cause line. No tool checks these. `next/`
+  `Effect.gen`, `Cause.squash` then `instanceof`, and a wrapper with no cause line. No tool checks these. `fabrika/`
   has wrappers with no cause line today: `GatewayError`, `LedgerStreamsError` and `RepositoriesError`.
 
 ## Decision

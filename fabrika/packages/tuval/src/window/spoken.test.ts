@@ -1,4 +1,4 @@
-// next/: the polite region's words. The window machine writes each status message into its Model in the
+// fabrika/: the polite region's words. The window machine writes each status message into its Model in the
 // step its event happened in (WindowMachine.laws.test.ts, S8), and an end only for a tile that has no
 // focus then (S9, where focus is known); this holds that the page says exactly the current burst as
 // one line, whatever the tiles show, so a tile that stays ended is never said again. An end is said in

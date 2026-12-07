@@ -1,4 +1,4 @@
-// Ticket 2996, next/: a live runner reads its checkpoint only when it folds. Real runner, mailbox,
+// Ticket 2996, fabrika/: a live runner reads its checkpoint only when it folds. Real runner, mailbox,
 // checkpoint and in-memory SQLite (the world of RunnerWorld.test-support.ts, with the door's append
 // on). A law counts the statements on the runner's `Sql` whose rows carry checkpoint text.
 import { expect, it } from "@effect/vitest";
@@ -68,7 +68,7 @@ it.effect.prop(
   options,
 );
 
-// Ticket 3049, next/: a cold open saves recovery only when its loaded build moves the journal.
+// Ticket 3049, fabrika/: a cold open saves recovery only when its loaded build moves the journal.
 /** Records every journal charge, even when a save wrote no rows. */
 const account = (charges: Array<number>): Accounting => ({
   check: Effect.void,

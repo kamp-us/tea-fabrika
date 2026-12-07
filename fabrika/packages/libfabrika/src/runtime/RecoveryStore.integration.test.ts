@@ -1,4 +1,4 @@
-// P34, next/. RecoveryStore's proposed storage contract is load/save/input/receipt.
+// P34, fabrika/. RecoveryStore's proposed storage contract is load/save/input/receipt.
 // load/save keep the versioned supervisor snapshot: from P34c slice 2, version 2 with one `journal`.
 // input and receipt are name+letter lookups.
 // No test implements recovery or supplies a fake store. SQL corruption is planted after save.

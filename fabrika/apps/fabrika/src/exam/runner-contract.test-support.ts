@@ -1,9 +1,9 @@
-// P8, next/. The world, program, inputs and checks the four runner contract test files share. The laws
+// P8, fabrika/. The world, program, inputs and checks the four runner contract test files share. The laws
 // run in four files by law group (ticket 2814), so each file stays under the 30 s bar of
 // https://github.com/kamp-us/tea-fabrika/issues/2507: refusals (runner-contract.test.ts), replay
 // (runner-contract-replay.test.ts), crash (runner-contract-crash.test.ts) and delivery
 // (runner-contract-delivery.test.ts). The tiny program below is exam code, not real notes.
-// Source: next/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
+// Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { DatabaseSync } from "node:sqlite";
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";

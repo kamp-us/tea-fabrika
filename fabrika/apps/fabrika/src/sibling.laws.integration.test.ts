@@ -1,4 +1,4 @@
-// T502 PR 2, next/. Lead runs this outside the box; no sibling patch is installed.
+// T502 PR 2, fabrika/. Lead runs this outside the box; no sibling patch is installed.
 import { pathToFileURL } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";

@@ -1,4 +1,4 @@
-// The memory restart plan (.kalfa/quests/memory-restart-PLAN.md), next/, L10 and L11. Real workerd
+// The memory restart plan (.kalfa/quests/memory-restart-PLAN.md), fabrika/, L10 and L11. Real workerd
 // through Alchemy, the app's own build and door, and the brain's own facts on `gateway/brain`. Only
 // the memory reading is a stand-in (`rssStandIn`, in rss.fixture.ts): no test can grow workerd to 500 MB on
 // purpose, so `ps -o rss= -p <pid>` answers the limit plus one for the first workerd once the test
@@ -244,7 +244,7 @@ const sequence = (facts: ReadonlyArray<Fact>, start: unknown) =>
     (fact) => fact._tag,
   );
 
-describe("the memory restart on real workerd, next/", () => {
+describe("the memory restart on real workerd, fabrika/", () => {
   // scenario: the bug's own shape, real workerd draining on SIGTERM while a WebSocket stays open, which no
   // generated Node law can make. Plant: run it on main's dev.ts: the poller sees ECONNREFUSED and the old
   // pid outlives the bound.

@@ -1,4 +1,4 @@
-// T753, next/. A caller supplies real entry points, storage and output collectors (0062).
+// T753, fabrika/. A caller supplies real entry points, storage and output collectors (0062).
 import { describe, expect } from "@effect/vitest";
 import { Effect, Exit, Option, type Scope } from "effect";
 import * as fc from "fast-check";
@@ -60,7 +60,7 @@ const pick = <A>(items: ReadonlyArray<A>, choice: number) =>
  * from `runsFor`: a walk of up to 40 moves is slow, so no one law holds all of its runs.
  */
 export const suite = (runs: number, parts: number, open: Open) =>
-  describe("L10 L16 entry flows, next/", () => {
+  describe("L10 L16 entry flows, fabrika/", () => {
     for (const path of paths) {
       for (let part = 1; part <= parts; part++) {
         StartsTest.law(

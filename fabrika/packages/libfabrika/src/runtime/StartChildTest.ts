@@ -1,4 +1,4 @@
-// P42 slice 1, next/ (ticket 770): the built-in `start_child` and `exit` Cmds on real runners, laws
+// P42 slice 1, fabrika/ (ticket 770): the built-in `start_child` and `exit` Cmds on real runners, laws
 // L5 to L8, L11 and L13, and no driver. A runner in the module that owns a driver calls
 // `StartChildTest.suite(open)`; `open` acquires real stores in a scope and gives them back when that
 // scope closes (0061, 0062).
@@ -13,7 +13,7 @@
 //     {reason: normal}` for this life after the Cmds listed before it; none after it runs.
 // The oracle is the walk's own model and the store's raw rows read with SQL, never the product's fold.
 //
-// Desk S1, next/: L1 to L3 on the same real runners. The contract they pin, from the approved
+// Desk S1, fabrika/: L1 to L3 on the same real runners. The contract they pin, from the approved
 // desk plan (amendment 15):
 //   0170, 0526: a start a letter caused is checked by main's permission core, `ChildrenLedger`'s
 //     `judge`, with `StartProgram` on the fabrika, against that letter's sender. The runner hands

@@ -1,4 +1,4 @@
-// P12, next/. Real instance, durable outbox and recording; only platform calls are supplied. The
+// P12, fabrika/. Real instance, durable outbox and recording; only platform calls are supplied. The
 // memory restart plan (.kalfa/quests/memory-restart-PLAN.md) adds L7 and L8, the bounded replace.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

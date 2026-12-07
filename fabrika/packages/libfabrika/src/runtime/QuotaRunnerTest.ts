@@ -1,4 +1,4 @@
-// P34c, next/. Node and live-object fixtures supply real runners and real stores to these laws.
+// P34c, fabrika/. Node and live-object fixtures supply real runners and real stores to these laws.
 // The fixture may supply transport and an archive double. It must not implement quota decisions.
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, Effect, Option, Predicate, Schema } from "effect";

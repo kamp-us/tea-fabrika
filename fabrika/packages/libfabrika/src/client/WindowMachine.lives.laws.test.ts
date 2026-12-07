@@ -1,4 +1,4 @@
-// P18 slice 2, next/ (ticket 979): the follow walk's brain writes lives, restarts and downs as the brain does
+// P18 slice 2, fabrika/ (ticket 979): the follow walk's brain writes lives, restarts and downs as the brain does
 // (S9, S10, S11 and S11's scenarios). Moved out of WindowMachine.follow.laws.test.ts (ticket 3368), whose describe
 // title this file keeps, so Vitest runs these beside S1 to S8 instead of after them.
 import { describe, expect, it } from "@effect/vitest";

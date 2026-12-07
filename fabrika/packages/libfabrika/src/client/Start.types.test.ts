@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): law L7 of the approved plan. One start for every client: the
+// P18 slice 1, fabrika/ (ticket 290): law L7 of the approved plan. One start for every client: the
 // browser's `start` and `Headless.start` take the same window machine and need no Tuval and no React
 // type, and a client's platform is exactly the hello's three words. Compiled by the type check; the
 // test body only names the types.

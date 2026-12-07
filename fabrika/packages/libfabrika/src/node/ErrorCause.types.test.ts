@@ -1,4 +1,4 @@
-// T695, next/, C8. Every exported error that translates a failure takes a diagnostic `cause` of any
+// T695, fabrika/, C8. Every exported error that translates a failure takes a diagnostic `cause` of any
 // value, and no service's error union widens to `unknown` because of it. The type half is checked by
 // `pnpm typecheck`; the run half sees each field kept on a generated cause.
 // Plants: remove the cause field from one class, or widen one service's error to `unknown`.

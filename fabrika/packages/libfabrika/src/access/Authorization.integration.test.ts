@@ -1,4 +1,4 @@
-// P17a, next/. The real SQLite turn decides membership and the append together.
+// P17a, fabrika/. The real SQLite turn decides membership and the append together.
 // Plants: cached admission, check then append in another turn, duplicate before admission,
 // dropped corrupt known events, and a missing refusal span. No replacement writer lives here.
 import { mkdtempSync, rmSync } from "node:fs";

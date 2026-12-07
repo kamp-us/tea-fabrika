@@ -1,4 +1,4 @@
-// Ticket 706, next/: the access fold is one tea machine (0037, 0046). Written before the build.
+// Ticket 706, fabrika/: the access fold is one tea machine (0037, 0046). Written before the build.
 //
 // The contract these laws hold the build to, from the approved plan:
 // - `Access.ts` exports one machine, `access`, made with `Machine.make` and no Cmds. Its Model is

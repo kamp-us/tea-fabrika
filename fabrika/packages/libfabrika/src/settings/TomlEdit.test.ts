@@ -1,4 +1,4 @@
-// T877, next/: L1-L8 exercise the public service. Layout hints use fast-check;
+// T877, fabrika/: L1-L8 exercise the public service. Layout hints use fast-check;
 // values come from Effect Schema. The model never reads the adapter's edit index.
 // L9 is the Reflect ban's (ticket 1056, slice 5): hostile keys and a scalar in the middle of a path.
 import { describe, expect, it } from "@effect/vitest";
@@ -305,7 +305,7 @@ const absent = (model: Tree, parsed: Tree, hint: Hint): Path => {
   return hint.deep ? [...parent, key, pick(segments, hint.pick), "value"] : [...parent, key];
 };
 
-describe("T877 public TOML edits, next/", () => {
+describe("T877 public TOML edits, fabrika/", () => {
   it.effect.prop(
     "L1 set changes only the selected segmented path across state-selected edits",
     Input,

@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "Writing or growing a long Effect body or a layer's `Effect.gen`"
 ---
 
@@ -18,7 +18,7 @@ flowchart TD
 ```
 
 ```ts
-// next/packages/libfabrika/src/node/build/build.ts:54-55, :92-93, :190-191 and :248 (bodies cut)
+// fabrika/packages/libfabrika/src/node/build/build.ts:54-55, :92-93, :190-191 and :248 (bodies cut)
 // The window a selected package exports, if any. A path, not a package name, has no manifest.
 const findWindow = Effect.fn("build.manifest")(function* (from: string, selected: string) {
 // Each emitted window file, under its own route. Two files on one route stop the build.
@@ -65,16 +65,16 @@ Rules:
 
 ## Where it applies
 
-Every long Effect body in `next/`: a function like `build`, and a layer's `Effect.gen` body. Stops
+Every long Effect body in `fabrika/`: a function like `build`, and a layer's `Effect.gen` body. Stops
 at a tea machine's `update`, which shapes.
 
 ## Not yet
 
-- `next/packages/libfabrika/src/runtime/Runner.ts:211-1733` is one `Layer.effect` closure with one
+- `fabrika/packages/libfabrika/src/runtime/Runner.ts:211-1733` is one `Layer.effect` closure with one
   banner (`:1086`, `// --- Cmds ---`) and nine `let`s shared by every piece (`:215-239`). 0043's
   rule 9 splits it move-only into a front file and `internal/` files; the shared `let`s need the holder machine to cut cleanly.
-- `next/packages/libfabrika/src/gateway/Gateway.ts` (one `make` used at `:1625`) and the project
-  logic in `next/packages/libfabrika/src/cloudflare/runtime.ts` have the same shape.
+- `fabrika/packages/libfabrika/src/gateway/Gateway.ts` (one `make` used at `:1625`) and the project
+  logic in `fabrika/packages/libfabrika/src/cloudflare/runtime.ts` have the same shape.
 
 ## Why it is not obvious
 

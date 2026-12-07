@@ -1,4 +1,4 @@
-// P36, next/: the right code appends one added during redemption, before replying.
+// P36, fabrika/: the right code appends one added during redemption, before replying.
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";

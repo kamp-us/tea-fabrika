@@ -1,4 +1,4 @@
-// T730, P38 slice 2, next/: L3, L5, L6 and L10 of the approved plan, for `settings/Reference.ts`.
+// T730, P38 slice 2, fabrika/: L3, L5, L6 and L10 of the approved plan, for `settings/Reference.ts`.
 // Written before the module.
 //
 // The shape these tests hold the module to:

@@ -1,4 +1,4 @@
-// Ticket 921, next/. Law 3 (decision 0043, rule 12): nothing in `gateway/` fails with the ledger's
+// Ticket 921, fabrika/. Law 3 (decision 0043, rule 12): nothing in `gateway/` fails with the ledger's
 // error. One block a file, added in the slice that fixes it. Slice 1 fixes the two helper files of
 // the `Gateway` service, `GatewayStore.ts` and `GatewayNonce.ts`; the service itself keeps the
 // ledger's error until its own slice and has no block yet. An error is matched by its `_tag`, so
@@ -53,7 +53,7 @@ it("type: the gateway's store and nonce fail with GatewayError, never an error t
   expectTypeOf<FromLedger<Made | Used>>().toBeNever();
 });
 
-// P18 slice 2, next/ (ticket 979): T1. The door's `monitor` option takes the watch's recipient as
+// P18 slice 2, fabrika/ (ticket 979): T1. The door's `monitor` option takes the watch's recipient as
 // the client case of `Recipient`, which the door builds from the checked hello and the socket's
 // session. The type checker reads the law; the lead and CI run it with `pnpm typecheck`.
 // Plant: type the option's `to` as the whole `Recipient` union, or as a plain string.
@@ -67,7 +67,7 @@ it("type: the door's monitor option takes a ref, a pid, the client case of Recip
   expectTypeOf<Parameters<MonitorOption>>().toHaveProperty("length").toEqualTypeOf<4>();
 });
 
-// Ticket 1053 slice 1, next/: L5 of the plan (.kalfa/quests/t1053-PLAN.md), written before the
+// Ticket 1053 slice 1, fabrika/: L5 of the plan (.kalfa/quests/t1053-PLAN.md), written before the
 // build. The door builds what a client's socket is told, so its `notify` option takes `News`, never
 // `unknown`. The type checker reads the law; the lead and CI run it with `pnpm typecheck`.
 // Plant: put `unknown` back on `Options.notify`.

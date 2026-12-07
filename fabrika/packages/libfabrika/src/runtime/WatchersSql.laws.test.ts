@@ -1,4 +1,4 @@
-// Ticket 2852, next/: saved watchers make their table once and read with no transaction. A counting
+// Ticket 2852, fabrika/: saved watchers make their table once and read with no transaction. A counting
 // `Sql` counts the transactions and CREATE statements the layer sends, never wall time, on in-memory
 // node:sqlite. A twin database where a fresh layer makes every call is the oracle for every
 // delivery and saved row.

@@ -1,4 +1,4 @@
-// P15 slice 1, next/. The brain's code per program, one tea machine (0046): law L11 of the approved
+// P15 slice 1, fabrika/. The brain's code per program, one tea machine (0046): law L11 of the approved
 // plan on the real `init` and reducer, and L20's type rows for the code facts' program names.
 //
 // L19, lint rows (A1): package.json's lint:layers reads layer-rules.json. Review checks node imports,

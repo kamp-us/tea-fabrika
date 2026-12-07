@@ -1,4 +1,4 @@
-// P36, next/: Challenge persistence is tested through the real store and service, including reopen.
+// P36, fabrika/: Challenge persistence is tested through the real store and service, including reopen.
 import { acceptedTypes, applyCell, type Cmd, type Tagged } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted, Result, Schema } from "effect";

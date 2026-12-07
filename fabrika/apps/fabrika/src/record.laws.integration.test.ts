@@ -1,4 +1,4 @@
-// T502 PR 2, next/. One set of laws, two drivers. Lead runs the wire group outside the box.
+// T502 PR 2, fabrika/. One set of laws, two drivers. Lead runs the wire group outside the box.
 // Plants: omit the shell's cap; map the callee's bad_row to unreachable.
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, layer } from "@effect/vitest";

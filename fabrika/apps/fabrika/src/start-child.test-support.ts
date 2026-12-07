@@ -1,4 +1,4 @@
-// P42 slice 1 (ticket 770), next/: the helpers L9, L10 and L11 share. They build two test programs into a
+// P42 slice 1 (ticket 770), fabrika/: the helpers L9, L10 and L11 share. They build two test programs into a
 // real local instance in a scope, as ticket 402's supervision test does: `starter` asks the host to
 // start a child with the built-in `start_child`, and `child` counts `inc` and throws on `throw`. The
 // instance takes its start grants from its caller (`starts`), as the app's own wiring hands in its

@@ -1,4 +1,4 @@
-// next/: what the page's polite region says. It says the status messages of the window's current
+// fabrika/: what the page's polite region says. It says the status messages of the window's current
 // burst, which the steps that made them wrote into the Model, joined into one line (0504, WCAG
 // 4.1.3), and never the standing state of the tiles: a tile that stays ended shows it in its own
 // state slot. An end is said in the tile guideline's words, `tracker in t2 ended`, as written (0543):

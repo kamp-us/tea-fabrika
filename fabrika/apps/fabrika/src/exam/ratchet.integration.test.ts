@@ -18,7 +18,7 @@ const lintKey = (r: { file: string; rule: string; code: string }) => JSON.string
 describe("ratchet.ts, as CI runs it (L4)", () => {
   const quiet = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   const script = join(import.meta.dirname, "ratchet.ts");
-  const extra = { file: "next/b.ts", rule: "fabrika(no-of)", code: "const b = 2;" };
+  const extra = { file: "fabrika/b.ts", rule: "fabrika(no-of)", code: "const b = 2;" };
 
   // Each test builds its own repository in its own scope, which removes it when the test ends (anything that holds a resource is acquired in a scope, so the scope releases it).
   const scenario = Effect.acquireRelease(

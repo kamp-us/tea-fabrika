@@ -1,4 +1,4 @@
-// P42 slice 1 (ticket 770), next/: L9 and L10 on a real local instance, L11 on the public Project.
+// P42 slice 1 (ticket 770), fabrika/: L9 and L10 on a real local instance, L11 on the public Project.
 // Outside only: real workerd,
 // sockets, object storage, alarms and the private local instance capability, set up as ticket 402's
 // supervision test is. Needs ports and its own processes, so it runs in the step's container (0045).

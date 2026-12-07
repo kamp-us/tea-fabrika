@@ -1,4 +1,4 @@
-// T695, next/. The brain's local outbox keeps the failure behind each BrainError (decision 0043 rule
+// T695, fabrika/. The brain's local outbox keeps the failure behind each BrainError (decision 0043 rule
 // 12). Disk goes through Effect's FileSystem, which each law supplies with generated failures.
 // Audit sites: `local-dev.ts:42` (reading the pending file), `:63` (a durable write), `:82` (the
 // last start's file), `:99` (an event to add that does not decode). An `id_reused` refusal has no

@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the first-window suite's resources, each acquired in one Effect scope
+// P14 slice 2, fabrika/ (ticket 828): the first-window suite's resources, each acquired in one Effect scope
 // before any setup step can fail (0061). The temp home with its person key, the port, the real `dev.ts`
 // instance, the headless browser, each profile (a browser context) and each tab (a page), released by
 // the scope in reverse order.
@@ -357,9 +357,9 @@ export type Waiting = {
   readonly code: string;
 };
 
-/** format: the waiting screen's grant line, `node next/apps/fabrika/grant.ts client <url> <fingerprint>
+/** format: the waiting screen's grant line, `node fabrika/apps/fabrika/grant.ts client <url> <fingerprint>
  *  --code <code> --key <key>`, which a person runs as it stands. */
-const LINE = /node next\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](\S+) --key[ =](\S+)/;
+const LINE = /node fabrika\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](\S+) --key[ =](\S+)/;
 
 /** Waits for the tab's waiting screen and reads its line. */
 export const waiting = (page: Page) =>

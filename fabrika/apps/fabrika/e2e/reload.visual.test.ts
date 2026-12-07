@@ -1,4 +1,4 @@
-// P15 slice 1, next/. Hot reload on the real instance: laws L16 and L17 of the approved plan. The
+// P15 slice 1, fabrika/. Hot reload on the real instance: laws L16 and L17 of the approved plan. The
 // instance is built, started and watched as dev.ts composes them, on a fixture copy of the counter
 // (`reload.test-support.ts`); every press and read goes through P12's browser protocol driver.
 //

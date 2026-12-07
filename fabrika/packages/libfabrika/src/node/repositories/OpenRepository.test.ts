@@ -1,4 +1,4 @@
-// T878, next/, L3 (rewritten, ticket 1067). prepare checks the saved snapshot it makes: a hash that
+// T878, fabrika/, L3 (rewritten, ticket 1067). prepare checks the saved snapshot it makes: a hash that
 // does not check is refused, never returned unchecked. Every stand-in is in-process (Effect's
 // `Digest` on WebCrypto, a `Repositories` stub, a no-op FileSystem), so this file runs on every
 // pull request (0536, 0581). The composed laws that write to a temp folder are in

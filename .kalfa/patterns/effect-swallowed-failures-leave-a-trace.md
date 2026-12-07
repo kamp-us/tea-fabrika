@@ -1,5 +1,5 @@
 ---
-where: "next/"
+where: "fabrika/"
 when: "Reaching for `Effect.ignore`, a catch-all, or a finalizer"
 ---
 
@@ -19,7 +19,7 @@ sequenceDiagram
 ```
 
 ```ts
-// next/packages/libfabrika/src/ledger/internal/ledgerStore.ts:252-267 and :301
+// fabrika/packages/libfabrika/src/ledger/internal/ledgerStore.ts:252-267 and :301
 const ring = Effect.fn("ledger.ring")(function* (stream: string, rev: Rev, {to, after}: Ring) {
 	yield* Effect.annotateCurrentSpan({/* stream, to, after, rev */});
 	return yield* Effect.suspend(() => doorbell.ring(to, stream, rev)).pipe(
@@ -55,15 +55,15 @@ Rules:
   (`Effect.catchCause(Effect.logWarning)` or the span form above).
 - **Every traced function is `Effect.fn("piece.verb")`,** so the record has a span to sit on.
 - **The record keeps content rules.** An error's message rides in the span's failure, never in a tag
-  (`next/packages/libfabrika/src/ledger/Ledger.ts:15`).
+  (`fabrika/packages/libfabrika/src/ledger/Ledger.ts:15`).
 
 clanka, an agent by an Effect core maintainer, takes the log form: where it skips a failed MCP server it writes
 `Effect.logWarning("MCP server failed")` with the server and error as log annotations
 ([`McpServers.ts:523-526`](https://github.com/Effectful-Tech/clanka/blob/44eb97a4eff8ae00bcf18750b387fe5a98cd191c/src/McpServers.ts#L523-L526)).
 
-Both forms are in use: `next/` records with spans plus log lines. Effect's default
+Both forms are in use: `fabrika/` records with spans plus log lines. Effect's default
 `tracerLogger` writes a log line onto the span it runs in, as an event, and the span sink keeps that
-event in the row (`next/packages/libfabrika/src/telemetry/Sink.ts`, `ended`). So a log line sits inside
+event in the row (`fabrika/packages/libfabrika/src/telemetry/Sink.ts`, `ended`). So a log line sits inside
 an `Effect.fn` body or a `withSpan`; outside one it reaches only the console (ticket 453, a lint rule,
 advice first). A log with a cause adds `effect.cause`, the error's text and stack, as an event tag;
 until ticket 454 settles what the sink keeps of it, prefer the span form when the error's text could
@@ -71,13 +71,13 @@ carry content.
 
 ## Where it applies
 
-Every place in `next/` that catches a failure and goes on. Stops at a failure the caller must see:
+Every place in `fabrika/` that catches a failure and goes on. Stops at a failure the caller must see:
 that one propagates, typed ([errors keep their cause](./effect-errors-keep-their-cause.md)).
 
 ## Today's code breaks this
 
-Ticket 444 sweeps it. On main `d48cb774`, in `next/` product code: 7 bare `Effect.ignore` in 4 files
-(`next/packages/libfabrika/src/node/dev/dev.ts:208`, `:237`, `:318`, `:319`, `runtime/Runner.ts:682`,
+Ticket 444 sweeps it. On main `d48cb774`, in `fabrika/` product code: 7 bare `Effect.ignore` in 4 files
+(`fabrika/packages/libfabrika/src/node/dev/dev.ts:208`, `:237`, `:318`, `:319`, `runtime/Runner.ts:682`,
 `cloudflare/control.ts:93`, `cloudflare/runtime.ts:699`), and 1 finalizer that dies (`node/dev/dev.ts:212`).
 The two `catchCause(() => Effect.void)` in `ledger/internal/ledgerStore.ts:301` and `:414` follow this pattern.
 
@@ -89,7 +89,7 @@ nothing anywhere says so.
 
 ## Holds it
 
-- Lint, on: `fabrika/effect-functions` in `next/` (`.oxlintrc.json:347`) holds the span names.
+- Lint, on: `fabrika/effect-functions` in `fabrika/` (`.oxlintrc.json:347`) holds the span names.
 - Effect diagnostics: `catchToIgnore` (5 hits, 0 false alarms) rewrites `catch(() => Effect.void)` to
   `Effect.ignore`, which is the shape, not the record; ticket 438. Nothing built in flags a bare
   `Effect.ignore`.
@@ -97,7 +97,7 @@ nothing anywhere says so.
 
 ## Decision
 
-0024: `next/` records with spans plus log lines;
+0024: `fabrika/` records with spans plus log lines;
 a function that returns an Effect is written with `Effect.fn`;
 the owner's "record wide, read later" (AGENTS.md). Credit: kamp-us/phoenix's
 [backend-exception-translation.md](https://github.com/kamp-us/phoenix/blob/4802776ad4911ac025ecfbf7bc49f6c17e13e2bb/.kalfa/patterns/backend-exception-translation.md)

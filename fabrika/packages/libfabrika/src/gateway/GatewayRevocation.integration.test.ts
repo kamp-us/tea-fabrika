@@ -1,4 +1,4 @@
-// P17a, next/. Two independently built Gateway layers share real SQLite and membership history.
+// P17a, fabrika/. Two independently built Gateway layers share real SQLite and membership history.
 // Plants: hello-only checks; treating close as permission; stale input/event admission;
 // duplicate before membership; a revoked key rejoining; refusal leaking to every client;
 // membership checked only before a paused hello write; decoding a transformed input twice;

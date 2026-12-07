@@ -1,5 +1,5 @@
 import { it, expect } from "@effect/vitest";
-// T502 PR 2, next/. Plants: return the failed call unchanged; map all failures to unreachable.
+// T502 PR 2, fabrika/. Plants: return the failed call unchanged; map all failures to unreachable.
 import { encodeRpcError, ErrorTag, RpcCallError } from "alchemy/Rpc";
 import { Effect, Result, Schema, Stream } from "effect";
 import { RecordManager } from "../telemetry/Records.ts";

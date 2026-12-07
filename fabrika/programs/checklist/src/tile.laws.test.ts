@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the checklist tile's own machine, law L22 of the approved plan.
+// P14 slice 2, fabrika/ (ticket 828): the checklist tile's own machine, law L22 of the approved plan.
 // Written before `tile.ts`.
 //
 // The shape this law holds `tile.ts` to, from the plan (the build may add more):

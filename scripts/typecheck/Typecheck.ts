@@ -3,7 +3,7 @@
 // install, then runs the patch and the check in turn; the first command that fails ends the run with
 // its status. pnpm's `tsc` concurrency group (pnpm-workspace.yaml), not this program, holds a machine
 // to one compiler at a time across worktrees. Every line goes to stderr. `main` runs it as the process. Today's tooling (0113), following
-// next/'s rules (0033).
+// fabrika/'s rules (0033).
 import { constants } from "node:os"; // edge: Effect has no table of signal numbers, for 128 plus a signal
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Effect, Exit, Layer, Predicate } from "effect";

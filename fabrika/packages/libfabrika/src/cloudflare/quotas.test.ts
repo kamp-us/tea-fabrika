@@ -1,4 +1,4 @@
-// P34c Q14 and the strict Worker handoff, next/. RPC encodings use product schemas.
+// P34c Q14 and the strict Worker handoff, fabrika/. RPC encodings use product schemas.
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
 import { ByteSize, Effect, Schema } from "effect";

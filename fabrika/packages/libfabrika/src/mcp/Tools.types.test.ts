@@ -1,4 +1,4 @@
-// P25 slice 1, next/: CI's check job checks the uncalled function.
+// P25 slice 1, fabrika/: CI's check job checks the uncalled function.
 import { Machine } from "@demlik/tea/effect";
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Option from "effect/Option";

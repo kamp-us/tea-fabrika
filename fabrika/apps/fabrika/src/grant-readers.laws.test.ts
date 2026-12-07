@@ -1,4 +1,4 @@
-// P12, next/. The real command is captured at its NodeRuntime edge; no process or socket starts.
+// P12, fabrika/. The real command is captured at its NodeRuntime edge; no process or socket starts.
 import { it } from "@effect/vitest";
 import { grantText } from "@kampus/libfabrika/access/Text";
 import { runsFor } from "@kampus/vitest";

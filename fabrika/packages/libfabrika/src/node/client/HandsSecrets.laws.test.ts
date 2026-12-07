@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: S2's merge-line property, [secrets] over generated flows. The private half of
+// P39 slice 4b, fabrika/: S2's merge-line property, [secrets] over generated flows. The private half of
 // the hands key (`jwk.d`) appears in no frame the client wrote, no span, no log line, no error, no
 // journal row and no state the run held, on every flow: keys created, reused and replaced, knocks
 // refused, hellos refused, a key the door removed (close 4003), key files that fail to read, and

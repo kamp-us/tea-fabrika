@@ -1,4 +1,4 @@
-// P36, next/. Scoped Alchemy runtime and real Electron. No live sender or account.
+// P36, fabrika/. Scoped Alchemy runtime and real Electron. No live sender or account.
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { Page } from "playwright";

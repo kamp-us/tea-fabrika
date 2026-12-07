@@ -1,4 +1,4 @@
-// tezgah's commands, next/: the one table of default key rows for `fabrika/tezgah` (0267's one
+// tezgah's commands, fabrika/: the one table of default key rows for `fabrika/tezgah` (0267's one
 // `commands` field; the keybindings note's K1). A window is handed these rows as a value, ships them
 // to its backend with `Keys.ship` and loads them with `Keys.load`; no window reads a file for them.
 // Each command carries its shell word for `fabsh` and its label for the palette, so losing a key

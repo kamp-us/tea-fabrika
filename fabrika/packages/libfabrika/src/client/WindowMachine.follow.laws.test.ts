@@ -1,4 +1,4 @@
-// P18 slice 2, next/ (ticket 979): a tile monitors its process and follows the restart. The harness is WindowMachine.test-support.ts and its neighbors.
+// P18 slice 2, fabrika/ (ticket 979): a tile monitors its process and follows the restart. The harness is WindowMachine.test-support.ts and its neighbors.
 // S9, S10, S11 and S11's scenarios, about the walk's brain itself, are in WindowMachine.lives.laws.test.ts.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";

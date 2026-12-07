@@ -1,5 +1,5 @@
 import * as Arr from "effect/Array";
-// next/: TypeIDs with UUIDv7 suffixes. It draws random bits from Effect's SecureRandom;
+// fabrika/: TypeIDs with UUIDv7 suffixes. It draws random bits from Effect's SecureRandom;
 // `Generator.layer` provides the WebCrypto one.
 import type * as Brand from "effect/Brand";
 import * as Clock from "effect/Clock";

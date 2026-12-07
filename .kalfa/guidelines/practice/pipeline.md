@@ -15,8 +15,8 @@ program that will run them. Where work that is not a step runs (a queue, a sched
 
 Two words here. A **pipeline step** is one of plan, laws and build, review, and land; it is not Program's step, which
 handles one message. A **quest** is one ticket's way through the pipeline steps to one pull request. Each rule says
-**Built** when `next/` or kalfa has it, or **Designed** when it is decided with no code yet. `next/`'s pipeline program
-holds only the merge queue today (`next/programs/pipeline/src/Queue.ts`), so most rules are designed.
+**Built** when `fabrika/` or kalfa has it, or **Designed** when it is decided with no code yet. `fabrika/`'s pipeline program
+holds only the merge queue today (`fabrika/programs/pipeline/src/Queue.ts`), so most rules are designed.
 
 ```text
 one quest, traced (designed; the commits are made up)
@@ -111,7 +111,7 @@ review ends                    done; the quest goes on to land
   pipeline step read, so the quest can skip a finished step.
 
 Today's frozen pipeline writes a hand-list key on each ended fact and skips nothing by it
-(`packages/pipeline/src/stages/pipeline/key.ts`). `next/` has none yet.
+(`packages/pipeline/src/stages/pipeline/key.ts`). `fabrika/` has none yet.
 
 ### Retries
 

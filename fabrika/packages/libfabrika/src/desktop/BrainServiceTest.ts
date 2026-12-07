@@ -12,7 +12,7 @@ import * as Digest from "effect/crypto/Digest";
 // L14 ignore invalid settings; bypass declared providers.
 // Lead runs L13 and its disposable host plants: no KeepAlive, stop on controller release,
 // leave a detached child, and return at bootout. Observe each over three declared throttle intervals.
-// P19 next/. No duplicate lifecycle: controlled OS services feed the real driver.
+// P19 fabrika/. No duplicate lifecycle: controlled OS services feed the real driver.
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Declarations from "../settings/Declarations.ts";

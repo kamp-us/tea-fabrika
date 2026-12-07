@@ -1,4 +1,4 @@
-// Tuval's page start on Effect's browser runtime, next/: laws L2, L3 and L4 of the approved plan.
+// Tuval's page start on Effect's browser runtime, fabrika/: laws L2, L3 and L4 of the approved plan.
 // Written before the build. The shape these laws hold the tab to, from the plan: the entry
 // `src/entry/browser.tsx` hands its one program to `runMain` from `@kampus/tuval/browser`, Effect's
 // `BrowserRuntime.runMain`. So a `pagehide` that is not entering the back/forward cache stops the

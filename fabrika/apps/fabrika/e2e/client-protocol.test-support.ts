@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): law L9's one suite and its two backends. The suite drives a real
+// P18 slice 1, fabrika/ (ticket 290): law L9's one suite and its two backends. The suite drives a real
 // local instance through one round trip; each backend only turns its actions and observations into
 // the suite's words. The browser backend is a Chromium tab, built in `client-protocol.test.ts` where
 // Playwright's Promises may be met; the headless one is the library's own `Headless.start` in this

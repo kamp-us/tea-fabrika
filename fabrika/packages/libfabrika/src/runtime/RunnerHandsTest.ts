@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/: a program's `hands` Cmd becomes a saved task, and its result comes
+// P39 slice 3 (ticket 1040), fabrika/: a program's `hands` Cmd becomes a saved task, and its result comes
 // back as one answer letter. The laws, and no driver: a runner in the module that owns a driver calls
 // `RunnerHandsTest.suite(open)`; `open` acquires real stores in a scope and gives them back when that
 // scope closes (0061, 0062).

@@ -1,4 +1,4 @@
-// P36, next/: 0138 applies the email addition and its drops in one Access fold.
+// P36, fabrika/: 0138 applies the email addition and its drops in one Access fold.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";

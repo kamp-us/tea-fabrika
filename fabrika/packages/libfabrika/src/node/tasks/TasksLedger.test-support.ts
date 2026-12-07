@@ -12,7 +12,7 @@ import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import type { Sql } from "../../Sql.ts";
 import type * as TasksTest from "../../tasks/TasksTest.ts";
 
-// A durable file across reopens, opened as every next/ test store is (`TestDatabase.make`): the
+// A durable file across reopens, opened as every fabrika/ test store is (`TestDatabase.make`): the
 // journal in memory and no disk sync on each commit, since no law here cuts the power and a close
 // keeps every commit. A5 alone commits about 22,000 requests, and a sync on each was a third of
 // its time (ticket 1028).

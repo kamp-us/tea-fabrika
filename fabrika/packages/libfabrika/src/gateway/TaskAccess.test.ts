@@ -1,4 +1,4 @@
-// T714, next/. A6/A7's pure entry points. The gateway suite exercises these rules on saved histories.
+// T714, fabrika/. A6/A7's pure entry points. The gateway suite exercises these rules on saved histories.
 // select(tasks, {process,key}) returns Result<Task|null,"ambiguous">; owns checks all named resource facts.
 // Ambiguity, finished-work and wrong-key plant trials are recorded in the tests-step report.
 // P39 slice 3 (ticket 1040), J1's select half: a collected task is never offered, as a finished one

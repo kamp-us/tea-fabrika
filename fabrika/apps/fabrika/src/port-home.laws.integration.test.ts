@@ -1,4 +1,4 @@
-// T502 S1, next/. Law 5 of docs/plan/ticket-502-alchemy-port.md: a home written by the build
+// T502 S1, fabrika/. Law 5 of docs/plan/ticket-502-alchemy-port.md: a home written by the build
 // before a slice opens under the build after it. Outside only: real workerd, started through
 // Alchemy in a scope and stopped by closing that scope.
 //
@@ -6,14 +6,14 @@
 // object's class name (@alchemy.run/cloudflare, Workers/LocalWorkerProvider.ts, `uniqueKey`). A
 // class or a binding renamed by mistake opens empty storage, and nothing else would say so.
 //
-// The saved home is `fixtures/next/port-home`: `home/` is the instance's folder as the build
+// The saved home is `fabrika/apps/fabrika/fixtures/port-home`: `home/` is the instance's folder as the build
 // before the slice left it, and `saved.json` is what that build answered, with the founding values
 // the home was started with and the test key it was founded with. The writer makes that key fresh
 // for this fixture and saves it whole, so a law can sign in and send an input. It guards nothing.
 // Before it saves, the writer sends counter:1 one input, so the home holds a Process checkpoint. To save it again before a later slice, on the commit before
 // that slice's product code:
 //
-//   T502_PORT_HOME=write pnpm --dir next/apps/fabrika exec vitest run --config vitest.integration.config.ts src/port-home.laws.integration.test.ts
+//   T502_PORT_HOME=write pnpm --dir fabrika/apps/fabrika exec vitest run --config vitest.integration.config.ts src/port-home.laws.integration.test.ts
 //
 // The saved home is older than the code store, and the two T833 laws below need one that is: a home
 // saved again on a build with the code store fails them. So it keeps the Msgs it was saved with,
@@ -83,7 +83,7 @@ const { ROOT, FIXTURE } = Effect.runSync(
   Path.Path.use((path) => {
     const root = path.resolve(import.meta.dirname, "../../../..");
 
-    return Effect.succeed({ ROOT: root, FIXTURE: path.resolve(root, "fixtures/next/port-home") });
+    return Effect.succeed({ ROOT: root, FIXTURE: path.resolve(root, "fabrika/apps/fabrika/fixtures/port-home") });
   }).pipe(Effect.provide(Path.layer)),
 );
 
@@ -330,7 +330,7 @@ const reopened = Effect.gen(function* () {
   const path = yield* Path.Path;
   expect(
     yield* fs.exists(path.join(FIXTURE, "saved.json")),
-    "no saved home in fixtures/next/port-home: save one with T502_PORT_HOME=write, on the commit before the slice's product code",
+    "no saved home in fabrika/apps/fabrika/fixtures/port-home: save one with T502_PORT_HOME=write, on the commit before the slice's product code",
   ).toBe(true);
   const saved = yield* Schema.decodeEffect(Saved)(yield* fs.readFileString(path.join(FIXTURE, "saved.json")));
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t502-h-" });
@@ -482,7 +482,7 @@ const written = Effect.gen(function* () {
   yield* fs.copy(staging, FIXTURE, { overwrite: true });
 }).pipe(Effect.scoped);
 
-// T833, P15 slice 1's fix round, next/. (0293): a step, a Cmd
+// T833, P15 slice 1's fix round, fabrika/. (0293): a step, a Cmd
 // or a job record always says which code made it. The saved home predates the code store, so its
 // descriptors name builds whose code it never kept. This build opens it on its own code for each
 // program, so every record a process writes from then on names that code. The move is one
@@ -819,7 +819,7 @@ const reopenedOnItsCode = Effect.gen(function* () {
   }
 }).pipe(Effect.scoped);
 
-// T833, the fix round's upgrade case, next/. The saved home holds counter:1's checkpoint at state
+// T833, the fix round's upgrade case, fabrika/. The saved home holds counter:1's checkpoint at state
 // v1, written by the build before the code store. This build replaces the counter with the same
 // machine at v2 and one upgrade from v1 (`counterAt(2)`), so the first load climbs the checkpoint
 // and records `state.upgraded` (Runner.ts, the load). That fact and every line after it name this
@@ -926,7 +926,7 @@ const upgradedOnItsCode = Effect.gen(function* () {
   ).toEqual([]);
 }).pipe(Effect.scoped);
 
-describe("T502 law 5, a saved home opens under this build, next/", () => {
+describe("T502 law 5, a saved home opens under this build, fabrika/", () => {
   // Whether this is the writer's run by hand, read through Config at collection as process.env was.
   const writing =
     Effect.runSync(

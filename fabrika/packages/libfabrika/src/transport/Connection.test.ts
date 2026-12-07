@@ -1,4 +1,4 @@
-// T703, next/. The connection driver keeps its save and callback order while a tea machine owns
+// T703, fabrika/. The connection driver keeps its save and callback order while a tea machine owns
 // its busy state and waits (0037, 0046). Callbacks only: no database, no runtime. Each walk reads
 // the saved attachment and the pending callbacks before it picks the next move (0093).
 import { describe, expect, it } from "@effect/vitest";
@@ -628,7 +628,7 @@ const admittedTotals = (log: ReadonlyArray<Event>) => {
   return totals;
 };
 
-// T737 D2 and D3, next/. Frames are decoded with Effect Schema now, and a failed wait's reason is
+// T737 D2 and D3, fabrika/. Frames are decoded with Effect Schema now, and a failed wait's reason is
 // read with Predicate. The oracles below are independent copies of the checks before that change:
 // parse, then the Request schema; and the old object, `in` and string checks for the reason.
 const OldRequest = Schema.Struct({
@@ -862,7 +862,7 @@ const Move737 = fc.record({
   rev: fc.integer({ min: 1, max: 9 }),
 });
 
-describe("T737 decodes keep the connection's acceptance, refusals and order, next/", () => {
+describe("T737 decodes keep the connection's acceptance, refusals and order, fabrika/", () => {
   it.live("D2 D3: frames act as parse-then-decode did, and a failed wait keeps the old guard's reason and reads", () =>
     Effect.gen(function* () {
       const seen = new Set<string>();

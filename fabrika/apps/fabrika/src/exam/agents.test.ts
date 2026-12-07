@@ -1,4 +1,4 @@
-// P8, next/. Port source: apps/fabrika/src/host/agents.test.ts at 13e0c2305beb.
+// P8, fabrika/. Port source: apps/fabrika/src/host/agents.test.ts at 13e0c2305beb.
 // Mapping: toolsOf/callOf -> schema tools and malformed calls; SDK client -> approval/retry/writer.
 // Tracker, quit, desk control, top-bar counts and the old host/stdio handshake are not ported.
 import { Machine } from "@demlik/tea/effect";

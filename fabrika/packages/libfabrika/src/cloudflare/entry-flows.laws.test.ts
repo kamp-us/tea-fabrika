@@ -1,4 +1,4 @@
-// P12, next/. The settings entry flows (L10, L16): saved and wire values enter the five real
+// P12, fabrika/. The settings entry flows (L10, L16): saved and wire values enter the five real
 // entries over in-memory platform handles. Split out of readers.laws.test.ts unchanged so each file
 // stays under about 60 s on a CI leg.
 import { DatabaseSync } from "node:sqlite";

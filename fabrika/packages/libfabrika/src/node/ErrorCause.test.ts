@@ -1,4 +1,4 @@
-// T695, next/. Runs the modules' error-cause suites on the real node:sqlite driver (0062): each
+// T695, fabrika/. Runs the modules' error-cause suites on the real node:sqlite driver (0062): each
 // suite takes a fresh `Sql`, and this module owns the driver. The span sink's laws need that
 // driver too, so they sit here: `telemetry/Sink.ts:393`, and C7 on every stored span output.
 import { DatabaseSync } from "node:sqlite";

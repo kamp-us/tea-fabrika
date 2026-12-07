@@ -1,4 +1,4 @@
-// P12, next/. The real instance reports each control failure through supplied platform layers.
+// P12, fabrika/. The real instance reports each control failure through supplied platform layers.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

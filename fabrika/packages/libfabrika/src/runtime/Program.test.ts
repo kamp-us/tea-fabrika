@@ -1,4 +1,4 @@
-// P11, next/. Program is a declaration schema; stepper exposes init/step/fold from the plan.
+// P11, fabrika/. Program is a declaration schema; stepper exposes init/step/fold from the plan.
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -411,7 +411,7 @@ const load = (raw: unknown) =>
     }).pipe(Effect.provide(ProgramLoader.layer({ test: raw }, {}))),
   );
 
-describe("Program.make authoring laws, next/", () => {
+describe("Program.make authoring laws, fabrika/", () => {
   it("fills the load declaration from the machine without copying or wrapping it", () => {
     fc.assert(
       fc.property(declarations, ({ fields, initial, modelSchema, msgSchema, description, personDescription }) => {
@@ -984,7 +984,7 @@ describe("P11 program contract and p22 refusal", () => {
   );
 });
 
-describe("P34 a program sets its own maxDeliveries, next/", () => {
+describe("P34 a program sets its own maxDeliveries, fabrika/", () => {
   // The declaration takes an optional limit, an integer 1 to 32. The default (3) is the wiring's.
   const withLimit = (fields: object, maxDeliveries: unknown): object => ({
     ...fields,
@@ -1056,7 +1056,7 @@ describe("P34 a program sets its own maxDeliveries, next/", () => {
   });
 });
 
-// T737 D4 to D6, next/. Program's guards read their input with Predicate now. Independent copies of
+// T737 D4 to D6, fabrika/. Program's guards read their input with Predicate now. Independent copies of
 // the checks before that change are the oracles: same acceptance, and the machine and a saved Msg
 // keep their identity, since a Struct projection would strip their fields.
 const oldIsSteps = (u: unknown) =>
@@ -1186,7 +1186,7 @@ const Callables = fc.record({
   run: fc.option(Callable, { nil: undefined }),
 });
 
-describe("T737 Program guards keep acceptance and identity, next/", () => {
+describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
   it("D4: declarations and authored programs accept the same machines and callables, and keep the machine", () => {
     const seen = new Set<string>();
     fc.assert(
@@ -1688,10 +1688,10 @@ describe("T737 Program guards keep acceptance and identity, next/", () => {
   });
 });
 
-// Ticket 888, Amendment A-Wire, next/: one JSON codec at every boundary. These two are the runner's
+// Ticket 888, Amendment A-Wire, fabrika/: one JSON codec at every boundary. These two are the runner's
 // half, the path a person's window takes: the letter is the Msg's JSON form, and the only decode is
 // the runner's.
-describe("A-Wire: the runner reads a letter with the Msg's JSON codec, next/", () => {
+describe("A-Wire: the runner reads a letter with the Msg's JSON codec, fabrika/", () => {
   const wire = { arbitrary: { seed: SEED, runs: 300, size: 4096 } };
 
   it.effect.prop(
@@ -1757,14 +1757,14 @@ describe("A-Wire: the runner reads a letter with the Msg's JSON codec, next/", (
   );
 });
 
-// Program watch (.kalfa/quests/watch-PLAN.md), next/: law M11. A program that may `monitor` gets a
+// Program watch (.kalfa/quests/watch-PLAN.md), fabrika/: law M11. A program that may `monitor` gets a
 // `DOWN` message when a watched process ends, so it must declare the port that message arrives on.
 // The loader checks it: a program whose `cmds` hold `monitor` and whose inputs have no `DOWN` port does
 // not load, `ProgramDown` with `load` and a cause that names the port. The Cmds are this file's own,
 // matched by name as the runner matches them, so the law reads no module the build has not written.
 // The program without the port is the made program with its `DOWN` input taken out, so the check is the
 // loader's, whatever `Program.make` does. Plant: load it anyway.
-describe("Program watch: a program that monitors declares DOWN, next/", () => {
+describe("Program watch: a program that monitors declares DOWN, fabrika/", () => {
   const Watched = Schema.TaggedStruct("watch", { name: Schema.String });
   const DownMsg = Schema.TaggedStruct("DOWN", { ref: Schema.String, process: Schema.String });
   const watchMsg = Schema.Union([Watched, DownMsg]);

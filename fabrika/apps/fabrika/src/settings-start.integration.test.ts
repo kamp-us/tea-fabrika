@@ -1,4 +1,4 @@
-// T664, P38 slice 1, next/: L12, L13 and L14 [secrets] of the approved plan, across startup and
+// T664, P38 slice 1, fabrika/: L12, L13 and L14 [secrets] of the approved plan, across startup and
 // replay. Written before the build.
 //
 // The shape these tests hold the app and libfabrika to:

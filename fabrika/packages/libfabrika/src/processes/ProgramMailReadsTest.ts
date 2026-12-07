@@ -1,4 +1,4 @@
-// T936 slice 1, next/: L1 and L2 on a real store (0062), and no driver. A runner in the module that
+// T936 slice 1, fabrika/: L1 and L2 on a real store (0062), and no driver. A runner in the module that
 // owns a driver calls `ProgramMailReadsTest.suite(open)`; `open` acquires one store in a scope and
 // gives it back when that scope closes.
 //

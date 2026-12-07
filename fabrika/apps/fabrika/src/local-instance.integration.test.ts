@@ -15,9 +15,9 @@ import type { Built } from "./build.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { rssStandIn } from "./rss.fixture.ts";
 
-// P12, next/. Exercise startDev twice with one real home. Deployment and HTTP are fake.
+// P12, fabrika/. Exercise startDev twice with one real home. Deployment and HTTP are fake.
 // The link law skips only the flush-to-disk waits. The outbox's own law in
-// next/packages/libfabrika/src/node/dev/local-dev.test.ts pins the sync calls and their order.
+// fabrika/packages/libfabrika/src/node/dev/local-dev.test.ts pins the sync calls and their order.
 // The deployment reports a made-up pid, 27001, so nothing here may sample or signal it for real:
 // the memory sample answers 0 KiB for every pid, and `process.kill` is a spy each law checks.
 vi.mock("../alchemy.run.ts", () => ({

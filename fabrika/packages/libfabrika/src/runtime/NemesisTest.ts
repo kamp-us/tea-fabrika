@@ -1,4 +1,4 @@
-// P17b slice 1, next/. The driver owns handles; this suite owns real-ledger read laws (0062).
+// P17b slice 1, fabrika/. The driver owns handles; this suite owns real-ledger read laws (0062).
 // The tests step's field row records the failing plants for all nine laws (0093).
 // Answer letters, shown program state and URLs belong to later slices.
 import { describe, expect, it } from "@effect/vitest";
@@ -169,7 +169,7 @@ const noLeak = (output: unknown, secret: string, name = "output") => {
 };
 
 export const suite = ({ database, service, seed, head, page: PAGE, damage: corrupt, telemetry }: Driver) =>
-  describe("P17b history and off contract, next/", () => {
+  describe("P17b history and off contract, fabrika/", () => {
     it.effect.prop(
       "Off refuses both operations with its own nested typed error",
       [fire, ordinal],

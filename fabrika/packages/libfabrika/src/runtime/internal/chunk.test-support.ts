@@ -1,4 +1,4 @@
-// Ticket 1041, next/: the chunk size a runtime law hands its runner when it sends no chunked mail.
+// Ticket 1041, fabrika/: the chunk size a runtime law hands its runner when it sends no chunked mail.
 //
 // The runtime layer reads no setting (layer-rules.json: `next-runtime` does not import
 // `next-settings`; the brain reads settings at its edge, 0086), so a law module here cannot read

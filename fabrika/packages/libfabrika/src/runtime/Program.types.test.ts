@@ -1,4 +1,4 @@
-// T280, next/: authoring depends on libfabrika and tea alone. tsc checks the uncalled cases.
+// T280, fabrika/: authoring depends on libfabrika and tea alone. tsc checks the uncalled cases.
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema, type SchemaIssue } from "effect";

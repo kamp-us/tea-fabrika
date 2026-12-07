@@ -1,4 +1,4 @@
-// next/, the saved view membership laws' shared pieces, and W3's drain law, which runs in parts over two files
+// fabrika/, the saved view membership laws' shared pieces, and W3's drain law, which runs in parts over two files
 // (`watchers.drain-1-2.test.ts`, `watchers.drain-3-4.test.ts`) so Vitest spreads them over workers. Moved out of
 // `watchers.test.ts` (ticket 3368).
 import { applyCell } from "@demlik/tea";

@@ -1,4 +1,4 @@
-// The resend's letter check, next/ (ticket 2753): an accepted letter sent again under its id is
+// The resend's letter check, fabrika/ (ticket 2753): an accepted letter sent again under its id is
 // checked against the inbox entry at its first placing, and that entry is read once per resend.
 import { Effect, Option, Stream } from "effect";
 import type { History } from "../../processes/Mailbox.ts";

@@ -1,4 +1,4 @@
-// P13 slice 2, next/. Real SQLite files and ledger services for runtime's admission laws (0062).
+// P13 slice 2, fabrika/. Real SQLite files and ledger services for runtime's admission laws (0062).
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";

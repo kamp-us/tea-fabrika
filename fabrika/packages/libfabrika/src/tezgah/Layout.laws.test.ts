@@ -1,4 +1,4 @@
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): law L5 of the
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L5 of the
 // approved plan, on the real `Layout.ts` and `Workspace.ts`. Written before both exist.
 //
 // The shape this law holds the build to, from the plan's "The shape" (the build may add more):
@@ -398,7 +398,7 @@ describe("Desk S2b: rects measure drawn tiles, with the frame's gap between part
   });
 });
 
-// Desk S3, next/: law L26's layout half, `Layout.neighbor(layout, from, to)`. Written before it
+// Desk S3, fabrika/: law L26's layout half, `Layout.neighbor(layout, from, to)`. Written before it
 // exists. The shape it holds the build to, from the plan's "The shape" (the build may add more):
 // - `neighbor(layout, from, "left" | "right" | "up" | "down")` answers the tile on that side of
 //   `from` with the most overlap along that side, or null when `from` sits on the workspace's edge

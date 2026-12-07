@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): the first window on the real instance, laws L11, L14, L15 and L17 of
+// P14 slice 2, fabrika/ (ticket 828): the first window on the real instance, laws L11, L14, L15 and L17 of
 // the approved plan. Written before the tab's code. Each suite starts the real `dev.ts` in its own temp
 // home on its own port and drives headless Chromium; every resource is acquired in one scope through
 // `p14.test-support.ts`, and `resources.laws.test.ts` (L16) runs this file as its child.

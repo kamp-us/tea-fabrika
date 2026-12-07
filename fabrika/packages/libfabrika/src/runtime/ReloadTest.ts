@@ -1,4 +1,4 @@
-// P15 slice 1, next/. L1 to L6, L14 and L15 run through real runners. The node module
+// P15 slice 1, fabrika/. L1 to L6, L14 and L15 run through real runners. The node module
 // supplies scoped SQLite stores and ledger wiring, so runtime never imports a driver or ledger.
 import { Outcome } from "@demlik/tea";
 import { Machine, Cmd } from "@demlik/tea/effect";

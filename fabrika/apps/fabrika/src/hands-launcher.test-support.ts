@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the brain E2 and S2 run the real hands launcher against
+// P39 slice 4b, fabrika/: the brain E2 and S2 run the real hands launcher against
 // (`hands-launcher.integration.test.ts`). It is the real Project with three calls only the test's
 // own local handle reaches, never a route: ask a `git_version` task of a key, read that task, and read
 // every stored row for the secrets scan. The key is the launcher's own, known only once it made it,

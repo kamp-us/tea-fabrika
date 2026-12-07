@@ -1,4 +1,4 @@
-// P8, next/. Source: next/packages/libfabrika/src/door/revocation.test.ts at 9b48d622b5d4.
+// P8, fabrika/. Source: fabrika/packages/libfabrika/src/door/revocation.test.ts at 9b48d622b5d4.
 // Current checked-writer, forged-role, signer and revocation checks run on the real Gateway.
 // The complete closed method list belongs to P25 and remains a separately named pending law.
 import { DatabaseSync } from "node:sqlite";

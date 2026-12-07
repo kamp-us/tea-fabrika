@@ -1,4 +1,4 @@
-// T695, next/. The runtime's stores keep the failure they translate (decision 0043 rule 12). A
+// T695, fabrika/. The runtime's stores keep the failure they translate (decision 0043 rule 12). A
 // suite on any `Sql`, read through its module as `RuntimeCauseTest.suite(law, harness)`; the module
 // that owns the driver runs it and gives the ledger the stores read, so this file names no ledger
 // module (0043, 0062).

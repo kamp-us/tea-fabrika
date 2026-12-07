@@ -1,4 +1,4 @@
-// P36, next/: a library-only client uses the complete flow through /email. Secret type laws have
+// P36, fabrika/: a library-only client uses the complete flow through /email. Secret type laws have
 // runnable generated codec checks, so missing product exports stay red in vitest.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";

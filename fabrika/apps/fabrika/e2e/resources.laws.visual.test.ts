@@ -1,4 +1,4 @@
-// P14 slice 1, next/ (ticket 698): S1.6, seen from outside. Slice 2 (ticket 828) extends it as L16 to
+// P14 slice 1, fabrika/ (ticket 698): S1.6, seen from outside. Slice 2 (ticket 828) extends it as L16 to
 // the first-window suite, whose fixture (`p14.test-support.ts`) keeps the same trace and faults. The browser suite runs as a child
 // process, and this supervising process checks what only an outside process can: the child exits
 // on its own after success, a setup failure, a test failure or an interruption, and leaves no owned

@@ -1,4 +1,4 @@
-// P41 slice 1's responder, next/ (ticket 744): one tea machine with one `ready` state. Each admitted
+// P41 slice 1's responder, fabrika/ (ticket 744): one tea machine with one `ready` state. Each admitted
 // request is answered with its successor, sent to the name the request asks the reply to go to; a
 // negative value is refused by the program, so no answer is ever sent for it. `approve` is a
 // person-only port, so program mail can never enter it. Command outcomes are messages here too.

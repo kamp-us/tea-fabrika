@@ -14,7 +14,7 @@
           // (E8), preferUnsafeConstructor (E16), effectSucceedWithVoid (E20),
           // catchConditionalRefailToCatchIf (E22), runOfExitToRunExit (E25).
           {
-            "include": ["**/*.ts", "**/*.tsx", "../../../fixtures/next/p19-launchd/brain.ts"],
+            "include": ["**/*.ts", "**/*.tsx", "../../../fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts"],
             "options": {
               "diagnosticSeverity": {
                 "schemaNumber": "error",
@@ -92,5 +92,5 @@
   },
   // The P19 host check bundles this fixture as the small brain that exits normally, so it is checked
   // here with the code that runs it. The root tsconfig is for editors only and no typecheck reads it.
-  "include": ["**/*.ts", "**/*.tsx", "../../../fixtures/next/p19-launchd/brain.ts"]
+  "include": ["**/*.ts", "**/*.tsx", "../../../fabrika/apps/fabrika/fixtures/p19-launchd/brain.ts"]
 }

@@ -1,4 +1,4 @@
-// Ticket 762 A-Merge, next/. Run runtime's init laws on scoped SQLite files (0062, 0061).
+// Ticket 762 A-Merge, fabrika/. Run runtime's init laws on scoped SQLite files (0062, 0061).
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";

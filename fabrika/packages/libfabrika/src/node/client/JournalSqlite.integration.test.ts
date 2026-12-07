@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: the journal file survives a crash, J2 (0536: the schedule). Host-only: it
+// P39 slice 4b, fabrika/: the journal file survives a crash, J2 (0536: the schedule). Host-only: it
 // sends a real SIGKILL to a real child, so it runs only in CI's full run, in its container (0045),
 // never on a laptop.
 //

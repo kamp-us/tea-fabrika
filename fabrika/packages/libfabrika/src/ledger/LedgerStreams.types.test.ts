@@ -1,4 +1,4 @@
-// A13, next/. Type checks keep the ledger discovery contract independent of its callers.
+// A13, fabrika/. Type checks keep the ledger discovery contract independent of its callers.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Context, Stream } from "effect";
 import type { BadRow, LedgerStreams, LedgerStreamsError, Storage } from "./LedgerStreams.ts";

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. This is next/'s copy, kept until @kalfa/design replaces it (0115); today's app has its own, in frozen/.",
+  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. This is fabrika/'s copy, kept until @kalfa/design replaces it (0115); today's app has its own, in frozen/.",
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",

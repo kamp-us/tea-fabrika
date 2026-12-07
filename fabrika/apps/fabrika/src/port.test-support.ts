@@ -1,4 +1,4 @@
-// next/, test support. A TCP port for a test's own dev.ts, kept apart from every other taker.
+// fabrika/, test support. A TCP port for a test's own dev.ts, kept apart from every other taker.
 //
 // The old way asked the OS for a free port, closed it and passed the number on. dev.ts builds for
 // seconds before it binds, and in that time the OS may hand the same number to anyone: another

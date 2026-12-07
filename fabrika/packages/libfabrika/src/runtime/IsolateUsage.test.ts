@@ -1,4 +1,4 @@
-// next/, U2 and U10. U4/U5's unknown platform words are exercised at the tail entrypoint.
+// fabrika/, U2 and U10. U4/U5's unknown platform words are exercised at the tail entrypoint.
 import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

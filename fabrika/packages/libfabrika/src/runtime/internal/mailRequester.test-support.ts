@@ -1,4 +1,4 @@
-// P41 slice 1's requester, next/ (ticket 744): one tea machine, made by one factory per pair. A
+// P41 slice 1's requester, fabrika/ (ticket 744): one tea machine, made by one factory per pair. A
 // checked `start` saves `waiting(ref)` and emits the built-in Send to its peer; only an answer with
 // the same `ref` moves it to `answered`. `queued` is a delivery receipt, never a business answer, and
 // a late one leaves an answered request as it is. A permanent send refusal moves it to `failed`.

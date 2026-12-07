@@ -1,4 +1,4 @@
-// T518, PR 1, next/: TypeID format, Effect failures, writer state, and the public Id export.
+// T518, PR 1, fabrika/: TypeID format, Effect failures, writer state, and the public Id export.
 // TypeID 0.3.0: https://github.com/jetify-com/typeid/tree/main/spec
 // Fabrika deliberately requires UUIDv7 on decode too; the spec permits other versions on decode.
 import { describe, expect, it } from "@effect/vitest";

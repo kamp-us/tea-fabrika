@@ -1,4 +1,4 @@
-// T753, next/, L3 and L10 [secrets]. The Worker reads only INSTANCE through Alchemy. The memory restart
+// T753, fabrika/, L3 and L10 [secrets]. The Worker reads only INSTANCE through Alchemy. The memory restart
 // plan declares the brain's memory limit and grace, so the values gain `brainMemory` and `brainGrace`.
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { describe, expect } from "@effect/vitest";
@@ -10,7 +10,7 @@ import * as Declarations from "../settings/Declarations.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import * as SettingsInput from "./SettingsInput.ts";
 
-describe("shared Worker settings reader, next/", () => {
+describe("shared Worker settings reader, fabrika/", () => {
   StartsTest.law(
     "L3 the shared reader accepts exactly integer ports from 1 through 65535",
     // Push both sides of the declaration's range, including fractions, infinities and NaN.

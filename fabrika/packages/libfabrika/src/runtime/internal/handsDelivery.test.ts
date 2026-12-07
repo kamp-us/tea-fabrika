@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/, D1 on one hands Cmd's delivery machine (0037, 0046): its real
+// P39 slice 3 (ticket 1040), fabrika/, D1 on one hands Cmd's delivery machine (0037, 0046): its real
 // `init` and its real reducer, walked by tea's guided sequences from `init` and from a saved
 // `waiting`, as the runner loads it. The machine takes one Msg, the Project's reply; a failed ask is
 // no reply, and the runner never steps the machine with it. The expected next state is this file's

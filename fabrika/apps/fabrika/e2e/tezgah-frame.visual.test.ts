@@ -1,4 +1,4 @@
-// Desk S2b, next/ (the desk program fabrika/tezgah, ticket named by its title): law L21 of the approved
+// Desk S2b, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L21 of the approved
 // plan, and the slice's shots. Written before the tab draws tezgah's workspace and before it reads a
 // key. Starts the real `dev.ts` in its own temp home on its own port and drives headless Chromium;
 // every resource is acquired in one scope through `p14.test-support.ts`.
@@ -268,7 +268,7 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
   );
 });
 
-// Desk round R, next/: plan amendment 11, point 2, in the real tab. The boot starts only the founder's
+// Desk round R, fabrika/: plan amendment 11, point 2, in the real tab. The boot starts only the founder's
 // tezgah, and this app admits one person, the founder (`access/Access.ts`: a founded ledger has one
 // `person`, and any other is `not_member`), so no second person can be granted here. The law makes
 // the founder's tab meet the brain's own answer for a person with no tezgah: while `hide` is on, the

@@ -1,4 +1,4 @@
-// P15 slice 1, next/: first starts choose the current selection. The harness is reload.test-support.ts.
+// P15 slice 1, fabrika/: first starts choose the current selection. The harness is reload.test-support.ts.
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as fc from "fast-check";

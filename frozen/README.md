@@ -2,7 +2,7 @@
 
 This folder, `frozen/`, is today's version of fabrika: installed and run every day, with no new features. It is its own
 pnpm workspace with its own lockfile ([0119](../.kalfa/decisions/0119-one-top-folder-per-domain-frozen-in-its-own-workspace-kalfa-a-thin-host.md)).
-Every command below runs from this folder. What we build now is [`next/`](../next/AGENTS.md). Start with `pnpm install`,
+Every command below runs from this folder. What we build now is [`fabrika/`](../fabrika/AGENTS.md). Start with `pnpm install`,
 and once: `pnpm --dir adapters install --ignore-workspace --frozen-lockfile`.
 
 fabrika is a set of tools for building your own software factory: a pipeline that takes a ticket
@@ -207,7 +207,7 @@ These still run, but they are not the way forward:
 | Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](../.kalfa/runbooks/run-a-pipeline-ticket.md) |
 | Write code with `@kampus/fabrika-old` | [`packages/fabrika/README.md`](./packages/fabrika/README.md) |
 | Change the work pipeline | [`packages/pipeline/README.md`](./packages/pipeline/README.md) |
-| Write a program for `next/` | [`.kalfa/runbooks/write-a-next-program.md`](../.kalfa/runbooks/write-a-next-program.md) |
+| Write a program for `fabrika/` | [`.kalfa/runbooks/write-a-next-program.md`](../.kalfa/runbooks/write-a-next-program.md) |
 | Know why a choice was made | [`.kalfa/decisions/`](../.kalfa/decisions/) |
 
 ## What is in this repository
@@ -247,7 +247,7 @@ A pnpm workspace. A package may import the ones listed before it, never the ones
 - `bin/`: `tsh`.
 
 Outside this folder: [`fabrikalfa/`](../fabrikalfa), the app that runs this repo's own work on Cloudflare (deploy:
-[`.kalfa/runbooks/deploy-fabrikalfa.md`](../.kalfa/runbooks/deploy-fabrikalfa.md)), and [`next/`](../next), what we build.
+[`.kalfa/runbooks/deploy-fabrikalfa.md`](../.kalfa/runbooks/deploy-fabrikalfa.md)), and [`fabrika/`](../fabrika), what we build.
 
 ## Working on this repository
 

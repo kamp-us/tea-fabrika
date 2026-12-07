@@ -1,4 +1,4 @@
-// P15 slice 1, next/. A-Watcher: an ended install attempt advances the phase,
+// P15 slice 1, fabrika/. A-Watcher: an ended install attempt advances the phase,
 // whatever its answer. Rebuilds remember failed inputs without advancing the phase.
 import { arbGuidedSequence, propertyTrace } from "@demlik/tea/pbt";
 import { expect, expectTypeOf, it } from "@effect/vitest";

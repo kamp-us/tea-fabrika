@@ -1,4 +1,4 @@
-// Ticket 2852, next/: a fresh letter costs the same work whatever came before it. Real runner, mailbox,
+// Ticket 2852, fabrika/: a fresh letter costs the same work whatever came before it. Real runner, mailbox,
 // checkpoint, watchers and in-memory SQLite (the world of RunnerWorld.test-support.ts, with the door's
 // append on). A law counts what the runner's `Sql` is sent and the `JSON.stringify` calls it makes
 // during each `runner.msg`, through stand-ins, never wall time.

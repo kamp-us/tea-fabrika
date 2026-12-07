@@ -1,4 +1,4 @@
-// The counter, next/: the first real program (Tier 1, P11). A pure tea machine and its
+// The counter, fabrika/: the first real program (Tier 1, P11). A pure tea machine and its
 // declarations. Its window is a separate export (`./window`, P14), so this entry reaches no React.
 import { Machine } from "@demlik/tea/effect";
 import { Program } from "@kampus/libfabrika";

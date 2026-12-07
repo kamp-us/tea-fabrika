@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/: the hands laws on SQLite files, on the 3-hour schedule (0536).
+// P39 slice 3 (ticket 1040), fabrika/: the hands laws on SQLite files, on the 3-hour schedule (0536).
 // This module owns the driver, so it acquires each folder and file in a scope, and the scope gives
 // them back (0061). A reopen closes every file and opens it again, keeping only its rows.
 import { mkdtempSync, rmSync } from "node:fs";

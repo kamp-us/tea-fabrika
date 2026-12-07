@@ -1,4 +1,4 @@
-// Ticket 2853, next/: a step's phase has one source. A real runner, mailbox, checkpoint and in-memory
+// Ticket 2853, fabrika/: a step's phase has one source. A real runner, mailbox, checkpoint and in-memory
 // SQLite (the world of RunnerWorld.test-support.ts, with the door's append on), and the trusted step
 // hook watching every supervised step. Saved letters are seeded and accepted before the open, so the
 // open's catch-up folds them; new letters go through `runner.msg`, which steps a new letter fresh and,

@@ -1,4 +1,4 @@
-// P12, next/. The public Worker route is plain libfabrika code. No socket or workerd class.
+// P12, fabrika/. The public Worker route is plain libfabrika code. No socket or workerd class.
 // Builder contract: workers/fetch.ts exports fetch(request, env, config), returning an Effect.
 import { Cause, Effect, Exit } from "effect";
 

@@ -1,4 +1,4 @@
-// T730, P38 slice 2, next/: L5 and output escaping of the approved plan, for `settings/Print.ts`
+// T730, P38 slice 2, fabrika/: L5 and output escaping of the approved plan, for `settings/Print.ts`
 // over real source resolution. Written before the module.
 //
 // The shape these tests hold the module to:

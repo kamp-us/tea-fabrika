@@ -1,4 +1,4 @@
-// T1041, next/: the ledger turn's position-only read on a real SQLite file (0536), in WAL as a
+// T1041, fabrika/: the ledger turn's position-only read on a real SQLite file (0536), in WAL as a
 // Durable Object's storage keeps it. This module owns the driver, so it opens the file in a scope
 // that removes it (0061, 0062); the fast twin runs in LedgerTurnReads.test.ts.
 import { mkdtempSync, rmSync } from "node:fs";

@@ -1,4 +1,4 @@
-// P42 slice 1's test program, next/ (ticket 770): one tea machine, made by one factory per program
+// P42 slice 1's test program, fabrika/ (ticket 770): one tea machine, made by one factory per program
 // name, that asks the host to start children with the built-in `start_child` and ends itself with the
 // built-in `exit`, as `mailRequester.test-support.ts` does with `send`. A step may list Cmds before
 // and after its `exit`, and an `extra` object rides beside a Cmd's operands, as a program could try:

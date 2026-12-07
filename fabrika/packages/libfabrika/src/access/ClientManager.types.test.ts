@@ -1,4 +1,4 @@
-// T731, next/. C1: the ClientManager contract and its ledger layer keep their exact types. Compile the
+// T731, fabrika/. C1: the ClientManager contract and its ledger layer keep their exact types. Compile the
 // exact bad lines; never execute them. The lead and CI run the compiler; Vitest does not typecheck.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";

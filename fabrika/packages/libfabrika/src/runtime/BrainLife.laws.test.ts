@@ -1,4 +1,4 @@
-// P12, next/. Lifecycle events use tea's type; persisted state uses Effect Schema's _tag.
+// P12, fabrika/. Lifecycle events use tea's type; persisted state uses Effect Schema's _tag.
 import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";
 import { syncTest } from "@kampus/libfabrika/testing";

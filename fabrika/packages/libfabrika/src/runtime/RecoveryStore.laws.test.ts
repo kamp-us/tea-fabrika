@@ -1,4 +1,4 @@
-// Ticket 2753, next/: a recovery store makes its tables once. L1 and L2 count the `CREATE`
+// Ticket 2753, fabrika/: a recovery store makes its tables once. L1 and L2 count the `CREATE`
 // statements a counting `Sql` is sent, never wall time, on an in-memory node:sqlite database. A fresh
 // store on the same rows is the oracle for every read the long-lived store answers.
 //

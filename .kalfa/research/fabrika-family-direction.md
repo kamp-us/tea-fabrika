@@ -58,7 +58,7 @@ Sketch of the direction, not a shipped flow or an API:
    is meant to prove the libraries' boundaries, not a claim that the whole migration has been proved.
 
 **Keep the versions straight.** Today's `packages/`, `programs/` and `apps/` keep running, with `tsh`.
-[New Fabrika](../../next/AGENTS.md) grows in `next/`, with `fabsh` and a client on `libfabrika`; read today's code and
+[New Fabrika](../../fabrika/AGENTS.md) grows in `next/`, with `fabsh` and a client on `libfabrika`; read today's code and
 tests as evidence, not code to copy across. [`fabrikalfa/`](../../fabrikalfa/GLOSSARY.md) is neither generation. A
 search can find all three and several parked versions of the same idea.
 

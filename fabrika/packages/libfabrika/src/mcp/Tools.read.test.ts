@@ -1,4 +1,4 @@
-// P25 slice 1, next/: any tool name and JSON arguments read to a Call.
+// P25 slice 1, fabrika/: any tool name and JSON arguments read to a Call.
 import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Result from "effect/Result";

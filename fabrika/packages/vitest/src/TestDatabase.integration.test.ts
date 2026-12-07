@@ -1,4 +1,4 @@
-// Ticket 1029, next/: D1 to D3 of the approved plan, written before the build. `TestDatabase.make`
+// Ticket 1029, fabrika/: D1 to D3 of the approved plan, written before the build. `TestDatabase.make`
 // opens a file the test owns with its journal in memory and no disk sync, and closes it with the
 // scope; a reopen is Effect's own `ScopedRef.set`; `TestDatabase.open` opens a file another party
 // owns and sets nothing in it. Each law drives a real file in a scoped temp folder, so this file

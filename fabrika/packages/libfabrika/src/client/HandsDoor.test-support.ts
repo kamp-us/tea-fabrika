@@ -1,4 +1,4 @@
-// P39 slice 4a, next/: the brain as the hands client's laws see it, as a script. It keeps tasks the
+// P39 slice 4a, fabrika/: the brain as the hands client's laws see it, as a script. It keeps tasks the
 // way slice 1's task machine does (requested, assigned, started, finished) and answers the five
 // tasks calls a hands key may make, `tasks.list`, `tasks.wait`, `tasks.take`, `tasks.started` and
 // `tasks.finish`, with the shapes `gateway/Tasks.ts` answers them. It is the laws' oracle of what the

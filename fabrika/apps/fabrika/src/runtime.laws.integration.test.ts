@@ -1,4 +1,4 @@
-// P12, next/. Project and Connection use their real composition and SQLite services.
+// P12, fabrika/. Project and Connection use their real composition and SQLite services.
 // Only platform handles are supplied here. No sockets or substitute authority rules.
 import { DatabaseSync } from "node:sqlite";
 import type { Descriptor, Incoming, Sent } from "@kampus/libfabrika";

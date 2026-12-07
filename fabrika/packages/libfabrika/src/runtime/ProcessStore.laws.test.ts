@@ -1,4 +1,4 @@
-// Ticket 2852, next/: a checkpoint save reads the recovery journal only for an account. A recording
+// Ticket 2852, fabrika/: a checkpoint save reads the recovery journal only for an account. A recording
 // `Sql` lists the statements one save sends, and a stand-in account records each charge, on
 // in-memory node:sqlite; `recovering` on the same rows is the oracle for the charge's flag.
 // Ticket 2906: a save reads no checkpoint text back. Without an account it sends no SELECT; with one,

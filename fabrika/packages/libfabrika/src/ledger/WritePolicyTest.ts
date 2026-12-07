@@ -1,4 +1,4 @@
-// P34c, next/. A policy is synchronous: its charge must roll back with the entry.
+// P34c, fabrika/. A policy is synchronous: its charge must roll back with the entry.
 // New contract used here: WritePolicy { admit(entry): Result<void, "quota"> }.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Layer, Result, Schema } from "effect";

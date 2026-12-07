@@ -33,7 +33,7 @@ const open = Effect.gen(function* () {
 
   const path = join(folder, "ledger.db");
   // A durable file across reopens, with the journal in memory and no disk sync per commit, as every
-  // next/ test store (`TestDatabase.make`): no law cuts the power, a close keeps every commit, and
+  // fabrika/ test store (`TestDatabase.make`): no law cuts the power, a close keeps every commit, and
   // the gateway's limiter and span sink commit on each call.
   const connect = TestDatabase.make(path).pipe(
     Effect.map((db) => {

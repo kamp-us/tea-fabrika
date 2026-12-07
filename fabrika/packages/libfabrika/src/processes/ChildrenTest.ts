@@ -1,4 +1,4 @@
-// P42 slice 1, next/ (ticket 770): the start piece's laws L1 to L6, L11 and L13 on a real store
+// P42 slice 1, fabrika/ (ticket 770): the start piece's laws L1 to L6, L11 and L13 on a real store
 // (0062). A runner in the module that owns a driver calls `ChildrenTest.suite(open)`; `open` acquires
 // one store in a scope and gives it back when that scope closes (0061).
 //

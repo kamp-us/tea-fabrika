@@ -1,4 +1,4 @@
-// Program watch (.kalfa/quests/watch-PLAN.md, amendment A-Workerd), next/: laws M13 and M16 on real
+// Program watch (.kalfa/quests/watch-PLAN.md, amendment A-Workerd), fabrika/: laws M13 and M16 on real
 // workerd, sockets, object storage and the private local instance capability, set up the way
 // worker-mail.integration.test.ts sets up its two Process objects. M13: a program in one Process
 // object monitors a program in another by its registered name, is refused for a name nobody
@@ -450,7 +450,7 @@ it("scenario: M16, a watcher that only waits folds the DOWN with no call into it
 
 // scenario: only workerd has a Process object that stays asleep until something calls it or its alarm fires.
 // Plant: delete the Project's wake after a child stop (`stopChild` in
-// next/packages/libfabrika/src/cloudflare/runtime.ts): no DOWN is pushed, and the wait for it fails.
+// fabrika/packages/libfabrika/src/cloudflare/runtime.ts): no DOWN is pushed, and the wait for it fails.
 it("scenario: M16, a watcher that only waits folds one DOWN with shutdown when the watched program's parent stops it, with no call into its object after the watch is set", async () => {
   await world(async (_instance, fixture) => {
     const parent = await fixture.start("parent:1");

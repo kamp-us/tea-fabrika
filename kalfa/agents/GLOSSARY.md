@@ -72,7 +72,7 @@ _Avoid_: thinking level, reasoning effort, thought level
 **Lent tool**:
 A tool a session's harness may call, given to the session when it opens. A tool (Program) is outside work a program's
 step uses; a lent tool is one the harness uses.
-_Avoid_: capability, plugin, a bare "tool"; `Tool` (next/'s `mcp` today's name)
+_Avoid_: capability, plugin, a bare "tool"; `Tool` (fabrika/'s `mcp` today's name)
 
 ### A summoned agent
 

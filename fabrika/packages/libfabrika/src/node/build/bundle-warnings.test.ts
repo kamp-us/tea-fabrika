@@ -1,4 +1,4 @@
-// Ticket 1067, the mock sweep's app-e2e slice, next/. Law L1: `bundle` prints Rolldown's warnings
+// Ticket 1067, the mock sweep's app-e2e slice, fabrika/. Law L1: `bundle` prints Rolldown's warnings
 // through Effect's `Console` service, so a law reads them with `TestConsole` and no spy (0555, 0579).
 // Builder contract: `bundle.ts`'s `onLog` prints each kept log itself, with `Console.warn` for a
 // warning, in Rolldown's own format: `(<plugin> plugin) `, then `<file> (<line>:<column>) `, then

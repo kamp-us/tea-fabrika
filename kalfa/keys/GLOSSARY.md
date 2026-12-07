@@ -4,7 +4,7 @@ How a key a person presses becomes one input sent to one process. Any place that
 pane's own program, such as fabsh's line editor. It names no input of its own: a key only ever sends a program's
 input, as a palette pick, a typed word or an agent's tool call can.
 
-Built in `next/` under the today's names the `_Avoid_` lines give, unless the entry says **designed**.
+Built in `fabrika/` under the today's names the `_Avoid_` lines give, unless the entry says **designed**.
 
 ## Language
 

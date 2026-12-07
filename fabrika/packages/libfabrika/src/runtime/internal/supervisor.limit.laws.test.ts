@@ -1,4 +1,4 @@
-// Ticket 2853, next/: the delivery limit is worked out once, and a captured failure's phase has one
+// Ticket 2853, fabrika/: the delivery limit is worked out once, and a captured failure's phase has one
 // source. Laws L1 to L3 of the plan, on the real `supervisor` init and reducer and on the domain
 // functions it and the runner share: `deliveryLimit`, `capture` and `crashWord`.
 // Ticket 2927: a new program limit lands only while the journal is idle; open work keeps the limit

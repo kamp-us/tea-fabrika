@@ -1,4 +1,4 @@
-// Ticket 702, next/ (0095, slice 1): `Ledger.ts` holds the contract, with its service type written
+// Ticket 702, fabrika/ (0095, slice 1): `Ledger.ts` holds the contract, with its service type written
 // out, and each layer is a sibling file read through its module. tsc checks the uncalled cases.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { type Context, Effect, type Layer, Schema, type Stream } from "effect";

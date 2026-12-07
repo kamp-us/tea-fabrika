@@ -1,4 +1,4 @@
-// P34, next/. Real P11 runner, P33 manager and ledger with SQLite-backed state.
+// P34, fabrika/. Real P11 runner, P33 manager and ledger with SQLite-backed state.
 // Test wiring contract: layer(descriptor, {policy, recovery:{sql,name,capacity}}).
 // restart({id, build}) is the trusted H3 operation. These are implementation choices the plan
 // left unnamed, not a second runner. All stepping, counts and replacement are product code.
@@ -116,7 +116,7 @@ const traced = () => {
   };
 };
 
-describe("T337 down event identity, next/", () => {
+describe("T337 down event identity, fabrika/", () => {
   /** Policy text the manager accepts and a saved writing_down can carry, not a fresh supervisor choice. */
   const DownPolicy = Schema.Struct({
     reason: Schema.NonEmptyString,

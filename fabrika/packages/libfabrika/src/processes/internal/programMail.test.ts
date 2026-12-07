@@ -1,4 +1,4 @@
-// P41 slice 1, next/: program mail's pure rules (ticket 744). The delivery ID is the dispatched
+// P41 slice 1, fabrika/: program mail's pure rules (ticket 744). The delivery ID is the dispatched
 // command's child under the documented `/mail` suffix, and lands in no space the brain or a runner
 // owns; a destination is permitted only by the host's closed grant for that source. The real-store
 // halves of L3 and L8 are in ProgramMailTest.ts.

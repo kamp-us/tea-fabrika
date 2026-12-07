@@ -1,4 +1,4 @@
-// Ticket 2852, next/: saved replies make their table once, before any transaction. A counting `Sql`
+// Ticket 2852, fabrika/: saved replies make their table once, before any transaction. A counting `Sql`
 // counts the CREATE statements the layer sends, never wall time, on in-memory node:sqlite. A twin
 // database where a fresh layer makes every call is the oracle for every answer and saved row.
 import { DatabaseSync } from "node:sqlite";

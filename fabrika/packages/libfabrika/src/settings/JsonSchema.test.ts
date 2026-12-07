@@ -1,4 +1,4 @@
-// T730, P38 slice 2, next/: L2, L3 and L4 of the approved plan, for `settings/JsonSchema.ts` over
+// T730, P38 slice 2, fabrika/: L2, L3 and L4 of the approved plan, for `settings/JsonSchema.ts` over
 // `Files.schema`. Written before the module.
 //
 // The shape these tests hold the module to:

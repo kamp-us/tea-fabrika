@@ -1,4 +1,4 @@
-// T878, next/. The repository stand-in OpenRepository.test.ts and OpenRepository.composed.integration.test.ts
+// T878, fabrika/. The repository stand-in OpenRepository.test.ts and OpenRepository.composed.integration.test.ts
 // share, so the plain L3 does not copy it (0040, 0587). It reaches nothing real: no disk, no git, no process, no
 // network, so a plain `.test.ts` may import it and still run on every pull request (0584).
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 import { readlinkSync, symlinkSync } from "node:fs"; // edge: Effect's FileSystem takes and gives a link's target as text, and a target that is not valid UTF-8 needs bytes
-// P19 next/. Scoped real disk, controlled process edge. This never executes launchctl or plutil.
+// P19 fabrika/. Scoped real disk, controlled process edge. This never executes launchctl or plutil.
 import { NodeServices } from "@effect/platform-node";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";

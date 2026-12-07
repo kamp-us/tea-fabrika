@@ -1,4 +1,4 @@
-// T695, next/. A program's checked steps keep the failure behind each ProgramDown or BuildError
+// T695, fabrika/. A program's checked steps keep the failure behind each ProgramDown or BuildError
 // (decision 0043 rule 12), through the real Node execution and loader.
 // Audit sites: `Program.ts:474` (a saved model that does not decode), `Program.ts:529` and `:536`
 // (a step's model or view that does not encode, alone or together), `Program.ts:565` (a refusal

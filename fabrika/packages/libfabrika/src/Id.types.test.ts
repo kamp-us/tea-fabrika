@@ -1,4 +1,4 @@
-// T518, PR 1, next/. Compile the exact bad expressions; never execute them.
+// T518, PR 1, fabrika/. Compile the exact bad expressions; never execute them.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Id } from "@kampus/libfabrika";
 import type { IdError, IdSchema, IdValue } from "@kampus/libfabrika";

@@ -1,4 +1,4 @@
-// P12, next/. Real box methods, execution adapters, runner, manager, receipts and SQLite.
+// P12, fabrika/. Real box methods, execution adapters, runner, manager, receipts and SQLite.
 import { Machine } from "@demlik/tea/effect";
 import { runsFor } from "@kampus/vitest";
 import { Cause, Effect, Exit, Layer, Match, Schema } from "effect";

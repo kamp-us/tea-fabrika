@@ -1,4 +1,4 @@
-// P15 slice 1, next/: swaps, installs across programs, reopens and broken homes. The harness is reload.test-support.ts.
+// P15 slice 1, fabrika/: swaps, installs across programs, reopens and broken homes. The harness is reload.test-support.ts.
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

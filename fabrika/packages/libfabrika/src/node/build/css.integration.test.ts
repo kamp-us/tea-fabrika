@@ -1,4 +1,4 @@
-// P16, next/. CSS spelling changes must keep the same imported rules.
+// P16, fabrika/. CSS spelling changes must keep the same imported rules.
 // Builder contract: `node/css.ts` exports `inlineStylesheet(file)`, an Effect of the stylesheet
 // with its local imports inlined, needing FileSystem and Path. A refusal is BuildError with
 // `reason: "bundle"` and a message that names what is broken, never a raw parser exception.

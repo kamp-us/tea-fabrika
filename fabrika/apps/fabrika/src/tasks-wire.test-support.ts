@@ -1,5 +1,5 @@
 import { Command } from "@kampus/libfabrika/tasks/Task";
-// A14, next/. The fixture seeds the real Project's database through the public Tasks contract.
+// A14, fabrika/. The fixture seeds the real Project's database through the public Tasks contract.
 // Build supplies projectTasksLayer as allowed by Amendment A-Fixture. No administration route.
 import { Tasks } from "@kampus/libfabrika/tasks/Tasks";
 import { Effect, Schema } from "effect";

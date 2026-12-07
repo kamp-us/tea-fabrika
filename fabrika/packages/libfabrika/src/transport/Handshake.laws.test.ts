@@ -1,4 +1,4 @@
-// P18 slice 1, next/ (ticket 290): the client's hello exchange as one tea machine, law L2 of the
+// P18 slice 1, fabrika/ (ticket 290): the client's hello exchange as one tea machine, law L2 of the
 // approved plan. Written before `transport/Handshake.ts`.
 //
 // The shape this law holds `Handshake.ts` to, from the plan (the build may add more):

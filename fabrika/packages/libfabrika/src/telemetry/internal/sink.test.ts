@@ -1,4 +1,4 @@
-// T705, next/: the span sink's held and failed flags become one tea machine (0037, 0046). Written
+// T705, fabrika/: the span sink's held and failed flags become one tea machine (0037, 0046). Written
 // before the machine. Each law walks the real machine from its real `init` (0093): a move is picked
 // from the Model folded so far, so a shrunk walk picks its moves again. The expected answer is a
 // history of what was offered, what committed and what flush saw, never the machine's own table.

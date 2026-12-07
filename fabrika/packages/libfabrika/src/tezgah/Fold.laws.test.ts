@@ -1,4 +1,4 @@
-// Desk S4, next/ (the desk program fabrika/tezgah, ticket named by its title): law L31's fold half,
+// Desk S4, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L31's fold half,
 // of the approved plan (.kalfa/quests/desk-PLAN.md), rewritten to its thirteenth amendment (one
 // drawn geometry for the fold). Tuval's `window/Layout.laws.test.ts` holds L31's markup half, and the
 // window machine's laws hold the `fold` client row and L32.

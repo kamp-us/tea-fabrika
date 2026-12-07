@@ -1,4 +1,4 @@
-// P14 slice 2, next/ (ticket 828): laws L13 (notices name their process) and L21 (the boot list) of the
+// P14 slice 2, fabrika/ (ticket 828): laws L13 (notices name their process) and L21 (the boot list) of the
 // approved plan, on the app's real Project and Process wiring over SQLite. Written before the boot
 // list and the `pid` on view notices. Only Cloudflare's handles and the Worker Loader transport are
 // supplied by this Node fixture, as `runtime-recovery.laws.test.ts` supplies them; each program runs in

@@ -8,7 +8,7 @@
 // - O13: name the plugin `kalfa` in index.ts; name it `@kalfa`; drop `no-hand-tag` from `rules`; add a twelfth key;
 // - O12: write `@kalfa/quality/no-cause-squash` into that rule's message by hand; put `(#2736)` back into
 //   `no-throw-in-effect-gen`'s message; put "which the owner reads" back into `no-effect-run-outside-edge`'s; put `(#2736)`
-//   into the `tryPromise` message of `no-effect-promise` and `next/AGENTS.md` into the `as never as T` message of
+//   into the `tryPromise` message of `no-effect-promise` and `fabrika/AGENTS.md` into the `as never as T` message of
 //   `no-type-assertions`: a rule that writes several messages has one firing line for each, and all are read.
 import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";

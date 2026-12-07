@@ -1,4 +1,4 @@
-// P18 slice 1, next/: L10 on the wire's frame families. The harness is WindowMachine.test-support.ts and its neighbors.
+// P18 slice 1, fabrika/: L10 on the wire's frame families. The harness is WindowMachine.test-support.ts and its neighbors.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";

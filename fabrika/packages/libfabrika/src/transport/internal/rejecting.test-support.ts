@@ -1,4 +1,4 @@
-// A stand-in WebCrypto for the transport's laws, next/ (ticket 1067, slice 1): a platform object,
+// A stand-in WebCrypto for the transport's laws, fabrika/ (ticket 1067, slice 1): a platform object,
 // not a call watcher. `crypto(method, failure)` is the real `globalThis.crypto` with one change:
 // `subtle[method]` rejects with `failure`. A law hands it to Effect's own `WebCrypto.layer`, so the
 // edge in `binary.ts` reads it in place of the global and nothing is spied on (0555).

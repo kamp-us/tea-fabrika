@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 
 // Today's CI, serving both versions. The test depth has two names while two readers exist (ticket 2743):
-// `@kalfa/quality/vitest` reads `DEPTH_VARIABLE`, and `@kampus/vitest` (next/) reads the old name. D1 holds the reader
+// `@kalfa/quality/vitest` reads `DEPTH_VARIABLE`, and `@kampus/vitest` (fabrika/) reads the old name. D1 holds the reader
 // of a workflow's steps over drawn workflows; D2 holds that every step of every real workflow and composite action
 // runs with the two names equal (both unset counts), and that the schedule's full run sets them to `full`; D3 asks
 // turbo's own dry run whether the task gets the kalfa name and hashes it with the old one's value. Each plant was run
@@ -17,7 +17,7 @@ import { parse, stringify } from "yaml";
 
 const repo = join(import.meta.dirname, "..", "..");
 
-// The old name: @kampus/vitest (next/) reads it and exports no constant for it.
+// The old name: @kampus/vitest (fabrika/) reads it and exports no constant for it.
 const OLD = "FABRIKA_TEST_DEPTH";
 
 /** A name's value as a step reads it: unset is `undefined`, a YAML scalar is read as its text. */

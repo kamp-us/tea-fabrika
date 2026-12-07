@@ -1,4 +1,4 @@
-// T695, next/. The build keeps the failure behind each BuildError (decision 0043 rule 12). Disk goes
+// T695, fabrika/. The build keeps the failure behind each BuildError (decision 0043 rule 12). Disk goes
 // through Effect's FileSystem, which each law supplies with generated failures; Path is Effect's own.
 // Audit sites: `build.ts:51`, the curried `fail(reason)` callback, through its callers at `:66` and
 // `:71` (a selected package's manifest) and `:273` and `:283` (listed files and the Compiler ledger);
@@ -45,7 +45,7 @@ const ROOT = "/repo";
 const options = (over: Partial<Parameters<typeof build>[0]> = {}): Parameters<typeof build>[0] => ({
   out: `${ROOT}/out`,
   root: ROOT,
-  entry: `${ROOT}/next/apps/fabrika/brain.ts`,
+  entry: `${ROOT}/fabrika/apps/fabrika/brain.ts`,
   programs: [],
   files: [],
   ledger: [],
@@ -72,7 +72,7 @@ const world = (step: Step, failure: object, bad: string) => {
   const damaged = Effect.succeed(bad);
 
   if (step === "listed") {
-    return { options: options({ files: ["next/a.tsx"] }), disk: disk({ readFileString: () => fails() }) };
+    return { options: options({ files: ["fabrika/a.tsx"] }), disk: disk({ readFileString: () => fails() }) };
   }
 
   if (step === "ledger_read" || step === "ledger_decode") {

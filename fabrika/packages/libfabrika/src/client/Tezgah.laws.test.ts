@@ -1,7 +1,7 @@
-// Desk S2a, next/ (the desk program fabrika/tezgah, ticket named by its title): law L11 of the
+// Desk S2a, fabrika/ (the desk program fabrika/tezgah, ticket named by its title): law L11 of the
 // approved plan, tezgah's view through the window's own tezgah child. Written before
 // `client/Tezgah.ts` and `tezgah/Workspace.ts` exist. The program's half of L11 (every view tezgah
-// steps decodes as a client reads it, `child` and all) is in `next/programs/tezgah/src/program.laws.test.ts`.
+// steps decodes as a client reads it, `child` and all) is in `fabrika/programs/tezgah/src/program.laws.test.ts`.
 //
 // The shape this law holds the build to, from the plan (the build may add more):
 // - `tezgah/Workspace.ts` exports the Effect Schema `TezgahView`: {workspaces: [{id, n, layout,
@@ -259,7 +259,7 @@ describe("Desk S2a L11: a tezgah view patch in the window", () => {
   );
 });
 
-// Desk S3, next/: laws L23, L24, L25 and L29 of the approved plan, the window's optimistic focus
+// Desk S3, fabrika/: laws L23, L24, L25 and L29 of the approved plan, the window's optimistic focus
 // (0167), on the real window parent (`windowMachineFor`) and its real tezgah child. Written before a
 // window moves focus. The shape these laws hold `WindowMachine.ts`, `Tezgah.ts` and `ClientRows.ts`
 // to, from the plan's "The shape" and "The lead's lean" (the build may add more):
@@ -322,7 +322,7 @@ const typeId = (prefix: string, n: number): string => {
   return `${prefix}_${suffix}`;
 };
 
-/** tezgah's default rows as `next/programs/tezgah/src/commands.ts` ships them after S3. */
+/** tezgah's default rows as `fabrika/programs/tezgah/src/commands.ts` ships them after S3. */
 const ROWS: ReadonlyArray<Binding> = [
   { does: "tezgah.split_right", keys: ["<prefix>%", "<prefix>|"], word: "split right", label: "Split right" },
   { does: "tezgah.split_down", keys: ['<prefix>"', "<prefix>-"], word: "split down", label: "Split down" },
@@ -1491,7 +1491,7 @@ describe("Desk S3 L28: a tile lands where focus last sat in it", () => {
   });
 });
 
-// Ticket 1043, next/: a burst of presses is judged as the same presses one step apart. The page must
+// Ticket 1043, fabrika/: a burst of presses is judged as the same presses one step apart. The page must
 // answer each press at once, to keep or stop its default, while the run reads its line later, so a
 // press can arrive before the window has read the ones before it. `handle` judges each press against
 // the window as it is after every earlier press. The walk presses what a person types, a key alone

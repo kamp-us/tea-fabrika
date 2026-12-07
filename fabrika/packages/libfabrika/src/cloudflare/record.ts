@@ -91,7 +91,7 @@ export const recordPartImplementation = Effect.gen(function* () {
     limits: Schema.optionalKey(Schema.Struct({ recordBytes: Schema.Int.check(Schema.isGreaterThan(0)) })),
   });
 
-  // SAFETY: Alchemy types the Worker's `env` as `Record<string, any>`; the Brain Worker in next/apps/fabrika/alchemy.run.ts binds every key `Env` names.
+  // SAFETY: Alchemy types the Worker's `env` as `Record<string, any>`; the Brain Worker in fabrika/apps/fabrika/alchemy.run.ts binds every key `Env` names.
   const bindings = env as unknown as Env;
   const recorded = recordedLayer(bindings);
 

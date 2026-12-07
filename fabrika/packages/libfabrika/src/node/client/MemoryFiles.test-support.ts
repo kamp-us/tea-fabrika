@@ -1,4 +1,4 @@
-// P39 slice 4b, next/: a file system in memory for the node client's merge-line laws (C1 to C3, K1,
+// P39 slice 4b, fabrika/: a file system in memory for the node client's merge-line laws (C1 to C3, K1,
 // K2), over Effect's own `FileSystem.layerNoop`. It keeps POSIX's facts the laws lean on: a mode
 // set only when a file is made, `wx` and `link` refuse a name that exists, a hard link shares its
 // file, `rename` replaces, and `stat` reports the type bits with the permission bits, as Node does.

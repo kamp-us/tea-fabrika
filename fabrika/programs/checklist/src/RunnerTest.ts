@@ -1,4 +1,4 @@
-// Ticket 806, slice 1, next/: the checklist at the runner (L9, L10), a suite the part that owns a
+// Ticket 806, slice 1, fabrika/: the checklist at the runner (L9, L10), a suite the part that owns a
 // real SQLite driver runs (0062, plan amendment A2): `RunnerTest.suite(open, fresh)`. A program may
 // import only the library's front, so the runner's wiring over the library's inner pieces is the
 // app's (`checklist-runner.laws.test.ts`); this file holds the laws. Each run opens three database

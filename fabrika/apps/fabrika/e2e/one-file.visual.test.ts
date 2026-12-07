@@ -1,4 +1,4 @@
-// P16, next/. Executable browser fixtures prove packaging; P14 slice 1 adds the typed counter tab below.
+// P16, fabrika/. Executable browser fixtures prove packaging; P14 slice 1 adds the typed counter tab below.
 // Builder contract: libfabrika's `build.ts` exports `build(options)` (see its own laws), and the
 // brain serves every embedded window file from the one copied brain.mjs.
 import assert from "node:assert/strict";
@@ -121,7 +121,7 @@ describe("P16 real browser from a copied one-file build", () => {
               recursive: true,
               filter: (p) => !pipe(p, Str.endsWith(".test.ts")),
             });
-            const file = join(ROOT, "next/packages/libfabrika/src/node/build/build.ts");
+            const file = join(ROOT, "fabrika/packages/libfabrika/src/node/build/build.ts");
             assert(existsSync(file), "P16 not built: reusable library build absent");
             // SAFETY: build.ts exports `build`, and the Build type above restates its Options and its Built answer.
             const api = (await import(pathToFileURL(file).href)) as Build;
@@ -340,7 +340,7 @@ const owned = <A, E, R>(
   );
 
 // The counter's own package provides React and React DOM for its window; the tab links the same copies.
-const COUNTER = resolve(ROOT, "next/programs/counter/package.json");
+const COUNTER = resolve(ROOT, "fabrika/programs/counter/package.json");
 
 const counterDependency = (name: string) => dirname(createRequire(COUNTER).resolve(`${name}/package.json`));
 
@@ -394,7 +394,7 @@ const servedCounter = Effect.gen(function* () {
 
   // SAFETY: build.ts exports `build`, whose Options mirror Build's above and add the optional `tab`, an entry and its stylesheets.
   const api = (yield* Effect.promise(
-    () => import(pathToFileURL(join(ROOT, "next/packages/libfabrika/src/node/build/build.ts")).href),
+    () => import(pathToFileURL(join(ROOT, "fabrika/packages/libfabrika/src/node/build/build.ts")).href),
   )) as {
     readonly build: (
       options: Parameters<Build["build"]>[0] & { readonly tab: { readonly entry: string; readonly styles: string[] } },

@@ -1,4 +1,4 @@
-// The checklist, next/: the example program that uses every part of a program (0125). A pure tea
+// The checklist, fabrika/: the example program that uses every part of a program (0125). A pure tea
 // machine and its declarations, on P11's `Program.make` until ticket 302 moves it to the decided
 // shape. Time comes in only as the runner's `timer {at, arrivedAt}`, never from a clock here.
 import { Machine } from "@demlik/tea/effect";

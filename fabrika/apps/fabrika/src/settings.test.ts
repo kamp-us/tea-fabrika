@@ -1,4 +1,4 @@
-// T753, next/. Port bounds are held at the shared reader in SettingsInput.test.ts.
+// T753, fabrika/. Port bounds are held at the shared reader in SettingsInput.test.ts.
 import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
 import { Effect, Record as Rec, Schema } from "effect";
 import { Digest } from "effect/crypto";

@@ -4,7 +4,7 @@ What a person sees and works in: a window on one project, its workspaces, the pa
 view, the window manager that lays them out, and the chassis drawn around them. Two apps speak it: Fabrika's window
 and the ops dashboard. How a key reaches an input is Keys'; what a pane draws is Program's view.
 
-Each word is built in `next/` under the today's name its `_Avoid_` line gives, unless the entry says **designed**:
+Each word is built in `fabrika/` under the today's name its `_Avoid_` line gives, unless the entry says **designed**:
 decided, with no code yet.
 
 ## Language

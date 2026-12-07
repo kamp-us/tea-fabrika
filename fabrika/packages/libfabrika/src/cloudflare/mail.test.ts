@@ -1,4 +1,4 @@
-// P41 slice 2, next/. Exercise the public delivery layer at its RPC handles.
+// P41 slice 2, fabrika/. Exercise the public delivery layer at its RPC handles.
 //
 // Ticket 1041 (pipe plumbing) adds L13, written before the build: `MailReplies` (bindings.ts) gets a
 // `full: { unread, cap }` case that `mailLayer` answers as `ProgramMailError { reason: "full" }`

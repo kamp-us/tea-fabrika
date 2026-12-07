@@ -110,7 +110,7 @@ jobs:
       matrix:
         shard: [test, integration, visual]
     env:
-      # Two names for one depth: next/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (depth.repo.test.ts).
+      # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (depth.repo.test.ts).
       FABRIKA_TEST_DEPTH: full
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"

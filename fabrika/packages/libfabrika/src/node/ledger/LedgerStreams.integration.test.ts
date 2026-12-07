@@ -10,7 +10,7 @@ import * as TestSuite from "../../ledger/LedgerStreamsTest.ts";
 import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import type { Sql } from "../../Sql.ts";
 
-// A durable file across reopens, opened as every next/ test store is (`TestDatabase.make`): the
+// A durable file across reopens, opened as every fabrika/ test store is (`TestDatabase.make`): the
 // journal in memory and no disk sync on each commit, since no law here cuts the power and a close
 // keeps every commit. A5 alone commits about 46,000 entries, and a sync on each was most of its time
 // (ticket 1028).

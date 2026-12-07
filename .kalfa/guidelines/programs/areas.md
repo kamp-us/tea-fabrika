@@ -7,8 +7,8 @@ summary: What an area is, how a ticket gets one, and how the tracker's list narr
 What an area is, how a ticket gets one, and how the tracker's list narrows to one area. An area is a label in the Area
 group, one per ticket and guessable ([labels](./labels.md)); this page holds what is Area's own. The words are the
 [Tracker glossary](../../../kalfa/tracker/GLOSSARY.md)'s; "area" joins it with the labels' words, in the pull request
-that builds labels. Each rule says **Built** when `next/` has it, or **Designed**
-when it is decided with no `next/` code yet. `next/` has no tracker yet, so every rule here is designed.
+that builds labels. Each rule says **Built** when `fabrika/` has it, or **Designed**
+when it is decided with no `fabrika/` code yet. `fabrika/` has no tracker yet, so every rule here is designed.
 
 ```text
 one sitting, traced (designed; counts made up)
@@ -88,5 +88,5 @@ Enter on #193    the ticket pane: Area pipeline?  a guess: the filer's   [Choose
 - Whether a "?" on most rows is calm or noisy. Most tickets are filed by agents, so most rows may carry one.
 - Whether the filer's guess, or the classifier's, is right often enough. Neither has been measured.
 - Whether anyone filters by area day to day, or wants a dozen folder suggestions. A week of use tells.
-- The rounds were built and shot in today's app; nothing about areas is in `next/`.
+- The rounds were built and shot in today's app; nothing about areas is in `fabrika/`.
 - No screen reader has run on the menus, the group headings or a row's "a guess".

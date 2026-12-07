@@ -1,4 +1,4 @@
-// T714, next/. A4 and A6-A12 walk the real authenticated gateway and durable Tasks.
+// T714, fabrika/. A4 and A6-A12 walk the real authenticated gateway and durable Tasks.
 // The Node runner supplies its layers and scoped SQL; this module imports no driver or ledger.
 // A4 and A6-A12 plant trials, including A-Kept's reconnect metadata, are in the tests-step report.
 // Temporary edits are restored after each trial. A14 runs on the lead's host.

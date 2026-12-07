@@ -1,4 +1,4 @@
-// tezgah, next/: the window manager as a program, `fabrika/tezgah`, one process per person,
+// tezgah, fabrika/: the window manager as a program, `fabrika/tezgah`, one process per person,
 // `tezgah:<the person id's body>` (0274, 0491). It holds each workspace's layout and focus, and
 // starts and stops the processes its tiles show, as a supervisor starts and ends its children
 // (OTP's start_child and terminate_child). A pure tea machine: a split waits for its start, so a

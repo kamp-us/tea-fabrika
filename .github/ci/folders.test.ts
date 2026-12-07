@@ -180,10 +180,10 @@ it("missing: a rule is named once for each first folder git tracks no path under
 
 it("vector: the globs the repo's rule files hold today read as the folders they name", () => {
   const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
-    ["{kalfa,next,scripts}/**/!(*integration*|*visual*).test.{ts,tsx}", ["kalfa", "next", "scripts"]],
+    ["{kalfa,fabrika,scripts}/**/!(*integration*|*visual*).test.{ts,tsx}", ["kalfa", "fabrika", "scripts"]],
     [".github/ci/**/!(*integration*|*visual*).test.ts", [".github"]],
-    ["{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts", ["kalfa", "next"]],
-    ["!/fixtures/next/port-home/*/.alchemy/", ["fixtures"]],
+    ["{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts", ["kalfa", "fabrika"]],
+    ["!/fabrika/apps/fabrika/fixtures/port-home/*/.alchemy/", ["fabrika"]],
     ["/frozen/packages/fabrika-design/tokens/", ["frozen"]],
     ["**/fixtures/**", []],
     ["$TURBO_DEFAULT$", []],

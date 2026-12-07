@@ -1,4 +1,4 @@
-// P11 real counter, next/. The pure contract uses inc/dec/reset and view {count}.
+// P11 real counter, fabrika/. The pure contract uses inc/dec/reset and view {count}.
 // No window export exists until P14. No copied counter implementation lives in the library.
 // K9 (ticket 1061, slice 2): these laws draw `_tag` Msgs through tea's own pbt. Plant: tea's lookup
 // left on `msg.type` (`chunk-SKI5V64W.js`), and every law here goes red.

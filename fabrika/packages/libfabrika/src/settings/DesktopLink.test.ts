@@ -1,4 +1,4 @@
-// next/, ticket 887, P21 L10. The declaration, Config, files and generated editors agree.
+// fabrika/, ticket 887, P21 L10. The declaration, Config, files and generated editors agree.
 import { expect, it } from "@effect/vitest";
 import * as Files from "@kalfa/config/Files";
 import { ConfigProvider, Effect, Result, Schema, Match } from "effect";

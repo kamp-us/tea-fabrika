@@ -1,4 +1,4 @@
-// T695, next/. The door's storage and its SYN-cookie keys keep the failure they translate (decision
+// T695, fabrika/. The door's storage and its SYN-cookie keys keep the failure they translate (decision
 // 0043 rule 12). A suite on any `Sql`, read through its module as `GatewayCauseTest.suite(law, harness)`;
 // the module that owns the driver runs it (0062).
 //

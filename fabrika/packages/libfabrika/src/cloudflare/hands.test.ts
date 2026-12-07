@@ -1,4 +1,4 @@
-// P39 slice 3 (ticket 1040), next/, C1: the Process-side `HandsTasks` over the Project RPC, at its RPC
+// P39 slice 3 (ticket 1040), fabrika/, C1: the Process-side `HandsTasks` over the Project RPC, at its RPC
 // handles, as `mail.test.ts` exercises mail. A good reply decodes strictly into the same `Reply`; a
 // lost, failed or undecodable reply, or one with a field the contract does not have, is
 // `unavailable`, which leaves the Cmd dispatched for its retry, never a refusal the program would

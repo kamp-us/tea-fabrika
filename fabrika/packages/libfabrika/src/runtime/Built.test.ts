@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-// P16, next/. The tables one built brain file carries: each program's compiled source with its
+// P16, fabrika/. The tables one built brain file carries: each program's compiled source with its
 // hash, each window file with its route. Outside values decode through Effect with typed failures,
 // malformed JSON included. Builder contract: `app/built.ts` exports `Built`, `BuiltProgram`,
 // `Asset` and `decodeBuilt(raw)`, and a bad value fails as `BuildError`. P40: a program's key is

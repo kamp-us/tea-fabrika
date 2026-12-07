@@ -755,7 +755,7 @@ describe("P33, a client's inbox is not a process's inbox", () => {
   );
 });
 
-// P18 slice 2, next/ (ticket 979): P1. A client session is a watcher too: when its socket closes,
+// P18 slice 2, fabrika/ (ticket 979): P1. A client session is a watcher too: when its socket closes,
 // `ProcessManager.leave(session, from)` ends that session's watches, as OTP ends a dead watcher's
 // monitors. The shape this law holds `ProcessManager.ts` to, from the approved plan: one new member,
 // `leave(session, from)`, which writes `demonitored {ref, to, reason: "watcher_exited"}` for every

@@ -1,4 +1,4 @@
-// L3, next/. launchctl print is deliberately decoded narrowly; unknown text never means absent.
+// L3, fabrika/. launchctl print is deliberately decoded narrowly; unknown text never means absent.
 import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
