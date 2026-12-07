@@ -1,5 +1,7 @@
 # Changing the product
 
+**Approved 2026-12-06.** Moved from the guidelines skill unchanged, so every agent and skill reads one copy.
+
 Read this before a change to what a person sees or uses, in either version: a window, a screen, a
 mockup.
 
@@ -42,7 +44,7 @@ mockup.
     copy a Linear screen. Ask which program owns the job, what composes beside what, and what
     becomes a piece every program gets for free.
 - **Pick the look before the PR.** A new or changed screen runs the look step
-  ([steps 5 and 6 of the guidelines skill](../SKILL.md#5-build-3-or-4-designs-and-look-at-them-next-to-linear))
+  (steps 5 and 6 of the guidelines skill)
   before its pull request opens: 3 or 4 real designs, shots at the five layouts beside Linear, and
   the owner picks one.
 - **Show it running.** A PR that adds or changes a program's window carries screenshots from the

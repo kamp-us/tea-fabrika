@@ -1,5 +1,7 @@
 # Before you design anything
 
+**Approved 2026-12-06.** Moved from the plan skill unchanged, so every agent and skill reads one copy.
+
 Read this before any plan, design, recommendation or question to the owner, and when you walk a pull request.
 
 Each of these is read when a plan or a design is written. A decision file holds the rule where one
@@ -39,7 +41,7 @@ Read the package first and
   `node_modules/effect/AGENTS.md` in full: it ships inside the installed package, so it always
   matches the lockfile. Where it and a decision here differ, the decision wins
   (and
-  [the pattern](../../../../.kalfa/patterns/effect-differences-say-why.md) list the differences). Read a
+  [the pattern](../../patterns/effect-differences-say-why.md) list the differences). Read a
   package's source in the repo its installed `package.json` names in `repository`: for Effect that is
   `Effect-TS/effect`, never `effect-smol`, where v4 was only built as a beta.
 - **Judge a design by its properties, never its size.** Never pick between designs by how many lines

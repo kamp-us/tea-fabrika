@@ -28,11 +28,11 @@ gets its root cause fixed the same day.
 
 ## How a change lands
 
-Each pull request takes the steps in [the lead skill](./.agents/skills/lead/SKILL.md#how-a-change-lands); CI and the
-merge queue land it. No agent approves a pull request or answers a question the machine put to a person. Read
-[the design reference](./.agents/skills/plan/references/design.md) before a plan or a question to the owner,
-[the product rules](./.agents/skills/guidelines/references/changing-the-product.md) before a change a person sees, and
-[the money rules](./.agents/skills/lead/SKILL.md#money) before a paid model run. Move files with `git mv`.
+Each pull request takes the lead skill's steps; CI and the merge queue land it. No agent approves a pull request or
+answers a question the machine put to a person. Read [designing](./.kalfa/guidelines/practice/designing.md) before a
+plan or a question to the owner, and [changing the product](./.kalfa/guidelines/practice/changing-the-product.md)
+before a change a person sees. Before a paid model run, estimate the cost, try a handful of cases, then scale, and
+record each run's cost in dollars. Move files with `git mv`.
 
 ## Checks
 

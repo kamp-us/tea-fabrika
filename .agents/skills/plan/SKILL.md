@@ -13,7 +13,7 @@ and sends a new design call to the owner. The plan carries no approval line.
 ## Look first
 
 1. Read `AGENTS.md`, then `next/AGENTS.md` for `next/` work, then the ticket and its comments, then
-   its parent issue if it has one (often the spec it was cut from), then [the design reference](references/design.md).
+   its parent issue if it has one (often the spec it was cut from), then [designing](../../../.kalfa/guidelines/practice/designing.md).
 2. Read the code the plan changes, and its neighbors, on main. Check every API against the version in
    `pnpm-lock.yaml`. Before you change a package (tea, demlik, Manti, Effect, Alchemy), read its decisions and
    source, and name what you found.

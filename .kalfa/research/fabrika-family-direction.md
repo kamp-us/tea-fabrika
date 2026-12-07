@@ -96,7 +96,7 @@ or a selected design system.
 The [2026-12-01 quality ruling](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303880557) is separate:
 judge proposals at the level of clarity, interaction, finish and completeness that Linear's team would stand behind, not
 by whether they look like Linear. The
-[product rules](../../.agents/skills/guidelines/references/changing-the-product.md) make the same distinction, with
+[product rules](../guidelines/practice/changing-the-product.md) make the same distinction, with
 Fabrika's own programs, tiles and desk as the pieces. A prototype can answer a question; a screen that ships should have
 no dead control or placeholder. The owner still chooses the design.
 
@@ -169,7 +169,7 @@ blind comparison.
 | Not on main means never tried.                                                                       | Check the closed maps [#1706](https://github.com/kamp-us/tea-fabrika/issues/1706), [#1859](https://github.com/kamp-us/tea-fabrika/issues/1859) and [#2605](https://github.com/kamp-us/tea-fabrika/issues/2605), then the [parked PR index](https://github.com/kamp-us/tea-fabrika/issues/2629), exact branch and closing comment. A parked branch is evidence, not a patch to merge verbatim. |
 | A prototype, approved plan, screenshot or source review means the feature shipped or the design won. | Check merge status and the tests that actually ran at that head. Use [#2607](https://github.com/kamp-us/tea-fabrika/issues/2607) to understand the board's question and [#2671](https://github.com/kamp-us/tea-fabrika/issues/2671) for the owner's hosted UI rulings, not a prototype as a specification.                                                                                    |
 | Standard tools first means stay on GitHub forever, or the read-only UI means no more actions.        | Read [0100](../decisions/0100-skills-say-what-good-looks-like.md), [0101](../decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md), [0102](../decisions/0102-land-is-fabrikalfas-last-job.md) and the dated [#2671 comments](https://github.com/kamp-us/tea-fabrika/issues/2671#issuecomment-7303313928). The bridge and the destination are different; so are the first UI and the wider app. |
-| Ask the owner again because the issue body calls something open.                                     | Read dated amendments and comments, the decisions, glossaries and source first, as the [design reference](../../.agents/skills/plan/references/design.md) requires. [#2659's dated comment](https://github.com/kamp-us/tea-fabrika/issues/2659#issuecomment-7267715146) answers its three stale map questions. In #2671 the early route question is answered; the human-login question is not. Bring only a design choice those sources cannot settle. |
+| Ask the owner again because the issue body calls something open.                                     | Read dated amendments and comments, the decisions, glossaries and source first, as the [design reference](../guidelines/practice/designing.md) requires. [#2659's dated comment](https://github.com/kamp-us/tea-fabrika/issues/2659#issuecomment-7267715146) answers its three stale map questions. In #2671 the early route question is answered; the human-login question is not. Bring only a design choice those sources cannot settle. |
 
 For how work is run, start at the [chief-of-staff skill](../../.agents/skills/chief-of-staff/SKILL.md),
 [lead skill](../../.agents/skills/lead/SKILL.md) and [#3072](https://github.com/kamp-us/tea-fabrika/pull/3072). Use one

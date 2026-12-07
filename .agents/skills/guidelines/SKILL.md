@@ -23,7 +23,7 @@ and the designs; it never skips a step or brings a design before its principles.
 `research`, a `guidelines` and a `quests` record, and its settled check reads the `decisions`,
 `glossary` and `guidelines` records.
 
-Read [the rules for changing the product](references/changing-the-product.md) whole before step 4.
+Read [the rules for changing the product](../../../.kalfa/guidelines/practice/changing-the-product.md) whole before step 4.
 Every design, prototype and page in the study follows them.
 
 ## The steps
@@ -102,7 +102,7 @@ one principle. Then give each principle these five:
 
 Steps 5 and 6 are also the **look step**. They run on their own for any new or changed screen
 before its pull request opens, with or without a study; then read
-[the rules for changing the product](references/changing-the-product.md) first.
+[the rules for changing the product](../../../.kalfa/guidelines/practice/changing-the-product.md) first.
 
 Build the designs with the prototype skill's UI path: 3 or 4 variants of the program's window, each
 a different answer to the same job, such as a list, a card, a panel or inline. Keys and mouse both

@@ -14,7 +14,7 @@ visual area   <area>/README.md          the page
 A visual area is one a person judges by its look. Its shots come from the real built app (steps 5
 and 6), and they are product docs kept in the repo. The look in a shot's name is `do`, `dont` or a
 design's name. The layout is one of the five in "Shoot more than one layout"
-([changing the product](changing-the-product.md)).
+([changing the product](../../../../.kalfa/guidelines/practice/changing-the-product.md)).
 
 The page holds the area's product principles and why they hold, in plain words, for a person
 deciding how the product behaves. It is never shaped for code: it names no test, type, file or
