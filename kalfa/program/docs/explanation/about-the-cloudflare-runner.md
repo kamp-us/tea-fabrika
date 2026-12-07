@@ -45,9 +45,11 @@ A step's journal save and its output entry are two calls to the Ledger, so a wak
 between them. The step is kept and never runs again, so its end is gone. The row's cursor is the mark: it is put after
 each step's end is on the stream. At boot, every inbox entry the journal took past it is a step whose end may be
 missing, and the runner appends one `shown` of the outputs as they stand, listing them all. This is how a read model
-catches up from a checkpoint. The entry's id is the last of those steps', so a resend of the same entry gets the first
-answer, and `IdReused` means it was written already. A `refused` lost this way reads as answered: the step was kept,
-its writes dropped, and the page draws the last good output.
+catches up from a checkpoint. Each step has one id, `end:<delivery id>`, whether it ends as a `shown` or a `refused`, and
+the catch-up's entry goes under the last of those steps'. So a resend of the same entry gets the first answer, and
+`IdReused` means the step's entry was written already, whatever it was: a `refused` the Ledger kept, whose answer was
+lost, stays the step's one entry. Only a `refused` the Ledger never kept reads as answered: the step was kept, its writes
+dropped, and the page draws the last good output.
 
 ## What it cannot do yet
 
