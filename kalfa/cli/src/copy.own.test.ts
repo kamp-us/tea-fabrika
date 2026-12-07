@@ -23,7 +23,6 @@ it.effect.prop(
   { places: Places },
   ({ places }) =>
     Effect.gen(function* () {
-      const links = { [places.linkA]: places.real, [places.linkB]: places.real };
       const manifest = (folder: string) => `${folder}/package.json`;
 
       const mine = yield* own(manifest(places.linkA), `${places.linkA}/src`);

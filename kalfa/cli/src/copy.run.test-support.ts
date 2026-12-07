@@ -14,7 +14,7 @@ const Word = Schema.String.check(Schema.isPattern(/^[a-z]{1,6}$/u));
 const Folder = Schema.String.check(Schema.isPattern(/^\/[a-z]{2,6}(\/[a-z]{2,6}){0,2}$/u));
 
 /** What the other copy ends with: a code of a process, or a spawn that Node refuses. */
-export const Ending = Schema.Union([
+const Ending = Schema.Union([
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })),
   Schema.Literal("refused"),
 ]);
@@ -41,7 +41,7 @@ export const foundOf = (draw: Handoff): Found => ({
 });
 
 /** What a run on the stand-ins did. */
-export interface Ran<A> {
+interface Ran<A> {
   readonly value: A;
   readonly spawned: ReadonlyArray<Command>;
   readonly stderr: ReadonlyArray<unknown>;

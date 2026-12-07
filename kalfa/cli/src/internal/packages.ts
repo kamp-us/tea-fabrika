@@ -7,6 +7,7 @@
  */
 import { createRequire, findPackageJSON } from "node:module"; // edge: Node's own resolve is the only way to find a package as Node itself would, and it is a synchronous call
 import { Context, Effect, FileSystem, Layer, Option, Path, Predicate, Schema } from "effect";
+import { folderOf, kalfaBin } from "./copy.ts";
 import { Refused } from "./failure.ts";
 import { find, type Found } from "./folders.ts";
 
@@ -103,24 +104,19 @@ export const layerNode = (here: string): Layer.Layer<Packages, never, FileSystem
           : Effect.gen(function* () {
               const found = yield* Effect.try({ try: () => findPackageJSON("@kalfa/cli", file), catch: errorCode });
               const manifestFile = yield* Effect.fromOption(Option.fromUndefinedOr(found));
-              const folder = yield* fs.realPath(path.dirname(manifestFile));
+              const folder = yield* folderOf(manifestFile);
               const text = yield* fs.readFileString(manifestFile);
               const named = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Bins))(text);
 
-              const bin =
-                named.bin === undefined
-                  ? undefined
-                  : Predicate.isString(named.bin)
-                    ? named.bin
-                    : Predicate.isString(named.bin.kalfa)
-                      ? named.bin.kalfa
-                      : undefined;
-
               return Option.some({
                 folder,
-                bin: Option.map(Option.fromUndefinedOr(bin), (relative) => path.resolve(folder, relative)),
+                bin: Option.map(kalfaBin(named.bin), (relative) => path.resolve(folder, relative)),
               });
-            }).pipe(Effect.orElseSucceed(() => Option.none<Installed>()));
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed(() => Option.none<Installed>()),
+            );
 
       const load = (_pkg: string, specifier: string) =>
         Effect.try({ try: () => require.resolve(specifier), catch: errorCode }).pipe(
