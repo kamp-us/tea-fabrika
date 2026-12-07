@@ -3,9 +3,9 @@
  * folder it works in, and follows a short file better than a long one. A finding comes for each of those
  * files that has more than `maxLines` lines: the root, and each tracked `AGENTS.md` one folder down.
  */
-import { Effect } from "effect";
+import { Effect, type FileSystem, type Path } from "effect";
 import { Finding } from "./Finding.ts";
-import { read, Tracked } from "./Tracked.ts";
+import { type Failure, read, Tracked } from "./Tracked.ts";
 
 /**
  * The most lines an `AGENTS.md` should have: Claude Code's memory guide says to keep each file "under 200 lines per file" (https://code.claude.com/docs/en/memory). It is a constant, not a setting.
@@ -28,7 +28,9 @@ const countLines = (text: string) => {
  *
  * @category constructors
  */
-export const check = Effect.fnUntraced(function* (root: string) {
+export const check = Effect.fnUntraced(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<Finding>, Failure, Tracked | FileSystem.FileSystem | Path.Path> {
   const tracked = yield* Tracked;
 
   const paths = (yield* tracked.files)

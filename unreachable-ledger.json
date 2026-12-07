@@ -1,16 +1,3 @@
 {
-  "entries": [
-    {
-      "id": "fabrikalfa/records/src/Tracked.ts:class:GitError",
-      "kind": "unused-export",
-      "reason": "Named by the published declaration files: MapSize.check and Runbooks.check fail with GitError, and tsdown's declaration build cannot name an unexported class",
-      "scope": "."
-    },
-    {
-      "id": "fabrikalfa/records/src/Tracked.ts:interface:Entry",
-      "kind": "unused-export",
-      "reason": "Named by the published declaration file Tracked.d.ts: the Tracked service's `files` lists Entry, and tsdown's declaration build cannot name an unexported interface",
-      "scope": "."
-    }
-  ]
+  "entries": []
 }

@@ -4,11 +4,11 @@
  * Comms, and the sev skill, `.agents/skills/sev/SKILL.md`, links every sev runbook and no sev runbook that
  * is not there.
  */
-import { Effect, Path, Predicate, Result } from "effect";
+import { Effect, type FileSystem, Path, Predicate, Result } from "effect";
 import { Finding, type RunbookRule } from "./Finding.ts";
 import { parse } from "./Frontmatter.ts";
 import { markdown } from "./Markdown.ts";
-import { read, Tracked } from "./Tracked.ts";
+import { type Failure, read, Tracked } from "./Tracked.ts";
 
 const RUNBOOK = /^\.kalfa\/runbooks\/[^/]+\.md$/;
 
@@ -44,7 +44,9 @@ const target = (path: Path.Path, from: string, written: string) => {
  *
  * @category constructors
  */
-export const check = Effect.fnUntraced(function* (root: string) {
+export const check = Effect.fnUntraced(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<Finding>, Failure, Tracked | FileSystem.FileSystem | Path.Path> {
   const path = yield* Path.Path;
   const tracked = yield* Tracked;
   const files = (yield* tracked.files).filter((entry) => !entry.symlink).map((entry) => entry.path);
