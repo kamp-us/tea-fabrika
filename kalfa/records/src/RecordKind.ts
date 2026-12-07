@@ -82,9 +82,6 @@ const OPENS_FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/u;
 // A line that closes a fence: only the fence's own character, at least as many, and nothing after.
 const FENCE_ONLY = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/u;
 
-// A link reference or footnote definition, which may change the text of a heading written before it.
-const DEFINITION = /^ {0,3}\[[^\]]*\]:/mu;
-
 /** The body through the end of its first line, outside a fenced code block, that may be a level-one heading. */
 const throughFirstTitle = (body: string): string | undefined => {
   let fence: string | undefined;
@@ -126,13 +123,16 @@ const firstTitle = (body: string): Option.Option<Heading> =>
  * Markdown is read top down, so the parts before a line, and an ATX or setext heading that ends on it, read the same
  * in the body cut after that line as in the whole body. So the parser is first handed only the body through its first
  * line that may be a level-one heading, which for a long record is a small part of it. The whole body is parsed when
- * that part holds no such heading, and when a definition after it could change a heading's text.
+ * that part holds no such heading, and when the heading's text holds a `[`: a link or footnote definition anywhere in
+ * the body, in a block quote or a list item too, may change such a text, and it cannot change a text with none.
  */
 const heading = (text: string): Option.Option<Summary> => {
   const { body } = Frontmatter.split(text);
   const part = throughFirstTitle(body);
-  const early =
-    part === undefined || DEFINITION.test(body.slice(part.length)) ? Option.none<Heading>() : firstTitle(part);
+  const early = part === undefined ? Option.none<string>() : Option.map(firstTitle(part), (title) => toString(title));
 
-  return Option.orElse(early, () => firstTitle(body)).pipe(Option.flatMap((title) => said(toString(title).trim())));
+  return Option.filter(early, (title) => !title.includes("[")).pipe(
+    Option.orElse(() => Option.map(firstTitle(body), (title) => toString(title))),
+    Option.flatMap((title) => said(title.trim())),
+  );
 };
