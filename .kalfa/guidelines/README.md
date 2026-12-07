@@ -14,7 +14,7 @@ Each folder is a level. The brand at the top drives everything under it.
 | `foundations/` | holds what every part uses: color, type, layers, keys, words                    |
 | `components/`  | covers one named part, of the chassis or shared, such as a popover or the palette |
 | `patterns/`    | says how several parts combine for one job, such as settings or shared panes  |
-| `programs/`    | covers one program's own screens and rules, such as fabsh                       |
+| `programs/`    | covers one program's own screens and rules, such as fabsh, or the tracker's labels and areas |
 | `practice/`    | covers how we work, not what a person sees                                      |
 
 A page that fits two levels goes where most of its rules sit. A text area is `<area>.md`; a visual area is a folder,
