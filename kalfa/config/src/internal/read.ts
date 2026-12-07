@@ -134,32 +134,60 @@ const filed = (file: Setting.File, loaded: Loaded): Filed => ({
   source: inFiles(file, Sources.file(loaded.name, loaded.document)),
 });
 
+/** The files that hold a joined setting, the user's first, then the root's, then each nearer file's. */
+const holding = (s: Setting.Any, files: Files): ReadonlyArray<Filed> =>
+  [files.user, ...files.repo].filter((each) => at(each.loaded.document.value, segments(s.name)) !== undefined);
+
+/** A setting's value as one source holds it: decoded from that source alone, and a refusal placed where that source says. */
+const decodeFrom = (setup: Setup, s: Setting.Any, source: Placed) => {
+  const origin = source.origin(segments(s.name));
+  const place = source.place(origin);
+
+  return Config.schema(s.schema, segments(s.name))
+    .parse(source.provider)
+    .pipe(
+      Effect.mapError((error) =>
+        error.cause instanceof Schema.SchemaError
+          ? refused(setup.group.app, s, place, error.cause.issue, setup.closing)
+          : unread(setup.group.app, error.cause, {
+              subject: s.name,
+              ...(place === undefined ? {} : { place }),
+              closing: setup.closing,
+            }),
+      ),
+    );
+};
+
 /**
- * The source of a joined list: every list the files hold at the setting's name, the user's first, then the root's, then each nearer file's, as one value for the setting's schema to decode. Its origin and place are the nearest file that holds the setting. None when no file holds it.
+ * A joined list: each file that holds it is decoded alone, as the setting's schema reads it (an array, or whatever text the schema takes), the lists are put together, the user's first, then the root's, then each nearer file's, and the whole list is checked against what the schema holds of a list. Its origin and place are the nearest file that holds it, so a fault of the whole list is placed there. None when no file holds it.
  */
-const joined = (s: Setting.Any, files: Files): Option.Option<Placed> => {
-  const path = segments(s.name);
+const joined = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files: Files) {
+  const found = holding(s, files);
+  const nearest = Arr.last(found);
 
-  const holding = [files.user, ...files.repo].flatMap((each) => {
-    const list = at(each.loaded.document.value, path);
+  if (Option.isNone(nearest)) {
+    return Option.none<{ readonly value: unknown; readonly origin: Origin }>();
+  }
 
-    return Array.isArray(list) ? [{ each, list }] : [];
-  });
+  const lists = yield* Effect.forEach(found, (each) => decodeFrom(setup, s, each.source), { concurrency: 1 });
 
-  return Option.map(Arr.last(holding), ({ each }) =>
-    inFiles(
-      each.file,
-      Sources.file(each.loaded.name, {
-        value: put(
-          {},
-          path,
-          holding.flatMap(({ list }) => list),
-        ),
-        spans: each.loaded.document.spans,
-      }),
+  // Only a cast schema lies about being a list: the program's author made that, and no user can fix it.
+  if (!lists.every(Arr.isArray)) {
+    return yield* Effect.die(
+      new Error(`Settings cannot be declared: ${s.name} is joined, and its schema gives a value that is not a list.`),
+    );
+  }
+
+  const origin = nearest.value.source.origin(segments(s.name));
+
+  const value = yield* Schema.decodeUnknownEffect(Schema.toType(s.schema))(lists.flat()).pipe(
+    Effect.mapError((error) =>
+      refused(setup.group.app, s, nearest.value.source.place(origin), error.issue, setup.closing),
     ),
   );
-};
+
+  return Option.some({ value, origin });
+});
 
 /** One setting's value and where it came from: the first source that holds it, else its default. */
 const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files: Files) {
@@ -211,15 +239,21 @@ const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files
     }
   }
 
-  // The nearest repo file that holds the setting wins, then the user's. A joined list is every file's, unless a flag or a variable sets it whole.
-  const sources = [
-    ...Option.toArray(flag),
-    env,
-    ...(s.joined
-      ? Option.toArray(joined(s, files))
-      : [...files.repo.toReversed().map(({ source }) => source), files.user.source]),
-  ];
-  const first = yield* holder(setup, s, sources);
+  // A flag or a variable sets a setting whole, a joined list included. Otherwise the nearest repo file that holds the setting wins, then the user's; a joined list is every file's.
+  const set = yield* holder(setup, s, [...Option.toArray(flag), env]);
+
+  if (Option.isNone(set) && s.joined) {
+    const together = yield* joined(setup, s, files);
+
+    if (Option.isSome(together)) {
+      return together.value;
+    }
+  }
+
+  const first =
+    Option.isSome(set) || s.joined
+      ? set
+      : yield* holder(setup, s, [...files.repo.toReversed().map(({ source }) => source), files.user.source]);
 
   if (Option.isNone(first)) {
     if (Option.isNone(s.default)) {
@@ -238,18 +272,9 @@ const resolve = Effect.fnUntraced(function* (setup: Setup, s: Setting.Any, files
   }
 
   const origin = first.value.origin(segments(s.name));
-  const place = first.value.place(origin);
 
   // The value is decoded from the source that holds it and no other: a table that source holds comes whole, and a key it leaves out is not filled from a weaker one.
-  const value = yield* Config.schema(s.schema, segments(s.name))
-    .parse(first.value.provider)
-    .pipe(
-      Effect.mapError((error) =>
-        error.cause instanceof Schema.SchemaError
-          ? refused(app, s, place, error.cause.issue, closing)
-          : unread(app, error.cause, { subject: s.name, ...(place === undefined ? {} : { place }), closing }),
-      ),
-    );
+  const value = yield* decodeFrom(setup, s, first.value);
 
   return { value, origin };
 });

@@ -54,7 +54,8 @@ files may set a value. A flag and a variable may set any setting that is not fil
 - A setting is the unit: each setting takes its value from the nearest file that holds it, so a nearer file that sets one
   key of a table leaves the table's other keys to the files above it. A setting declared
   [`joined`](setting.md#combinators) takes every file's list instead, the user configuration's first, then the root's,
-  then each nearer file's.
+  then each nearer file's. Each file's list is read as the setting's schema reads it, an array or text alike, and the
+  joined list is checked whole too: a fault only the whole list has is placed at the nearest file that holds it.
 - Every repo file is checked whole, and its `<app>-version` checked, before any value is resolved, so a bad value in a
   parent file stops the start though a nearer file holds a good one. The fault names its own file and line.
 - Each file is checked whole before any value is resolved, so a bad value stops the start even when a higher source
