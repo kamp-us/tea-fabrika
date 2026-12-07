@@ -23,6 +23,9 @@ $ fabrika settings
 
 - **A choice is a setting, and a few things never are.** A number, a name or a pick between tested paths that two
   people or two repos could want differently is a setting.
+- **Unsure is a setting, for a while.** When we cannot tell which of two paths is right, both ship behind a setting,
+  and which value each person runs is recorded. An experiment's setting comes out once the data decides; a preference
+  stays (2026-11-08).
 - **Declared once; everything else comes from the declaration.** The file key, the environment variable, the flag, the
   print, the editor's schema, the reference and the error all come from one place.
 - **An empty file works.** Nothing has to be set to start.
