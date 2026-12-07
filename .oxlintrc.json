@@ -585,8 +585,9 @@
     // three files import no file of today's checks (their own Markdown and frontmatter readers, git's tracked list,
     // their findings), no Markdown or YAML reader but @kalfa/markdown's, no kalfa package but @kalfa/config and
     // @kalfa/markdown, so no Telemetry, and no child process.
-    // Its options replace the repo-wide bans for these files, so the repo-wide ones are repeated here. Keep it before
-    // the DocsOnly block, which stays last.
+    // Its options replace the repo-wide bans for these files, so the repo-wide ones are repeated here: a new repo-wide
+    // ban is copied in too (rows recorded on https://github.com/kamp-us/tea-fabrika/issues/2544). Keep it before the
+    // DocsOnly block, which stays last.
     {
       "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
       "rules": {
