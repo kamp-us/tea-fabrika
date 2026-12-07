@@ -53,14 +53,15 @@ const everyStep = () =>
     ),
   );
 
-it("R1: publish.yaml runs on a push to main that changes a kalfa package.json, and on a dispatch, never else", () => {
-  // Plant: rename the file to release.yaml, add a `pull_request` trigger, or drop `branches`.
+it("R1: publish.yaml runs on a push to main that changes a published package.json, and on a dispatch, never else", () => {
+  // Plant: rename the file to release.yaml, add a `pull_request` trigger, drop `branches`, or leave `paths` at
+  // `kalfa/*/package.json` alone (P1: the published records package sits under fabrikalfa/).
   const workflow = read(PUBLISH);
   const on = workflow.on ?? {};
 
   expect(Object.keys(on).toSorted()).toEqual(["push", "workflow_dispatch"]);
   expect(on["push"]?.branches).toEqual(["main"]);
-  expect(on["push"]?.paths).toEqual(["kalfa/*/package.json"]);
+  expect(on["push"]?.paths).toEqual(["kalfa/*/package.json", "fabrikalfa/*/package.json"]);
 });
 
 it("R2: publish.yaml holds no token: id-token on the one job alone, no secret anywhere, no credentials left in git", () => {
@@ -114,13 +115,15 @@ it("R4: check.yaml's release job needs config alone and checks for a release not
 });
 
 it("R5: one step of all workflows runs pkg.pr.new, in check.yaml's release job, on this repo's pull requests alone", () => {
-  // Plant: drop `--pnpm`, add a second call, or drop the fork clause.
+  // Plant: drop `--pnpm`, add a second call, drop the fork clause, or leave the packs at `'./kalfa/*'` alone (P2).
   const found = everyStep().filter(({ step }) => step.run?.includes("pkg-pr-new"));
 
   expect(found).toHaveLength(1);
   expect(found[0]?.path).toBe(".github/workflows/check.yaml");
   expect(found[0]?.job).toBe("release");
-  expect(found[0]?.step.run?.trim()).toBe("pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'");
+  expect(found[0]?.step.run?.trim()).toBe(
+    "pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' './fabrikalfa/*'",
+  );
   expect(found[0]?.step.if).toBe(
     "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   );
