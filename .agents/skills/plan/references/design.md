@@ -135,11 +135,6 @@ labelled to ask as well. For chat, rooms, notifications and bots, check Discord 
 others. Ask only when the sources disagree, or when the pick is the owner's by these rules, such as
 what a person sees.
 
-**A question opens with what it is about.** First two plain sentences on the area, as if the owner never
-saw it; then the choice, with what each option means in practice; then what breaks, each option's cost, and your
-lean with how sure you are. Ask one at a time. Only a pick that is truly the owner's reaches him: pick a small one
-yourself, write it down as picked, and list it, so a no undoes it.
-
 ## Writing a design document
 
 - **Show it in code.** A design or direction document carries code blocks: the types, the state, the

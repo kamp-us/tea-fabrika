@@ -66,8 +66,8 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
   request, and no agent answers a question the machine put to a person.
 
-Before you ask the owner, read [the design reference](../plan/references/design.md): what is settled, and how a
-question is shaped.
+Before you ask the owner, search `.kalfa/decisions/` and the glossaries, and read the code. Then ask in plain words:
+what breaks, each option with its cost, and your lean with how sure you are.
 
 ## Briefs and the machine
 
