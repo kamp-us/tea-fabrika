@@ -31,6 +31,10 @@ Where one is older than this shape, this file wins.
 `X` is a letter for the area.
 
 ````markdown
+---
+summary: What the area covers, in one plain line.
+---
+
 **Proposed 2026-11-19.**
 
 What the area covers, in one or two lines, with the scope line from step 1. The makers' reading:
@@ -50,9 +54,10 @@ the running example in a few lines: what a person does, and what the app answers
 - **WCAG:** the criterion it touches, or "none", and what needs a real screen reader run.
 ````
 
-On the owner's yes, line one becomes `**Approved DATE.**`, and it holds nothing else. A page the
-owner settled before this shape, on mockups or in a walk, counts as Approved: its line one is
-`**Approved DATE.**`, dated the day he settled it.
+The status is the first line after the frontmatter. On the owner's yes, it becomes
+`**Approved DATE.**`, and it holds nothing else. A page the owner settled before this shape, on
+mockups or in a walk, counts as Approved: its status line is `**Approved DATE.**`, dated the day he
+settled it.
 
 ## The visual form
 
@@ -74,7 +79,9 @@ angle brackets are placeholders, not real shots.
 
 ## Checklist
 
-- [ ] Line one is the status alone: **Proposed DATE.** or **Approved DATE.**
+- [ ] The frontmatter's `summary` says in one line what the page covers.
+- [ ] The first line after the frontmatter is the status alone: **Proposed DATE.** or
+  **Approved DATE.**
 - [ ] The research file is linked, and the running example opens the page.
 - [ ] Every principle is a `## X1: <name>` with Means, Why, Example, Linear, Elm or OTP and WCAG,
   in plain words.

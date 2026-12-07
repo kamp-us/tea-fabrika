@@ -1,3 +1,7 @@
+---
+summary: The window and its chassis, from the top bar, status bar and each pane's title bar to dividers, resize mode, folded panes, zoom and the welcome page.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-11-01, 2026-11-03 and 2026-11-08, in today's words.
 
 The window and its chassis: the top bar, the status bar, each pane's title bar, the dividers and resize mode, folded

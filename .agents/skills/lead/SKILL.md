@@ -64,7 +64,8 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 - **A pull request body** is written with [the pr skill](../pr/SKILL.md). It ends with the Claude Code credit line and
   carries no session link.
 - **Everything else merges on green CI.** Never skip or disable a check to get green. No agent approves a pull
-  request, and no agent answers a question the machine put to a person.
+  request, and no agent answers a question the machine put to a person. Landing needs no approval: queue the pull
+  request with `gh pr merge --auto` and see it merge.
 
 Before you ask the owner, search `.kalfa/decisions/` and the glossaries, and read the code. Then ask in plain words:
 what breaks, each option with its cost, and your lean with how sure you are.

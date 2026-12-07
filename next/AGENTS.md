@@ -54,6 +54,8 @@ has a row (a row's `imports`, and `roots`).
 
 ## Words
 
+- Kalfa has six core pieces (program, process, message, ledger, identity, task), and everything else is built
+  from them ([0116](../.kalfa/decisions/0116-kalfa-has-six-core-pieces.md)). Read it before you add a new piece.
 - A word means one thing. "Run" means an agent
   run only; one start of a program is a process, and a restart is the same process with a new pid
   (decision 0111). Where a `next/` folder shares a kalfa context's subject, it speaks that kalfa glossary. A place,

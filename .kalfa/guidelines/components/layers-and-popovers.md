@@ -1,3 +1,7 @@
+---
+summary: What a window stacks over its panes, who owns each layer and takes the keys, and how popovers, menus, sheets, floats, peeks and tooltips behave.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-30 and 2026-11-03, in today's words.
 
 What a window stacks over its panes, who owns each layer, who takes the keys, and how popovers, menus, sheets,

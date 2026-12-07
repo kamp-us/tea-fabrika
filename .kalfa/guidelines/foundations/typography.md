@@ -1,3 +1,7 @@
+---
+summary: How text looks in a program's view and over the panes, with six named text styles, which one leads a block, and how a row squeezes.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, in today's words.
 
 How text looks in a program's view and in what opens over the panes: six named text styles, which one leads a block,

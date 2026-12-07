@@ -1,3 +1,7 @@
+---
+summary: How a process's saved state is kept honest, from the law every program passes and what a replay may run to what is written when two copies part.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-01 and 2026-11-08, in today's words.
 
 How a process's saved state is kept honest: the law every program passes, what a replay may run, what a saved state

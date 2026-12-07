@@ -1,3 +1,7 @@
+---
+summary: fabsh, the shell in next/, with its lines, completion, typing an input by name, opening panes from a line, and summoning and talking to agents.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
 today's words.
 

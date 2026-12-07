@@ -1,3 +1,7 @@
+---
+summary: Who decides where a program shows up, so a program offers views, the person places them and the chassis draws them, starting with the inbox.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-08 (the inbox's two views) and the leans proposed the same day, in today's words. Rules marked **Lean** were proposed and never decided.
 
 Who decides where a program shows up: a program offers views, the person places them, and the chassis draws them. Its

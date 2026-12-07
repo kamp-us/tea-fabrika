@@ -1,3 +1,7 @@
+---
+summary: What an area is, how a ticket gets one, and how the tracker's list narrows to one area.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-03, 2026-11-04 and 2026-11-07, in today's words.
 
 What an area is, how a ticket gets one, and how the tracker's list narrows to one area. An area is a label in the Area

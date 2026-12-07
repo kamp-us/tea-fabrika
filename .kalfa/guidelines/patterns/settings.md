@@ -1,3 +1,7 @@
+---
+summary: How a person, a repo, a test and an agent set a choice in fabrika, what counts as a setting, which source wins, and what a wrong value shows.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-05, 2026-10-30 and 2026-11-10, in today's words.
 
 How a person, a repo, a test and an agent set a choice in fabrika: what is a setting and what never is, how a setting

@@ -1,3 +1,7 @@
+---
+summary: The palette and the picker, the one box that finds by name any input a person can send and any thing a program can be opened on.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-10-30, 2026-11-03, 2026-11-07 and 2026-11-08, in today's words.
 
 The palette and the picker: one box that finds any input a person can send, and any thing a program can be opened

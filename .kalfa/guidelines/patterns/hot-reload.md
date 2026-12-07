@@ -1,3 +1,7 @@
+---
+summary: What happens to running processes when a program's code changes in next/, what swaps, what a process keeps, what a bad save does and what a person sees.
+---
+
 **Approved 2026-12-06.** Carries the design approved on 2026-11-01, in today's words.
 
 What happens to running processes when a program's code changes in `next/`: what swaps, what a process keeps, what a

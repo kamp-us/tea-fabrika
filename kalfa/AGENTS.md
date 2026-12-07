@@ -5,6 +5,10 @@ The [root map](../AGENTS.md) holds here too. This page adds guidelines for impor
 packages. They are guidelines, not laws: no check enforces them, and a reviewer may accept a break
 with a reason.
 
+**Kalfa has six core pieces** (program, process, message, ledger, identity, task), and everything else is built
+from them ([0116](../.kalfa/decisions/0116-kalfa-has-six-core-pieces.md)). Read it before you add a new piece or
+a new context.
+
 - **Depend on a protocol, not a Layer.** A kalfa package imports another's service tags and types,
   never its Layers.
 - **Join Layers at the top.** The `kalfa` command and libfabrika provide the Layers. A package that
