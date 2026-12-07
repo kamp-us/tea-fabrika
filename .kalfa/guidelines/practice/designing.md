@@ -2,9 +2,9 @@
 summary: The rules to read before any plan, design, recommendation or question to the owner, and when you walk a pull request.
 ---
 
-# Before you design anything
-
 **Approved 2026-12-06.** Moved from the plan skill unchanged, so every agent and skill reads one copy.
+
+# Before you design anything
 
 Read this before any plan, design, recommendation or question to the owner, and when you walk a pull request.
 
