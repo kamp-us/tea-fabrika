@@ -208,19 +208,17 @@ type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` :
 type PathsBelow<V, Path extends string, D, Took extends boolean> =
   IsAny<V> extends true
     ? never
-    :
-        | KeyHere<V, Path>
-        | ReaderHere<V, Path>
-        | FillHere<V, Path>
-        | FillsHere<V, Path>
-        | (Took extends true ? HeldHere<V, Path> : never)
-        | ([D] extends [0]
-            ? never
-            :
-                | (V extends (...args: any) => infer R
-                    ? PathsBelow<R, `${Path}()`, Less[D & number], Took extends true ? true : TakesAsk<V>>
-                    : never)
-                | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
+    : | KeyHere<V, Path>
+      | ReaderHere<V, Path>
+      | FillHere<V, Path>
+      | FillsHere<V, Path>
+      | (Took extends true ? HeldHere<V, Path> : never)
+      | ([D] extends [0]
+          ? never
+          : | (V extends (...args: any) => infer R
+                ? PathsBelow<R, `${Path}()`, Less[D & number], Took extends true ? true : TakesAsk<V>>
+                : never)
+            | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
 
 // A distributive conditional over the keys, not a mapped type: a mapped type over a tuple such as `ACTIONS` keeps it a tuple, and indexing that by
 // `keyof` drags in the array's methods as junk paths.

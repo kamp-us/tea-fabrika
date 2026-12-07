@@ -32,7 +32,7 @@ const needs = fc.dictionary(
   { minKeys: 1, maxKeys: 4 },
 );
 
-// Each test job's time limit, as the report step's env gives it (`LIMIT_NEXT: *next-limit`).
+// Each test job's time limit, as the report step's env gives it (`LIMIT_NEXT`, from the config job).
 const LIMITS = { next: 17, tooling: 30 };
 
 const MINUTE = 60_000;

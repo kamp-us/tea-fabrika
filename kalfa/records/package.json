@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, and the checks on the map of instruction files and the runbooks.",
+  "description": "The repo's records: the Records service lists each record kind and its records with their summaries, `kalfa records` prints those lists, and the checks on the map of instruction files and the runbooks.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."

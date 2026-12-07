@@ -20,7 +20,7 @@ flowchart TD
   owns -- "it is a why" --> routed["routed: .kalfa/decisions/ via the adr skill"]
   owns -- "it is a word" --> routedWord["routed: the context's GLOSSARY.md, found in .kalfa/glossary/GLOSSARY-MAP.md"]
   owns -- "it is a measurement" --> routedExp["routed: experiments/"]
-  owns -- "it is a shape" --> bar{"clears the bar in .kalfa/patterns/README.md?"}
+  owns -- "it is a shape" --> bar{"clears the bar in the patterns prompt?"}
   bar -- no --> declined["declined: write nothing"]
   bar -- yes --> exists{"a doc already covers it?"}
   exists -- yes --> reground["re-ground that doc against the source"]
@@ -60,7 +60,7 @@ decision's reason as "below the bar", which is true and answers the wrong questi
 
 Most material that feels like a pattern is not one. **Declining is the most useful thing this skill
 does**: a corpus grows by adding, and nobody removes a doc. The bar lives in
-[`.kalfa/patterns/README.md`](../../../.kalfa/patterns/README.md#when-to-add-a-doc). Apply it as written, and
+the `patterns` prompt, which `kalfa records patterns` prints first. Apply it as written, and
 soften nothing. In short, there are two ways in:
 
 - **A shape in use:** real source and tests here show a reusable shape and where it stops. No
@@ -75,10 +75,12 @@ are below the bar. Writing nothing is a correct result.
 ## 3. Read the library before you add to it
 
 ```sh
-rg -n '^(where|when):' .kalfa/patterns
+kalfa records patterns
 ```
 
-It prints each doc's `where` and `when` from its own frontmatter. A doc with no `where` or no `when` is a doc nobody will find. Fix it in step 6.
+It lists each doc by the `where` in its own frontmatter. Open the docs near your shape and read their `when`. A doc
+with no `where` shows as a `records/no-summary` error, and a doc with no `when` is a doc nobody will find. Fix either in
+step 6.
 
 A doc that already covers the shape gets **extended**. A second doc on one subject is how a corpus
 starts to contradict itself.
@@ -194,7 +196,7 @@ read from a pinned dependency.
 ## 6. Give it frontmatter, or nobody finds it
 
 The folder keeps no index table,
-so the doc says at its own top where it applies and when to read it. That block is what
+so the doc says at its own top where it applies and when to read it. Its `where` is what
 the list above prints. Each value is one line, in double quotes:
 
 ```markdown
