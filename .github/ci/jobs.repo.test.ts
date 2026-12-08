@@ -117,7 +117,8 @@ it("W4: plan and checks need config alone, tests need plan, times need tests and
 });
 
 it("W5: the times cache is saved only on a push, under a key that starts with the prefix plan and times restore", () => {
-  // Plant: save on pull_request too, or rename the key on one side.
+  // Plant: save on pull_request too, make the `if` `github.event_name == 'push' || github.event_name != 'push'`, or rename
+  // the key on one side.
   const all = jobs();
   const steps = Object.entries(all).flatMap(([name, job]) => (job.steps ?? []).map((step) => ({ name, step })));
   const saves = steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache/save@"));
@@ -128,8 +129,9 @@ it("W5: the times cache is saved only on a push, under a key that starts with th
     "no step both restores and saves",
   ).toEqual([]);
   expect(saves.map(({ name }) => name)).toEqual(["times"]);
-  expect(saves[0]?.step.if ?? "").toContain("github.event_name == 'push'");
-  expect(saves[0]?.step.if ?? "").not.toContain("pull_request");
+  expect(saves[0]?.step.if?.replace(/^\$\{\{|\}\}$/g, "").trim(), "the save runs on a push and nothing else").toBe(
+    "github.event_name == 'push'",
+  );
   expect(restores.map(({ name }) => name).toSorted()).toEqual(["plan", "times"]);
 
   for (const { step } of restores) {
