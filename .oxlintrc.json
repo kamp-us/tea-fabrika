@@ -562,11 +562,7 @@
     // ban is copied in too (rows recorded on https://github.com/kamp-us/tea-fabrika/issues/2544). Keep it before the
     // DocsOnly block, which stays last.
     {
-      "files": [
-        "fabrikalfa/records/src/Records.ts",
-        "fabrikalfa/records/src/RecordKind.ts",
-        "fabrikalfa/records/src/Settings.ts"
-      ],
+      "files": ["kalfa/records/src/Records.ts", "kalfa/records/src/RecordKind.ts", "kalfa/records/src/Settings.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",

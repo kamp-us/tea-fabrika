@@ -11,7 +11,7 @@ gets one top folder and that today's version leaves the root's workspace:
 ```text
 kalfa/          @kalfa/* libraries, and the kalfa command's host
 fabrika/        the new version (named next/ until its own move): apps/ packages/ programs/
-fabrikalfa/     a folder of packages: app/ is today's fabrikalfa, records/ comes from kalfa/records
+fabrikalfa/     a folder of packages: app/ is today's fabrikalfa, and the fabrikalfa pack (0120)
 frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtures/; its own pnpm workspace and lockfile,
                 still installed and run every day, with no new features
 .agents/  .github/  scripts/  patches/      tooling
@@ -25,8 +25,8 @@ frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtur
   host takes commands from the nearest `package.json`, takes config from the nearest `.kalfa/kalfa.toml` merged with
   every parent up to the repo root (the nearer file wins), starts a command at the repo root, and defers to the nearest
   installed copy when a global one runs. `Subcommand` is the steady contract: a breaking change to it is a major version.
-- Records is a fabrikalfa package that adds the `records` command to kalfa. It is not one of kalfa's six core pieces
-  (0116).
+- Records is a package that adds the `records` command to kalfa. It is not one of kalfa's six core pieces
+  (0116). It sat in `fabrikalfa/` for a time and is back in `kalfa/records/` since decision 0120: any repo can use it.
 - The root `package.json` holds only external tools. It installs published `@kalfa/cli` and the records package from
   npm, so `kalfa records search` works anywhere and the root stays out of turbo's hash.
 

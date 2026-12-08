@@ -263,14 +263,14 @@ const Paths: fc.Arbitrary<ReadonlyArray<Path>> = fc.uniqueArray(
 
 const full = ({ top, mid, name, ext }: Path): string => `${top}/${mid}/${name}.${ext}`;
 
-/** Globs that match the tracked path: its own name, a wildcard over it, its folders, an anchored folder, a brace list with one live member. */
+/** Globs that match the tracked path: its own name, a wildcard over it, its folders, an anchored folder, a leading brace list whose members all match, a later one with one live member. */
 const hits = (path: Path): ReadonlyArray<string> => [
   full(path),
   `${path.top}/**`,
   `${path.top}/${path.mid}/*.${path.ext}`,
   `${path.top}/*/${path.name}.${path.ext}`,
   `/${path.top}/${path.mid}/`,
-  `{${path.top},gone-top}/**`,
+  `{${path.top},${path.top}/${path.mid}}/**`,
   `${path.top}/{${path.mid},gone-mid}/**`,
   `${path.name}.${path.ext}`,
   `**/${path.mid}/**`,
@@ -320,6 +320,44 @@ it("unmatched: a rule is named when its whole glob matches no tracked file or fo
       ).toEqual(drawn.filter(({ hit }) => !hit).map(({ rule }) => rule));
     }),
     { seed: 3505, numRuns: RUNS },
+  );
+});
+
+/** A tracked tree and one rule whose leading brace list holds live and gone members, though the whole glob matches. */
+const Braced = fc
+  .record({
+    top: Name,
+    live: fc.uniqueArray(Name, { minLength: 1, maxLength: 3 }),
+    gone: fc.uniqueArray(Name, { minLength: 0, maxLength: 3 }),
+    after: fc.constantFrom("", "/**", "/x.ts"),
+    negated: fc.boolean(),
+    order: fc.nat(),
+  })
+  // A one-member list is no brace list to a glob matcher, so every draw holds two members or more.
+  .filter(
+    ({ live, gone }) =>
+      live.length + gone.length >= 2 && new Set([...live, ...gone]).size === live.length + gone.length,
+  );
+
+it("unmatched: a brace member that matches no tracked path on its own is named though another member makes the whole glob match", () => {
+  fc.assert(
+    fc.property(Braced, ({ top, live, gone, after, negated, order }) => {
+      const tracked = live.map((name) => `${top}/${name}/x.ts`);
+      const all = [...live.map((name) => ({ name, dead: false })), ...gone.map((name) => ({ name, dead: true }))];
+      // Rotate so a dead member may stand anywhere in the list, first or last.
+      const turned = [...all.slice(order % all.length), ...all.slice(0, order % all.length)];
+      const sign = negated ? "!" : "";
+      const rule: Rule = {
+        file: "a.json",
+        glob: `${sign}{${turned.map(({ name }) => `${top}/${name}`).join(",")}}${after}`,
+      };
+      const firstGone = turned.find(({ dead }) => dead);
+
+      expect(unmatched([rule], tracked)).toEqual(
+        firstGone === undefined ? [] : [{ ...rule, glob: `${sign}${top}/${firstGone.name}${after}` }],
+      );
+    }),
+    { seed: 3553, numRuns: RUNS },
   );
 });
 
