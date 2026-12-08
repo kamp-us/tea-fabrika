@@ -2,7 +2,7 @@ import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { workflowReaders } from "./folders.test-support.ts";
-import { heads, missing, type Rule, unmatched } from "./folders.ts";
+import { heads, missing, type Rule, unmatched, unreached } from "./folders.ts";
 
 // Today's CI, serving both versions. Covers folders.ts (ticket 3503): the first folders a glob names, and which of them
 // git tracks no path under. Tools take a glob that matches nothing without a word, so after a folder moves, this is
@@ -337,4 +337,69 @@ it("scenario: a glob is read case by case on every machine, as CI's Linux reads 
 
   expect(unmatched(rules, ["app/src/x.test.ts"])).toEqual(rules);
   expect(unmatched(rules, ["app/src/xTest.ts"])).toEqual([]);
+});
+
+// Ticket 3535: a glob can match a tracked file and still reach no check, when no package's typecheck compiles that file.
+
+type Reach = "a" | "b" | "c" | "d" | "f";
+
+/** Globs by class: `reached` is whether some compiled source file (a `.d.ts` is none) matches. */
+const reach = (
+  folder: string,
+): ReadonlyArray<{ readonly kind: Reach; readonly glob: string; readonly reached: boolean }> => [
+  { kind: "a", glob: `${folder}/**/*.ts`, reached: true },
+  { kind: "a", glob: `${folder}/src/main.ts`, reached: true },
+  { kind: "a", glob: `${folder}/**/*.tsx`, reached: true },
+  { kind: "a", glob: "**/*.test.ts", reached: true },
+  { kind: "b", glob: `gone-${folder}/**`, reached: false },
+  { kind: "b", glob: `${folder}/src/gone.ts`, reached: false },
+  { kind: "b", glob: `${folder}/**/*.gone`, reached: false },
+  { kind: "c", glob: `${folder}.config.ts`, reached: false },
+  { kind: "d", glob: `${folder}/src/types.d.ts`, reached: false },
+  { kind: "d", glob: `${folder}/**/*.d.ts`, reached: false },
+  { kind: "f", glob: `${folder}/src/*Test.ts`, reached: false },
+];
+
+const Reaches = fc.uniqueArray(Live, { minLength: 1, maxLength: 4 }).chain((folders) =>
+  fc.record({
+    folders: fc.constant(folders),
+    rules: fc.array(
+      fc.tuple(fc.constantFrom(...folders), fc.nat(), fc.constantFrom("tsconfig.include", "tsconfig.exclude")),
+      { minLength: 1, maxLength: 10 },
+    ),
+  }),
+);
+
+it("unreached: a rule is named when no compiled source file matches its glob, tracked or not, declaration or not, in every class", () => {
+  fc.assert(
+    fc.property(Reaches, ({ folders, rules }) => {
+      // Each folder: compiled sources, a compiled declaration file and a tracked top-level file nobody compiles.
+      const compiled = folders.flatMap((folder) => [
+        `${folder}/src/main.ts`,
+        `${folder}/src/view.tsx`,
+        `${folder}/src/main.test.ts`,
+        `${folder}/src/types.d.ts`,
+      ]);
+      const drawn = rules.map(([folder, pick, file]) => {
+        const choices = reach(folder);
+        const choice = choices[pick % choices.length] ?? { kind: "a" as const, glob: "", reached: true };
+
+        return { rule: { file, glob: choice.glob }, kind: choice.kind, reached: choice.reached };
+      });
+
+      expect(
+        unreached(
+          drawn.map(({ rule }) => rule),
+          compiled,
+        ),
+      ).toEqual(drawn.filter(({ reached }) => !reached).map(({ rule }) => rule));
+    }),
+    { seed: 3535, numRuns: RUNS },
+  );
+});
+
+it("unreached: every class of rule is drawn", () => {
+  const kinds = new Set(reach("x").map(({ kind }) => kind));
+
+  expect([...kinds].toSorted()).toEqual(["a", "b", "c", "d", "f"]);
 });

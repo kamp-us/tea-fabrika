@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
-import { MATCHED_FIELDS, readers } from "./folders.test-support.ts";
-import { heads, missing, unmatched } from "./folders.ts";
+import { compiledFiles, MATCHED_FIELDS, readers } from "./folders.test-support.ts";
+import { heads, missing, unmatched, unreached } from "./folders.ts";
 
 /** Case-sensitive like CI's Linux: `node:path`'s `matchesGlob` ignores case on a Mac. */
 const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(path);
@@ -78,4 +78,13 @@ it("every glob of the nine rule fields that move with a package matches a tracke
 
   expect(all.length, "the nine fields hold globs").toBeGreaterThan(50);
   expect(unmatched(all, tracked), "each glob that matches nothing, with the file that holds it").toEqual([]);
+});
+
+it("every include and exclude glob of tsconfig.base.json reaches a file some package's typecheck compiles", () => {
+  const rules = ["tsconfig.include", "tsconfig.exclude"].flatMap((name) => fields[name]?.rules ?? []);
+  const compiled = compiledFiles(repo, (file) => readFileSync(join(repo, file), "utf8"), tracked);
+
+  expect(rules.length, "the base holds globs").toBeGreaterThan(50);
+  expect(compiled.length, "the typechecks list their root files").toBeGreaterThan(1000);
+  expect(unreached(rules, compiled), "each glob no compiled file matches, with the file that holds it").toEqual([]);
 });
