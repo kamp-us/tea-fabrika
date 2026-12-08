@@ -1176,13 +1176,12 @@ const spans = (text: string): ReadonlyArray<{ readonly path: Path; readonly line
   return found;
 };
 
-/**
- * The line the start gives as a setting's origin (Sources.ts `file`): the line of the header or key at exactly its path,
- * or 0 when no line is at exactly that path (a record named only by the headers of its items, or by dotted keys).
- */
-export const originLine = (text: string, path: Path): number =>
-  spans(text).find((span) => span.path.length === path.length && span.path.every((word, n) => word === path[n]))
-    ?.line ?? 0;
+/** The origin's line: the line at exactly the path, else the first line written under it, else 0. */
+export const originLine = (text: string, path: Path): number => {
+  const under = spans(text).filter((span) => path.every((word, n) => span.path[n] === word));
+
+  return (under.find((span) => span.path.length === path.length) ?? under[0])?.line ?? 0;
+};
 
 /** Whether some line of the text is at or under `path`. */
 export const holds = (text: string, path: Path): boolean =>
