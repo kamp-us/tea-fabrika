@@ -98,6 +98,15 @@ export const leaf = (value: Document["value"], path: Path): Path => {
 export const shape = (value: unknown) =>
   Array.isArray(value) ? "[…]" : Predicate.isObject(value) ? "{…}" : JSON.stringify(value);
 
+/**
+ * The line a value at `path` starts on: its own key's or header's, else the first line written under it, as the first `[[name]]` block of an array of tables (its header is stored with the item's index) or a table written only by deeper headers. None when nothing is written there.
+ */
+export const locate = (document: Document, path: Path): number | undefined =>
+  (
+    document.spans.find((span) => same(span.path, path)) ??
+    document.spans.find((span) => span.path.length > path.length && same(span.path.slice(0, path.length), path))
+  )?.line;
+
 /** The line of the key at `path`, or of its nearest table with a line. */
 export const lineAt = (document: Document, path: Path): number | undefined => {
   for (let n = path.length; n > 0; n--) {
