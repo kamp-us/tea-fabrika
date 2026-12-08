@@ -18,11 +18,11 @@ import { Schema } from "effect";
  */
 export const KindName = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, {
-    message: "Expected a lowercase word with single hyphens, such as `runbooks`",
+    message: "Expected a lowercase word with single hyphens, such as `runbooks`.",
   }),
-  Schema.makeFilter(
-    (name: string) => name !== "check" || "Expected a kind name other than `check`, the verb of `kalfa records check`",
-  ),
+  Schema.makeFilter((name: string) => name !== "check", {
+    message: "Expected a kind name other than `check`, the verb of `kalfa records check`.",
+  }),
 ).pipe(Schema.brand("@kalfa/records/KindName"));
 
 // A first part that never starts a path in the repo: one that starts with "~" (a home folder) or "$" (a variable), or
@@ -43,10 +43,9 @@ const isFolder = (path: string): boolean => {
 
 /** A folder written from the folder of the file that names it, ending in `/`, as `.kalfa/runbooks/`. */
 const Folder = Schema.String.check(
-  Schema.makeFilter(
-    (path: string) =>
-      isFolder(path) || "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`",
-  ),
+  Schema.makeFilter(isFolder, {
+    message: "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  }),
 );
 
 /**
@@ -71,23 +70,23 @@ const KindSetting = Schema.Struct({
 
 type KindSetting = typeof KindSetting.Type;
 
-const distinctNames = (list: ReadonlyArray<KindSetting>) =>
-  new Set(list.map((kind) => kind.name)).size === list.length ||
-  "Expected record kinds of different names here and in the files above it";
+const distinctNames = Schema.makeFilter(
+  (list: ReadonlyArray<KindSetting>) => new Set(list.map((kind) => kind.name)).size === list.length,
+  { message: "Expected record kinds of different names here and in the files above it." },
+);
 
-const apart = (list: ReadonlyArray<KindSetting>) =>
-  list.every((kind, n) => list.every((other, m) => n === m || !other.path.startsWith(kind.path))) ||
-  "Expected record kinds in different folders, none inside another";
+const apart = Schema.makeFilter(
+  (list: ReadonlyArray<KindSetting>) =>
+    list.every((kind, n) => list.every((other, m) => n === m || !other.path.startsWith(kind.path))),
+  { message: "Expected record kinds in different folders, none inside another." },
+);
 
 /**
  * `records.kinds`: the repo's record kinds, in the order the file writes them.
  *
  * @category settings
  */
-export const kinds = Setting.make(
-  "records.kinds",
-  Schema.Array(KindSetting).check(Schema.makeFilter(distinctNames), Schema.makeFilter(apart)),
-).pipe(
+export const kinds = Setting.make("records.kinds", Schema.Array(KindSetting).check(distinctNames, apart)).pipe(
   Setting.withDescription(
     "The repo's record kinds: each one's name, folder, prompt and the frontmatter value its summary comes from.",
   ),

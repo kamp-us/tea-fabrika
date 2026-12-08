@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
+import { blockLines } from "./Records.files.test-support.ts";
 import {
   expectedKinds,
   fileAt,
@@ -31,6 +32,15 @@ const pathOf = (error: { readonly place?: unknown } | undefined) => {
   const place = error?.place;
 
   return Schema.is(Schema.Struct({ path: Schema.String }))(place) ? place.path : undefined;
+};
+
+/** The place a fault is at, as data: the file and the line. */
+const lineOf = (error: { readonly place?: unknown } | undefined) => {
+  const place = error?.place;
+
+  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(place)
+    ? place.line
+    : undefined;
 };
 
 /** How deep the program ran in a draw: at most the chain. */
@@ -75,6 +85,13 @@ it.effect.prop(
   check,
 );
 
+/** What a refusal of the whole list says, written here and never read from the code. */
+const DIFFERENT_NAMES =
+  "records.kinds is not a valid value. Expected record kinds of different names here and in the files above it.";
+
+const DIFFERENT_FOLDERS =
+  "records.kinds is not a valid value. Expected record kinds in different folders, none inside another.";
+
 /** The file nearest `depth` that names a kind, which is where a fault of the whole list is placed. */
 const nearest = (files: ReadonlyArray<ReadonlyArray<unknown>>, depth: number) =>
   files.slice(0, depth + 1).findLastIndex((placed) => placed.length > 0);
@@ -103,10 +120,14 @@ it.effect.prop(
       });
 
       const depth = Math.max(later, depthOf(nest));
-      const error = failure(yield* started(diskOf(nest, files), hereAt(nest, depth)));
+      const disk = diskOf(nest, files);
+      const at = fileAt(nest.folders, nearest(files, depth));
+      const error = failure(yield* started(disk, hereAt(nest, depth)));
 
       expect(error?.reason).toBe("invalid");
-      expect(pathOf(error)).toBe(fileAt(nest.folders, nearest(files, depth)));
+      expect(pathOf(error)).toBe(at);
+      expect(lineOf(error)).toBe(blockLines(disk.files[at] ?? "", 0).first);
+      expect(error?.message).toContain(DIFFERENT_NAMES);
     }),
   check,
 );
@@ -127,10 +148,14 @@ it.effect.prop(
       files[1]?.push({ rank: 1, text: inner, from: `${folderAt(nest.folders, 1)}${inner.path}`, records: 0 });
 
       const depth = Math.max(1, depthOf(nest));
-      const error = failure(yield* started(diskOf(nest, files), hereAt(nest, depth)));
+      const disk = diskOf(nest, files);
+      const at = fileAt(nest.folders, nearest(files, depth));
+      const error = failure(yield* started(disk, hereAt(nest, depth)));
 
       expect(error?.reason).toBe("invalid");
-      expect(pathOf(error)).toBe(fileAt(nest.folders, nearest(files, depth)));
+      expect(pathOf(error)).toBe(at);
+      expect(lineOf(error)).toBe(blockLines(disk.files[at] ?? "", 0).first);
+      expect(error?.message).toContain(DIFFERENT_FOLDERS);
     }),
   check,
 );
