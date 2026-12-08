@@ -36,7 +36,7 @@ An `invalid` message names the rule the value broke: the schema's title and desc
 rule of the check that failed, else the type it expected. A `read` message says why the read failed, from the failure's
 kind and its POSIX code, as `permission was denied (EACCES)`. A check's rule is its declared `message`, else its
 `expected`; a text a filter returns when it runs is never said, since it may hold the value. A list written as
-`[[name]]` blocks is placed at its first block's header.
+`[[name]]` blocks is placed at its first block's header, and a record written only by deeper `[a.b]` headers is placed at its first header, where `config list` printed line 0 before.
 
 ## Place
 

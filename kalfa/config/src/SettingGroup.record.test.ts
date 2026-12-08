@@ -712,7 +712,7 @@ const readable = (draw: Draw): ReadonlyArray<Scene> => {
 // `edit`, red; (m) plan the keys of an empty new record written by dotted keys: nothing names it afterwards and the start
 // reads the default, red; (o) write a new header's keys bare: `a.b` reads back as two tables, red.
 it.effect.prop(
-  "RC3 it reads back: a start over the answer gives the new record, the file and the line of the setting's own key, and the other settings as before",
+  "RC3 it reads back: a start over the answer gives the new record, the file and the exact line of the setting's key or else the first line under its path, and the other settings as before",
   Draw.fields,
   (draw) =>
     Effect.gen(function* () {
