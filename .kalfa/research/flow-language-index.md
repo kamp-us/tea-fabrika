@@ -1,5 +1,5 @@
 ---
-summary: The running index of the flow language research, through round 8: what each file answers, the lessons several fields reach on their own, the design changes they propose, the contradictions between files, the yes or no decisions waiting for the owner, and the topic queue, kept up to date by each cross-check round.
+summary: The running index of the flow language research, through round 9: what each file answers, the lessons several fields reach on their own, the design changes they propose, the contradictions between files, the yes or no decisions waiting for the owner, and the topic queue, kept up to date by each cross-check round.
 ---
 
 # Flow language research: the running index
@@ -7,27 +7,27 @@ summary: The running index of the flow language research, through round 8: what 
 The flow language is `@kalfa/flow`: grammar, parser, checker, flow data, flow runner and TypeScript builders. Its shell
 program is fabsh. The bar and the settled rulings are in the
 [working notes on 3494](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7512990431). Every spelling in
-these files is a placeholder. Updated in cross-check round 8, 2026-12-08.
+these files is a placeholder. Updated in cross-check round 9, 2026-12-08.
 
 ## Answer so far
 
 1. A flow is routes on named answers over long-lived steps. Answers are a closed, declared set, and a route block covers
-   them. Ten fields reach this. Round 8 adds BPMN and OTP: a step's failure is one more answer, never a kill signal.
+   them. Eleven fields reach this; round 9 adds Protobuf: a new case in a closed set is the real breaking change.
 2. **The shape rule:** everything that wires the flow is a literal in flow data. A value may pick a route by arriving
-   as a declared case, fill an arg, or name an instance in a family with a ceiling. Nothing else. Round 8 adds: a value
-   from an answer may not pick the object a permission is checked on.
+   as a declared case, fill an arg, or name an instance in a family with a ceiling. A value never picks an object of
+   authority, and (round 9) never computes a share of money.
 3. A route fits when shapes fit structurally, with a field map and a meaning word per field on JSON Schema `format`.
-   Names compare by equality; the party that wires two names renames them. Each program publishes one JSON declaration
-   per version, with checked `examples` and (round 8) a list of what it needs: one permission word on one object.
-4. The whole line is checked before any step starts. Each check says what it proved, what it assumed and what it left
-   to the run (round 8: needs coverage, family widths). Tier 2 stays a reachability search, so symmetry cuts are safe.
-5. The flow hears every answer through one revision per child over an answers stream (about 700 lines, 85%).
-6. Every failure, cap and wait ends in a reserved, routable answer. Round 8: a count gate ends `met`, `unmet` or
-   `broke`, so an outage is not read as review notes. Every run ends in `done`, `stopped` or `stalled`.
-7. A run's authority is minted once at start (its steps' needs meet the caller's rights) and only narrows. Taint and
-   the vouch step have a costed, layered trial. Nothing ran.
-8. Learnability is still unmeasured. The tryout pilot ($0.20 to $0.56) and the red-team handful ($0.80) wait on a key
-   and a person. Every round since 4 has spent $0.00 on models.
+   Each program publishes one JSON declaration per version, with `examples`, `needs` and (round 9) the meters it spends.
+4. The whole line is checked before any step starts, and each check says what it proved, assumed and left to the run.
+   Round 9: the checker also derives a bound on sends and a money floor, by counting only (no clock, no solver).
+5. Text is the source of truth (or flow data, when an agent hands it over). Completion, live checks and a read-only
+   graph all read one result stamped with the text version it came from. Graph edits come later, as text edits.
+6. Every failure, cap and wait ends in a reserved, routable answer, and every run ends `done`, `stopped` or `stalled`.
+   Round 9 proposes three cap answers by what ran out: `limit` (count), `timeout` (time), `over` (money).
+7. A run hard-pins its flow data and soft-pins each declaration: a restart on a new digest is re-checked by evolution
+   rules, a misfit holds that step as a routable `error`, and only a logged `migrate` changes the run's flow data.
+8. A run's authority is minted once at start and only narrows. Learnability is still unmeasured: the tryout pilot
+   ($0.20 to $0.56) and red-team handful ($0.80) wait on a key and a person. Every round since 4 spent $0.00 on models.
 
 ## Files
 
@@ -56,272 +56,262 @@ these files is a placeholder. Updated in cross-check round 8, 2026-12-08.
 - [flow-enduser.md](flow-enduser.md): copy sample data, refuse silent conversion, closed failure lists, honest end line.
 - [flow-algebra.md](flow-algebra.md): selective level plus three bounds; one shape rule; no script recursion.
 - [flow-redteam.md](flow-redteam.md): five-layer taint trial, $0 layers first, about $30 for model layers.
-- [flow-caprouting.md](flow-caprouting.md) (new): a need is one permission word on one object filled from args,
-  compared by equality; a run's grant is minted at start and binds every send; the checker proves coverage, not
-  holding. About 460 lines, 7.5 agent hours, 75% to 85%.
-- [flow-branchfail.md](flow-branchfail.md) (new): a failed member never kills its siblings; the count gate gains a
-  third end `broke`; no automatic withdraw in v1; a failure never wins a race. About 400 lines, 70% on `broke`.
-- [flow-familycutoff.md](flow-familycutoff.md) (new): tier 2 checks a family at widths from its gates
-  (`max(N) + 1`, plus 1 for `all of`), stores instances sorted, and keeps keys interchangeable by a tier 1 rule; the
-  checker needs no ceiling for literal thresholds. About 260 lines, 95% in the toy model, 75% on the real runner.
+- [flow-caprouting.md](flow-caprouting.md): a need is one permission word on one object from args; grant minted at start.
+- [flow-branchfail.md](flow-branchfail.md): a failed member never kills siblings; count gate end `broke`; no auto withdraw.
+- [flow-familycutoff.md](flow-familycutoff.md): tier 2 checks a family at widths from its gates; sorted instances.
+- [flow-interactive.md](flow-interactive.md) (new): text is the truth, the graph a view; one stamped `Analysis`;
+  completion by fit; a hole `_` that never runs; layout derived, mirror kept. About 2,250 lines, 42 agent hours.
+- [flow-budgets.md](flow-budgets.md) (new): three cap answers by what ran out; money affine, on a start; the checker
+  only counts; the meter holder enforces; a cap handler needs a reserve. About 800 lines, 25 to 32 agent hours.
+- [flow-versioning.md](flow-versioning.md) (new): hard pin on flow data, soft pin per declaration, re-checked only at
+  a start or restart by a 28-row rule table; answers judged by their life. About 700 to 900 lines, 18 to 26 hours.
 
 ## Lessons several fields agree on
 
-Ranked by how many fields reach them on their own, then by how much they change the design.
+Ranked by how many fields reach them on their own, then by how much they change the design. (r9) marks round 9 support.
 
-1. **Answers are a closed, declared set, and every case has a route.** Prior art, compose, agents, shells, security,
-   WS-HumanTask, choreography, Rust E0004, selective functors, Zapier. Files: prior-art, delivery, agents L8, shells
-   L3, security L4, hitl L1, choreography L6, tryout2 L3, tryout3 L2, algebra L2, enduser, branchfail P7.
+1. **Answers are a closed, declared set, and every case has a route.** Eleven fields, (r9) plus Protobuf: a new enum
+   value breaks an exhaustive switch. Files: prior-art, delivery, agents, shells, security, hitl, choreography,
+   tryouts, algebra, enduser, branchfail, versioning L5.
 2. **Two writers into one input after a split are a defect; a join needs a combining rule.** Nine fields. Files: gates,
-   patterns L2, usability, agents L6, tryout, choreography L5, hitl L6, cwl, tryout3 L7, algebra L4, enduser L8,
-   branchfail P7 (a member's `down` routed beside its gate is the same bug).
-3. **Nothing computed at run time picks a step, a choice, a value's type or (round 8) an object of authority.** Files:
-   shells L4, agents L2, security L3, cwl L6, algebra L1 and L5, enduser L2 and L8, caprouting P3 (an answer-named repo
-   passes a send without the minted grant).
-4. **A failure is an answer, kept apart from a vote, never a quiet success or a kill (round 8 strengthens).** Files:
-   delivery, agents, choreography, enduser L5, redteam P2, branchfail L1, L4 and L5 (BPMN error versus cancel versus
-   escalation, OTP monitors over links, Choral failures in return types).
-5. **Every loop has a bound, and no default bound.** Files: prior-art L5, patterns P2, agents D17, algebra L3, enduser
-   L10.
-6. **Every wait has an end, and the end is a named answer, never a silent yes.** Files: prior-art L5, patterns P2,
-   gates, agents L3, hitl L4, choreography L2 and L3, cwl, enduser L10, redteam L9.
-7. **Every answer names its subject; a late or stale one is dropped, and says why.** Files: gates, patterns, delivery,
-   compose, agents L6, hitl L2, choreography L8, cwl L11, algebra L6, branchfail P6 and L6 (Temporal: a "cancelled"
-   child may finish), familycutoff (late answers change no state).
-8. **A check's guarantee comes from the grammar or the host, never from a claim the author writes (new).** TLC does
-   not check a declared symmetry set; Murphi's scalarsets make symmetry a theorem; Android lets the permission's
-   definer, not the requester, set its level. Files: familycutoff L4 and L7, caprouting L9 and P8, algebra (shape
-   rule), security (the host's model holds guarded words).
-9. **Every check says what it proved, what it assumed and what it left to the run (new).** Files: algebra L7 and P6
-   (three verdicts), caprouting P5 (proves coverage, not holding or honesty), familycutoff P6 and L12 (print widths and
-   assumptions), branchfail P7 ("if r1 is down"), patterns P6.
-10. **Errors stand alone, name the cause, carry the fix, and do not cascade.** Files: types, usability P5, shells L5,
-    agents P5, security P6, tryout, ecosystem P6, cwl L4, tryout2 L1, parsing L1 and P7, tryout3 L1 and L3.
-11. **Names compare by equality; the one who wires two names renames them (round 8 strengthens).** Compose S5's field
-    map, OAuth scopes, Fuchsia `as`, WIT names, meaning words. Files: types, compose, ecosystem P4, meaningcarrier,
-    caprouting L2 and L3. **Meaning words stop wrong binds, and must arrive.** Files: types, compose, shells L7,
-    security L7, ecosystem P4, cwl, meaningcarrier L6.
-12. **The input author declares what makes two messages the same, keyed per start.** Files: effect-workflow, delivery
-    P3, agents L7, hitl P3, ledgercursor L5, enduser.
-13. **Authority only narrows along a hand-over (new).** OAuth refresh never adds scope, Kubernetes refuses a role you
-    do not hold, Fuchsia forbids upgrading availability. Files: security (0029 fit), caprouting L6, L7 and P4.
-14. **Flow data needs one normal form; order of parallel parts carries no meaning.** parsing P9, tryout3, ecosystem P2,
-    algebra L12, familycutoff (sorted instance states are the same idea inside a family).
-15. **Pin the contract by digest; the running program is not the source.** Files: agents P1, security P1, types,
-    ecosystem L1 and L8, cwl L9, caprouting P1 (a new need or hint moves the digest).
-16. **The declaration is the single source; every tool gets a derived view.** Files: shells L2, agents P8, hitl L11,
-    ecosystem P3 and P4, cwl, meaningcarrier, parsing P4, enduser L1, caprouting P7 (a script's needs are derived).
-17. **A route fires once per new answer, and no answer is lost.** Files: delivery, patterns P8, prior-art L3,
-    choreography L3, ledgercursor, enduser L9.
-18. **A caller checks a callee's published boundary and never opens its body.** Files: types, shells, algebra L8,
-    caprouting (WIT worlds), settled "a script is a program".
-19. **Only declared, mapped fields cross a route; a route never carries authority.** Files: agents L11, security L1,
-    types, tryout rounds, caprouting P4.
-20. **One coordinator holds the run; steps stay flow-free.** Files: choreography L1, security, agents P4, branchfail
-    (Choral: one place picks the handler), settled.
-21. **Check the runner's own step function and reuse it.** Files: patterns L7, effect-workflow, agents P4,
-    choreography, ledgercursor P6, enduser P2, familycutoff P7.
-22. **Measure a guard by what it costs honest work.** Files: redteam L3 and L4, usability, enduser L5. **Version the
-    language, not only the programs.** Files: cwl L8, enduser.
+   patterns, usability, agents, tryout, choreography, hitl, cwl, tryout3, algebra, enduser, branchfail, interactive P5
+   (the graph marks both arrows).
+3. **Every answer and every result names what it was computed for; a stale one is dropped and says why (r9 adds two
+   fields).** Reedline stamps a completion with its buffer, LSP has `ContentModified`, and versioning judges an answer
+   by the digest of the life that made it. Files: gates, patterns, delivery, compose, agents, hitl, choreography, cwl,
+   algebra, branchfail, familycutoff, interactive L2 and P1, versioning P4, budgets trace row 12.
+4. **Nothing computed at run time picks a step, a choice, a type, an object of authority or (r9) a money share.**
+   Files: shells, agents, security, cwl, algebra, enduser, caprouting P3, budgets P4 (no percent, no "the rest").
+5. **A failure is an answer, never a quiet success or a kill.** BPMN, OTP monitors, Choral, (r9) OTP `soft_purge`
+   over `brutal_purge`, Temporal failing the task not the run. Files: delivery, agents, choreography, enduser, redteam,
+   branchfail, versioning L7 (hold, not kill), budgets L2.
+6. **No limit by default; a missing bound is refused or fails closed (r9 strengthens).** Temporal rejects an activity
+   with neither timeout, Wasmtime starts at zero fuel, Marlowe's `When` needs a timeout; Inngest's `0` means no limit
+   and is the trap. Files: prior-art, patterns, agents, algebra, enduser, budgets L1 and L7, versioning P10.
+7. **Every wait has an end, and the end is a named answer, never a silent yes.** Files: prior-art, patterns, gates,
+   agents, hitl, choreography, cwl, enduser, redteam, budgets L9 (a deadline is a progress rule).
+8. **A change reaches a running run only through an explicit, logged act at a boundary (new, r9).** Restate keeps old
+   deployments for in-flight calls, Step Functions keeps the old definition and role, Kubernetes never converts stored
+   objects on its own, Temporal pins and moves a run only by an act, live programming's level 4 is refused. Files:
+   versioning L2, L3, L10, interactive L4, agents P1.
+9. **A guarantee comes from the grammar or the host, never from a claim the author writes.** TLC, Murphi, Android,
+   (r9) the EVM meters gas itself, the Claude SDK calls its costs "client-side estimates", LiteLLM enforces at the proxy.
+   Files: familycutoff, caprouting, algebra, security, budgets L6 and P8.
+10. **Every check says what it proved, what it assumed and what it left to the run.** Files: algebra P6, caprouting
+    P5, familycutoff, branchfail, patterns, budgets P5 (sends and floor proved, meters assumed, spend left).
+11. **Authority and spendable things only narrow or split along a hand-over (r9 strengthens).** OAuth, Kubernetes,
+    Fuchsia, (r9) Nomos and Move (potential is moved, not copied), AWS pins the role with the definition. Files:
+    security, caprouting L6 and P4, budgets L3 and P4, versioning P7 (`needs-grew` refused).
+12. **Errors stand alone, name the cause, carry the fix with its safety, and do not cascade.** Files: types,
+    usability, shells, agents, security, tryout, ecosystem, cwl, tryout2, parsing, tryout3, interactive L10 (LSP
+    `isPreferred`, `needsConfirmation`).
+13. **Names compare by equality; the one who wires two names renames them. Meaning words stop wrong binds.** Files:
+    types, compose, shells, security, ecosystem, cwl, meaningcarrier, caprouting.
+14. **The declaration is the single source; every tool, view and the graph are derived (r9 strengthens).** Enso and
+    Kestra keep text at rest and send graph edits back as text; lenses give the laws. Files: shells, agents, hitl,
+    ecosystem, cwl, meaningcarrier, parsing, enduser, caprouting P7, interactive L1 and P2.
+15. **Pin the contract by digest, hash only what decides fit, and never read a hash as a verdict (r9 refines).**
+    Avro's canonical form keeps seven attributes and drops `doc`, yet leaves out `default`. Files: agents P1, security,
+    types, ecosystem, cwl, caprouting, versioning L6, interactive P1 (stamp by declaration digests).
+16. **The input author declares what makes two messages the same, keyed per start.** Files: effect-workflow, delivery,
+    agents, hitl, ledgercursor, enduser, versioning (a key change is a hold).
+17. **Flow data needs one normal form; order of parallel parts carries no meaning.** Files: parsing, tryout3,
+    ecosystem, algebra, familycutoff, versioning P1 (no digests inside), interactive P4 (a reorder keeps the hash).
+18. **Check the runner's own step function and reuse it.** Files: patterns, effect-workflow, agents, choreography,
+    ledgercursor, enduser, familycutoff, budgets P6, versioning P6 (search from the run's present memory).
+19. **A route fires once per new answer, and no answer is lost.** Files: delivery, patterns, prior-art, choreography,
+    ledgercursor, enduser, versioning trace row 8 (an old life's late answer is kept).
+20. **A caller checks a callee's published boundary and never opens its body.** Files: types, shells, algebra,
+    caprouting, budgets L5 (a callee publishes its money floor and sends bound).
+21. **Only declared, mapped fields cross a route; a route never carries authority.** Files: agents, security, types,
+    tryouts, caprouting.
+22. **One coordinator holds the run; steps stay flow-free.** Files: choreography, security, agents, branchfail,
+    versioning L8 (one inbox removes OTP's mixed-code gap).
+23. **Measure a guard by what it costs honest work. Version the language, not only the programs.** Files: redteam,
+    usability, enduser, cwl L8, versioning P8 (golden histories in CI).
 
 ## Design changes proposed
 
-Rows D1 to D70 come from rounds 1 to 7 (reasons in git history); rows marked (r8) are new or changed.
+Rows D1 to D78 come from rounds 1 to 8 (reasons in git history and the files); rows marked (r9) are new or changed.
 
-| # | Change | Supported by | Sure | Settled ruling it touches |
+| # | Change | Supported by | Sure | Ruling or decision it touches |
 | --- | --- | --- | --- | --- |
-| D1 | Parent hears a child through one revision per child over an answers stream | delivery, patterns, choreography, ledgercursor | 85% | Changes 0121, 3507. Dec 1. |
-| D2 | Edges on the writer's side; `answer-without-subject` | ledgercursor, delivery | 70% | Keeps 1765, 2126. Dec 2. |
-| D3 | Each output case marked answer or progress | delivery, compose, security, hitl, ledgercursor | 75% | Open item. Dec 3. |
-| D4 | Input declares its key, hashed with the start; `KeyConflict` | effect-workflow, delivery, agents, hitl, ledgercursor, enduser | 80% | Dec 4. |
-| D5 | Rounds keyed by subject; count gate; families through a gate | gates, patterns, agents, tryout3 | 80% | Extends gates item. |
-| D6 | `&` only splits; every join a gate; `merge-after-split` an error | 9 fields; tryout3, algebra L4, branchfail | 85% | Dec 5. |
-| D7 | Three checker tiers; tier 2 searches the step function; three verdicts with a printed size bound; (r8) budget counted after symmetry reduction | patterns, choreography, algebra P6, familycutoff P5 | 75% | Dec 6. |
-| D8 | One reserved answer list of seven; (r8) plus a gate end `broke` | delivery, patterns, security, agents, branchfail | 80% | Dec 9, 51. |
-| D9 | Diagnostics: trace, numbered labels, hint safety, spans with an end, a flow-data path place | patterns, usability, shells, security, parsing | 75% | Extends "a line, with a column". |
-| D10 | First-contact trial before spellings freeze; four items on order, repeats, undo, "and"; (r8) plus `broke` and a `needs` list | usability, shells, security, hitl, enduser P7, branchfail P8, caprouting | 80% | Dec 7. |
-| D11 to D15 | Drop `{ spent }`; a person is a program; static names; one expected-token set; args by JSON type | usability, agents, hitl, shells, parsing | 75 to 85% | Dec 16, 17; fits `$ticket`. |
-| D16 | Run pins its flow data hash, over a normal form | agents, security, types, ecosystem, parsing | 75% | Dec 8, 37. |
-| D17 | Caps at three levels, all ending in `limit`; per-cycle caps for search size and meaning, the run cap for termination | agents, patterns, algebra | 85% (55% money) | Topic `budgets`. |
-| D18 | Replay and fork are folds | agents, choreography, ledgercursor, enduser P5 | 70% | Dec 6. |
-| D19 | Declarations gain `needs` and `reads`; (r8) a need is one permission word on one object filled from an arg or a literal, no patterns | security, redteam, caprouting P1 | 75% | Dec 11, 49. C28, C40. |
-| D20 | Untrusted text never selects a route | security, hitl, cwl | 85% | 0029. Dec 10. |
-| D21 | Two-point taint; vouch step; decided by redteam's P8 rule | security, redteam | 60% | Dec 12. |
-| D22 | A run carries its caller's grant; (r8) minted at start as steps' needs meet the caller's rights, every send bound to it | security, caprouting P4 | 85% (80% on the mint) | Fits 0029, 0056, 0057, 0070. Dec 50. |
-| D23, D24 | Model parse failure is `error { kind: invalid }`; a guard is `&` plus withdraw | agents, tryout3 | 65%, 55% | None. |
-| D25 to D28 | `unknown-field` lists the receiver's fields; `join-overlap`; capped route with no `limit` route warns; nearest sheet form | tryout rounds, gates, patterns, agents, parsing | 75 to 85% | Dec 5, 14. |
-| D29 | Agent sheet gains lines for `args`, gates, family, race, `ask`, the shape rule | tryout, tryout2, algebra P1 | 75% | C15. |
-| D30 to D32 | Every ask has an end, `timeout` never yes; escalation inside the asked party; a dead round closes its asks | hitl, choreography, agents, gates | 60 to 75% | Dec 18 to 20. |
-| D33 to D35 | `uses` table and sha256 lock; a break is a new full name; a dictionary the checker never reads | ecosystem, cwl, types, meaningcarrier | 75 to 85% | Dec 22 to 24. |
-| D36, D37 | Type search with a `--gives` side; `started` carries the declaration digest | ecosystem, types, cwl, enduser P3 | 70%, 75% | After trial; Program ticket. |
-| D38 to D40 | One coordinator, `project` pure; `gate-waits-on-withdrawn`; run-ends and law tests | choreography, gates, patterns, algebra P9 | 65 to 85% | Dec 5, 25. C21. |
-| D41 | Question page shows what each answer does; the red-team trial varies it | hitl, security, redteam L3 | 55% | None. |
-| D42 to D44 | Meaning words on any leaf (needs `Schema.Int` or `Finite`); receiver lists words; `unstated-meaning` warns | cwl, compose, ecosystem, meaningcarrier | 70 to 85% | Dec 31. |
-| D45 | Every declaration names its language version | cwl, enduser | 80% | Dec 30. |
-| D46, D47 | `needs` versus `hints`; failure kinds from a closed author list; (r8) a hint the caller holds is granted, so a new hint moves the digest | cwl, enduser P6, caprouting P8 | 65%, 60% | C28, C10, C41. Dec 34. |
-| D48 | Conformance cases: JSON after lowering, a text corpus before it, examples | cwl, compose, parsing, enduser, algebra P2 | 70% | After Dec 7. |
-| D49, D50 | Unrouted card answer a tier 2 error; three tiers through one `visible` function | tryout2, tryout3, parsing | 70%, 75% | Dec 14, 32. |
-| D51 | Count gate `met` carries shared fields plus a keyed `answers`; a merge is a commutative monoid; (r8) `broke` keeps the same payload shape plus `open` | tryout2, tryout3, algebra, enduser, branchfail P2 | 75% | Dec 28. |
-| D52 | Family key spelling: `$owner` with `key-shadows-arg`, or bare | tryout2, tryout3, gates | 50/50 | C26. Dec 29. |
-| D53 | "First of" is first heard by the flow; (r8) first declared case heard, a reserved answer never wins | ledgercursor, branchfail P5 | 75% | Dec 33, 52. |
-| D54 to D58 | Hand-written resilient parser; "incomplete" versus "wrong"; no spans in flow data; text edits; damaged route counts | parsing, usability | 70 to 85% | Fits "thin front end". |
-| D59 | Flow data hash over a normal form; route order carries no meaning | parsing, tryout3, algebra L12 | 70% | Dec 37. |
-| D60, D61 | `forValidator` and `forAgent` views; no `x-`; views read `format` inside `allOf` | meaningcarrier | 75%, 80% | None. |
-| D62, D63 | `examples` on every case and field, `example-misfit`; dry run through the step function | enduser, meaningcarrier, tryout3, patterns | 80%, 55% | Dec 39. |
-| D64 | Text templates embed only strings, integers and printable words | enduser P4, narrows types (b) 4 | 70% | Dec 40. C34. |
-| D65 | End line counts handled reserved answers; `why` and `why-not` | enduser, agents, gates, choreography | 70% | Dec 41. |
-| D66 to D69 | `uncapped-cycle` by deleting capped routes; no script recursion; private names per call; builders are combinators | algebra, patterns | 65 to 80% | Dec 42 to 45. C33, C35. |
-| D70 | Red-team trial in five layers, $0 layers first, both origin marks | redteam | 80% on shape | Dec 12, 46, 47. |
-| D71 | (r8) The checker proves needs coverage, objects from args only and guarded paths; the runner proves holding at start, every miss in one list | caprouting P3 and P5 | 85% | Dec 49, 50. |
-| D72 | (r8) A host profile (JSON) maps permission synonyms and marks guarded words; the checker reads it if given | caprouting P6 | 65% | None. Dec 53. |
-| D73 | (r8) A failed member is that member's answer, acted on only when its name ended; it retracts no earlier answer | branchfail P1, P4 | 85% | Needs Program fact (topic `programlife`). |
-| D74 | (r8) Count gate's third end `broke`; unrouted it ends the flow `stopped`; `broke-routed-like-unmet` lint | branchfail P2, P7 | 70% | Dec 51. Changes flow-gates. |
-| D75 | (r8) No automatic withdraw of siblings in v1; `stop open` opts in; a `wait` knob only if the trial asks | branchfail P3, flow-gates | 60% | Dec 54. |
-| D76 | (r8) Tier 2 checks each family at widths `{0, 1, m, m+1+a}`, sorted instance states, budget counted after reduction | familycutoff P1, P2, P5 | 80% (75% real runner) | Dec 55. Changes patterns P5. |
-| D77 | (r8) Tier 1 `family-asymmetric`: no literal key beside a list, no two routes into one family per round | familycutoff P3 | 75% | Dec 55. C42. |
-| D78 | (r8) A literal threshold needs no declared ceiling for the checker; `$n` or a percent does | familycutoff P4 | 85% | Relaxes algebra trace 8. |
+| D1 to D4 | Answers stream with one revision per child; writer-side edges; answer or progress per case; input key | delivery, ledgercursor, effect-workflow | 70 to 85% | Changes 0121, 3507; keeps 1765, 2126. Dec 1 to 4. |
+| D5, D6 | Rounds keyed by subject, count gate, families; `&` only splits, `merge-after-split` | gates, patterns, algebra, branchfail | 80 to 85% | Dec 5. |
+| D7 | Three checker tiers, tier 2 searches the step function, three verdicts, budget after symmetry | patterns, algebra, familycutoff | 75% | Dec 6. |
+| D8 | One reserved answer list of seven, plus gate end `broke` | delivery, patterns, security, agents, branchfail | 80% | Dec 9, 51. (r9) C48. |
+| D9 to D15 | Diagnostics shape; first-contact trial; drop `{ spent }`; static names; one expected set; args by JSON type | usability, shells, parsing, hitl | 75 to 85% | Dec 7, 16, 17. |
+| D16 | (r9 changed) Run hard-pins its flow data hash, normal form, no declaration digests inside | agents, parsing, versioning P1 | 80% | Dec 8, 57. Changes agents P1. |
+| D17 | Caps at three levels ending in `limit` with `which` | agents, patterns, algebra | 85% (55% money) | (r9) C48, C49; budgets replaces. |
+| D18 | Replay and fork are folds; (r9) the fold switches flow data at a `migrated` fact | agents, choreography, versioning P5 | 70% | Dec 6. |
+| D19 to D22 | `needs` and `reads`; text never selects a route; taint trial; a grant minted at start | security, redteam, caprouting | 60 to 85% | 0029, 0056, 0057, 0070. Dec 10 to 12, 49, 50. |
+| D23 to D32 | Parse failure `error { kind: invalid }`; guard; unknown-field lists; join-overlap; agent sheet lines; asks end | agents, tryouts, gates, hitl | 55 to 85% | Dec 14, 18 to 20. |
+| D33 to D37 | `uses` table and lock; a break is a new name; dictionary; type search; `started` carries the digest | ecosystem, cwl, types | 70 to 85% | Dec 22 to 24. |
+| D38 to D48 | One coordinator; `gate-waits-on-withdrawn`; question page; meaning words; language version; `needs` versus `hints`; conformance cases | choreography, cwl, meaningcarrier, enduser | 55 to 85% | Dec 25, 30, 31, 34. |
+| D49 to D53 | Unrouted card answer tier 2; one `visible` function; gate payloads; family key; "first of" | tryout2, tryout3, ledgercursor, branchfail | 50 to 75% | Dec 28, 29, 32, 33, 52. |
+| D54 to D59 | Resilient parser; incomplete versus wrong; text edits; damaged routes; hash over a normal form | parsing, usability, algebra | 70 to 85% | Dec 35 to 37. |
+| D60 to D70 | Validator and agent views; `examples`; dry run; templates; end line; cycle caps; no recursion; private names; builders; red-team layers | meaningcarrier, enduser, algebra, redteam | 55 to 85% | Dec 38 to 47. |
+| D71 to D78 | Needs coverage; host profile; failed member is its answer; `broke`; no auto withdraw; family widths; `family-asymmetric`; literal thresholds | caprouting, branchfail, familycutoff | 60 to 85% | Dec 49 to 55. |
+| D79 | (r9) Soft pin per declaration: a start or restart on a new digest runs `compat(pinned, new, use)`; misfit holds the step as `error { kind: incompatible }` | versioning P2, P3, ecosystem, types | 75% | Dec 57. Resolves C8. |
+| D80 | (r9) A 28-row evolution table; a new closed case, a removed field a map reads, a key change hold; `needs-grew` refused | versioning rule table, types (c) | 75% | Dec 57. C50 (meters missing). |
+| D81 | (r9) Answers stamped by life; facts `repinned`, `held`, `migrated`; golden histories replayed in CI | versioning P4, P5, P8 | 70 to 80% | Needs `programlife`. |
+| D82 | (r9) A `migrate` message through the hub carries memory by route id | versioning P5, agents P1 | 70% | Dec 64. C47. New topic `migratememory`. |
+| D83 | (r9) Three cap answers `limit`, `timeout`, `over`, each with a closed payload of how much was used | budgets P1, L2 | 65% | Dec 58. Conflicts D17 (C48). |
+| D84 | (r9) Count and time on a send (`max N`, `within D`); money as a start arg; meters in the declaration | budgets P2, P3 | 55 to 70% | Dec 7, 59. C46. |
+| D85 | (r9) Money args move-only, share owned by the name, leftover returns; deadline passed as time left | budgets P4 | 70% | Dec 59. Leaning "one name is one process". |
+| D86 | (r9) Checker derives a sends bound and a money floor; a written `moves` only lowers the bound | budgets P5, P10 | 85% on counting | Dec 60. C49. Owner's open "one cap per run". |
+| D87 | (r9) `over-handler-unfunded`; a meter with no reading fails closed; caps checked "at least" | budgets L7, L8, P7 | 75% | None. |
+| D88 | (r9) One stamped `Analysis` feeds highlight, validator, hints, completion, diagnostics and graph | interactive P1, parsing P4, P9 | 80% | Dec 61. |
+| D89 | (r9) Completion has a `place`, three results (items, none, unknown) and fit groups after `->` | interactive P2, shells P2 | 70% | Changes shells P2's `->` row. |
+| D90 | (r9) A spelled hole `_`: parses, draws, never runs, tier 0 `fabsh/hole` listing fits | interactive P3, parsing P7 | 70% | Dec 62. Touches "no shortcuts", Dec 7. |
+| D91 | (r9) Read-only graph first; layout derived in text order, mirror kept; graph edits a fixed op list under lens laws | interactive P4, P5 | 60 to 80% | Dec 61. |
 
 ## Contradictions and open questions
 
-- **C1 to C9, C13, C23 (low stakes or settled).** Unmarked case default: none (Dec 3). Field map spelling and step
-  separator: for the trial. Hash in short errors; replies per input; cost of hearing; same key other body; durability
-  unit: settled by ledgercursor. Pin versus evolve: topic `versioning`. Money literal: `--budget 5` with a money word.
-- **C10. The reserved list of seven on page 1.** Too many? enduser P6 keeps failure kinds off page 1. Round 8 adds a
-  gate end `broke` (branchfail P8: one sentence on the sheet), so the trial must test the count.
-- **C11 to C38, in one line each.** C11: a planner's flow is a start (Dec 10). C12: taint versus learnability has
-  redteam's P8 rule. C14, C15: punning and args, settled (Dec 15, 16). C16: unrouted answer warning or error (Dec 14).
-  C17 to C19: quieting a warning; hitl sets a person's cases; case lists by arg (Dec 21). C20: `format` settled;
-  `Schema.Number` drops it, `Schema.Int` nests it under `allOf`. C21, C22, C24, C27: overlapping rounds; "catalog";
-  key lasts one start; warnings only with no errors. C25: gate payloads keyed (Dec 28), race payloads open. C26: `$` on
-  a family key (Dec 29). C28: two meanings of `needs` (Dec 34). C29: "first of" (Dec 33, 52). C30, C31: a syntax error
-  hides no semantic errors; the word for a missing token. C32: the validator view is the only strict path. C33: script
-  recursion, algebra refuses, patterns caps (Dec 43). C34: templates in a route, types allows, enduser narrows (Dec
-  40). C35: private names per call fit "one name is one process" if "run" means one call. C36: relax the guard or the
-  rule, let the trial decide. C37: author role taints about 8% of issues, field kind all (Dec 47). C38: switch off a
-  stalling flow (Dec 48).
-- **C39. Family width cutoffs: settled by familycutoff in round 8.** algebra L10's `0, 1, N-1, N, N+1, max` are right as
-  class representatives but `1` and `N-1` are one class and `max` belongs in the gate's unit test.
-  **flow-patterns.md P5 ("1, 2 and 3 keys") conflicts with flow-familycutoff.md P1:** it misses a straggler after `met`
-  for `3 of` and up. Lean familycutoff (rerun in this cross-check).
-- **C40. Is a need's object a pattern or a whole value? (new)** flow-security.md P1 and its P2 sample write
-  `repo:$repo/branch:fix-*`; flow-caprouting.md P1 drops patterns (a filled `*` would match every repo, and the
-  permissions Reference type has no pattern). Research against research. Lean caprouting, 75%; the question that would
-  bring patterns back is host token granularity (0104). Dec 49.
-- **C41. What `hints` means (new).** flow-cwl.md P5: a runtime hint that may be ignored. flow-caprouting.md P1 and P8:
-  an optional permission that is granted when the caller holds it, so it widens a step. Same word, two kinds of
-  thing; Dec 34 already asks to keep `needs` for security. Pick one meaning before either ships.
-- **C42. A family over an answer's list versus needs from args only (new).** flow-gates.md and flow-familycutoff.md
-  allow `r[found.owners]`, a family keyed from an answer. flow-caprouting.md P3 lets a family key fill a need's object
-  only if the list is an arg. They agree when the instance's needs do not depend on its key; say so in the rule.
-- **C43. A reserved answer in a count gate (new).** flow-gates.md counts it toward `unmet` and names the instance there;
-  flow-branchfail.md P2 splits it into `broke`. Research against research. Lean branchfail (trace 0: a reviewer outage
-  costs three pushes and two fix rounds). Then familycutoff P2's merge keeps four local states; the cutoff holds
-  (rerun here). Dec 51.
-- **C44. Diagnostic code prefix (new, touches a settled ruling).** The settled notes give codes as `fabsh/...`
-  (`fabsh/unknown-program`); flow-caprouting.md follows it, while flow-types.md, flow-branchfail.md,
-  flow-familycutoff.md and this index's earlier rows write `flow/`. Research does not overrule the ruling. Dec 56.
-- **C45. A fast gate's end depends on arrival order (new).** branchfail L9: final answers `{down, changes}` end `broke`
-  or `unmet` by order; only that one flip exists (`unmet` is final by its test). Waiting for all removes it at a cost.
-  Route both ends or add `wait`. Dec 54.
-- Open, not yet contradicted: does the monitor's `down` fire per life or when the name ends, and is a same-id output
-  with another body refused (branchfail L12 and trace 2; topic `programlife`); a program with its own credentials makes
-  `needs` a claim (caprouting; topic `hostgrant`); retry one member or the round (branchfail L11); nested family
-  cutoffs; first contact with a child already `green`; who may write `answers/<name>`; names across shell lines; D1's
-  runner host waits on ticket 3345; `stop open` only where a card has `drop`; no undo word; whether the merge queue
-  already stops most P-class attacks (redteam P9).
+- **C1 to C9, C13, C23 (low stakes or settled).** Unmarked case default: none. Field map spelling and step separator:
+  for the trial. Hash in short errors; replies per input; cost of hearing; same key other body; durability unit:
+  settled by ledgercursor. **C8 pin versus evolve:** flow-versioning.md splits it (hard flow pin, soft declaration
+  pin), which keeps both sides (Dec 57).
+- **C10. The reserved list on page 1.** Seven words, plus `broke` (round 8), plus `over` (round 9, budgets P1). The
+  trial must test the count. flow-versioning.md P3 deliberately adds no eighth word.
+- **C11 to C38, one line each.** C11 a planner's flow is a start. C12 taint versus learnability, redteam P8. C14, C15
+  punning and args. C16 unrouted answer warning or error (Dec 14). C17 to C19 quieting, a person's cases, case lists by
+  arg (Dec 21). C20 `format` settled. C21, C22, C24, C27 overlapping rounds; "catalog"; key lasts one start; warnings
+  only with no errors. C25 gate and race payloads. C26 `$` on a family key (Dec 29). C28 two meanings of `needs` (Dec
+  34). C29 "first of" (Dec 33, 52). C30, C31 syntax errors hide nothing; missing-token word. C32 validator view strict.
+  C33 script recursion (Dec 43). C34 templates (Dec 40). C35 private names per call. C36 relax guard or rule. C37 author
+  role taint (Dec 47). C38 switch off a stalling flow (Dec 48).
+- **C39 to C45 (round 8).** C39 family widths: familycutoff over patterns P5. C40 a need's object a pattern or a whole
+  value: lean caprouting, whole (Dec 49). C41 two meanings of `hints` (cwl P5 versus caprouting P8): pick one. C42 a
+  family over an answer's list versus needs from args: agree if needs do not depend on the key. C43 a reserved answer
+  in a count gate: lean branchfail's `broke` (Dec 51). C44 code prefix `fabsh/` (settled) versus `flow/` in several
+  files (Dec 56). C45 a fast gate's end can flip by arrival order (Dec 54).
+- **C46. The money literal (new).** flow-budgets.md P2 writes `--budget 4usd`; its own P3 says money is an integer in
+  the smallest unit with `format: usd`; this index's C1 to C9 row said `--budget 5` with a money word. Lean: integer plus
+  a `format` word in the declaration, and the literal spelling goes to the trial. Low stakes but must be one rule.
+- **C47. Editing a live run (new).** flow-interactive.md lesson 4 said an edit of a running flow makes a new run;
+  flow-versioning.md P5 and flow-agents.md P1 allow an explicit, logged `migrate` that moves a live run and carries its
+  memory. Corrected in flow-interactive.md this round; what remains open is whether `migrate` is in v1 and who may send
+  it (Dec 64).
+- **C48. One `limit` or three cap answers (new).** flow-agents.md P2 and D17: every cap ends in `limit` with a `which`
+  field. flow-budgets.md P1: `limit`, `timeout`, `over`, because an empty money pool is not local to a route. Research
+  against research. Lean budgets, 60%, with its own fallback if the trial finds the list too long (Dec 58).
+- **C49. A written run cap or a derived one (new).** flow-line-prior-art.md and flow-agents.md D17 write `moves 20`;
+  flow-budgets.md P5 derives the bound and lets a written `moves` only lower it. Touches the settled notes' open item
+  "one cap per route and one per run", which the owner has not ruled (Dec 60).
+- **C50. Meters are in the digest but not in the evolution table (new).** flow-budgets.md P3 puts `meters` in the
+  declaration digest; flow-versioning.md's rule table has no row for them. Lean: a new meter or a changed `kind` holds
+  (like a required arg), a dropped meter fits. Add the rows before either ships.
+- **C51. Who owns a share across lives (new, an agreement that needs one Program fact).** flow-budgets.md P4 ties a
+  money share to the name, so a restart spends what is left; flow-versioning.md P4 judges each answer by its life's
+  digest, and two lives of one name may overlap in a slow roll. Both fit "one name is one process" (a leaning), and both
+  need topic `programlife` to say what a life is and whether two can overlap.
+- Open, not yet contradicted: `down` per life or per name (topic `programlife`); a program with its own credentials
+  makes `needs` and `spent` claims (topic `hostgrant`; budgets P8 adds a per-step model key); retry one member or the
+  round; nested family cutoffs; who may write `answers/<name>`; names across shell lines; D1's runner host waits on
+  ticket 3345; no undo word; whether the merge queue stops most P-class attacks; the hold default of zero ends many runs
+  `stalled` at a 3 a.m. rolling deploy (versioning P10, ties to Dec 48); one host clock assumed (budgets); the pinned
+  run's graph must fold `repinned` and `migrated` facts (interactive trace step 7 and versioning); a `flaky -> c.check`
+  route resends the same key, so CI never reruns (versioning, unsolved on the flow side); ghost text from a model
+  (interactive, under 50%).
 
 ## Decisions for the owner
 
 Each is a yes or no question with a lean. None is decided here; a settled ruling is never overruled by research.
-Reasons for 1 to 48 are in the rows above and in rounds 5 to 7 in git history.
+Reasons are in the rows above, the files and git history.
 
-Decisions 1 to 48, one clause each (question, then lean):
+Decisions 1 to 56, one clause each (question, then lean):
 
-- 1 to 4. Amend 0121 and 3507 so a parent hears every answer through a cursor over an answers stream: yes, 85%. Keep
-  1765 and 2126 with writer-side edges: yes, 70%. A declaration lists which cases are answers, no default: yes, 75%.
-  An input declares a key hashed with the start, typed `KeyConflict`: yes, 80%.
-- 5 to 10. Refuse two routes into one input from one AND split: yes, 85%. The flow's logic a pure function, memory in
-  States: yes, 80%. Freeze no spelling of `|`, `&` or the field map before the trial: yes, 80%. Pin each run to its
-  flow data hash: yes, 75%. One reserved list of seven no program may declare: yes, 80%. No field holds a line, flow
-  data, program, case or process: yes, 85%.
-- 11. A script's `needs` inferred from its steps, no `needs` line on page 1: yes, 70% (up from 65%: caprouting P7,
-  Android and WIT infer and show; a written `needs` line becomes an optional ceiling).
-- 12. Hold taint and the vouch step until the layered red-team trial, decided by its P8 thresholds: yes, 75%.
-- 13 to 16. A shell line is one run: yes, 55%. An unrouted card answer a tier 2 error, shown when tier 1 is empty: yes,
-  70%. Keep the settled `args` line, an unlisted `$name` an error: yes, 75% (confirm only). "No shortcuts" forbids
-  `{ reason }`: yes, 80%.
-- 17 to 20. A person's reply input refuses every route: yes, 80%. Escalation inside the person step as args: yes, 60%.
-  A `timeout` never a yes, a ceiling on every ask: yes, 75%. A dead round closes its asks: yes, 75%.
-- 21 to 26. A literal case list as an arg: no for now, 60% (topic `argcases`). A breaking change is a new full name:
-  yes, 75%. Saved flows hold full names and digests: yes, 85%. Meaning-word dictionary the checker never reads, words
-  on `format`: yes, 80% and 75%. One coordinator, runs end `done`, `stopped` or `stalled`: yes, 85%. "Catalog": yes, 90%.
+- 1 to 4. Parent hears every answer through a cursor over an answers stream: yes, 85%. Keep 1765 and 2126 with
+  writer-side edges: yes, 70%. Declaration lists which cases are answers, no default: yes, 75%. Input declares a key
+  hashed with the start, `KeyConflict`: yes, 80%.
+- 5 to 10. Refuse two routes into one input from one AND split: yes, 85%. Flow logic a pure function, memory in States:
+  yes, 80%. Freeze no spelling of `|`, `&` or the field map before the trial: yes, 80%. Pin each run to its flow data
+  hash: yes, 75% (round 9 proposes to replace this with Dec 57). One reserved list no program may declare: yes, 80%. No
+  field holds a line, flow data, program, case or process: yes, 85%.
+- 11 to 16. A script's `needs` inferred, no `needs` line on page 1: yes, 70%. Hold taint until the red-team trial: yes,
+  75%. A shell line is one run: yes, 55%. Unrouted card answer a tier 2 error: yes, 70%. Keep the settled `args` line:
+  yes, 75%. "No shortcuts" forbids `{ reason }`: yes, 80%.
+- 17 to 20. A person's reply input refuses every route: yes, 80%. Escalation inside the person step: yes, 60%. A
+  `timeout` never a yes: yes, 75%. A dead round closes its asks: yes, 75%. 21 to 26. Literal case list as an arg: no for now, 60%. A break is a new full name: yes, 75%. Saved flows hold full
+  names and digests: yes, 85%. Dictionary the checker never reads, words on `format`: yes, 80% and 75%. One
+  coordinator, three run ends: yes, 85%. "Catalog": yes, 90%.
 - 27. **Copy tryout3's harness (about 740 lines, in a scratch folder a reboot clears) onto the prototype branch, then
   run the pilot at $0.20 to $0.56?** Yes, 85%. Every agent-side decision waits on it. Needs a key and the copy.
-- 28 to 33. Count gate `met` carries shared fields plus keyed `answers`: yes, 75%. Family key read with `$`: no lean,
-  50%. Every declaration names its language version: yes, 80%. Warn when a receiver states a meaning word and the
-  sender none: yes, 70%. Three tiers through one `visible` function: yes, 75%. "First of" is the first answer heard:
-  yes, 75%, refined by 52.
-- 34 to 38. Rename CWL-style runtime requirements so `needs` keeps security's meaning: yes, 60% (C41 adds `hints`).
-  Hand-written resilient parser: yes, 80%. Diagnostics get a span with an end and a flow-data path: yes, 75%. The hash
-  covers a normal form where order carries no meaning: yes, 70%. Publish only `format`, derive validator and agent
-  views: yes, 75%, after a 20-request live check.
-- 39 to 45. `examples` on every case and field with `example-misfit`: yes, 80%. Templates embed only strings, integers
-  and printable words: yes, 70%. End line counts handled reserved answers, with `why` and `why-not`: yes, 70%, after
-  the trial. Cycle caps checked by deleting capped routes: yes, 80%. Refuse script recursion for now: yes, 70%. Step
-  names private to one call: yes, 65%. Builders are combinators, never generators: yes, 75%.
-- 46 to 48. Red-team $0 layers before any paid layer: yes, 85%. Mark outside origin by author role in the main arm:
-  yes, 65%. A flow that stalls over and over switches itself off: no lean, 50% (topic `autooff`).
+- 28 to 33. `met` carries shared fields plus keyed `answers`: yes, 75%. Family key with `$`: 50%. Declarations name a
+  language version: yes, 80%. `unstated-meaning` warns: yes, 70%. One `visible` function: yes, 75%. "First of" is
+  first heard: yes, 75%.
+- 34 to 38. Rename runtime requirements so `needs` keeps security's meaning: yes, 60%. Resilient parser: yes, 80%.
+  Spans with an end and a flow-data path: yes, 75%. Hash over a normal form: yes, 70%. Publish only `format`: yes, 75%.
+- 39 to 48. `examples` with `example-misfit`: yes, 80%. Templates embed only plain values: yes, 70%. End line counts
+  reserved answers: yes, 70%. Cycle caps by deleting capped routes: yes, 80%. No script recursion: yes, 70%. Private
+  names per call: yes, 65%. Builders are combinators: yes, 75%. Red-team $0 layers first: yes, 85%. Origin by author
+  role: yes, 65%. A flow that stalls over and over switches itself off: 50%.
+- 49 to 56 (round 8). A need is one permission word on one object, filled whole, no patterns: yes, 75%. A run's grant
+  minted at start binds every send: yes, 80%. Count gate end `broke`: yes, 70%. A reserved answer never wins a race:
+  yes, 75%. A host profile of permission words: yes, 65%. Gates decide at once, no auto withdraw in v1: yes, 60%.
+  Family widths from gates with sorted states: yes, 80%. Confirm the settled `fabsh/` prefix: yes, 70%.
 
 New this round:
-49. **(new) Is a need one permission word on one object, the object filled whole from an arg or a literal, compared by
-    equality, with no patterns or hierarchy in v1?** Yes, 75%. Why: OAuth, Fuchsia and WIT all compare exact
-    strings, and UCAN's path order means a holder of `/crypto` silently gains every later subpath (both quotes checked
-    in this cross-check). A filled `*` would match every repo. Cost: part of 460 lines. Conflicts with flow-security.md's
-    pattern sample (C40), not with a ruling.
-50. **(new) Is a run's grant minted once at start (each step's filled needs meet the caller's rights) and every send
-    refused outside it, even when the caller holds the right?** Yes, 80%. Why: without it an answer that names a second
-    repo the caller holds passes the send (caprouting trace, round 5). Cost: about 160 lines.
-51. **(new) Does a count gate get a third end, `broke`, for "a member failed and mending it would meet the count"?**
-    Yes, 70%. Why: two ends send a reviewer outage to the builder as review notes; the trace burns the fix cap on
-    nothing. Cost: about 400 lines with tests, 14 to 20 agent hours, one sheet sentence. Changes flow-gates.md (C43).
-52. **(new) In `1 of` and `first of`, does a reserved answer never win, so a race ends `broke` only when every racer
-    failed?** Yes, 75%. Why: `Effect.raceAll` "keeps waiting until one effect succeeds or every effect has failed"
-    (checked here); `Promise.race` does not, and that is the trap.
-53. **(new) Does the host publish a profile of permission words, synonyms and guarded words that the checker may read?**
-    Yes, 65%. Why: a rename decides authority, so the host, not the flow author, owns it. Cost: about 100 lines.
-54. **(new) In v1, does a gate decide at once and leave siblings running (withdraw only with `stop open`), with no `wait`
-    knob until the trial asks?** Yes, 60%. Why: cheapest, and a gate can go on after `broke`, so the field's reason to
-    cancel siblings does not always hold. Price: a good late answer is dropped, and the end can flip by order (C45).
-55. **(new) Does tier 2 check each family at widths from its gates (`0, 1, max(N), max(N)+1`, plus 1 for `all of`),
-    with sorted instance states and a tier 1 rule that keeps keys interchangeable?** Yes, 80%. Why: the toy model shows
-    nothing new past that width, and the cross-check reran it with and without `broke`; sorting cuts 84,062 states to
-    544 for seven reviewers. Cost: about 260 lines, 6 to 9 agent hours. Changes flow-patterns.md P5 (C39).
-56. **(new) Confirm the settled `fabsh/` prefix for every checker code, so research placeholders written `flow/` are
-    renamed?** Yes, 70%. Why: the ruling gives `fabsh/unknown-program` and the checker is `fabsh/check`. The case for
-    `flow/` is that the checker reads flow data that may not come from fabsh. Only the owner can reopen it (C44).
+
+57. **Replace Dec 8 with two pins: a hard pin on the flow data hash (no declaration digests inside), and a soft pin per
+    declaration that a start or restart re-checks by evolution rules, holding only a misfit step?** Yes, 75%. Why:
+    Temporal's own advice is to pin by default, and Restate, Step Functions and Kubernetes all leave running work on the
+    old contract (checked in this cross-check). A hard pin on declarations stops a run on a doc typo; Avro's canonical
+    form drops `doc` for that reason (checked). Cost: about 700 to 900 lines, 18 to 26 agent hours. Changes
+    flow-agents.md P1. No settled ruling touched.
+58. **Do caps end in three reserved answers by what ran out (`limit`, `timeout`, `over`) instead of one `limit` with a
+    `which` field?** Yes, 60%. Why: a spent route cap is local, an empty money pool is not, and the Claude SDK and
+    Kubernetes also keep two names. Price: one more reserved word on page 1 (C10). Fallback if the trial balks: one
+    `limit` with a closed `which`, and money not routed apart.
+59. **Is a money arg move-only (one callee per share, leftover returns, the share owned by the name so a restart does
+    not refill it)?** Yes, 70%. Why: Nomos and Move treat cost as potential that is moved, not copied; the budgets trace
+    shows a fresh share per life lets a flapping step spend 4.00 per restart. Rests on topic `programlife`.
+60. **Does the checker derive the sends bound and money floor, so a written run cap (`moves`) can only lower it?** Yes,
+    65%. Why: every cycle is capped (settled lean), so the bound is a sum and a min over literals; two toys matched brute
+    force after one joint rule. Touches the owner's own open item "one cap per run", not a ruling. Cost: about 330
+    checker lines.
+61. **Is text (or agent-handed flow data) the source of truth, with a read-only graph first and graph edits later as
+    named operations that become text edits?** Yes, 85%. Why: Enso's notes say "The LS is authoritative for file
+    contents at rest" (checked), Kestra and Droplet agree, and MPS's tree storage needs special diff and merge tools.
+    Fits the settled "thin front end". Cost: options A and B, about 1,600 lines, 33 agent hours.
+62. **Add a spelled hole `_` as a legal draft route target that never runs?** Yes as a trial arm only, 60%. Why:
+    Hazel, GHC and rust-analyzer make "not done" a named state; the cost is 60 lines. **Touches a settled ruling:** "one
+    syntax, the most explicit one, with no shortcuts for now". It is a new spelling, not a shortcut, but only the owner
+    can say so. Also Dec 7.
+63. **Does a held step wait only as long as a `--hold` the run states, with a default of zero?** Yes, 55%. Why: no
+    default bound (lesson 6). Price: a rolling deploy at night ends many runs `stalled`; ties to Dec 48 and topic
+    `autooff`.
+64. **Is `migrate` in v1, sent only by the run's owner through the hub's inbox, carrying memory by route id?** No for
+    v1, 55%: start a new run instead, and keep `migrate` for when a run's memory is worth carrying. Why: the trace shows a
+    migrate must carry caps by route id or the fix cap resets, and route identity across edits is not yet defined (new
+    topic `migratememory`). Settles C47.
 
 ## Queue log
 
 Rounds 1 to 4: done `delivery`, `patterns`, `usability`, `shells`, `agents`, `security`, `tryout`, `hitl`,
-`ecosystem`, `choreography`. Dropped `durable`, `plan9`. Round 5: done `cwl`, `ledgercursor`, `tryout2`; added
-`tryout3`, `gatepayload`. Round 6: done `meaningcarrier`, `parsing`, `tryout3`; six claims held; added `normalform`,
-`diagplace`. Round 7: done `enduser`, `algebra`, `redteam`; six claims held; added `familycutoff`, `templates`,
-`recursion`, `autooff`; `outputkinds` to 6, `normalform` and `argcases` to 5.
+`ecosystem`, `choreography`; dropped `durable`, `plan9`. Round 5: done `cwl`, `ledgercursor`, `tryout2`; added
+`tryout3`, `gatepayload`. Round 6: done `meaningcarrier`, `parsing`, `tryout3`; added `normalform`, `diagplace`. Round
+7: done `enduser`, `algebra`, `redteam`; added `familycutoff`, `templates`, `recursion`, `autooff`. Round 8: done
+`caprouting`, `branchfail`, `familycutoff`, six claims held; added `programlife` (6), `hostgrant` (5); `gatepayload` to
+5, `hardware` to 4.
 
-Round 8 (2026-12-08):
+Round 9 (2026-12-08):
 
-- Done: `caprouting`, `branchfail`, `familycutoff`. Six claims checked against primary sources, all held; one note
-  added:
-  - caprouting: UCAN's "shorter Commands prove longer paths" (spec) and "Backwards-compatible capabilities MAY be
-    introduced as command subpaths" (Delegation) match the text. The Component Model Explainer says a child's import is
-    never "implicitly satisfied directly by the host or grandparent" and a miss is "a validation error".
-  - branchfail: Effect's `raceAll` comment (effect-smol main) and the OTP supervisor's MaxR rule, `one_for_one`
-    default and the temporary-child sentence match the docs.
-  - familycutoff: the TLC page's liveness warning and "does not check if a set you declare to be a symmetry set
-    really is one" match. The width cutoff was rerun here from the file's description (`N + 1` for `1 of` to `4 of`,
-    2 for `all of`, widths 0 to 9) and held, also with a `broke` gate. Note added to P2: with `broke`, four local states.
-- Added `programlife` (6): settles branchfail's open Program facts behind D73 and Dec 51.
-- Added `hostgrant` (5): decides whether D71's coverage proof binds a program in another language (Dec 49, 50).
-- Raised `gatepayload` 4 to 5: `broke`'s payload and the order flip (C45) now ride on it.
-- Lowered `hardware` 5 to 4: branchfail and familycutoff covered the gate questions it was meant to feed.
+- Done: `interactive`, `budgets`, `versioning`. Six claims checked against primary sources, all held:
+  - interactive: Enso's ydoc server notes ("emits `text/applyEdit`", "The LS is authoritative for file contents at
+    rest") and reedline's `CompletionResult` (`Fresh`, `Stale`, `Pending`; "the line moved on") match the source.
+  - budgets: Temporal "If you set neither timeout, the Temporal Service rejects the Activity" and the Claude SDK's
+    "Spend can therefore pass the cap by up to the cost of that one response" match the pages.
+  - versioning: Temporal's "Worker Versioning should be the default recommendation" and "runs entirely on the Worker
+    Deployment Version where it started", and Avro's [STRIP] list (seven attributes, `doc` and `aliases` stripped,
+    `default` not kept) match the sources.
+  - One cross-reference corrected in flow-interactive.md lesson 4 (an edit makes a new run, unless an explicit migrate).
+- Added `migratememory` (7): route identity across an edit and which memory a `migrate` carries (Dec 64, C47).
+- Added `editorlib` (6): build the terminal editor in house or on a library (interactive Dec 5, 14 agent hours, 50%).
+- Added `timers` (5): durable deadlines across restarts and host moves (budgets P4, P7; versioning hold).
+- Raised `programlife` 6 to 8: budgets P4 (share per name) and versioning P4 (answers per life) both rest on it (C51).
+- Raised `hostgrant` 5 to 7: budgets P8 needs a host-minted money key, not only permissions.
+- Raised `outputkinds` 6 to 7: budgets marks `spent` progress, and versioning holds on an answer turning progress.
+- Raised `normalform` 5 to 6: Dec 57's hard pin is only as good as what the normal form covers.
 - Not added: a red-team or tryout run. Both wait on a key and a person (Dec 27, 46), not on research.
