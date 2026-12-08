@@ -1,7 +1,7 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
-import { workflowReaders } from "./folders.test-support.ts";
+import { compiledFiles, workflowReaders } from "./folders.test-support.ts";
 import { heads, missing, type Rule, unmatched, unreached } from "./folders.ts";
 
 // Today's CI, serving both versions. Covers folders.ts (ticket 3503): the first folders a glob names, and which of them
@@ -402,4 +402,36 @@ it("unreached: every class of rule is drawn", () => {
   const kinds = new Set(reach("x").map(({ kind }) => kind));
 
   expect([...kinds].toSorted()).toEqual(["a", "b", "c", "d", "f"]);
+});
+
+it("compiledFiles: a file the compiler lists that git does not track is no compiled file, whatever target the typecheck script names", () => {
+  fc.assert(
+    fc.property(
+      Live,
+      fc.uniqueArray(fc.record({ name: Live, tracked: fc.boolean() }), {
+        minLength: 1,
+        maxLength: 6,
+        selector: ({ name }) => name,
+      }),
+      fc.constantFrom("tsc --noEmit -p .", "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"),
+      (folder, files, script) => {
+        const manifest = `${folder}/package.json`;
+        const listed = files.map(({ name }) => `./src/${name}.ts`);
+        const tracked = [
+          manifest,
+          ...files.filter(({ tracked: kept }) => kept).map(({ name }) => `${folder}/src/${name}.ts`),
+        ];
+        const read = () => JSON.stringify({ scripts: { typecheck: script } });
+        const showConfig = () => JSON.stringify({ files: listed });
+
+        expect(compiledFiles("/repo", read, tracked, showConfig).toSorted()).toEqual(
+          files
+            .filter(({ tracked: kept }) => kept)
+            .map(({ name }) => `${folder}/src/${name}.ts`)
+            .toSorted(),
+        );
+      },
+    ),
+    { seed: 3535, numRuns: RUNS },
+  );
 });

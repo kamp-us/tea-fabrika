@@ -167,13 +167,29 @@ export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Re
 const typecheckTargets = (script: string): ReadonlyArray<string> =>
   [...script.matchAll(/\btsc\b[^&|]*?\s-p\s+(\S+)/g)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
 
+/** What `tsc --showConfig -p <target>` prints in a package's folder: JSON, with the root files under `files`. */
+export type ShowConfig = (folder: string, target: string) => string;
+
+const tscShowConfig =
+  (repo: string): ShowConfig =>
+  (folder, target) =>
+    execFileSync(posix.join(repo, "node_modules", ".bin", "tsc"), ["--showConfig", "-p", target], {
+      cwd: posix.join(repo, folder),
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+
 /**
  * Every file a package's typecheck takes as a root, from the root (ticket 3535): each tracked workspace `package.json`
  * outside `frozen/`, each `-p` target in its `typecheck` script, and `tsc --showConfig` for it. A file only imported by
  * another is not listed, which is the question a rule glob asks: which files does this row name.
  */
-export const compiledFiles = (repo: string, read: Read, tracked: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const tsc = posix.join(repo, "node_modules", ".bin", "tsc");
+export const compiledFiles = (
+  repo: string,
+  read: Read,
+  tracked: ReadonlyArray<string>,
+  showConfig: ShowConfig = tscShowConfig(repo),
+): ReadonlyArray<string> => {
   const found = new Set<string>();
 
   for (const manifest of tracked.filter((path) => /(^|\/)package\.json$/.test(path) && !path.startsWith("frozen/"))) {
@@ -182,11 +198,7 @@ export const compiledFiles = (repo: string, read: Read, tracked: ReadonlyArray<s
     const folder = posix.dirname(manifest);
 
     for (const target of typecheckTargets(script)) {
-      const output = execFileSync(tsc, ["--showConfig", "-p", target], {
-        cwd: posix.join(repo, folder),
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024,
-      });
+      const output = showConfig(folder, target);
       const base = posix.join(folder, target.endsWith(".json") ? posix.dirname(target) : target);
 
       for (const file of (JSON.parse(output) as { readonly files?: ReadonlyArray<string> }).files ?? []) {
