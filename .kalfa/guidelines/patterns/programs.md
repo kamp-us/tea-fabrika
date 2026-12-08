@@ -107,12 +107,11 @@ Esc               at the inbox's top level: focus goes back to t1, by the focus 
   ([decision 0020](../../decisions/0020-programs-meet-by-mail.md)). Each program also runs alone, from its args.
 - **Designed.** Inside one line, the next program follows on the pipe: `inbox | ticket`. Across lines, a ticket goes
   by an open, since a pipe joins one chain and cannot fan in (decided 2026-11-02).
-- **Designed.** A pipe fits when the writer's output has at least the fields the reader's input needs. Extra fields
-  are fine, so two programs from two packs can be piped, and a pipe that does not fit is refused before any process
-  starts (decided 2026-11-15). Each kind of row is tagged with `_tag`, so a drawer matches every kind and the compiler
-  finds a drawer that misses a new one.
-- **Designed.** A source sends its whole current value after each change, and the newest wins
-  ([decision 0021](../../decisions/0021-pipe-carries-whole-value.md)).
+- **Designed.** A pipe has no fit check: each value is checked against the reader's inputs at its door, as every
+  message is. Each kind of row is tagged with `_tag`, so a drawer matches every kind and the compiler finds a drawer
+  that misses a new one.
+- **Designed.** A pipe is an edge in a flow, and the flow hears each child's whole current value, the newest winning
+  ([decision 0121](../../decisions/0121-flow-replaces-the-runtime-pipe.md)).
 - **Designed.** A tree goes flat on a pipe: rows depth first, each naming the row above it in `parent`. A program
   builds the tree again in its own states, and a row whose parent is missing goes to the top.
 - **Designed.** A drawer has nothing of its own. `outline` with nothing piped in says "No rows yet. Pipe some in:
