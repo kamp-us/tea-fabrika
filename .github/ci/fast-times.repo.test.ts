@@ -702,7 +702,7 @@ const CONFIGS = new Map<string, { test?: { reporters?: unknown; outputFile?: unk
 /** The `--files` globs of check.yaml's fast-times step, as the step passes them. */
 const filesGlobs = (): string[] => {
   const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
-  const steps: { name?: string; run?: string }[] = workflow?.jobs?.turbo?.steps ?? [];
+  const steps: { name?: string; run?: string }[] = workflow?.jobs?.tests?.steps ?? [];
   const run = steps.find((step) => step.name === "fast times")?.run ?? "";
 
   return [...run.matchAll(/--files\s+(?:'([^']*)'|"([^"]*)"|(\S+))/g)].map(
@@ -713,22 +713,22 @@ const filesGlobs = (): string[] => {
 const testOutputs = (): string[] =>
   JSON.parse(readFileSync(join(repo, "turbo.json"), "utf8"))?.tasks?.test?.outputs ?? [];
 
-/** The turbo job's commands that run the package tests: its affected run and the label's whole-repo run. */
+/** The tests job's commands that run the package tests: its run and the label's forced run, over the ids the plan hands it. */
 const testRuns = (): string[] => {
   const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
-  const steps: { run?: string }[] = workflow?.jobs?.turbo?.steps ?? [];
+  const steps: { run?: string }[] = workflow?.jobs?.tests?.steps ?? [];
 
-  return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run test\b/.test(line));
+  return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run \$TASKS\b/.test(line));
 };
 
 // The packages with their own config are a short, finite list, so every one is checked on every run: a drawn sample of
 // 100 left one of 26 out (CI run 46367227100 missed kalfa/turbo-cache once @kalfa/identity came in).
-it("FT4: each package with its own config writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task, and the turbo job's test runs pass nothing after `--`", () => {
+it("FT4: each package with its own config writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task, and the tests job's runs pass nothing after `--`", () => {
   // Plant: drop the json reporter from the shared config, move its report out of the glob's reach, leave it out of
   // the test task's outputs, or pass a flag after `--` in the job's affected test run.
   for (const folder of OWN_DRAWN) {
     const runs = testRuns();
-    expect(runs.length, "the turbo job runs the package tests").toBeGreaterThan(0);
+    expect(runs.length, "the tests job runs the package tests").toBeGreaterThan(0);
 
     for (const command of runs) {
       expect(command, `${command} passes nothing after turbo's --`).not.toContain(" -- ");

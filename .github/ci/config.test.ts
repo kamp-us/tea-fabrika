@@ -24,6 +24,10 @@ const DEFAULTS = {
   turbo_tables_timeout_minutes: 2,
   turbo_test_concurrency: 2,
   turbo_test_max_workers: 2,
+  turbo_test_jobs: 8,
+  turbo_test_job_seconds: 240,
+  turbo_test_job_concurrency: 1,
+  turbo_test_job_max_workers: 4,
   fast_times_retention_days: 90,
 } as const;
 
@@ -40,6 +44,7 @@ const RELATIONS: readonly (readonly NumberKey[])[] = [
   ["turbo_run_timeout_minutes", "turbo_timeout_minutes"],
   ["turbo_times_timeout_minutes", "turbo_timeout_minutes"],
   ["turbo_test_concurrency", "turbo_test_max_workers"],
+  ["turbo_test_job_concurrency", "turbo_test_job_max_workers"],
 ];
 
 /** A value a refused config carries that no text the job writes may hold. */
@@ -66,7 +71,10 @@ const numbers: fc.Arbitrary<Partial<Record<NumberKey, number>>> = fc
     return outer.chain((timeout) => {
       const concurrency = fc.integer({ min: 1, max: on.turbo_test_max_workers ? 4 : 2 });
 
-      return concurrency.chain((tasks) => {
+      // A test job's own pair: its defaults are 1 and 4, so one alone is held to what the other's default leaves.
+      const jobConcurrency = fc.integer({ min: 1, max: on.turbo_test_job_max_workers ? 4 : 1 });
+
+      return fc.tuple(concurrency, jobConcurrency).chain(([tasks, jobTasks]) => {
         const all = {
           turbo_timeout_minutes: fc.constant(timeout),
           turbo_run_timeout_minutes: fc.integer({ min: 1, max: timeout - 1 }),
@@ -76,6 +84,13 @@ const numbers: fc.Arbitrary<Partial<Record<NumberKey, number>>> = fc
           turbo_test_max_workers: fc.integer({
             min: 1,
             max: Math.floor(4 / (on.turbo_test_concurrency ? tasks : 2)),
+          }),
+          turbo_test_jobs: fc.integer({ min: 1, max: 64 }),
+          turbo_test_job_seconds: fc.integer({ min: 1, max: 3600 }),
+          turbo_test_job_concurrency: fc.constant(jobTasks),
+          turbo_test_job_max_workers: fc.integer({
+            min: 1,
+            max: Math.floor(4 / (on.turbo_test_job_concurrency ? jobTasks : 1)),
           }),
           fast_times_retention_days: fc.integer({ min: 1, max: 400 }),
         };
@@ -316,6 +331,10 @@ const broken: fc.Arbitrary<Refused> = fc
     fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
       relation: 2,
       given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
+    })),
+    fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
+      relation: 3,
+      given: { turbo_test_job_concurrency: tasks, turbo_test_job_max_workers: workers },
     })),
   )
   .chain(({ relation, given }) =>

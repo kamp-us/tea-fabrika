@@ -21,11 +21,11 @@ const WHOLE_REPO = ["lint:dead", "lint:layers", "lint:boundaries"] as const;
 
 type Step = { readonly name?: string; readonly if?: string; readonly run?: string };
 
-/** The turbo job's steps, in order. */
+/** The checks job's steps, in order. */
 const turboSteps = (): Step[] => {
   const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
 
-  return workflow?.jobs?.turbo?.steps ?? [];
+  return workflow?.jobs?.checks?.steps ?? [];
 };
 
 /** A step's `if` with a surrounding `${{ ... }}` and spaces taken off, so either spelling reads the same. */
@@ -62,7 +62,7 @@ const scheduledJob = (name: string): { readonly needs?: string[]; readonly steps
 
 const LEDGER = "git diff --exit-code -- unreachable-ledger.json";
 
-it("LS1: in the turbo job, one step runs `pnpm run lint-pr` on a pull request only, one runs `pnpm run lint-queue` on every other event, and no other step runs a lint script or the ledger check", () => {
+it("LS1: in the checks job, one step runs `pnpm run lint-pr` on a pull request only, one runs `pnpm run lint-queue` on every other event, and no other step runs a lint script or the ledger check", () => {
   // Plant: delete the `whole-repo lint` step, drop its `if`, make it run `pnpm lint`, or put the ledger step back.
   const steps = turboSteps();
   const pr = steps.filter((step) => step.run?.trim() === "pnpm run lint-pr");

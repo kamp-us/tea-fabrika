@@ -5,7 +5,7 @@ import { afterAll, expect } from "vitest";
 import { judge } from "./required.mjs";
 
 // Today's CI for both versions. Covers required.mjs, the `ci-required` job's verdict, since monorepo M8 the judge of
-// the config and turbo jobs. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
+// the config, plan, tests, checks and times jobs. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
 // commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
@@ -20,12 +20,12 @@ const Result = Schema.Literals(["success", "failure", "cancelled", "skipped", ""
 const Extra = Schema.Literals(["lint", "extra-job", "changes", "next"]);
 
 // The jobs ci-required must find: this test's own list, never the module's, so a job dropped from `required` fails it.
-const REQUIRED = ["config", "turbo"] as const;
+const REQUIRED = ["config", "plan", "tests", "checks", "times"] as const;
 
 const rq1 = { cases: 0, results: new Set<string>() };
 
 it.prop(
-  "RQ1: ci-required passes exactly when every job it needs ended success, the turbo job included, and prints one line per job",
+  "RQ1: ci-required passes exactly when every job it needs ended success, the tests job included, and prints one line per job",
   {
     results: Schema.Array(Result).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
     extra: Extra,
@@ -37,7 +37,10 @@ it.prop(
 
     const needs: Record<string, { result: string }> = {
       config: { result: rest[1] ?? "success" },
-      turbo: { result: first },
+      plan: { result: "success" },
+      tests: { result: first },
+      checks: { result: "success" },
+      times: { result: "success" },
     };
 
     if (rest.length > 0) {
@@ -45,7 +48,7 @@ it.prop(
     }
 
     const verdict = judge(needs);
-    // Plant: pass a `skipped` turbo job, as the old gate did when changes said it need not run.
+    // Plant: pass a `skipped` tests job, as the old gate did when changes said it need not run.
     expect(verdict.pass, JSON.stringify(needs)).toBe(Rec.values(needs).every((job) => job.result === "success"));
     expect(verdict.lines).toHaveLength(Rec.keys(needs).length);
   },
@@ -86,7 +89,7 @@ afterAll(() => {
   expect(rq1.cases).toBe(capped(RUNS));
   expect(rq2.cases).toBe(capped(RUNS));
 
-  // Every result was drawn for the turbo job, on a full count.
+  // Every result was drawn for the tests job, on a full count.
   if (rq1.cases === RUNS) {
     expect([...rq1.results].toSorted()).toEqual([...Result.literals].toSorted());
   }
