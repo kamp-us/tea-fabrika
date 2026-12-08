@@ -13,10 +13,10 @@
         "low-end:github",
         "low-end:ledger",
         "low-end:markdown",
-        "low-end:own",
         "low-end:program",
         "low-end:records",
-        "low-end:transport"
+        "low-end:transport",
+        "low-end:own"
       ]
     },
     "low-end:own": {
