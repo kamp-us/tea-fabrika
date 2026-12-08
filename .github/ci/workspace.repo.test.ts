@@ -123,15 +123,16 @@ it("N1: the root package.json names no dependency by a workspace, link, file or 
 
 it("N2: the lockfile's root importer resolves the kalfa command and its records plugin to the catalog's versions from npm", () => {
   const catalog = (parse(text("pnpm-workspace.yaml")) as { catalog?: Record<string, unknown> }).catalog ?? {};
-  // The lockfile opens with pnpm's own tool document; the repo's packages are in the document with `importers`, the last one.
+  // The lockfile opens with pnpm's own tool document; the repo's packages are in the one document with `catalogs`.
   const lock = parseAllDocuments(text("pnpm-lock.yaml"))
     .map(
       (document) =>
         document.toJS() as {
+          catalogs?: unknown;
           importers?: Record<string, Record<string, Record<string, { version?: string }> | undefined>>;
         },
     )
-    .findLast((document) => document.importers !== undefined);
+    .find((document) => document.catalogs !== undefined);
   const root = lock?.importers?.["."] ?? {};
   const resolved = Object.fromEntries(
     released.map((name) => [
