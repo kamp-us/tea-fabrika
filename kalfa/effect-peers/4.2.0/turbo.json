@@ -13,10 +13,16 @@
         "low-end:github",
         "low-end:ledger",
         "low-end:markdown",
+        "low-end:own",
         "low-end:program",
         "low-end:records",
         "low-end:transport"
       ]
+    },
+    "low-end:own": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".turbo/test-report.json"]
     },
     "low-end:cli": {
       "dependsOn": ["@kalfa/cli#transit", "@kalfa/quality#transit"],
