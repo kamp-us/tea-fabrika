@@ -29,6 +29,16 @@ The copy of `@kalfa/cli` that the nearest package resolves. A `kalfa` that is no
 run is never handed to the copy that is running.
 _Avoid_: local install, repo version, shim
 
+**Released copy**:
+A `@kalfa/cli`, or a plugin, installed from npm at a version the catalog pins, as the repo's root installs it. It runs what
+was released, not the branch's code.
+_Avoid_: global, stage0, last known good, published copy
+
+**Workspace copy**:
+A package linked from the repo's own folders by `workspace:`, so it runs the branch's code, as `fabrikalfa/app` links cli and
+records. Each folder runs the copy its own package names.
+_Avoid_: local copy, dev copy, linked copy
+
 **Subcommand**:
 One package's command under `kalfa`, found through the `kalfa.cli` field in that package's manifest.
 _Avoid_: plugin, extension, tool
