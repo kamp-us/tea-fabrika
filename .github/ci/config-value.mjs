@@ -4,9 +4,9 @@
  * runner's 4 cores, which #3370 measured fastest.
  */
 export const defaults = /** @type {const} */ ({
-  // The turbo job's own timeout.
+  // The plan, test and checks jobs' own timeout.
   turbo_timeout_minutes: 90,
-  // The turbo step's timeout.
+  // A turbo step's timeout.
   turbo_run_timeout_minutes: 30,
   // The `fast-times` label's whole-repo measure's timeout.
   turbo_times_timeout_minutes: 60,
