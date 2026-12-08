@@ -114,3 +114,17 @@ export const unmatched = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<str
     return bare !== undefined && !all.some((place) => reaches(bare, place));
   });
 };
+
+/** A declaration file: `skipLibCheck` skips it, so a rule that reaches only these changes no check. */
+const isDeclaration = (path: string): boolean => /\.d\.[cm]?ts$/.test(path);
+
+/**
+ * Each rule whose glob reaches no file a package's typecheck compiles (ticket 3535), the glob read from the root, case by
+ * case, as `unmatched` reads it. A rule may match a tracked file and still change nothing: `stylelint.config.ts` is in
+ * no package's `include`, and `.agents` holds one `.d.ts`.
+ */
+export const unreached = (rules: ReadonlyArray<Rule>, compiled: ReadonlyArray<string>): ReadonlyArray<Rule> => {
+  const sources = compiled.filter((path) => !isDeclaration(path));
+
+  return rules.filter((rule) => !sources.some((path) => matches(path, rule.glob)));
+};

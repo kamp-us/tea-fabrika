@@ -70,14 +70,7 @@
           // All of `fabrika/`, its tests too: rules that fired 0 times there but fire on
           // today's code, so they block in `fabrika/` alone.
           {
-            "include": [
-              "fabrika/**/*.ts",
-              "kalfa/**/*.ts",
-              "fabrikalfa/records/**/*.ts",
-              "fabrika/**/*.tsx",
-              "kalfa/**/*.tsx",
-              "fabrikalfa/records/**/*.tsx"
-            ],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrikalfa/records/**/*.ts", "fabrika/**/*.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "abortControllerInEffect": "error",
@@ -100,22 +93,8 @@
             }
           },
           {
-            "include": [
-              "fabrika/**/*.ts",
-              "kalfa/**/*.ts",
-              "fabrikalfa/records/**/*.ts",
-              "fabrika/**/*.tsx",
-              "kalfa/**/*.tsx",
-              "fabrikalfa/records/**/*.tsx"
-            ],
-            "exclude": [
-              "fabrika/**/*.test.ts",
-              "fabrika/**/*.test.tsx",
-              "kalfa/**/*.test.ts",
-              "kalfa/**/*.test.tsx",
-              "fabrikalfa/records/**/*.test.ts",
-              "fabrikalfa/records/**/*.test.tsx"
-            ],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrikalfa/records/**/*.ts", "fabrika/**/*.tsx"],
+            "exclude": ["fabrika/**/*.test.ts", "kalfa/**/*.test.ts", "fabrikalfa/records/**/*.test.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalErrorInEffectCatch": "error",
@@ -134,7 +113,6 @@
           // the quotas branch (E62); it grows this list.
           {
             "include": [
-              ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
               "fabrika/packages/tuval/**/*.ts",
@@ -178,12 +156,8 @@
               "kalfa/**/*.ts",
               "fabrikalfa/records/**/*.ts",
               "fabrika/**/*.tsx",
-              "kalfa/**/*.tsx",
-              "fabrikalfa/records/**/*.tsx",
-              ".agents/**/*.ts",
               ".github/ci/**/*.ts",
-              ".github/ci/**/*.mjs",
-              "stylelint.config.ts"
+              ".github/ci/**/*.mjs"
             ],
             "options": {
               "diagnosticSeverity": {
@@ -276,7 +250,6 @@
           // locks another folder adds its glob to this entry and keeps one list.
           {
             "include": [
-              ".agents/**/*.ts",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs",
               "fabrika/apps/fabrika/src/entry/**/*.ts",
@@ -332,13 +305,6 @@
               ],
               "diagnosticSeverity": { "unstableApiUsage": "error" }
             }
-          },
-          // The lead tooling imports tea 0.27.0 itself and today's agent runner, which runs on
-          // tea 0.25.0 (0217), so one program holds both; no tea value crosses between them.
-          // Goes with ticket 1065.
-          {
-            "include": [".agents/**/*.ts"],
-            "options": { "allowedDuplicatedPackages": ["@demlik/tea"] }
           }
         ]
       }

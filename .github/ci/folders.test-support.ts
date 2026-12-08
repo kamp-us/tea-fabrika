@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { posix } from "node:path";
 import { parse } from "yaml";
 import type { Rule } from "./folders.ts";
 
@@ -159,4 +161,54 @@ export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Re
         .filter((line) => line.startsWith("!/")),
     ),
   };
+};
+
+/** Each `-p` target of a package's `typecheck` script: `tsc --noEmit -p .` gives `.`, a second `&& tsc -p x.json` gives `x.json`. */
+const typecheckTargets = (script: string): ReadonlyArray<string> =>
+  [...script.matchAll(/\btsc\b[^&|]*?\s-p\s+(\S+)/g)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
+
+/** What `tsc --showConfig -p <target>` prints in a package's folder: JSON, with the root files under `files`. */
+export type ShowConfig = (folder: string, target: string) => string;
+
+const tscShowConfig =
+  (repo: string): ShowConfig =>
+  (folder, target) =>
+    execFileSync(posix.join(repo, "node_modules", ".bin", "tsc"), ["--showConfig", "-p", target], {
+      cwd: posix.join(repo, folder),
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+
+/**
+ * Every file a package's typecheck takes as a root, from the root (ticket 3535): each tracked workspace `package.json`
+ * outside `frozen/`, each `-p` target in its `typecheck` script, and `tsc --showConfig` for it. A file only imported by
+ * another is not listed, which is the question a rule glob asks: which files does this row name.
+ */
+export const compiledFiles = (
+  repo: string,
+  read: Read,
+  tracked: ReadonlyArray<string>,
+  showConfig: ShowConfig = tscShowConfig(repo),
+): ReadonlyArray<string> => {
+  const found = new Set<string>();
+
+  for (const manifest of tracked.filter((path) => /(^|\/)package\.json$/.test(path) && !path.startsWith("frozen/"))) {
+    const scripts = (json(read, manifest) as { readonly scripts?: Readonly<Record<string, unknown>> }).scripts;
+    const script = typeof scripts?.["typecheck"] === "string" ? scripts["typecheck"] : "";
+    const folder = posix.dirname(manifest);
+
+    for (const target of typecheckTargets(script)) {
+      const output = showConfig(folder, target);
+      const base = posix.join(folder, target.endsWith(".json") ? posix.dirname(target) : target);
+
+      for (const file of (JSON.parse(output) as { readonly files?: ReadonlyArray<string> }).files ?? []) {
+        found.add(posix.join(base, file));
+      }
+    }
+  }
+
+  // `--showConfig` lists what is on disk; only a file git tracks is a file of the repo.
+  const kept = new Set(tracked);
+
+  return [...found].filter((file) => kept.has(file));
 };
