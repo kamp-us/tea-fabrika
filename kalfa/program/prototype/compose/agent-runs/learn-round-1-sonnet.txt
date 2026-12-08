@@ -1,0 +1,13 @@
+T1: build --ticket 12 as b { pushed -> r1.check { commit: head } & r2.check { commit: head } & c.run { sha: head } } ; review --by @kit as r1 { changes -> stopped } ; review --by @scout as r2 { changes -> stopped } ; ci as c { red max 2 -> b.fix { head: sha, notes: [log] }, limit -> stopped } ; merge as m { merged -> done } ; { r1.approved & r2.approved & c.green -> m.go { head: c.sha } }
+T2: cannot: build's spent is money.usd but budget needs money.cents, and no program converts them.
+T3: cannot: the wait block only waits for all listed answers; it cannot say any two of three
+T4: build --ticket 12 as b { pushed -> a.question { text: "ship it?", about: head } } ; ask --who @lead as a { yes -> m.go { head: about }, no -> stopped, timeout -> stopped } ; merge as m { merged -> done }
+T5a: land: build --ticket $ticket as b { pushed -> r.check { commit: head } } ; review --by $reviewer as r { approved -> m.go { head: commit }, changes max 2 -> b.fix { head: commit, notes: comments[].text } } ; merge as m { merged -> done { commit: head } }
+T5b: land --ticket 12 --reviewer @kit as l { done -> a.question { text: "landed?", about: commit } } ; ask --who @lead as a { yes -> done, no -> stopped }
+T6: cannot: the owners list has unknown length and a route cannot start one review step per item
+T7: build --ticket 12 as b { pushed -> a.question { text: "ship it?", about: head } & r.check { commit: head } & c.run { sha: head } } ; ask --who @lead as a { no -> stopped } ; review --by @kit as r { changes -> stopped } ; ci as c { red -> stopped } ; merge as m { merged -> done } ; { a.yes & r.approved & c.green -> m.go { head: c.sha } }
+T8: ask: Which people count as the right ones to look at it: named reviewers, or the code owners of the touched files?
+T9: build --ticket 12 as b { pushed -> r.check { commit: head } } ; review --by @kit as r { approved -> m.go { head: commit }, changes max 2 -> b.fix { head: commit, notes: comments[].text }, limit -> stopped } ; merge as m { merged -> done }
+T10: cannot: build's pushed answer carries no branch
+T11: cannot: ask's text must be a string, but the comments are a list of records
+T12: build --ticket 12 as b { pushed -> c.run { sha: head }, stuck -> stopped, error -> stopped, timeout -> stopped, limit -> stopped } ; ci as c { green -> done, red max 2 -> b.fix { head: sha, notes: [log] }, error -> stopped, timeout -> stopped, limit -> stopped }

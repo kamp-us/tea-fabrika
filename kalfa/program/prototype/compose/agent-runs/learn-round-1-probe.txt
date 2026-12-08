@@ -1,0 +1,7 @@
+T2: build --ticket 12 as b { pushed -> g.spend { spent } } ; budget as g { over -> done }
+T3: build --ticket 12 as b { pushed -> k.check { commit: head } & s.check { commit: head } & l.check { commit: head }, stuck -> stopped } ; review --by @kit as k { changes -> stopped } ; review --by @scout as s { changes -> stopped } ; review --by @lead as l { changes -> stopped } ; { k.approved & s.approved -> m.go { head: k.commit } } ; { k.approved & l.approved -> m.go { head: k.commit } } ; { s.approved & l.approved -> m.go { head: s.commit } } ; merge as m { merged -> done }
+T10: build --ticket 12 as b { pushed -> c.run { sha: head, branch: head } } ; ci as c { green -> done }
+T10b: build --ticket 12 as b { pushed -> c.run { sha: head, branch: "main" } } ; ci as c { green -> done }
+T11: build --ticket 12 as b { pushed -> r.check { commit: head } } ; review --by @kit as r { changes -> a.question { text: comments[].text, about: commit } } ; ask --who @lead as a { yes -> done, no -> stopped }
+T6: build --ticket 12 as b { pushed -> r.check { commit: head, by: owners[] } } ; review --by @kit as r { approved -> done }
+T5a-opus-fix: build --ticket $ticket as b { pushed -> r.check { commit: head }, stuck -> stopped { reason } } ; review --by $reviewer as r { changes max 2 -> b.fix { head: commit, notes: comments[].text }, limit -> stopped { reason: route }, approved -> m.go { head: commit } } ; merge as m { merged -> done { commit: head } }

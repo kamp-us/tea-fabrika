@@ -1,0 +1,13 @@
+T1: build --ticket 12 as b { pushed -> k.check { commit: head } & s.check { commit: head } & c.run { sha: head }, stuck -> stopped } ; review --by @kit as k { changes -> stopped } ; review --by @scout as s { changes -> stopped } ; ci as c { red max 2 -> b.fix { head: sha, notes: [log] } } ; { k.approved & s.approved & c.green -> m.go { head: c.sha } } ; merge as m { merged -> done }
+T2: cannot: build's spent is money.usd, budget wants money.cents
+T3: cannot: no way to ignore a changes answer; a count gate is missing
+T4: build --ticket 12 as b { pushed -> a.question { text: "ship it?", about: head }, stuck -> stopped } ; ask --who @lead as a { yes -> m.go { head: about }, no -> stopped, timeout -> stopped } ; merge as m { merged -> done }
+T5a: build --ticket $ticket as b { pushed -> r.check { commit: head } } ; review --by $reviewer as r { approved -> m.go { head: commit }, changes max 2 -> b.fix { head: commit, notes: comments[].text }, limit -> stopped } ; merge as m { merged -> done { commit: head } }
+T5b: land --ticket 12 --reviewer @kit as l { done -> a.question { text: "landed?", about: commit } } ; ask --who @lead as a { yes -> done, no -> stopped }
+T6: cannot: owners is a list of any length; steps are fixed names
+T7: build --ticket 12 as b { pushed -> a.question { text: "ship it?", about: head } & k.check { commit: head } & c.run { sha: head }, stuck -> stopped } ; ask --who @lead as a { no -> stopped } ; review --by @kit as k { changes -> stopped } ; ci as c { red -> stopped } ; { a.yes & k.approved & c.green -> m.go { head: a.about } } ; merge as m { merged -> done }
+T8: cannot: read as the code owners; the sheet cannot start one review per owner
+T9: build --ticket 12 as b { pushed -> k.check { commit: head }, stuck -> stopped } ; review --by @kit as k { changes max 2 -> b.fix { head: commit, notes: comments[].text }, approved -> m.go { head: commit }, limit -> stopped } ; merge as m { merged -> done }
+T10: cannot: build's pushed answer has no branch
+T11: cannot: comments are a list of records, text must be one string
+T12: build --ticket 12 as b { pushed -> c.run { sha: head }, stuck -> stopped, error -> stopped, timeout -> stopped, limit -> stopped } ; ci as c { green -> done, red max 2 -> b.fix { head: sha, notes: [log] }, error -> stopped, timeout -> stopped, limit -> stopped }
