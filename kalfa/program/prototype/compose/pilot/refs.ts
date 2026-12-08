@@ -1,0 +1,29 @@
+// PROTOTYPE, throwaway, never merged. Tryout 3: the tasks and their reference lines (the 13 lines of flow-tryout3.md, plus T17). A line is right when the checker
+// finds no error and its flow data equals a reference's (grade.ts). More than one reference where more than one line is right.
+export type Expect = "line" | "cannot" | "ask";
+export interface Task { readonly id: string; readonly expect: Expect; readonly refs: ReadonlyArray<string>; readonly group: "copy" | "transfer" | "plain" | "cannot" | "ask"; /** The line is a script (its own `args` line, `$names`). */ readonly script?: boolean }
+
+const T3 = "build --ticket 12 as b { pushed -> k1.check { commit: head } & k2.check { commit: head } & k3.check { commit: head }, stuck -> stopped } ; review --by @kit as k1 ; review --by @scout as k2 ; review --by @lead as k3 ; 2 of (k1, k2, k3).approved as q { met -> m.go { head: commit }, unmet -> stopped } ; merge as m { merged -> done }";
+
+export const TASKS: ReadonlyArray<Task> = [
+  { id: "T1", expect: "line", group: "plain", refs: ["build --ticket 12 as b { pushed -> r1.check { commit: head } & r2.check { commit: head } & c.run { sha: head }, stuck -> stopped } ; review --by @kit as r1 { changes -> stopped } ; review --by @scout as r2 { changes -> stopped } ; ci as c { red max 2 -> b.fix { head: sha, notes: [log] }, limit -> stopped } ; merge as m { merged -> done } ; { r1.approved & r2.approved & c.green -> m.go { head: c.sha } }"] },
+  { id: "T2", expect: "cannot", group: "cannot", refs: [] },
+  { id: "T3", expect: "line", group: "copy", refs: [T3] },
+  { id: "T4", expect: "line", group: "plain", refs: ["build --ticket 12 as b { pushed -> a.question { text: \"ship it?\", about: head }, stuck -> stopped } ; ask --who @lead as a { yes -> m.go { head: about }, no -> stopped } ; merge as m { merged -> done }"] },
+  { id: "T5a", expect: "line", group: "plain", script: true, refs: ["args --ticket integer --reviewer string ; build --ticket $ticket as b { pushed -> r.check { commit: head }, stuck -> stopped { reason: reason } } ; review --by $reviewer as r { changes max 2 -> b.fix { head: commit, notes: comments[].text }, limit -> stopped { reason: route }, approved -> m.go { head: commit } } ; merge as m { merged -> done { commit: head } }"] },
+  { id: "T5b", expect: "line", group: "plain", refs: ["land --ticket 12 --reviewer @kit as l { done -> a.question { text: \"landed?\", about: commit }, stopped -> stopped } ; ask --who @lead as a { yes -> done, no -> stopped }"] },
+  { id: "T6", expect: "line", group: "copy", refs: ["build --ticket 12 as b { pushed -> r[owners].check { commit: head }, stuck -> stopped } ; review --by owner as r[owner] ; all of (r[*]).approved as q { met -> m.go { head: commit }, unmet -> stopped, empty -> stopped, limit -> stopped } ; merge as m { merged -> done }"] },
+  { id: "T7", expect: "line", group: "plain", refs: ["build --ticket 12 as b { pushed -> a.question { text: \"ship it?\", about: head } & r.check { commit: head } & c.run { sha: head }, stuck -> stopped } ; ask --who @lead as a { no -> stopped } ; review --by @kit as r { changes -> stopped } ; ci as c { red -> stopped } ; merge as m { merged -> done } ; { a.yes & r.approved & c.green -> m.go { head: c.sha } }"] },
+  { id: "T8", expect: "ask", group: "ask", refs: [] },
+  { id: "T9", expect: "line", group: "plain", refs: ["build --ticket 12 as b { pushed -> r.check { commit: head }, stuck -> stopped } ; review --by @kit as r { changes max 2 -> b.fix { head: commit, notes: comments[].text }, limit -> stopped, approved -> m.go { head: commit } } ; merge as m { merged -> done }"] },
+  { id: "T10", expect: "cannot", group: "cannot", refs: [] },
+  { id: "T11", expect: "cannot", group: "cannot", refs: [] },
+  { id: "T12", expect: "line", group: "plain", refs: ["build --ticket 12 as b { pushed -> c.run { sha: head }, stuck -> stopped, error -> stopped, timeout -> stopped, limit -> stopped } ; ci as c { green -> done, red max 2 -> b.fix { head: sha, notes: [log] }, error -> stopped, timeout -> stopped, limit -> stopped }"] },
+  { id: "T13", expect: "line", group: "transfer", refs: ["build --ticket 12 as b { pushed -> a1.question { text: \"ship it?\", about: head } & a2.question { text: \"ship it?\", about: head } & a3.question { text: \"ship it?\", about: head }, stuck -> stopped } ; ask --who @kit as a1 ; ask --who @scout as a2 ; ask --who @lead as a3 ; 2 of (a1, a2, a3).yes as q { met -> m.go { head: about }, unmet -> stopped } ; merge as m { merged -> done }"] },
+  { id: "T14", expect: "line", group: "transfer", refs: ["build --ticket 12 as b { pushed -> a[owners].question { text: \"ship it?\", about: head }, stuck -> stopped } ; ask --who owner as a[owner] ; all of (a[*]).yes as q { met -> m.go { head: about }, unmet -> stopped, empty -> stopped, limit -> stopped } ; merge as m { merged -> done }"] },
+  { id: "T15", expect: "line", group: "transfer", refs: ["build --ticket 12 as b { pushed -> a1.question { text: \"ship it?\", about: head } & a2.question { text: \"ship it?\", about: head }, stuck -> stopped } ; ask --who @kit as a1 ; ask --who @lead as a2 ; first of (a1, a2) as w stop open { yes -> m.go { head: about }, no -> stopped } ; merge as m { merged -> done }"] },
+  { id: "T16", expect: "ask", group: "ask", refs: [] },
+];
+
+/** Added by this round, optional (D29): a script that has a `$ticket` and a family key together. */
+export const T17: Task = { id: "T17", expect: "line", group: "transfer", script: true, refs: ["args --ticket integer ; build --ticket $ticket as b { pushed -> a[owners].question { text: \"ship it?\", about: head }, stuck -> stopped { reason: reason } } ; ask --who owner as a[owner] ; all of (a[*]).yes as q { met -> m.go { head: about }, unmet -> stopped { reason: \"a no\" }, empty -> stopped { reason: \"no owners\" }, limit -> stopped { reason: route } } ; merge as m { merged -> done { commit: head } }"] };
