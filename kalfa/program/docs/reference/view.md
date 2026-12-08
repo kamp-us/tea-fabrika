@@ -105,18 +105,18 @@ to the program's own type.
 `outputStream(name)` is the stream that holds them, `outputs/<process name>`. The
 [Cloudflare runner](./cloudflare.md#a-wake) writes them, one per step, timers' steps included, with one exception below:
 
-- A step that ended well is a `shown` under the id `shown:<delivery id>`, its value encoded with the same codec as the
+- A step that ended well is a `shown` under the id `end:<delivery id>`, its value encoded with the same codec as the
   view's `data`.
-- A step that failed typed is a `refused` under `refused:<delivery id>`. Its `error` is the first typed failure's `_tag`
+- A step that failed typed is a `refused` under the same id, `end:<delivery id>`. Its `error` is the first typed failure's `_tag`
   when that is a string, else an `Error`'s `name`, else the value's `typeof`. The failure still goes to Effect's
   `ErrorReporter` once.
 - A program with no outputs gets no entries, not even `refused`.
 - A step whose end never reached the stream, because the Ledger failed or the wake was cut, is caught up by the next
-  wake: one `shown` of the process's outputs as they stand, listing every press it answers. A `refused` lost that way is
-  answered by that `shown`. A timer's step whose end was lost is not caught up: no page waits on a timer, and the next
+  wake: one `shown` of the process's outputs as they stand, listing every press it answers, under `end:<the last press it
+  answers>`. A `refused` the Ledger never kept is answered by that `shown`. A `refused` the Ledger kept, whose answer was
+  lost, stays: a step has one id, so the `shown` under it is refused as `IdReused`, and the step keeps its one entry, the
+  `refused`. A timer's step whose end was lost is not caught up: no page waits on a timer, and the next
   step's `shown` holds what it did.
-- A `refused` the Ledger kept, whose answer was lost, is followed by one `shown` for the same step: the catch-up cannot
-  tell it was written. A page keeps the refusal, since the `shown` answers no waiting press. [#3360](https://github.com/kamp-us/tea-fabrika/issues/3360)
 - No entry is written after a start's init: a page draws nothing until the first step ends.
 - Processes on `ProcessLedger.layer` write no output entries.
 

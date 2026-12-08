@@ -569,7 +569,7 @@ const readBack = Effect.fnUntraced(function* (scene: Scene, text: string) {
   } else {
     expect(plain(got), `${scene.label}: the value\n${text}`).toEqual(plain(scene.next));
 
-    // The origin is the line at exactly the setting's path (Sources.ts `file`), 0 when none is: a record named only by the headers of its items.
+    // The origin is the line at exactly the setting's path, else the first line written under it (a record named only by the headers of its items), 0 when nothing is.
     expect(origin?._tag === "file" ? origin.line : origin?._tag, `${scene.label}: the origin's line\n${text}`).toBe(
       originLine(text, scene.path),
     );
@@ -712,7 +712,7 @@ const readable = (draw: Draw): ReadonlyArray<Scene> => {
 // `edit`, red; (m) plan the keys of an empty new record written by dotted keys: nothing names it afterwards and the start
 // reads the default, red; (o) write a new header's keys bare: `a.b` reads back as two tables, red.
 it.effect.prop(
-  "RC3 it reads back: a start over the answer gives the new record, the file and the line of the setting's own key, and the other settings as before",
+  "RC3 it reads back: a start over the answer gives the new record, the file and the exact line of the setting's key or else the first line under its path, and the other settings as before",
   Draw.fields,
   (draw) =>
     Effect.gen(function* () {

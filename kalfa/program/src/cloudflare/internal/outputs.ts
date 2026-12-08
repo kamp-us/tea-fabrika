@@ -5,8 +5,9 @@
  *
  * **Details**
  *
- * An entry's id is `child(tag, delivery id)` and its Ledger `type` is its tag, appended with no expected revision: one place writes one
- * process's entries, and a resend of the same body gets the first answer. `IdReused` counts as written, since the appends go in order and a
+ * An entry's id is `child("end", delivery id)`, the same for a `shown` and a `refused`, and its Ledger `type` is its tag, appended with no
+ * expected revision. So a step has one id: a resend of the same body gets the first answer, and any other entry for that step, the catch-up's
+ * `shown` after a kept `refused` among them (ticket 3360), is `IdReused`. `IdReused` counts as written, since the appends go in order and a
  * failed one ends the life, so an entry under that id means every end before it was written too. A Ledger failure fails `ProgramUnavailable`,
  * so the row keeps its cursor and a later wake catches up; any other refusal never heals, so it dies with itself, and the runner ends the
  * process with an `exited` fact naming it.
@@ -34,11 +35,11 @@ export const readTag = (cause: Cause.Cause<unknown>): string => {
 
 /** What one process's life writes to its output stream. */
 export interface Outputs {
-  /** Appends each end in order: a `shown` under `shown:<id>`, a `refused` under `refused:<id>`. */
+  /** Appends each end in order, a `shown` and a `refused` alike under `end:<id>`. */
   readonly write: (ends: ReadonlyArray<Labelled>) => Effect.Effect<void, ProgramUnavailable, unknown>;
   /**
    * At boot: the inbox entries past `from` up to the Model's cursor that `answered` does not hold get one `shown` of the Model as it stands,
-   * under `shown:<the last of them>`. Nothing when there are none.
+   * under `end:<the last of them>`. Nothing when there are none.
    */
   readonly catchUp: (
     from: number,
@@ -51,6 +52,9 @@ const isFailure = Schema.is(Failure);
 
 const isReused = Schema.is(IdReused);
 
+/** The name every output entry's id takes: `end:<the delivery id it answers>`. */
+const END = EntryName.make("end");
+
 const encodeEntry = Schema.encodeEffect(Schema.toCodecJson(OutputEntry));
 
 /** The writer of `process`'s output stream on `ledger`, for a program of `parts`. */
@@ -58,23 +62,21 @@ export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts:
   const codec = showCodec<unknown>(parts);
   const stream = outputStream(process);
 
-  /** One entry, under its tag and the delivery id it answers, by the rule of the module's comment. */
+  /** One entry, under the delivery id it answers, by the rule of the module's comment. */
   const append = (entry: typeof OutputEntry.Type, answers: DeliveryId) =>
     Effect.gen(function* () {
       const body = yield* Effect.orDie(encodeEntry(entry));
 
-      yield* ledger
-        .append(stream, child(EntryName.make(entry._tag), EntryId.make(answers)), { type: entry._tag, body })
-        .pipe(
-          Effect.asVoid,
-          Effect.catch((error) =>
-            isFailure(error)
-              ? Effect.fail(new ProgramUnavailable({ reason: error }))
-              : isReused(error)
-                ? Effect.void
-                : Effect.die(error),
-          ),
-        );
+      yield* ledger.append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body }).pipe(
+        Effect.asVoid,
+        Effect.catch((error) =>
+          isFailure(error)
+            ? Effect.fail(new ProgramUnavailable({ reason: error }))
+            : isReused(error)
+              ? Effect.void
+              : Effect.die(error),
+        ),
+      );
     });
 
   /** A shown value in its JSON form: a value its own schema refuses dies, since the program showed what its outputs refuse. */

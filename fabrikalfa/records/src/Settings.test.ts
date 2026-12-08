@@ -142,6 +142,23 @@ const broken = (fault: Fault, kind: KindText, other: KindText): KindText => {
   }
 };
 
+/** What each fault of one kind must say after `records.kinds is not a valid value.`: the rule the schema declares, written here and never read from the code. A fault with no entry only says some rule. */
+const TAILS: Partial<Record<Fault, string>> = {
+  "name of another kind": "Expected record kinds of different names here and in the files above it.",
+  "name check": "Expected a kind name other than `check`, the verb of `kalfa records check`.",
+  "name with a capital": "Expected a lowercase word with single hyphens, such as `runbooks`.",
+  "name with a space": "Expected a lowercase word with single hyphens, such as `runbooks`.",
+  "path ./notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path /notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path notes": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path a/../b/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path a\\b/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path ~/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path $HOME/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path c:/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path inside another kind's": "Expected record kinds in different folders, none inside another.",
+};
+
 const twoKinds = Arbitrary.all({ a: word, b: word, promptA: prompt, promptB: prompt }).pipe(
   Arbitrary.filter(({ a, b }) => a !== b),
   Arbitrary.map(({ a, b, promptA, promptB }): readonly [KindText, KindText] => [
@@ -170,6 +187,14 @@ it.effect.prop(
 
         expect(error.reason, fault).toBe("invalid");
         expect(place?._tag, fault).toBe("repo");
+
+        const tail = TAILS[fault];
+
+        if (tail !== undefined) {
+          expect(error.message, fault).toContain(`records.kinds is not a valid value. ${tail}`);
+        }
+
+        expect(error.message, fault).not.toContain("Its schema names no rule.");
 
         if (place?._tag === "repo") {
           const at = `${fault}: line ${place.line} in ${lines.first}..${lines.last}\n${text}`;
