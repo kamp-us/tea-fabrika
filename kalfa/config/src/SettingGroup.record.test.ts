@@ -569,7 +569,7 @@ const readBack = Effect.fnUntraced(function* (scene: Scene, text: string) {
   } else {
     expect(plain(got), `${scene.label}: the value\n${text}`).toEqual(plain(scene.next));
 
-    // The origin is the line at exactly the setting's path (Sources.ts `file`), 0 when none is: a record named only by the headers of its items.
+    // The origin is the line at exactly the setting's path, else the first line written under it (a record named only by the headers of its items), 0 when nothing is.
     expect(origin?._tag === "file" ? origin.line : origin?._tag, `${scene.label}: the origin's line\n${text}`).toBe(
       originLine(text, scene.path),
     );
