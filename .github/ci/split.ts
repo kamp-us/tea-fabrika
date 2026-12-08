@@ -118,7 +118,11 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
     }
   }
 
-  const pieces = Map.groupBy(scripts, find);
+  const pieces = new Map<string, string[]>();
+
+  for (const id of scripts) {
+    pieces.set(find(id), [...(pieces.get(find(id)) ?? []), id]);
+  }
 
   const read = Schema.decodeUnknownResult(Times)(times);
   const known = Result.isSuccess(read) ? new Map(Object.entries(read.success.seconds)) : new Map<string, number>();
