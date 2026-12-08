@@ -35,7 +35,7 @@ was released, not the branch's code.
 _Avoid_: global, stage0, last known good, published copy
 
 **Workspace copy**:
-A package linked from the repo's own folders by `workspace:`, so it runs the branch's code, as `fabrikalfa/app` links cli and
+A package linked from the repo's own folders by `workspace:`, so it runs the branch's code, as an app in the repo may link cli and
 records. Each folder runs the copy its own package names.
 _Avoid_: local copy, dev copy, linked copy
 
