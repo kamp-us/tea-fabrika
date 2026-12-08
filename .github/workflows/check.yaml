@@ -222,7 +222,7 @@ jobs:
       # token and has no trusted publishing to use: its GitHub App checks this run itself.
       - name: test release
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' './fabrikalfa/*' # zizmor: ignore[use-trusted-publishing]
+        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*' # zizmor: ignore[use-trusted-publishing]
 
   # The one required check (GitHub's ruleset for main requires it). It needs every other job and runs even when one
   # failed or the run was canceled: a skipped required check counts as passed on GitHub, so this job never skips, and

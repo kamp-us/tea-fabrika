@@ -70,7 +70,7 @@
           // All of `fabrika/`, its tests too: rules that fired 0 times there but fire on
           // today's code, so they block in `fabrika/` alone.
           {
-            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrikalfa/records/**/*.ts", "fabrika/**/*.tsx"],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrika/**/*.tsx"],
             "options": {
               "diagnosticSeverity": {
                 "abortControllerInEffect": "error",
@@ -93,8 +93,8 @@
             }
           },
           {
-            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrikalfa/records/**/*.ts", "fabrika/**/*.tsx"],
-            "exclude": ["fabrika/**/*.test.ts", "kalfa/**/*.test.ts", "fabrikalfa/records/**/*.test.ts"],
+            "include": ["fabrika/**/*.ts", "kalfa/**/*.ts", "fabrika/**/*.tsx"],
+            "exclude": ["fabrika/**/*.test.ts", "kalfa/**/*.test.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalErrorInEffectCatch": "error",
@@ -154,7 +154,6 @@
             "include": [
               "fabrika/**/*.ts",
               "kalfa/**/*.ts",
-              "fabrikalfa/records/**/*.ts",
               "fabrika/**/*.tsx",
               ".github/ci/**/*.ts",
               ".github/ci/**/*.mjs"

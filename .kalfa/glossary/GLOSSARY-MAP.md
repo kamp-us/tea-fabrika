@@ -47,7 +47,7 @@ moves the line here if it does.
 - **Tracker** ([`kalfa/tracker/GLOSSARY.md`](../../kalfa/tracker/GLOSSARY.md)): tickets as a person sees them: triage,
   statuses, assignees, links, criteria and done, and questions put to a person, in Linear's words. The built-in
   tracker program speaks them.
-- **Records** ([`fabrikalfa/records/GLOSSARY.md`](../../fabrikalfa/records/GLOSSARY.md)): the docs a repo's
+- **Records** ([`kalfa/records/GLOSSARY.md`](../../kalfa/records/GLOSSARY.md)): the docs a repo's
   agents read: each record kind, where it lives and what goes in it.
 - **Markdown** ([`kalfa/markdown/GLOSSARY.md`](../../kalfa/markdown/GLOSSARY.md)): a Markdown file as a
   thing code reads and writes: its frontmatter, its body, and the body as a tree.

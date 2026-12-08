@@ -6,9 +6,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "fabrikalfa/records"
+    "directory": "kalfa/records"
   },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/fabrikalfa/records#readme",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
   "description": "The repo's records: the Records service lists each record kind and its records with their summaries, `kalfa records` prints those lists, and the checks on the map of instruction files and the runbooks.",
   "scripts": {
     "build": "tsdown",

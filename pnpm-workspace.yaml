@@ -22,7 +22,7 @@ packages:
   - fabrika/programs/*
   - fabrika/apps/*
   # fabrikalfa/: a folder of packages. app/ runs this repo's own work on Cloudflare, neither fabrika/ nor today's version
-  # (decision 0101), and records/ is the records plugin for kalfa (decision 0119).
+  # (decision 0101), and the fabrikalfa pack joins it (decision 0120).
   - fabrikalfa/*
 
 catalog:
@@ -121,7 +121,7 @@ catalog:
   '@types/mdast': 4.0.4
   mdast-util-from-markdown: 2.1.0
   mdast-util-gfm: 3.1.0
-  # A heading's text from its parts, the unified collective's own (fabrikalfa/records' summaries). MIT.
+  # A heading's text from its parts, the unified collective's own (kalfa/records' summaries). MIT.
   mdast-util-to-string: 4.0.0
   micromark-extension-gfm: 3.0.0
   playwright: 1.64.1
