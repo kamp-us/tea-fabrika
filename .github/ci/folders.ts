@@ -104,14 +104,33 @@ const matches = (place: string, glob: string): boolean => picomatch(glob, { dot:
 const reaches = (bare: string, place: string): boolean =>
   matches(place, bare) || (!bare.includes("/") && matches(place, `**/${bare}`));
 
-/** Each rule whose whole glob matches no tracked file or folder, a negation's included. */
+/** A leading brace list's members, each with what follows the list, as a glob of its own. */
+const alone = (glob: string): ReadonlyArray<string> => {
+  const path = glob.replace(/^!/, "");
+  const list = path.startsWith("{") ? braceList(path) : undefined;
+
+  return list !== undefined && (list.after === "" || list.after.startsWith("/"))
+    ? members(list.inside).map((member) => `${glob.startsWith("!") ? "!" : ""}${member}${list.after}`)
+    : [];
+};
+
+/**
+ * Each rule whose whole glob matches no tracked file or folder, a negation's included. A glob that matches through one
+ * member of its leading brace list is still named, with that list's first member that matches nothing alone, so a dead
+ * member cannot hide behind a live one.
+ */
 export const unmatched = (rules: ReadonlyArray<Rule>, tracked: ReadonlyArray<string>): ReadonlyArray<Rule> => {
   const all = places(tracked);
-
-  return rules.filter((rule) => {
-    const bare = pattern(rule.glob);
+  const misses = (glob: string) => {
+    const bare = pattern(glob);
 
     return bare !== undefined && !all.some((place) => reaches(bare, place));
+  };
+
+  return rules.flatMap((rule) => {
+    const miss = misses(rule.glob) ? rule.glob : alone(rule.glob).find(misses);
+
+    return miss === undefined ? [] : [{ ...rule, glob: miss }];
   });
 };
 
