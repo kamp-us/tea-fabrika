@@ -8,7 +8,7 @@
 // watcher's root.
 //
 // These start workerd, a port, Chromium and a file watcher, so the file is a visual test (0536): the
-// `next-visual` project runs it one file at a time, on the schedule or a `visual` pull request.
+// `test:visual` script runs it one file at a time, on the schedule or a `visual` pull request.
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { build } from "@kampus/libfabrika/build";

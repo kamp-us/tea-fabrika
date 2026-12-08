@@ -141,7 +141,7 @@ describe("planted machines", () => {
   // Each test plants its own folder in its own scope, which removes it when the test ends (anything that holds a resource is acquired in a scope, so the scope releases it).
   const root = Effect.acquireRelease(
     Effect.sync(() => {
-      const folder = mkdtempSync(join(tmpdir(), "next-exam-"));
+      const folder = mkdtempSync(join(tmpdir(), "fabrika-exam-"));
 
       for (const [path, text] of Rec.toEntries(planted)) {
         mkdirSync(dirname(join(folder, path)), { recursive: true });

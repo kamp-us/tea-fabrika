@@ -135,7 +135,7 @@ const shown = (from: string, file: string): string => Arr.join(Str.split(relativ
 const plant = (files: Readonly<Record<string, string | object>>) =>
   Effect.acquireRelease(
     Effect.sync(() => {
-      const root = realpathSync(mkdtempSync(join(tmpdir(), "next-exam-")));
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "fabrika-exam-")));
 
       for (const [path, body] of Rec.toEntries(files)) {
         mkdirSync(dirname(join(root, path)), { recursive: true });

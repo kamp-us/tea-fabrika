@@ -33,7 +33,7 @@ const planter = Effect.acquireRelease(
     const roots: Array<string> = [];
 
     const plant = (files: Readonly<Record<string, string>>): string => {
-      const root = realpathSync(mkdtempSync(join(tmpdir(), "next-dead-")));
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "fabrika-dead-")));
       roots.push(root);
 
       const base = {

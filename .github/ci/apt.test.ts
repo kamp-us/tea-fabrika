@@ -6,7 +6,7 @@ import { Record as Rec, Config, Effect } from "effect";
 
 import { expect, it, onTestFinished } from "vitest";
 
-// Today's CI. Covers apt.sh, the apt step of next's chromium step. No root
+// Today's CI. Covers apt.sh, the apt step of the visual leg's chromium step. No root
 // and no network: a fake `apt-get` fails while the Azure mirror is listed, for the verbs a case
 // names, and a fake `timeout` runs its command at once.
 const script = new URL("./apt.sh", import.meta.url).pathname;
@@ -177,7 +177,7 @@ it("scenario: Azure dead on install only, the retry refreshes the lists before i
   expect(apt.calls()).toEqual(["update", installCall, "update", installCall]);
 });
 
-it("scenario: update alone, as next's chromium step runs it, falls back the same way", () => {
+it("scenario: update alone, as the visual leg's chromium step runs it, falls back the same way", () => {
   const apt = box(image);
   expect(apt.run(["update"], ["update"]).status).toBe(0);
   expect(apt.calls()).toEqual(["update", "update"]);

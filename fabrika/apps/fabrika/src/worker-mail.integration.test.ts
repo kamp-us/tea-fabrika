@@ -168,7 +168,7 @@ const mailDiagnostics = () => {
     capture: async (instance: Instance, requester: string, responder: string) => {
       const frozen = frames.slice();
       note("failure", { requester, responder });
-      console.error("T880 diagnostics", JSON.stringify({ version: "next", frozen, events }, null, 2));
+      console.error("T880 diagnostics", JSON.stringify({ version: "fabrika", frozen, events }, null, 2));
 
       for (const name of ["requester:1", "responder:1"]) {
         for (const stream of [`${name}/inbox`, `${name}/outbox`, `processes/${name}`]) {

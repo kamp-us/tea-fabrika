@@ -232,5 +232,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           RESULTS: ${{ runner.temp }}/results
           GITHUB_TOKEN: ${{ github.token }}
-          LIMIT_NEXT: ${{ needs.config.outputs.turbo_run_timeout_minutes }}
+          TURBO_RUN_TIMEOUT_MINUTES: ${{ needs.config.outputs.turbo_run_timeout_minutes }}
         run: node .github/ci/scheduled.mjs

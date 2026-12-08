@@ -159,12 +159,12 @@ jobs:
         run: |-
           pnpm exec turbo run typecheck --force --summarize
           TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY"
-          pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
+          pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/repo.json"
       - name: fast times
         if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_tables_timeout_minutes) }}
-        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/**/test-report.json'
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/repo.json" --files '**/.turbo/**/test-report.json'
       - name: upload the fast times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -207,7 +207,7 @@ These still run, but they are not the way forward:
 | Run a ticket through the pipeline | [`.kalfa/runbooks/run-a-pipeline-ticket.md`](../.kalfa/runbooks/run-a-pipeline-ticket.md) |
 | Write code with `@kampus/fabrika-old` | [`packages/fabrika/README.md`](./packages/fabrika/README.md) |
 | Change the work pipeline | [`packages/pipeline/README.md`](./packages/pipeline/README.md) |
-| Write a program for `fabrika/` | [`.kalfa/runbooks/write-a-next-program.md`](../.kalfa/runbooks/write-a-next-program.md) |
+| Write a program for `fabrika/` | [`.kalfa/runbooks/write-a-fabrika-program.md`](../.kalfa/runbooks/write-a-fabrika-program.md) |
 | Know why a choice was made | [`.kalfa/decisions/`](../.kalfa/decisions/) |
 
 ## What is in this repository

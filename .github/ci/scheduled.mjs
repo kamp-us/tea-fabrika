@@ -22,7 +22,7 @@
 // run with no failed job, such as a leg that ended odd, still ends `failure`.
 //
 // No installed dependencies and no type stripping, like required.mjs, so the job runs on the
-// runner's own Node with no setup. A pure core (`verdict`, `ending`, `causes`, `limits`,
+// runner's own Node with no setup. A pure core (`verdict`, `ending`, `causes`, `limitOf`,
 // `failures`, `jobsOf`, `decide`, `body`), and a thin GitHub reader and writer with the job's own
 // token (`github`), as changes.mjs's. The run is red when a step failed, whatever its job's
 // conclusion says, so the reader asks for the run's jobs and steps: `needs` folds a matrix's legs
@@ -65,38 +65,26 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
  */
 
 /**
- * Each suite's test step limit, its `timeout-minutes`, by the suite (`next`, `tooling`, as
- * `suiteOf` reads a leg's). The report step's env holds them as `LIMIT_<SUITE>`, aliases of the
- * test steps' own lines, so each limit stays one line (the job's own limit a backstop
- * past each).
- * @typedef {Readonly<Record<string, number>>} Limits
+ * The report step's env name for the test step's limit, its `timeout-minutes`: the config value it carries,
+ * `turbo_run_timeout_minutes`. The workflow reads that value once and hands it to this step, so the limit stays one
+ * line (the job's own limit a backstop past it).
  */
+export const LIMIT = "TURBO_RUN_TIMEOUT_MINUTES";
 
 /**
  * What the run left: `toJSON(needs)` already parsed, the run's jobs and their steps, the failing
- * tests its legs' reports name (`failures`), and each suite's time limit.
- * @typedef {{needs: unknown, jobs: readonly Job[], failed: readonly string[], limits: Limits}} Outcome
+ * tests its legs' reports name (`failures`), and the test step's time limit in minutes, or null when unknown.
+ * @typedef {{needs: unknown, jobs: readonly Job[], failed: readonly string[], limit: number | null}} Outcome
  */
 
 /**
  * How one finished leg ended. `failed`: a step or the job failed. `timed out`: a failed step ran
- * for its suite's limit or longer, it was canceled at or past that limit, or GitHub said
+ * for the limit or longer, it was canceled at or past that limit, or GitHub said
  * `timed_out`. `canceled`: it was canceled before its limit, by its matrix's fail-fast after
  * another leg failed, a person, or a sev0's freeze. `odd`: any other conclusion, which proves no
  * pass. `passed`: success, or a skip the workflow meant.
  * @typedef {"passed" | "failed" | "timed out" | "canceled" | "odd"} Ending
  */
-
-/**
- * A leg's suite, the key of its limit: `tooling` for a leg whose shard starts `tooling-`, `next`
- * for every other. GitHub names a matrix leg `<job> (<shard>)`, and no job here sets a `name`, so
- * `tests (tooling-2)` is a tooling leg and `tests (e2e-1)` and `tests (3)` are next legs. The two
- * suites share one job since 2026-11-15, so one fail-fast stops every leg; the job's id names no
- * suite any more.
- * @param {string} name
- * @returns {"next" | "tooling"}
- */
-export const suiteOf = (name) => (/\(tooling-[^)]*\)$/.test(name) ? "tooling" : "next");
 
 /**
  * How a finished leg ended. A failed step comes first, whatever the job's conclusion: a cancel
@@ -110,14 +98,12 @@ export const suiteOf = (name) => (/\(tooling-[^)]*\)$/.test(name) ? "tooling" : 
  * reaching it also reads as one; the run is red either way. A leg whose limit or times are unknown
  * reads as failed or canceled.
  * @param {Job} job
- * @param {Limits} limits
+ * @param {number | null} limit
  * @returns {Ending}
  */
-export const ending = (job, limits) => {
-  const limit = limits[suiteOf(job.name)];
-
+export const ending = (job, limit) => {
   const ranOut = (/** @type {string | null} */ start, /** @type {string | null} */ end) =>
-    limit !== undefined && start !== null && end !== null && Date.parse(end) - Date.parse(start) >= limit * 60_000;
+    limit !== null && start !== null && end !== null && Date.parse(end) - Date.parse(start) >= limit * 60_000;
 
   const failed = job.steps.filter((step) => step.conclusion === "failure");
 
@@ -158,12 +144,12 @@ export const ending = (job, limits) => {
  * canceled leg is never a cause: when one leg failed, its matrix's fail-fast canceled the others,
  * and the issue names the leg that failed.
  * @param {readonly Job[]} jobs
- * @param {Limits} limits
+ * @param {number | null} limit
  * @returns {Cause[]}
  */
-export const causes = (jobs, limits) => {
+export const causes = (jobs, limit) => {
   const finished = jobs.filter((job) => job.status === "completed");
-  const of = (/** @type {Ending} */ end) => finished.filter((job) => ending(job, limits) === end);
+  const of = (/** @type {Ending} */ end) => finished.filter((job) => ending(job, limit) === end);
 
   // An ISO time sorts as text; a leg with no time sorts last.
   const failedAt = (/** @type {Job} */ job) =>
@@ -173,29 +159,22 @@ export const causes = (jobs, limits) => {
     ...of("failed")
       .toSorted((a, b) => failedAt(a).localeCompare(failedAt(b)))
       .map((job) => /** @type {Cause} */ ({ _tag: "failed", leg: job.name })),
-    ...of("timed out").map(
-      (job) => /** @type {Cause} */ ({ _tag: "timed out", leg: job.name, minutes: limits[suiteOf(job.name)] ?? null }),
-    ),
+    ...of("timed out").map((job) => /** @type {Cause} */ ({ _tag: "timed out", leg: job.name, minutes: limit })),
     ...of("odd").map((job) => /** @type {Cause} */ ({ _tag: "odd", leg: job.name, conclusion: job.conclusion })),
   ];
 };
 
 /**
- * Each suite's time limit from the report step's env: `LIMIT_NEXT=17` reads as `next: 17`. A
- * value that is not a positive number is left out, so its legs' cancels read as canceled.
+ * The test step's time limit in minutes from the report step's env (`TURBO_RUN_TIMEOUT_MINUTES=17` reads as 17). A value
+ * that is missing or not a positive number reads as null, so a leg's cancel reads as canceled.
  * @param {Record<string, string | undefined>} env
- * @returns {Limits}
+ * @returns {number | null}
  */
-export const limits = (env) =>
-  Object.fromEntries(
-    Object.entries(env).flatMap(([key, value]) => {
-      const minutes = Number(value ?? "");
+export const limitOf = (env) => {
+  const minutes = Number(env[LIMIT] ?? "");
 
-      return key.startsWith("LIMIT_") && value !== "" && minutes > 0
-        ? [[key.slice("LIMIT_".length).toLowerCase(), minutes]]
-        : [];
-    }),
-  );
+  return minutes > 0 ? minutes : null;
+};
 
 /**
  * The run's verdict. Red when a finished leg failed, timed out or ended odd (`causes`), when a
@@ -212,7 +191,7 @@ export const limits = (env) =>
  * @param {Outcome} outcome
  * @returns {Verdict}
  */
-export const verdict = ({ needs, jobs, failed, limits: limit }) => {
+export const verdict = ({ needs, jobs, failed, limit }) => {
   const entries = isMap(needs) ? Object.entries(needs) : [];
   const results = entries.map(([, job]) => (isMap(job) ? job["result"] : undefined));
 
@@ -574,9 +553,9 @@ export const exitCode = (result) => (result === "green" ? 0 : 1);
 export const report = async ({ needs, reports, env, api }) => {
   const root = env["GITHUB_WORKSPACE"] ?? "";
   const failed = failures(reports, root);
-  const limit = limits(env);
+  const limit = limitOf(env);
   const jobs = await api.jobs();
-  const result = verdict({ needs, jobs, failed, limits: limit });
+  const result = verdict({ needs, jobs, failed, limit });
 
   if (result === "stopped" || env["GITHUB_REF"] !== MAIN) {
     return { result, action: { _tag: "none" } };
