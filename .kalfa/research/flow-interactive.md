@@ -84,6 +84,11 @@ Ranked by how many systems reach the point on their own, then by how much it cha
 - Reedline lists its parts: `Validator`, `Highlighter`, `Completer` and `Menu`, `Hinter`, `Prompt`. Its completer
   returns `Fresh`, `Stale` or `Pending`, and a stale result carries the buffer and cursor it was computed for. The
   source says anything else "means the line moved on and results computed against this origin no longer describe it".
+  Corrected in review: reedline does not drop a stale result. It calls `Stale` "best-effort results while computation
+  is in flight", and its menu code keeps stale values on screen ("stale values beat blanking it on every keystroke")
+  but marks them "shown, never decided on"
+  ([menu_functions.rs](https://github.com/nushell/reedline/blob/main/src/menu/menu_functions.rs)). So "dropped" below is
+  our rule for verdicts and diagnostics, not reedline's; for a menu, reedline's "show, never act on" is the tested shape.
 - LSP says the same about time. A server may answer `ContentModified` when a document changed under a request, and a
   client "should cancel the request" if the result is no use any more.
 - **Use:** an `Analysis` value with the text version and the declaration digests it was computed from. Highlight,

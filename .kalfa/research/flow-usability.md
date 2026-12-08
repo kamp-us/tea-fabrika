@@ -27,9 +27,10 @@ file is a **placeholder**. The earlier files in this folder are cited by file na
    and a model's repair loop is limited by the quality of feedback it gets. So messages must stand alone, use the
    sheet's words, name the cause, and say whether a fix is safe ([lessons 5, 6, 10](#lessons)).
 4. **For models, one page of documentation, a small grammar and a few examples is the shape that has evidence.**
-   Documentation did as well as demonstrations in the tool-use studies, and showing the grammar helped most on
-   functions the model had not seen. Constrained decoding is not the lever: only about 6% of compile errors in a
-   typed-code study were syntax, 94% were type errors ([lessons 9, 11](#lessons)). Our checker is the type check.
+   Documentation did as well as demonstrations in the tool-use studies. Having the model write out the small part of
+   the grammar it will use, before the line, helped most on functions the model had not seen; pasting the whole grammar
+   alone gave no gain in that paper's early tries (corrected in review). Constrained decoding is not the lever: only
+   about 6% of compile errors in a typed-code study were syntax, 94% were type errors ([lessons 9, 11](#lessons)). Our checker is the type check.
 5. **Fifteen minutes buys levels 1 to 5, not the whole language.** One step, naming, a route, a capped loop, split and
    join. Mapping, scripts, counts, families and withdraw are a second page. The prototype's 29-line sheet worked for 8
    tasks; gates and families double it, and every idea costs minutes ([lesson 4](#lessons)).
@@ -129,7 +130,9 @@ Ranked by how much they would change the design.
    writes the line, raised accuracy a little on seen shapes and a lot when a function appeared only in the grammar:
    GeoQuery "NewFunc" split 63.3 to 90.8
    ([Grammar Prompting for Domain-Specific Language Generation](https://arxiv.org/abs/2305.19234), Table 2; Codex, an old
-   model). Anthropic's own tool guide: "provide extremely detailed descriptions", "by far the most important factor",
+   model). Corrected in review: the gain is the written-out part, not the pasted grammar. The paper's section 3 says that
+   simply prepending the full grammar with an instruction "did not yield any improvements" in early tries, and the full
+   grammar only added "small improvements" on top of the specialized grammars. Anthropic's own tool guide: "provide extremely detailed descriptions", "by far the most important factor",
    with `input_examples` as a second step, each costing about 100 to 200 tokens
    ([Define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)).
 

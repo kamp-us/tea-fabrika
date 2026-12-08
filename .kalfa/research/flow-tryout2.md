@@ -48,11 +48,12 @@ this is weaker than it looks). On what the run will show, see [Predictions](#pre
 
 Ranked by how much each would change the build. Tags: steal, avoid, open.
 
-1. **steal: a message that only says "wrong" does not help; one that carries detail does. Test both.** In Self-Debug,
-   "simple feedback alone does not notably improve the performance" where there are no tests to check against, while
+1. **steal: a message that only says "wrong" does not help where nothing was run; one that carries detail does. Test both.** In Self-Debug,
+   "simple feedback alone does not notably improve the performance" where there are no tests to check against (Spider), while
    feedback with execution results "consistently boosts" it
    ([Teaching Large Language Models to Self-Debug](https://arxiv.org/abs/2304.05128), the feedback-types passage and
-   section 5.1, read as text). So arm A needs a control: round 2 says only "line T5 has an error". Without it, a fix cannot be credited to
+   section 5.1, read as text). Corrected in review: where the code was run, the bare signal did help (Table 2: MBPP GPT-4
+   72.8 to 78.8, TransCoder Codex 80.4 to 89.3), so the bare arm is a real arm, not an empty one. So arm A needs a control: round 2 says only "line T5 has an error". Without it, a fix cannot be credited to
    the message. Cost of the control: about $1 to $3.
 2. **steal: repair is limited by the feedback, so spend effort on the messages before the run.** "Self-repair is
    bottlenecked by the model's ability to provide feedback"; a stronger feedback source gave "substantially larger"

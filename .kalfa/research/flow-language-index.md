@@ -2,6 +2,8 @@
 summary: The running index of the flow language research, through round 15: what each file answers, the lessons several fields reach on their own, the design changes they propose, the contradictions between files, the yes or no decisions waiting for the owner, and the topic queue, kept up to date by each cross-check round.
 ---
 
+The systematic review at [flow-language-review.md](flow-language-review.md) is now the entry point; this file is the per-file list.
+
 # Flow language research: the running index
 
 The flow language is `@kalfa/flow`; its shell program is fabsh. The bar and the settled rulings are in the
