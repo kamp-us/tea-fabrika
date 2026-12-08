@@ -124,7 +124,7 @@ it("W5: the times cache is saved only on a push, under a key that starts with th
   const restores = steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache/restore@"));
 
   expect(
-    steps.filter(({ step }) => /^actions\/cache@/.test(step.uses ?? "")),
+    steps.filter(({ step }) => (step.uses ?? "").startsWith("actions/cache@")),
     "no step both restores and saves",
   ).toEqual([]);
   expect(saves.map(({ name }) => name)).toEqual(["times"]);
