@@ -1,6 +1,6 @@
 {
   "name": "@kalfa/program",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
   "license": "MIT",
