@@ -1,5 +1,14 @@
 # @kalfa/program
 
+## 0.1.2
+
+### Patch Changes
+
+- 03496d1: Program's admissions read a process's facts a page at a time, as the Ledger's step read now answers. No API changes.
+- Updated dependencies [03496d1]
+  - @kalfa/ledger@0.2.0
+  - @kalfa/transport@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

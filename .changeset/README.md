@@ -17,7 +17,8 @@ and a published package together.
 ## Cutting a version
 
 1. `pnpm exec changeset version`: each published package with notes goes to its next version, its `CHANGELOG.md` is
-   written and the notes it used are deleted.
+   written and the notes it used are deleted. A package's printed version is read from its `package.json` (the CLI's
+   `--version` does this), never typed in a second place, so this step is the only one that sets it.
 2. `pnpm format`, then open the version pull request through the pipeline.
 3. On its merge, `.github/workflows/publish.yaml` runs `changeset publish`: it publishes each version npm does not have
    yet, under npm trusted publishing, and skips the rest. Rerun it with a `workflow_dispatch`.

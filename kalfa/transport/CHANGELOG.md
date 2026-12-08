@@ -1,5 +1,13 @@
 # @kalfa/transport
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies [1e14792]
+- Updated dependencies [92053d4]
+  - @kalfa/config@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

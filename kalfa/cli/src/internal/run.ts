@@ -8,6 +8,7 @@ import type { NodeServices } from "@effect/platform-node/NodeServices";
  */
 import { Cause, Console, Effect, Exit, Option, Order, Path, Predicate, Ref, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
+import pkg from "../../package.json" with { type: "json" };
 import { Folders, type Subcommand } from "../Subcommand.ts";
 import type { Refused } from "./failure.ts";
 import { find, list, type Listed } from "./find.ts";
@@ -16,8 +17,8 @@ import { Packages } from "./packages.ts";
 import * as Print from "./print.ts";
 import * as Store from "./store.ts";
 
-/** `kalfa`'s own version, shown by `--version` and kept on `cli.run`. */
-const VERSION = "0.0.0";
+/** `kalfa`'s own version, read from the package's `package.json` so it cannot drift, shown by `--version` and kept on `cli.run`. */
+const VERSION: string = pkg.version;
 
 /** How a run ended: with no error reported, with errors reported, or without finishing. */
 const Outcome = Schema.Union([
