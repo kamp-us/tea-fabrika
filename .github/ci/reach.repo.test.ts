@@ -23,11 +23,24 @@ const fields = readers(read, tracked);
 
 const compiled = compiledFiles(repo, read, tracked);
 
-it("every include and exclude glob of tsconfig.base.json reaches a file some package's typecheck compiles", () => {
-  const rules = ["tsconfig.include", "tsconfig.exclude"].flatMap((name) => fields[name]?.rules ?? []);
+/** The fields whose globs the reach law holds to a compiled file: every `include` and every `exclude` row. */
+const reached = ["tsconfig.include", "tsconfig.exclude"];
 
-  expect(rules.length, "the base holds globs").toBeGreaterThan(50);
-  expect(unreached(rules, compiled), "each glob no compiled file matches, with the file that holds it").toEqual([]);
+const held = reached.flatMap((name) => fields[name]?.rules ?? []);
+
+it("every include and exclude glob of tsconfig.base.json reaches a file some package's typecheck compiles", () => {
+  expect(held.length, "the base holds globs").toBeGreaterThan(50);
+  expect(unreached(held, compiled), "each glob no compiled file matches, with the file that holds it").toEqual([]);
+});
+
+it("every exclude glob of tsconfig.base.json is held to the same reach as an include", () => {
+  const excludes = fields["tsconfig.exclude"]?.rules ?? [];
+
+  expect(excludes.length, "the base holds excludes").toBeGreaterThan(0);
+  expect(
+    excludes.filter((rule) => !held.includes(rule)),
+    "each exclude the reach law above does not read",
+  ).toEqual([]);
 });
 
 it("pinned: the compiled files are the typechecks' root files, not every tracked file", () => {
