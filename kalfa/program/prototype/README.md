@@ -25,14 +25,14 @@ Each run sends the same 8 messages and prints build's outputs after each one. Al
   - **Hand it off:** `Write` is a deferred Tool. Its answer comes back later as build's `pushed` input. Its Effect needs `Program.Listed<Pushed>`, the same type today's timers use. A program that does not list `Pushed` gets an error type instead of a program.
 - **Init is a message.** `started` is the first message, sent once by the runtime. Today's `Program.init` is not a step, so a Tool in it dies ("used outside a step"). A message is a step, so a hand-off works there.
 
-## Variant A: face, then work
+## Variant A: declare the program, then give it its handlers (the owner's pick)
 
-`variant-a-face.ts`, `variant-a-build.ts`. The way Effect writes a cluster `Entity`: `Face.make("build", { args, inputs, outputs })`, then `Build.toProgram(Effect.gen(...))`, which reads `Build.args` and returns `Build.of({ started, edited, pushed, fix })`.
+`variant-a-program.ts`, `variant-a-build.ts`. The way Effect writes a cluster `Entity`: `Program.make("build", { args, inputs, outputs })`, then `Build.toLayer(Effect.gen(...))`, which reads `Build.args` and returns `Build.of({ started, edited, pushed, fix })`.
 
 - **Size:** 25 lines for build's program part.
-- **Reads well:** the face stands alone. A route, fabsh's checks or a graph can type-check against `Build` without loading its work. Setup can read args and services in one place.
+- **Reads well:** the declaration stands alone. A route, fabsh's checks or a graph can type-check against `Build` without loading its handlers. Setup can read args and services in one place.
 - **Awkward:** two names per program (`Build` and `build`). The setup Effect runs before every message (8 of 8 here), so it must only read.
-- **The types catch:** a missing or extra handler (`of`), a hand-off whose answer is not listed (`toProgram` gives the error type).
+- **The types catch:** a missing or extra handler (`of`), a hand-off whose answer is not listed (`toLayer` gives the error type).
 
 ## Variant B: one pipe, one combinator per input
 
@@ -40,7 +40,7 @@ Each run sends the same 8 messages and prints build's outputs after each one. Al
 
 - **Size:** 19 lines, the shortest.
 - **Reads well:** each input sits next to its handler. No setup and no second name. `{ args }` is typed in every handler, inferred from the pipe.
-- **Awkward:** no face apart from the work: to know what build takes, you build it. An input with no `P.input` is simply not read, so nothing says one was forgotten. Each handler that needs args takes `{ args }` again.
+- **Awkward:** no declaration apart from the handlers: to know what build takes, you build it. An input with no `P.input` is simply not read, so nothing says one was forgotten. Each handler that needs args takes `{ args }` again.
 - **The types catch:** a hand-off whose answer is not listed (`P.outputs` gives the error type). Not a missing input, since nothing lists inputs apart from their handlers.
 
 ## Variant C: a class
@@ -48,7 +48,7 @@ Each run sends the same 8 messages and prints build's outputs after each one. Al
 `variant-c-class.ts`, `variant-c-build.ts`. The way Effect 4 writes a service class: `class Build extends Program.Class<Build>()("build", { args, inputs, outputs }, ({ ticket }) => ({ started, edited, pushed, fix })) {}`, then `Build.program` runs.
 
 - **Size:** 23 lines.
-- **Reads well:** one name, one declaration. The face (`Build.inputs`, `Build.outputs`) and the work are in one place. Handlers close over the args directly.
+- **Reads well:** one name, one declaration. The declaration (`Build.inputs`, `Build.outputs`) and the handlers are in one place. Handlers close over the args directly.
 - **Awkward:** the work had to be a plain function of the args, not an Effect, and it had to be the class call's third argument. With `make` inside the options object, or with an Effect around the handlers, TypeScript lost the handlers' message types (`Property 'file' does not exist on type { _tag: string }`). So C has no setup Effect: no services in setup. Effect's own `Context.Service` class puts `make` in the options; we could not.
 - **The types catch:** a missing handler, a hand-off whose answer is not listed (`Build.program` is the error type).
 
@@ -62,3 +62,69 @@ Each run sends the same 8 messages and prints build's outputs after each one. Al
 - How each reads at 10 inputs, or in fabsh, which is a program too.
 - Anything about restart: the run uses the memory journal and never stops a process.
 - `Input.from` is a marker only. Nothing checks the sender.
+
+## fabsh as a program, in variant A
+
+`fabsh/`. Run from `kalfa/program`: `node prototype/fabsh/run.ts`.
+
+**The question:** can fabsh, itself a program written in variant A, check a typed line against other programs'
+declarations, without loading their handlers, and start a flow from it?
+
+**The answer so far: yes.** `fabsh/declarations.ts` declares review, ci and ask with `Program.make` and no handlers at
+all; build is the one from variant A. fabsh reads only `Declaration.schemas` (args schema, inputs by tag, each output
+field's schema) and `Declaration.main`.
+
+**Files:**
+- `parse.ts`: text to a tree, a column range on every word. Pure.
+- `check.ts`: a tree and the declarations to flow data, or to problems. Pure.
+- `fabsh.ts`: the program. Inputs: `started`, `line { text, from }`, `Process.Down`. Outputs: `history` and `flows`. Its
+  setup reads the `Programs` service; its handlers only call `parse` and `check` and write two states. On a good line
+  it records the flow data (a fake start: no flow program runs).
+
+**The grammar, most explicit form only:**
+
+```
+line      = statement (";" statement)*
+statement = chain | joins
+chain     = step ("|" step)*
+step      = program ("." input)? ("--" arg value)* ("as" name)? ("{" route ("," route)* "}")?
+route     = case ("max" N)? "->" target ("&" target)*
+joins     = "{" step "." case ("&" step "." case)* ("max" N)? "->" target ("&" target)* , ... "}"
+target    = "done" | "stopped" | step "." input
+```
+
+**The rule for `|`:** each program declares a main answer, `main: "verdict.approved"` (a placeholder name). `a | b.input`
+routes a's main answer to b's named input. `|` into a step with no input named is an error. A program with no main
+answer cannot stand left of `|`.
+
+**Other rules the prototype picked:**
+- The first step on the line is started, not messaged, so it names no input: `build --ticket 7`, not `build.start`.
+  The runtime sends it `started`.
+- A step with no `as` is named after its program.
+- A step not reached by `|` (after `;`) is started the first time a route reaches it.
+- A join sends its first answer's value on, so every target must fit that one.
+- Progress or answer: a case is progress when it is the case the output field starts in (`writing`, `reviewing`,
+  `running`, `waiting`). Every other case of a watched field is an answer, and an answer with no route is a warning.
+
+**What is checked:** an unknown program, an unknown input, an unknown arg, an arg value of the wrong kind (decoded with
+the args schema), a name used twice, an answer the step never gives, a target step or input that does not exist, a
+value that does not fit the input it lands on (width: the answer must have every field the input needs, of the same
+kind; more is fine), `max` that is not a whole number of at least 1, an answer no route takes (a warning). Each problem
+names its columns, what was expected and what was found, with both ends of the route.
+
+**What is not checked:** who may send what (`Input.from` is not enforced), whether a flow can end (a cycle with no way
+out), an AND join over steps that can never both answer, a fan-out over a list or a "2 of 3" join, and anything about
+running the flow. No flow program runs here.
+
+**What surprised me:**
+- **The line as first written did not check.** `ci { red -> b.fix }` failed: red gave `{ head, failed }` and fix needs
+  `{ head, notes }`. `| ask.question` failed too: green gave `{ head }` and the question needed `{ text }`. The flow
+  has no way to map one answer's fields onto another input's, so the declarations were changed to line up (red has
+  notes, the question carries the head). Mapping fields on a route is an open design question, as the survey said.
+- **"Progress or answer" is wrong for build.** `testing` is progress, but the rule calls it an answer, so every line
+  with build warns "no route takes b.testing". A program should mark its progress cases; the start case is not enough.
+- **A name used twice made a second, confusing error** (`|` resolved into the first step with that name). The checker
+  now skips a step whose name was taken.
+- **Variant A made the checker easy:** `schemas` plus `main` is everything it reads, and a declaration with no handlers
+  is a real value. The one awkward part: reading a field's cases needs the State's schema to be a `TaggedUnion`, and an
+  input's tag is read from the schema's AST, so both lean on Effect's schema internals (`.cases`, `.fields`, `.ast`).

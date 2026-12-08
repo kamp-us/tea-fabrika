@@ -1,16 +1,17 @@
-// PROTOTYPE, throwaway, never merged. build in variant A: the face, then the work.
+// PROTOTYPE, throwaway, never merged. build in variant A: declare the program, then give it its handlers.
 import { Effect, Schema } from "effect";
-import * as Face from "./variant-a-face.ts";
+import * as Program from "./variant-a-program.ts";
 import { Edited, Files, Fix, Now, Pushed, pay, Round, RunTests, Spent, setupRuns, Status, touch, Write } from "./shared.ts";
 
 // ── program: start ──
-export const Build = Face.make("build", {
+export const Build = Program.make("build", {
   args: Schema.Struct({ ticket: Schema.Finite }),
   inputs: [Fix, Edited, Pushed],
   outputs: { status: Now, files: Files, spent: Spent, round: Round },
+  main: "status.pushed",
 });
 
-export const build = Build.toProgram(
+export const build = Build.toLayer(
   Effect.gen(function* () {
     const { ticket } = yield* Build.args;
     setupRuns.count += 1;

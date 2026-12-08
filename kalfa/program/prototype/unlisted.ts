@@ -4,7 +4,7 @@
 import { Effect, Schema } from "effect";
 import { Process, type Program } from "../src/index.ts";
 import * as Input from "./input.ts";
-import * as Face from "./variant-a-face.ts";
+import * as ProgramA from "./variant-a-program.ts";
 import * as P from "./variant-b-pipe.ts";
 import * as C from "./variant-c-class.ts";
 
@@ -18,12 +18,12 @@ declare const handOff: Effect.Effect<void, never, Program.Listed<Timeout>>;
 const args = Schema.Struct({});
 
 // ── A ──
-const LonelyA = Face.make("lonely", { args, inputs: [Fix], outputs: {} });
-export const caughtA = LonelyA.toProgram(Effect.succeed(LonelyA.of({ fix: () => handOff })));
+const LonelyA = ProgramA.make("lonely", { args, inputs: [Fix], outputs: {} });
+export const caughtA = LonelyA.toLayer(Effect.succeed(LonelyA.of({ fix: () => handOff })));
 export const isErrorA: NotAProgram<typeof caughtA> = true;
 
-const ListeningA = Face.make("listening", { args, inputs: [Fix, Process.Timeout], outputs: {} });
-export const fineA = ListeningA.toProgram(Effect.succeed(ListeningA.of({ fix: () => handOff, timeout: () => Effect.void })));
+const ListeningA = ProgramA.make("listening", { args, inputs: [Fix, Process.Timeout], outputs: {} });
+export const fineA = ListeningA.toLayer(Effect.succeed(ListeningA.of({ fix: () => handOff, timeout: () => Effect.void })));
 export const isProgramA: NotAProgram<typeof fineA> = false;
 
 // ── B ──
