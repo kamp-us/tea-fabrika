@@ -130,6 +130,11 @@ jobs:
       - name: check
         if: ${{ !cancelled() }}
         run: pnpm exec turbo run check --summarize
+      # The reach law (ticket 3535) reads every compiled source, which `check` does not take as an input, so it is its
+      # own root task: turbo replays it unless a source, a manifest or a tsconfig changed.
+      - name: reach
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run reach --summarize
       # The root's own checks (records, skills, workflows, layers and the rest). On a pull request every pass but the
       # three whole-repo ones (`lint:dead`, `lint:layers`, `lint:boundaries`, each reads every file's imports); the merge
       # queue and main run every pass but `lint:dead` (ticket 2467). `lint:dead` and its ledger run after merge, in

@@ -207,5 +207,8 @@ export const compiledFiles = (
     }
   }
 
-  return [...found];
+  // `--showConfig` lists what is on disk; only a file git tracks is a file of the repo.
+  const kept = new Set(tracked);
+
+  return [...found].filter((file) => kept.has(file));
 };

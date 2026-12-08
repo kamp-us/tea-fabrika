@@ -41,6 +41,17 @@
         "!**/.turbo/**"
       ]
     },
+    "//#reach": {
+      "inputs": [
+        "**/*.{ts,tsx,mts,cts,mjs}",
+        "**/package.json",
+        "**/tsconfig*.json",
+        "**/turbo.json",
+        "!frozen/**",
+        "!**/node_modules/**",
+        "!**/.turbo/**"
+      ]
+    },
     "//#lint:dead": {
       "inputs": [
         "$TURBO_DEFAULT$",
