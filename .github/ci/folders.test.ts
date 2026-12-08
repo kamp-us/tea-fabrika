@@ -263,14 +263,14 @@ const Paths: fc.Arbitrary<ReadonlyArray<Path>> = fc.uniqueArray(
 
 const full = ({ top, mid, name, ext }: Path): string => `${top}/${mid}/${name}.${ext}`;
 
-/** Globs that match the tracked path: its own name, a wildcard over it, its folders, an anchored folder, a brace list with one live member. */
+/** Globs that match the tracked path: its own name, a wildcard over it, its folders, an anchored folder, a leading brace list whose members all match, a later one with one live member. */
 const hits = (path: Path): ReadonlyArray<string> => [
   full(path),
   `${path.top}/**`,
   `${path.top}/${path.mid}/*.${path.ext}`,
   `${path.top}/*/${path.name}.${path.ext}`,
   `/${path.top}/${path.mid}/`,
-  `{${path.top},gone-top}/**`,
+  `{${path.top},${path.top}/${path.mid}}/**`,
   `${path.top}/{${path.mid},gone-mid}/**`,
   `${path.name}.${path.ext}`,
   `**/${path.mid}/**`,
