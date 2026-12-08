@@ -18,8 +18,7 @@ and CI never read it
 finds both, so check each file's path and say which version a claim is about. If your brief does not say which version,
 new work is `fabrika/`. Until `fabrika/`'s Electron window is back, a small visual tryout in today's app is allowed; its
 lesson goes into `fabrika/`, rethought. `fabrikalfa/` is a folder of packages, neither version: `app/` runs this repo's own work
-([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)) and `records/` adds the `records` command to
-`kalfa`; its words are in
+([0101](./.kalfa/decisions/0101-fabrikalfa-exists-so-we-can-leave-github.md)); its words are in
 [`fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md).
 
 ## Finish your task
