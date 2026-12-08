@@ -128,3 +128,11 @@ running the flow. No flow program runs here.
 - **Variant A made the checker easy:** `schemas` plus `main` is everything it reads, and a declaration with no handlers
   is a real value. The one awkward part: reading a field's cases needs the State's schema to be a `TaggedUnion`, and an
   input's tag is read from the schema's AST, so both lean on Effect's schema internals (`.cases`, `.fields`, `.ast`).
+
+## The composition test: three friends, no shared package
+
+`compose/`. The two open questions above (mapping fields on a route, and which cases are answers) tested across
+authors who share no code: friend A and friend B write TypeScript, friend C writes Python and publishes JSON only.
+Five ways to check a route, 28 route ideas, ground truth found by sending small values, and two agents writing lines
+from a 29-line rules text. Read [`compose/README.md`](./compose/README.md); the full matrix is in
+[`compose/results.md`](./compose/results.md).

@@ -1,4 +1,4 @@
-// PROTOTYPE, throwaway, never merged. build in variant C: one class, its make beside its face.
+// PROTOTYPE, throwaway, never merged. build in variant C: one class, its handlers beside its declaration.
 import { Effect, Schema } from "effect";
 import { Edited, Files, Fix, Now, Pushed, pay, Round, RunTests, Spent, setupRuns, Status, touch, Write } from "./shared.ts";
 import * as Program from "./variant-c-class.ts";

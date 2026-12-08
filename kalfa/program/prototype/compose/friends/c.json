@@ -1,0 +1,239 @@
+{
+  "_comment": "PROTOTYPE, throwaway. Friend C's programs, written in Python with pydantic and published as JSON only. C names a commit `sha`, checks it with a pattern, counts money in cents, and forbids extra fields on `meter`. Nothing here is TypeScript, so a checker can only read this JSON.",
+  "programs": [
+    {
+      "program": "ci",
+      "by": "friend C (pypi c-ci)",
+      "version": "1.0.0",
+      "host": "python",
+      "args": { "schema": { "title": "Args", "type": "object", "properties": {}, "required": [] }, "defs": {} },
+      "inputs": {
+        "run": {
+          "schema": {
+            "title": "Run",
+            "type": "object",
+            "properties": {
+              "sha": { "title": "Sha", "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" },
+              "branch": { "title": "Branch", "type": "string", "format": "git.branch" }
+            },
+            "required": ["sha"]
+          },
+          "defs": {}
+        }
+      },
+      "outputs": {
+        "result": {
+          "cases": {
+            "running": { "schema": { "title": "Running", "type": "object", "properties": {} }, "defs": {} },
+            "green": {
+              "schema": {
+                "title": "Green",
+                "type": "object",
+                "properties": { "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" } },
+                "required": ["sha"]
+              },
+              "defs": {}
+            },
+            "red": {
+              "schema": {
+                "title": "Red",
+                "type": "object",
+                "properties": {
+                  "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" },
+                  "failed": { "title": "Failed", "type": "integer", "minimum": 0 },
+                  "log": { "title": "Log", "type": "string", "format": "uri" }
+                },
+                "required": ["sha", "failed", "log"]
+              },
+              "defs": {}
+            }
+          },
+          "answers": ["green", "red"]
+        }
+      }
+    },
+    {
+      "program": "budget",
+      "by": "friend C (pypi c-budget)",
+      "version": "1.0.0",
+      "host": "python",
+      "args": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+      "inputs": {
+        "spend": {
+          "schema": {
+            "title": "Spend",
+            "type": "object",
+            "properties": { "spent": { "type": "number", "format": "money.cents" } },
+            "required": ["spent"]
+          },
+          "defs": {}
+        }
+      },
+      "outputs": {
+        "tally": {
+          "cases": {
+            "counting": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+            "over": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spent": { "type": "number", "format": "money.cents" },
+                  "cap": { "type": "number", "format": "money.cents" }
+                },
+                "required": ["spent", "cap"]
+              },
+              "defs": {}
+            }
+          },
+          "answers": ["over"]
+        }
+      }
+    },
+    {
+      "program": "meter",
+      "by": "friend C (pypi c-meter)",
+      "version": "1.0.0",
+      "host": "python",
+      "args": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+      "inputs": {
+        "charge": {
+          "schema": {
+            "title": "Charge",
+            "type": "object",
+            "properties": { "spent": { "type": "number", "format": "money.usd" } },
+            "required": ["spent"],
+            "additionalProperties": false
+          },
+          "defs": {}
+        }
+      },
+      "outputs": {
+        "log": {
+          "cases": {
+            "counting": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+            "logged": {
+              "schema": { "type": "object", "properties": { "total": { "type": "number", "format": "money.usd" } }, "required": ["total"] },
+              "defs": {}
+            }
+          },
+          "answers": ["logged"]
+        }
+      }
+    },
+    {
+      "program": "alert",
+      "by": "friend C (pypi c-alert)",
+      "version": "1.0.0",
+      "host": "python",
+      "args": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+      "inputs": {
+        "warn": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "spent": { "type": "number", "format": "money.cents" },
+              "cap": { "type": "number", "format": "money.cents" }
+            },
+            "required": ["spent", "cap"]
+          },
+          "defs": {}
+        }
+      },
+      "outputs": {
+        "sent": {
+          "cases": {
+            "sending": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+            "sent": { "schema": { "type": "object", "properties": {} }, "defs": {} }
+          },
+          "answers": ["sent"]
+        }
+      }
+    },
+    {
+      "program": "flaky",
+      "by": "friend C (pypi c-flaky)",
+      "version": "1.0.0",
+      "host": "python",
+      "args": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+      "inputs": {
+        "report": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "runs": { "type": "object", "patternProperties": { "^t_": { "type": "integer" } } },
+              "kind": {
+                "oneOf": [
+                  { "$ref": "#/$defs/Unit" },
+                  { "$ref": "#/$defs/E2e" }
+                ],
+                "discriminator": { "propertyName": "kind" }
+              }
+            },
+            "required": ["runs", "kind"]
+          },
+          "defs": {
+            "Unit": { "type": "object", "properties": { "kind": { "const": "unit" }, "file": { "type": "string" } }, "required": ["kind", "file"] },
+            "E2e": { "type": "object", "properties": { "kind": { "const": "e2e" }, "url": { "type": "string", "format": "uri" } }, "required": ["kind", "url"] }
+          }
+        }
+      },
+      "outputs": {
+        "seen": {
+          "cases": {
+            "watching": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+            "flaky": { "schema": { "type": "object", "properties": { "test": { "type": "string" } }, "required": ["test"] }, "defs": {} },
+            "error": { "schema": { "type": "object", "properties": { "detail": { "type": "string" } }, "required": ["detail"] }, "defs": {} }
+          },
+          "answers": ["flaky", "error"]
+        }
+      }
+    }
+  ],
+  "v2": [
+    {
+      "program": "ci",
+      "by": "friend C (pypi c-ci)",
+      "version": "2.0.0",
+      "host": "python",
+      "args": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+      "inputs": {
+        "run": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" },
+              "branch": { "type": "string", "format": "git.branch" }
+            },
+            "required": ["sha"]
+          },
+          "defs": {}
+        }
+      },
+      "outputs": {
+        "result": {
+          "cases": {
+            "running": { "schema": { "type": "object", "properties": {} }, "defs": {} },
+            "green": {
+              "schema": { "type": "object", "properties": { "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" } }, "required": ["sha"] },
+              "defs": {}
+            },
+            "red": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$", "format": "git.commit" },
+                  "failed": { "type": "string" },
+                  "log": { "type": "string", "format": "uri" },
+                  "duration": { "type": "string", "format": "duration" }
+                },
+                "required": ["sha", "failed", "log", "duration"]
+              },
+              "defs": {}
+            }
+          },
+          "answers": ["green", "red"]
+        }
+      }
+    }
+  ]
+}

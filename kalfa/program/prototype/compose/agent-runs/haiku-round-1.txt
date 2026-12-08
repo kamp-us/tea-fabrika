@@ -1,0 +1,8 @@
+T1: build --ticket 12 as b { pushed -> r.check { commit: head } } ; review --by @kit as r { approved -> done, changes -> b.fix { head: commit, notes: comments[].text } }
+T2: build --ticket 12 as b { pushed -> c.run { sha: head } } ; ci as c { green -> done, red max 3 -> b.fix { head: sha, notes: [log] } }
+T3: build --ticket 12 as b { pushed -> r1.check { commit: head } & r2.check { commit: head } & c.run { sha: head } } ; review --by @kit as r1 { changes -> b.fix { head: commit, notes: comments[].text } } ; review --by @scout as r2 { changes -> b.fix { head: commit, notes: comments[].text } } ; ci as c ; { r1.approved & r2.approved & c.green -> m.go { head: c.sha } } ; merge as m
+T4: cannot: deploy's ship input needs a git.branch, but build's pushed answer gives a git.commit, and no program here converts a commit to a branch.
+T5: cannot: budget's spend input needs a money.cents amount, and nothing in the task supplies one to start the line.
+T6: build --ticket 12 as b { pushed -> mt.charge { spent } } ; meter as mt
+T7: build --ticket 12 as b { error -> a.question { text: message } } ; ask --who @lead as a
+T8: build --ticket $ticket as b { pushed -> c.run { sha: head } } ; ci as c { green -> done { commit: sha }, red max 3 -> b.fix { head: sha, notes: [log] } }

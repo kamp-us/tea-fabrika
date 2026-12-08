@@ -1,1 +1,1 @@
-{ "extends": "../tsconfig.json", "compilerOptions": { "noEmit": true }, "include": ["./*.ts", "./fabsh/*.ts"] }
+{ "extends": "../tsconfig.json", "compilerOptions": { "noEmit": true }, "include": ["./*.ts", "./fabsh/*.ts", "./compose/*.ts", "./compose/friends/*.ts"] }
