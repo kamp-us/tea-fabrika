@@ -323,6 +323,44 @@ it("unmatched: a rule is named when its whole glob matches no tracked file or fo
   );
 });
 
+/** A tracked tree and one rule whose leading brace list holds live and gone members, though the whole glob matches. */
+const Braced = fc
+  .record({
+    top: Name,
+    live: fc.uniqueArray(Name, { minLength: 1, maxLength: 3 }),
+    gone: fc.uniqueArray(Name, { minLength: 0, maxLength: 3 }),
+    after: fc.constantFrom("", "/**", "/x.ts"),
+    negated: fc.boolean(),
+    order: fc.nat(),
+  })
+  // A one-member list is no brace list to a glob matcher, so every draw holds two members or more.
+  .filter(
+    ({ live, gone }) =>
+      live.length + gone.length >= 2 && new Set([...live, ...gone]).size === live.length + gone.length,
+  );
+
+it("unmatched: a brace member that matches no tracked path on its own is named though another member makes the whole glob match", () => {
+  fc.assert(
+    fc.property(Braced, ({ top, live, gone, after, negated, order }) => {
+      const tracked = live.map((name) => `${top}/${name}/x.ts`);
+      const all = [...live.map((name) => ({ name, dead: false })), ...gone.map((name) => ({ name, dead: true }))];
+      // Rotate so a dead member may stand anywhere in the list, first or last.
+      const turned = [...all.slice(order % all.length), ...all.slice(0, order % all.length)];
+      const sign = negated ? "!" : "";
+      const rule: Rule = {
+        file: "a.json",
+        glob: `${sign}{${turned.map(({ name }) => `${top}/${name}`).join(",")}}${after}`,
+      };
+      const firstGone = turned.find(({ dead }) => dead);
+
+      expect(unmatched([rule], tracked)).toEqual(
+        firstGone === undefined ? [] : [{ ...rule, glob: `${sign}${top}/${firstGone.name}${after}` }],
+      );
+    }),
+    { seed: 3553, numRuns: RUNS },
+  );
+});
+
 it("scenario: a glob that only a variable can resolve is no miss", () => {
   const rules: ReadonlyArray<Rule> = ["$TURBO_DEFAULT$", "${{ matrix.dir }}/x", "$TURBO_ROOT$/a/b.ts"].map((glob) => ({
     file: "turbo.json",

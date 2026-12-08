@@ -293,8 +293,8 @@ const packedFolders = (): readonly string[] => {
 };
 
 it("C5: every workspace package that is not private is named by publish.yaml's paths and by pkg-pr-new's folders", () => {
-  // Plant: leave publish.yaml's `paths` or the pkg-pr-new globs at `kalfa/*` (records is named), or drop `private`
-  // from a fabrika/packages/<any>/package.json (it is named). (P3)
+  // Plant: drop `private` from fabrikalfa/app/package.json (it is named by neither workflow), or drop a glob that
+  // names a published package. (P3)
   const published = listed()
     .filter((entry) => !entry.private)
     .map((entry) => relative(repo, entry.path));
@@ -304,4 +304,42 @@ it("C5: every workspace package that is not private is named by publish.yaml's p
   expect(published.length).toBeGreaterThan(0);
   expect(published.filter((folder) => !paths.some((glob) => matchesGlob(`${folder}/package.json`, glob)))).toEqual([]);
   expect(published.filter((folder) => !folders.some((glob) => matchesGlob(folder, glob)))).toEqual([]);
+});
+
+it("L1: every published package's repository.directory is its folder, and its homepage is that folder's readme", () => {
+  // Plant: leave a published package's `repository.directory` or `homepage` at a folder it no longer lives in.
+  const published = listed()
+    .filter((entry) => !entry.private)
+    .map((entry) => relative(repo, entry.path));
+  const Links = Schema.Struct({
+    repository: Schema.Struct({ directory: Schema.String }),
+    homepage: Schema.String,
+  });
+  const links = published.map((folder) => ({
+    folder,
+    ...Schema.decodeUnknownSync(Schema.fromJsonString(Links))(readFileSync(join(repo, folder, "package.json"), "utf8")),
+  }));
+
+  expect(published.length).toBeGreaterThan(0);
+  expect(
+    links.filter(
+      ({ folder, repository, homepage }) =>
+        repository.directory !== folder ||
+        homepage !== `https://github.com/kamp-us/tea-fabrika/tree/main/${folder}#readme`,
+    ),
+  ).toEqual([]);
+});
+
+it("L2: every glob of publish.yaml's paths and pkg-pr-new's folders reaches a published package", () => {
+  // Plant: keep `fabrikalfa/*/package.json` in publish.yaml's `paths` or `'./fabrikalfa/*'` in check.yaml's pkg-pr-new
+  // step once only the private app sits under fabrikalfa/.
+  const published = listed()
+    .filter((entry) => !entry.private)
+    .map((entry) => relative(repo, entry.path));
+
+  expect(published.length).toBeGreaterThan(0);
+  expect(
+    publishPaths().filter((glob) => !published.some((folder) => matchesGlob(`${folder}/package.json`, glob))),
+  ).toEqual([]);
+  expect(packedFolders().filter((glob) => !published.some((folder) => matchesGlob(folder, glob)))).toEqual([]);
 });

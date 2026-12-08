@@ -45,7 +45,7 @@ it("every exclude glob of tsconfig.base.json is held to the same reach as an inc
 });
 
 it("pinned: the compiled files are the typechecks' root files, not every tracked file", () => {
-  expect(compiled, "a records source is compiled").toContain("fabrikalfa/records/src/Records.ts");
+  expect(compiled, "a records source is compiled").toContain("kalfa/records/src/Records.ts");
   expect(compiled, "a tracked file no tsconfig includes is not").not.toContain("stylelint.config.ts");
   expect(compiled.length, "the typechecks list their root files").toBeGreaterThan(1000);
   expect(compiled.length, "and not all of the tracked ones").toBeLessThan(tracked.length);

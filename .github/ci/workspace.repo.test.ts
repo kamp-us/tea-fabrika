@@ -167,3 +167,18 @@ it("N3: turbo's global hash holds no internal package of the root", () => {
 
   expect(inputs).toMatchObject({ hashOfInternalDependencies: "" });
 }, 60_000);
+
+it("L3: a package outside frozen/ and fixtures/ is named @kalfa/ exactly when its folder is under kalfa/", () => {
+  // Plant: leave records in fabrikalfa/ (its name is @kalfa/records), or rename a kalfa/ package @kampus/....
+  const packages = tracked
+    .filter((path) => path.endsWith("/package.json"))
+    .filter((path) => !path.startsWith("frozen/") && !path.split("/").includes("fixtures"))
+    .map((path) => ({ folder: path.slice(0, -"/package.json".length), name: fields(path)["name"] }));
+
+  expect(packages.length, "the tree holds packages to check").toBeGreaterThan(10);
+  expect(
+    packages.filter(
+      ({ folder, name }) => folder.startsWith("kalfa/") !== (typeof name === "string" && name.startsWith("@kalfa/")),
+    ),
+  ).toEqual([]);
+});

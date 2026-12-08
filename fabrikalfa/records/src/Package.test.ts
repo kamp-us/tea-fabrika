@@ -29,10 +29,10 @@ it("scenario: P7a the manifest's files ship docs", () => {
 it("scenario: P7b the manifest names this repository and the package's own folder, and LICENSE ships", () => {
   expect(manifest.repository).toEqual({
     url: ["git+https://github.com/kamp", "-us/tea-fabrika.git"].join(""),
-    directory: "fabrikalfa/records",
+    directory: "kalfa/records",
   });
   expect(manifest.homepage).toBe(
-    ["https://github.com/kamp", "-us/tea-fabrika/tree/main/fabrikalfa/records#readme"].join(""),
+    ["https://github.com/kamp", "-us/tea-fabrika/tree/main/kalfa/records#readme"].join(""),
   );
   expect(existsSync(join(root, "LICENSE")), "LICENSE is there").toBe(true);
 });
