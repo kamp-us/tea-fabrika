@@ -8,7 +8,7 @@ import type * as Setting from "../Declaration.ts";
 import { Origin, type Source } from "../Sources.ts";
 import * as Sources from "../Sources.ts";
 import { check, places, type Reader, refused, version } from "./check.ts";
-import { at } from "./document.ts";
+import { at, locate } from "./document.ts";
 import { stop, unread } from "./error.ts";
 import type { Format } from "./format.ts";
 import { frozen } from "./frozen.ts";
@@ -139,7 +139,11 @@ const filed = (names: Names, file: Setting.File, loaded: Loaded): Filed => ({
   loaded,
   source: inFiles(
     file,
-    Sources.file(loaded.name, loaded.document),
+    {
+      ...Sources.file(loaded.name, loaded.document),
+      // A list written as `[[name]]` blocks has no span of its own: it starts at its first block's header.
+      origin: (path) => Origin.cases.file.make({ file: loaded.name, line: locate(loaded.document, path) ?? 0 }),
+    },
     file === "repo" ? folderOf(names, loaded) : undefined,
   ),
 });

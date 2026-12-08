@@ -6,8 +6,7 @@ import { Effect, Option, Predicate, Schema, SchemaAST, SchemaIssue, type SemVer 
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Setting from "../Declaration.ts";
-import { datesAsText, distance, drop, keep, leaf, lineAt, type Path, same } from "./document.ts";
-import { prefix } from "./edit.ts";
+import { datesAsText, distance, drop, keep, leaf, lineAt, locate, type Path, same } from "./document.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Document } from "./format.ts";
 import { segments, variable } from "./names.ts";
@@ -104,11 +103,10 @@ const under = (s: Setting.Any, path: ReadonlyArray<string>) => path.every((word,
 /** The line of the fault at `path`: its own key's, else the nearest table's above it, else the first line of anything below the nearest table that has one, since a table written only by deeper headers has no line of its own. */
 const faultLine = (document: Document, path: Path): number | undefined => {
   for (let n = path.length; n > 0; n--) {
-    const above = path.slice(0, n);
-    const span = document.spans.find((s) => same(s.path, above)) ?? document.spans.find((s) => prefix(above, s.path));
+    const line = locate(document, path.slice(0, n));
 
-    if (span !== undefined) {
-      return span.line;
+    if (line !== undefined) {
+      return line;
     }
   }
 
