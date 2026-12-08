@@ -68,6 +68,18 @@ const BROKEN: readonly unknown[] = [
   {},
   { tasks: [] },
   { execution: { command: "x" }, tasks: [{ taskId: "a#test" }] },
+  // A task that ended before it started.
+  {
+    execution: { command: "x" },
+    tasks: [
+      {
+        taskId: "@kalfa/git#test",
+        command: "v",
+        cache: { status: "MISS" },
+        execution: { startTime: 9000, endTime: 5000 },
+      },
+    ],
+  },
   // One task that reads beside one that does not: the summary is unreadable whole.
   {
     execution: { command: "x" },
