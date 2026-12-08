@@ -1,11 +1,16 @@
 name: check
 
-# Today's CI, serving both versions: one turbo job and the one required check (monorepo M8, decision 0098). Turbo picks
-# what runs: `--affected` selects each package a change reaches, from git's diff against TURBO_SCM_BASE, and the
-# packages that depend on one. Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass but the three whole-repo ones, in the queue and on main all but `lint:dead`, which main's scheduled run holds), and turbo's own
-# parallelism replaces the legs, the shards and the custom selection code that came before. Today's version lives in
-# `frozen/`, its own workspace (0119), which this workflow never installs, so CI runs none of its tests. The release job checks for a release note and
-# makes each pull request's test release of the published kalfa packages (ticket 3198).
+# Today's CI, serving both versions: the plan, the test jobs, the checks and the one required check (monorepo M8,
+# decision 0098). Turbo picks what runs: `--affected` selects each package a change reaches, from git's diff against
+# TURBO_SCM_BASE, and the packages that depend on one. One runner held 88 CPU-minutes of tests, 35 to 47 minutes on a
+# pull request (ticket 3552), so a plan job asks turbo which test tasks a change reaches and splits them over parallel
+# test jobs by how long each took last time on main (decision 0099: the times live in CI's cache, no list of groups in
+# git). Each package runs its own `test` and `typecheck` scripts (lint runs at the root: on a pull request every pass
+# but the three whole-repo ones, in the queue and on main all but `lint:dead`, which main's scheduled run holds), and
+# turbo's own parallelism inside a job replaces the legs and the custom selection code that came before. Today's version
+# lives in `frozen/`, its own workspace (0119), which this workflow never installs, so CI runs none of its tests. The
+# release job checks for a release note and makes each pull request's test release of the published kalfa packages
+# (ticket 3198).
 on:
   # A push runs only on main, for what lands there without a pull request.
   push:
@@ -32,10 +37,10 @@ permissions:
   contents: read
 
 jobs:
-  # The sev freeze, then the turbo job's numbers. The turbo job waits on this one job alone (ticket 2469).
+  # The sev freeze, then the jobs' numbers. The plan and checks jobs wait on this one job alone (ticket 2469).
   #
   # The freeze: while the FREEZE repository variable is `true`, the first step fails in seconds for every pull request and
-  # merge queue group that is not a sev fix, so turbo never starts, a frozen pull request holds no turbo runner and it
+  # merge queue group that is not a sev fix, so no turbo job starts, a frozen pull request holds no turbo runner and it
   # cannot merge. It fails and never skips, since a skipped required check counts as passed. A sev fix is a pull request
   # labeled `sev-fix`: a pull request run reads its labels from the event, and a merge queue run asks GitHub for the
   # labels of the pull request its branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never
@@ -58,6 +63,10 @@ jobs:
       turbo_tables_timeout_minutes: ${{ steps.resolve.outputs.turbo_tables_timeout_minutes }}
       turbo_test_concurrency: ${{ steps.resolve.outputs.turbo_test_concurrency }}
       turbo_test_max_workers: ${{ steps.resolve.outputs.turbo_test_max_workers }}
+      turbo_test_jobs: ${{ steps.resolve.outputs.turbo_test_jobs }}
+      turbo_test_job_seconds: ${{ steps.resolve.outputs.turbo_test_job_seconds }}
+      turbo_test_job_concurrency: ${{ steps.resolve.outputs.turbo_test_job_concurrency }}
+      turbo_test_job_max_workers: ${{ steps.resolve.outputs.turbo_test_job_max_workers }}
       fast_times_retention_days: ${{ steps.resolve.outputs.fast_times_retention_days }}
     steps:
       - name: frozen?
@@ -84,22 +93,19 @@ jobs:
         name: resolve CI config
         run: node .github/ci/config.mjs .github/ci/config.json
 
-  # Every package a change reaches: its tests and its types, at fast depth (both depth names unset), on
-  # turbo's remote cache (kalfa/turbo-cache; its README is the token's runbook). TURBO_API, TURBO_TEAM and TURBO_TOKEN are
-  # Turborepo's own variables; a wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
-  # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
-  # typecheck, and no step passes arguments after `--`: turbo hashes them, and an agent box's `turbo run test` must
-  # hash the same to replay CI's tasks. Vitest reads its workers from VITEST_MAX_WORKERS, and each package's test run
-  # writes its JSON report (the shared base config), and each low-end task its own, which fast-times.ts tables and
-  # turbo caches with the task. Then
-  # the root's own checks, which read the whole repository and belong to no package.
-  turbo:
+  # The plan (ticket 3552): which test tasks this change reaches, and how to split them. Turbo's own dry run lists every
+  # task and what it depends on, so no list of packages lives here: a new package lands in a job the day it appears. The
+  # split (split.ts) weighs each task by the seconds it took on main's last run (the Actions cache, saved by the times
+  # job), longest first, and refuses a dry run it cannot read, so no test job runs on nothing. The `fast-times` label
+  # lists every task, to measure the whole repo. TURBO_API, TURBO_TEAM and TURBO_TOKEN are Turborepo's own variables; a
+  # wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
+  # commit: a pull request's base, a merge queue group's base, or what main held before a push.
+  plan:
     needs: [config]
     runs-on: ubuntu-latest
-    # Every number of this job comes from the config job: a file setting or its default in config-value.mjs. The job's
-    # limit covers the affected run, the root's check task (monorepo M4, no step limit of its own) and the label's
-    # whole-repo measure.
     timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
+    outputs:
+      matrix: ${{ steps.split.outputs.matrix }}
     env:
       TURBO_TELEMETRY_DISABLED: "1"
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
@@ -116,14 +122,117 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
+      # Main's newest times: no key is ever exact, so the prefix finds the latest. A pull request and a queue group read
+      # main's entries, never write one. No entry yet (a cold cache) only makes the split uneven.
+      - name: last times
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/test-times.json
+          key: test-times-main-${{ github.run_id }}
+          restore-keys: test-times-main-
+      - id: split
+        name: split the tests
+        env:
+          FORCED: ${{ contains(github.event.pull_request.labels.*.name, 'fast-times') }}
+          MOST: ${{ needs.config.outputs.turbo_test_jobs }}
+          AIM: ${{ needs.config.outputs.turbo_test_job_seconds }}
+        run: |-
+          if [ "$FORCED" = true ]; then
+            pnpm exec turbo run test --dry=json > "$RUNNER_TEMP/dry.json"
+            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --times .turbo/test-times.json --most "$MOST" --aim "$AIM" --ignore-cache
+          else
+            pnpm exec turbo run test --affected --dry=json > "$RUNNER_TEMP/dry.json"
+            node .github/ci/split.ts --dry "$RUNNER_TEMP/dry.json" --times .turbo/test-times.json --most "$MOST" --aim "$AIM"
+          fi
+
+  # The package tests, one matrix entry per test job, each running its own task ids on turbo's remote cache
+  # (kalfa/turbo-cache; its README is the token's runbook). Turbo hashes a task the same whether it runs alone or with
+  # every other, and `--only` would change it, so a test job's tasks replay for an agent box's `turbo run test` and no
+  # step passes arguments after `--` (turbo hashes them too). Vitest reads its workers from VITEST_MAX_WORKERS, and each
+  # package's test run writes its JSON report (the shared base config), and each low-end task its own, which
+  # fast-times.ts tables and turbo caches with the task. The ids reach the shell only through env, and split.ts refused
+  # any outside `<package>#<task>` first. A job with no tasks (a run that reaches no test) runs nothing. fail-fast is
+  # off, so one red job still lets the others report their own failures and times.
+  tests:
+    needs: [config, plan]
+    name: tests ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      # The `fast-times` label measures the whole repo once: every task of the plan, forced, compared against the repo's
+      # first commit, so every file counts as changed and the shared Vitest default runs every test file, not only the
+      # ones the pull request reaches.
       - name: turbo
+        if: ${{ matrix.tasks != '' }}
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
         env:
-          CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
-          VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
+          TASKS: ${{ matrix.tasks }}
+          FORCED: ${{ contains(github.event.pull_request.labels.*.name, 'fast-times') }}
+          CONCURRENCY: ${{ needs.config.outputs.turbo_test_job_concurrency }}
+          VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_job_max_workers }}
         run: |-
-          pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY"
-          pnpm exec turbo run typecheck --affected --summarize
+          # shellcheck disable=SC2086 # TASKS holds ids split.ts checked, split into words on purpose.
+          if [ "$FORCED" = true ]; then
+            TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run $TASKS --force --summarize --concurrency="$CONCURRENCY"
+          else
+            pnpm exec turbo run $TASKS --summarize --concurrency="$CONCURRENCY"
+          fi
+      - name: fast times
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_tables_timeout_minutes) }}
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files '**/.turbo/**/test-report.json'
+      - name: upload the fast times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fast-times-tests-${{ matrix.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fast-times
+          if-no-files-found: warn
+          retention-days: ${{ fromJSON(needs.config.outputs.fast_times_retention_days) }}
+
+  # Every package's types and the root's own checks, beside the tests: they need the same install and take about two
+  # minutes, so one job holds them.
+  checks:
+    needs: [config]
+    runs-on: ubuntu-latest
+    # Every number of this job comes from the config job: a file setting or its default in config-value.mjs. The job's
+    # limit covers the typecheck, the root's check task (monorepo M4, no step limit of its own) and the label's
+    # whole-repo measure.
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: typecheck
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
+        run: pnpm exec turbo run typecheck --affected --summarize
       # The root's check task (monorepo M4): the whole-repo tests, which read files no package owns. Turbo replays it from
       # the cache unless one of its inputs (turbo.json) changed (ticket 3369). It has no step limit of its own, so the
       # job's limit (turbo_timeout_minutes) covers it.
@@ -151,33 +260,68 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
         run: node fabrika/apps/fabrika/src/exam/ratchet.ts --base "$BASE"
-      # The `fast-times` label also measures the whole repo once: every package's typecheck and tests, forced,
-      # and the root's `repo` project. Its test run compares against the repo's first commit, so every file counts as
-      # changed and the shared Vitest default runs every test file, not only the ones the pull request reaches.
+      # The `fast-times` label also measures the rest of the repo once: every package's typecheck, forced, and the root's
+      # `repo` project. The tests of that measure run in the test jobs.
       - name: whole-repo times
         if: contains(github.event.pull_request.labels.*.name, 'fast-times')
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_times_timeout_minutes) }}
-        env:
-          CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
-          VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
           pnpm exec turbo run typecheck --force --summarize
-          TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY"
           pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/repo.json"
       - name: fast times
         if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_tables_timeout_minutes) }}
-        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/repo.json" --files '**/.turbo/**/test-report.json'
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/repo.json"
       - name: upload the fast times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fast-times-${{ github.run_attempt }}
+          name: fast-times-checks-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fast-times
           if-no-files-found: warn
           retention-days: ${{ fromJSON(needs.config.outputs.fast_times_retention_days) }}
+
+  # The times for the next run's split (ticket 3552): what each test job measured, merged over main's last times. Saved
+  # only on a push to main, so a pull request cannot steer another run's split. Times are advice, so every step may
+  # fail and this job still ends success, which ci-required needs. No install: the runner's own Node runs times.mjs.
+  times:
+    needs: [config, plan, tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/ci
+          persist-credentials: false
+      - name: last times
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/test-times.json
+          key: test-times-main-${{ github.run_id }}
+          restore-keys: test-times-main-
+      - name: what the test jobs measured
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fast-times-tests-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/measured
+          merge-multiple: true
+      - name: merge
+        continue-on-error: true
+        run: |-
+          mkdir -p .turbo
+          node .github/ci/times.mjs --old .turbo/test-times.json --summaries "$RUNNER_TEMP/measured" --out .turbo/test-times.json
+      - name: save the times
+        if: github.event_name == 'push'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/test-times.json
+          key: test-times-main-${{ github.run_id }}
 
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
   # Their own config files are .github/actionlint.yaml and .github/zizmor.yml. Any finding fails the job.
@@ -229,7 +373,7 @@ jobs:
   # required.mjs fails unless every job it needs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
   # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [config, turbo, workflows, release]
+    needs: [config, plan, tests, checks, times, workflows, release]
     if: always()
     runs-on: ubuntu-latest
     steps:

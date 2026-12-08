@@ -1,12 +1,12 @@
 /**
- * Each number the turbo job reads, with the value it takes when the config leaves the key out. M1's first measures: the
+ * Each number the CI jobs read, with the value it takes when the config leaves the key out. M1's first measures: the
  * whole-repo measure's 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the
  * runner's 4 cores, which #3370 measured fastest.
  */
 export const defaults = /** @type {const} */ ({
-  // The turbo job's own timeout.
+  // The plan, test and checks jobs' own timeout.
   turbo_timeout_minutes: 90,
-  // The turbo step's timeout.
+  // A turbo step's timeout.
   turbo_run_timeout_minutes: 30,
   // The `fast-times` label's whole-repo measure's timeout.
   turbo_times_timeout_minutes: 60,
@@ -20,11 +20,22 @@ export const defaults = /** @type {const} */ ({
   // vitest's `--maxWorkers` inside each package test task. Kept at 2 by the same measure: 1x4 lost to 2x2 even on the
   // same CPU model.
   turbo_test_max_workers: 2,
+  // The most test jobs one run starts (ticket 3552). The plan job splits turbo's test tasks over up to this many
+  // runners; the plan's estimate puts 8 and 10 within 15 s of each other, so 8 spends fewer runners.
+  turbo_test_jobs: 8,
+  // The seconds of tests one test job aims for, which sets how many jobs a run starts, up to `turbo_test_jobs`.
+  turbo_test_job_seconds: 240,
+  // turbo's `--concurrency` inside one test job: how many tasks run at once on that runner. A job that holds one slow
+  // package needs all 4 cores for it, so 1 task of 4 workers (#3370 measured 1x4 about 7% slower than 2x2 over a whole
+  // run on one runner; the ticket's two forced runs pick the default).
+  turbo_test_job_concurrency: 1,
+  // vitest's `--maxWorkers` inside each task of a test job.
+  turbo_test_job_max_workers: 4,
   // How many days the fast-times tables are kept.
   fast_times_retention_days: 90,
 });
 
-/** The runner's cores: the test tasks at once times each one's vitest workers may not pass it. */
+/** The runner's cores: the test tasks at once times each one's vitest workers may not pass it, in one job or a test job. */
 const CORES = 4;
 
 /** The keys taken as optional strings, each in its format, for a turbo remote cache no step reads yet (M9). */
@@ -56,6 +67,11 @@ export const relations = [
     name: `turbo_test_concurrency * turbo_test_max_workers <= ${CORES}`,
     keys: ["turbo_test_concurrency", "turbo_test_max_workers"],
     holds: (value) => (value["turbo_test_concurrency"] ?? 0) * (value["turbo_test_max_workers"] ?? 0) <= CORES,
+  },
+  {
+    name: `turbo_test_job_concurrency * turbo_test_job_max_workers <= ${CORES}`,
+    keys: ["turbo_test_job_concurrency", "turbo_test_job_max_workers"],
+    holds: (value) => (value["turbo_test_job_concurrency"] ?? 0) * (value["turbo_test_job_max_workers"] ?? 0) <= CORES,
   },
 ];
 

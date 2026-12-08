@@ -51,6 +51,10 @@ const successFiles = (concurrency: 1 | 2) => {
     ["turbo_tables_timeout_minutes", 2],
     ["turbo_test_concurrency", concurrency],
     ["turbo_test_max_workers", 2],
+    ["turbo_test_jobs", 8],
+    ["turbo_test_job_seconds", 240],
+    ["turbo_test_job_concurrency", 1],
+    ["turbo_test_job_max_workers", 4],
     ["fast_times_retention_days", 90],
   ] as const;
   return {

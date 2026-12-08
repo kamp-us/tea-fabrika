@@ -295,9 +295,10 @@ describe("LE17: this folder's scripts and turbo.json are the low-end tasks", () 
     const expected = tasks(listed(manifest), tools(manifest), basename(here), rootReads);
     const names = expected.map((task) => task.task);
 
-    expect(Object.keys(scripts).toSorted(), "test, typecheck and one script per low-end task").toEqual(
-      ["test", "typecheck", ...names].toSorted(),
-    );
+    expect(
+      Object.keys(scripts).toSorted(),
+      "typecheck, the folder's own tests and one script per low-end task",
+    ).toEqual(["low-end:own", "typecheck", ...names].toSorted());
 
     for (const task of expected) {
       expect(scripts[task.task], `package.json "scripts": ${JSON.stringify({ [task.task]: task.script })}`).toBe(
@@ -309,12 +310,21 @@ describe("LE17: this folder's scripts and turbo.json are the low-end tasks", () 
       expect(turbo?.tasks?.[task.task], `turbo.json "tasks": ${JSON.stringify({ [task.task]: entry })}`).toEqual(entry);
     }
 
-    expect(turbo?.tasks?.test?.dependsOn, "the folder's test waits on every low-end task").toEqual([
+    // The folder has no `test` script (ticket 3552): its own tests are the task `low-end:own`, so the CI plan can put
+    // them in a job of their own, and `test` only waits on every low-end task and `low-end:own`.
+    expect(scripts["test"], "the folder's test has no script").toBeUndefined();
+    expect(turbo?.tasks?.test?.dependsOn, "the folder's test waits on every low-end task and its own").toEqual([
       "$TURBO_EXTENDS$",
       ...names,
+      "low-end:own",
     ]);
-    expect(Object.keys(turbo?.tasks ?? {}).toSorted()).toEqual(["test", ...names].toSorted());
-    expect(projectsOf(argv(scripts["test"] ?? "")), "the folder's test runs its own project alone").toEqual([
+    expect(turbo?.tasks?.["low-end:own"], "the own tests are a task with the test task's report").toEqual({
+      dependsOn: ["transit"],
+      inputs: ["$TURBO_DEFAULT$"],
+      outputs: [".turbo/test-report.json"],
+    });
+    expect(Object.keys(turbo?.tasks ?? {}).toSorted()).toEqual(["low-end:own", "test", ...names].toSorted());
+    expect(projectsOf(argv(scripts["low-end:own"] ?? "")), "the own tests run this project alone").toEqual([
       `@kalfa/effect-peers-${basename(here)}`,
     ]);
   });

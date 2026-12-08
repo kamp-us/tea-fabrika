@@ -3,7 +3,7 @@
 // own Node with no setup or install.
 //
 // The same shape as phoenix's ci-required (packages/fabrika-cli/src/ci/required.ts there): a pure judge and a thin
-// main. check.yaml's jobs (config, turbo, workflows and release) run on every event, so no job may skip.
+// main. check.yaml's jobs (config, plan, tests, checks, times, workflows and release) run on every event, so no job may skip.
 //
 // Edge cases, each a law in required.test.ts:
 // 1. Every job `success`: passes.
@@ -14,10 +14,11 @@
 import { fileURLToPath } from "node:url";
 
 /**
- * The jobs that must be in `needs` and end `success`: config validates the CI config file and resolves the turbo job's
- * numbers, and turbo runs every package's tasks a change reaches.
+ * The jobs that must be in `needs` and end `success`: config validates the CI config file and resolves the jobs'
+ * numbers, plan splits the tests, tests run every package's tasks a change reaches, checks run the typecheck and the
+ * root's checks, and times keep the split's times.
  */
-export const required = /** @type {const} */ (["config", "turbo"]);
+export const required = /** @type {const} */ (["config", "plan", "tests", "checks", "times"]);
 
 /** @typedef {{ pass: boolean, lines: string[] }} Verdict */
 

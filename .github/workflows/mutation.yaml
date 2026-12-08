@@ -4,7 +4,7 @@ name: mutation
 # only. stryker.config.json holds the vitest runner, `coverageAnalysis: "perTest"` (each mutant runs only the tests
 # that cover it) and `testFiles`, which leaves out the `*.integration.*` and `*.visual.*` tests (real processes and
 # windows), as each package's `test` script does, and today's frozen folders (`packages`, `programs`, `apps`), which
-# CI's turbo job leaves out too (PR 2658: a frozen law failed under the whole suite's load); the flags below add the changed line ranges (`--mutate`), the skip of unchanged work (`--incremental`, its
+# CI's test jobs leave out too (PR 2658: a frozen law failed under the whole suite's load); the flags below add the changed line ranges (`--mutate`), the skip of unchanged work (`--incremental`, its
 # file kept by actions/cache) and `--inPlace` (this checkout is thrown away; Stryker's sandbox copy would read the
 # tsconfig with a TypeScript API that TypeScript 7 no longer has).
 #

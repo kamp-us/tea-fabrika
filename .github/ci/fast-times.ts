@@ -1,4 +1,4 @@
-// Today's CI, serving both versions. The turbo job's fast-depth time tables (monorepo M1): one per turbo run, from
+// Today's CI, serving both versions. The tests and checks jobs' fast-depth time tables (monorepo M1): one per turbo run, from
 // turbo's own run summary (`--summarize` writes `.turbo/runs/<id>.json`), with each task's seconds and whether the
 // cache replayed it; and one of plain test files, from Vitest JSON reports, with each file's package and seconds, the
 // files over the advice bar flagged, the files over it and over D3's budget counted, and a line on why the two differ.

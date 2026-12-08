@@ -5,7 +5,7 @@ import { afterAll, expect } from "vitest";
 import { judge } from "./required.mjs";
 
 // Today's CI for both versions. Covers required.mjs, the `ci-required` job's verdict, since monorepo M8 the judge of
-// the config and turbo jobs. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
+// the config, plan, tests, checks and times jobs. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
 // commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
@@ -20,32 +20,52 @@ const Result = Schema.Literals(["success", "failure", "cancelled", "skipped", ""
 const Extra = Schema.Literals(["lint", "extra-job", "changes", "next"]);
 
 // The jobs ci-required must find: this test's own list, never the module's, so a job dropped from `required` fails it.
-const REQUIRED = ["config", "turbo"] as const;
+const REQUIRED = ["config", "plan", "tests", "checks", "times"] as const;
 
-const rq1 = { cases: 0, results: new Set<string>() };
+/** Every result but `success`: what a job that did not pass may say. */
+const Failing = Schema.Literals(["failure", "cancelled", "skipped", "", "neutral"]);
 
+const rq1 = { cases: 0, results: new Set<string>(), alone: new Set<string>() };
+
+// Each case is one of two classes. Alone: every job succeeded but one required job, so a judge that waves any one
+// required job through passes it. Many: any required jobs failed, in any of their results, beside an extra job that may
+// have too. All the others stay at success.
 it.prop(
-  "RQ1: ci-required passes exactly when every job it needs ended success, the turbo job included, and prints one line per job",
+  "RQ1: ci-required passes exactly when every job it needs ended success, each required job failing on its own, and prints one line per job",
   {
-    results: Schema.Array(Result).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+    alone: Schema.NullOr(Schema.Literals(REQUIRED)),
+    aloneResult: Failing,
+    many: Schema.Array(Schema.Struct({ name: Schema.Literals(REQUIRED), result: Result })).check(Schema.isMaxLength(5)),
     extra: Extra,
+    extraResult: Schema.NullOr(Result),
   },
-  ({ results, extra }) => {
+  ({ alone, aloneResult, many, extra, extraResult }) => {
     rq1.cases++;
-    const [first = "success", ...rest] = results;
-    rq1.results.add(first);
 
-    const needs: Record<string, { result: string }> = {
-      config: { result: rest[1] ?? "success" },
-      turbo: { result: first },
-    };
+    const needs: Record<string, { result: string }> = Object.fromEntries(
+      REQUIRED.map((name) => [name, { result: "success" }]),
+    );
 
-    if (rest.length > 0) {
-      needs[extra] = { result: rest[0] ?? "success" };
+    if (alone !== null) {
+      needs[alone] = { result: aloneResult };
+      rq1.alone.add(alone);
+    } else {
+      for (const { name, result } of many) {
+        needs[name] = { result };
+      }
+
+      if (extraResult !== null) {
+        needs[extra] = { result: extraResult };
+      }
+    }
+
+    for (const job of Rec.values(needs)) {
+      rq1.results.add(job.result);
     }
 
     const verdict = judge(needs);
-    // Plant: pass a `skipped` turbo job, as the old gate did when changes said it need not run.
+    // Plant: pass a `skipped` tests job, as the old gate did when changes said it need not run; or wave one required job
+    // through (`ok = result === "success" || name === "<job>"`, once for each of config, plan, tests, checks and times).
     expect(verdict.pass, JSON.stringify(needs)).toBe(Rec.values(needs).every((job) => job.result === "success"));
     expect(verdict.lines).toHaveLength(Rec.keys(needs).length);
   },
@@ -76,7 +96,7 @@ it.prop(
 
     const needs = shapes[shape];
 
-    // Plant: judge only the jobs that are in needs, so a missing turbo job passes.
+    // Plant: judge only the jobs that are in needs, so a missing tests job passes.
     expect(judge(needs).pass, `${name} ${shape}`).toBe(false);
   },
   { arbitrary: { seed: 119120, runs: RUNS } },
@@ -86,8 +106,9 @@ afterAll(() => {
   expect(rq1.cases).toBe(capped(RUNS));
   expect(rq2.cases).toBe(capped(RUNS));
 
-  // Every result was drawn for the turbo job, on a full count.
+  // Every result was drawn, and each required job was the only one that failed, on a full count.
   if (rq1.cases === RUNS) {
     expect([...rq1.results].toSorted()).toEqual([...Result.literals].toSorted());
+    expect([...rq1.alone].toSorted()).toEqual([...REQUIRED].toSorted());
   }
 });
