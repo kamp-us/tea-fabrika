@@ -13,7 +13,7 @@ import { APP, folderOf, ROOT } from "./SettingGroup.nested.test-support.ts";
 export { APP, ROOT };
 
 /** The longest a path of `k.paths` may be. */
-export const LONGEST = 8;
+const LONGEST = 8;
 
 const Item = Schema.Struct({ name: Schema.String });
 
@@ -59,9 +59,7 @@ const Folder = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 const distinct = Schema.makeFilter((folders: ReadonlyArray<string>) => new Set(folders).size === folders.length);
 
 /** The forms a file writes its list in: (i) inline, (b) blocks, (c) blocks after comments, (t) blocks after a table with a plain key. */
-export const Form = Schema.Literals(["inline", "blocks", "comments", "table"]);
-
-export type Form = typeof Form.Type;
+const Form = Schema.Literals(["inline", "blocks", "comments", "table"]);
 
 /** What one file holds: whether it holds the lists, how it writes them, how many comment lines lead, how many items, and whether `k.plain` is there too. */
 const File = Schema.Struct({
@@ -84,7 +82,7 @@ export const Draw = Schema.Struct({
 export type Draw = typeof Draw.Type;
 
 /** A file of a draw, ready to write: where it is, and its settings. */
-export interface Placed {
+interface Placed {
   readonly path: string;
   /** The name a person reads it as. */
   readonly name: string;
