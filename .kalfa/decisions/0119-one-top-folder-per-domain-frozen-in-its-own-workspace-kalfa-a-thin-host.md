@@ -1,3 +1,7 @@
+---
+status: amended by ADR-0120
+---
+
 # One top folder per domain, frozen in its own workspace, and kalfa as a thin host
 
 The root's one pnpm workspace held every package, today's version included. A turbo graph of 77 tasks reran in full for
