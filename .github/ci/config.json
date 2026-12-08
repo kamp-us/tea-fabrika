@@ -1,1 +1,4 @@
-{}
+{
+  "turbo_test_job_concurrency": 2,
+  "turbo_test_job_max_workers": 2
+}
