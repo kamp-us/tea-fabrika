@@ -20,7 +20,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Record as Rec, Effect, Formatter, Option, Predicate, Schema } from "effect";
 import { rolldown, type Plugin, type RolldownBuild } from "rolldown";
 
-const NEXT = resolve(import.meta.dirname, "../../../..");
+const FABRIKA = resolve(import.meta.dirname, "../../../..");
 
 const GROUPS = ["packages", "programs", "apps"] as const; // pnpm-workspace.yaml's fabrika/ globs
 
@@ -326,28 +326,28 @@ const LEDGER_IMPLEMENTATION: ReadonlyArray<string> = [
 describe("the real fabrika/", () => {
   it.live("P17a: the public door exists and bundles for a browser", () =>
     Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
       expect(Option.isSome(found)).toBe(true);
       const library = Option.getOrThrow(found);
       const entry = exportAt(exportMap(library), "./gateway/Gateway");
       expect(entry.kind, "P17a exports the library gateway front").toBe("file");
-      expect(yield* reach(NEXT, "@kampus/libfabrika/gateway/Gateway", entry.kind === "file" ? entry.file : "")).toEqual(
-        [],
-      );
+      expect(
+        yield* reach(FABRIKA, "@kampus/libfabrika/gateway/Gateway", entry.kind === "file" ? entry.file : ""),
+      ).toEqual([]);
     }),
   );
   it.live("P11: libfabrika exports its required browser entry instead of silently skipping it", () =>
     Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
       expect(Option.isSome(found)).toBe(true);
       const library = Option.getOrThrow(found);
       const entry = exportMap(library).get(".");
       expect(entry, "P11 adds libfabrika's browser-safe app entry").toBeDefined();
-      expect(yield* reach(NEXT, "@kampus/libfabrika", entry!)).toEqual([]);
+      expect(yield* reach(FABRIKA, "@kampus/libfabrika", entry!)).toEqual([]);
     }),
   );
   it("P11: every front file the browser check lists is exported and exists, so none is silently skipped", () => {
-    const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+    const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
     expect(Option.isSome(found)).toBe(true);
     const library = Option.getOrThrow(found);
 
@@ -364,16 +364,16 @@ describe("the real fabrika/", () => {
   // The entry must exist and the bundle must build: a missing entry or a failed bundle is red.
   it.live("pinned: contract only Ledger reaches no store", () =>
     Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
       expect(Option.isSome(found)).toBe(true);
       const library = Option.getOrThrow(found);
       const entry = exportAt(exportMap(library), "./ledger/Ledger");
       expect(entry.kind, "libfabrika exports the Ledger contract").toBe("file");
       const file = entry.kind === "file" ? entry.file : "";
       expect(existsSync(file), "the Ledger contract file exists").toBe(true);
-      const { loaded, output } = yield* bundleContents(NEXT, file);
-      expect(loaded, "the bundle loaded its entry").toContain(shown(NEXT, file));
-      expect(output, "the bundle kept its entry").toContain(shown(NEXT, file));
+      const { loaded, output } = yield* bundleContents(FABRIKA, file);
+      expect(loaded, "the bundle loaded its entry").toContain(shown(FABRIKA, file));
+      expect(output, "the bundle kept its entry").toContain(shown(FABRIKA, file));
       expect(Arr.filter(loaded, (id) => LEDGER_IMPLEMENTATION.includes(id))).toEqual([]);
       expect(Arr.filter(output, (id) => LEDGER_IMPLEMENTATION.includes(id))).toEqual([]);
     }),
@@ -381,7 +381,7 @@ describe("the real fabrika/", () => {
 
   it.live("bundles each top level for a browser without node, electron, cloudflare or MCP", () =>
     Effect.gen(function* () {
-      expect(yield* bundleFaults(NEXT)).toEqual([]);
+      expect(yield* bundleFaults(FABRIKA)).toEqual([]);
     }),
   );
 });
@@ -455,7 +455,7 @@ it.live("format: L12 desktop contracts bundle for a browser without their implem
     // The three public contracts are a client import protocol. Loading one must not load its driver.
     // After build plant: route a contract through BrainServiceManaged; this must fail even if all
     // platform imports were tree-shaken from the emitted bytes.
-    const found = Arr.findFirst(packagesIn(NEXT), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+    const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
     expect(Option.isSome(found)).toBe(true);
     const library = Option.getOrThrow(found);
 
@@ -467,8 +467,8 @@ it.live("format: L12 desktop contracts bundle for a browser without their implem
       expect(entry.kind).toBe("file");
       const file = entry.kind === "file" ? entry.file : "";
       expect(existsSync(file)).toBe(true);
-      const { loaded, output } = yield* bundleContents(NEXT, file);
-      expect(loaded).toContain(shown(NEXT, file));
+      const { loaded, output } = yield* bundleContents(FABRIKA, file);
+      expect(loaded).toContain(shown(FABRIKA, file));
       expect(Arr.filter(loaded, (path) => implementation.test(path))).toEqual([]);
       expect(Arr.filter(output, (path) => implementation.test(path))).toEqual([]);
     }

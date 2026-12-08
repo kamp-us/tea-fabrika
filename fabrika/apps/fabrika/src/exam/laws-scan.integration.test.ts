@@ -18,7 +18,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Record as Rec, Effect } from "effect";
 
-const NEXT = resolve(import.meta.dirname, "../../../..");
+const FABRIKA = resolve(import.meta.dirname, "../../../..");
 
 const PBT = "@demlik/tea/pbt";
 
@@ -104,11 +104,11 @@ const unsynced = (next: string): ReadonlyArray<string> =>
 
 describe("the real fabrika/", () => {
   it("has laws beside every machine", () => {
-    expect(lawless(NEXT)).toEqual([]);
+    expect(lawless(FABRIKA)).toEqual([]);
   });
 
   it("runs the sync test on every machine, or names why not", () => {
-    expect(unsynced(NEXT)).toEqual([]);
+    expect(unsynced(FABRIKA)).toEqual([]);
   });
 });
 
