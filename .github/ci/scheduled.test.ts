@@ -371,7 +371,7 @@ it("property: a run a red leg stopped names the legs that failed, the first firs
 });
 
 it("property: the limit is the env's positive number, and none when it is missing, empty, zero or not a number", () => {
-  // Plants: the name read is the old `LIMIT_NEXT` (red: the new name reads no limit); keep a zero limit (red: every cancel a
+  // Plants: the name read is the old per-suite name (red: the new name reads no limit); keep a zero limit (red: every cancel a
   // time-out).
   fc.assert(
     fc.property(
