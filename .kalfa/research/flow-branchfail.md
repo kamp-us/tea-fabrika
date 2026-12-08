@@ -275,7 +275,7 @@ The run in scratch checked all states for gates up to 4 members: every state has
 | Step | Event | Flow does | Gate g, round p1 |
 | --- | --- | --- | --- |
 | 1 | `b` answers `pushed` (p1) | opens the round, asks `r1` and `c` | r1 P, c P |
-| 2 | `r1` life 1 dies on a defect | hears a life end. The `owed` fact says a restart is owed. Not a failure. Trace line only | r1 P, c P |
+| 2 | `r1` life 1 dies on a defect | hears a life end. Waits for the `owed` fact, which may land after the down message (corrected in cross-check, see flow-programlife.md P2). Not a failure. Trace line only | r1 P, c P |
 | 3 | `r1` life 2 reads `check(p1)` again, same delivery id, dies again. The policy (placeholder: 1 restart) runs out, `ended` fact | the flow reads r1's outputs to their head first (nothing for p1), then hears `down` | r1 R, c P |
 | 4 | same instant | A=0, P=1, R=1, N=2: waiting cannot meet it, mending r1 could: **`broke`**, payload `{ r1: down, c: open }`. Decision and route use saved in the flow's States | decided `broke` |
 | 5 | `broke -> stopped` | flow ends `stopped`. It sends `shutdown` to `c`. `r1` has no live process | decided |
