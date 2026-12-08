@@ -22,7 +22,7 @@ import {
   type TestFile,
 } from "./fast-times.ts";
 
-// Today's CI, serving both versions. Covers fast-times.ts, the fast-depth time tables of the turbo job: one table per
+// Today's CI, serving both versions. Covers fast-times.ts, the fast-depth time tables of the tests and checks jobs: one table per
 // turbo run (each task, its seconds and whether the cache replayed it) and one of plain test files (each file, its
 // package and its seconds, flagged over the advice bar, with the files over it and over D3's budget counted, and a line
 // on why the two differ). The files table holds only files this run measured: a report whose test task turbo replayed from its cache is left out, and a line names its task. Inputs are
