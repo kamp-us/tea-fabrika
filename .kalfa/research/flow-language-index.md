@@ -1,5 +1,5 @@
 ---
-summary: The running index of the flow language research, through round 13: what each file answers, the lessons several fields reach on their own, the design changes they propose, the contradictions between files, the yes or no decisions waiting for the owner, and the topic queue, kept up to date by each cross-check round.
+summary: The running index of the flow language research, through round 14: what each file answers, the lessons several fields reach on their own, the design changes they propose, the contradictions between files, the yes or no decisions waiting for the owner, and the topic queue, kept up to date by each cross-check round.
 ---
 
 # Flow language research: the running index
@@ -7,7 +7,7 @@ summary: The running index of the flow language research, through round 13: what
 The flow language is `@kalfa/flow`: grammar, parser, checker, flow data, flow runner and TypeScript builders. Its shell
 program is fabsh. The bar and the settled rulings are in the
 [working notes on 3494](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7512990431). Every spelling in
-these files is a placeholder. Updated in cross-check round 13, 2026-12-08.
+these files is a placeholder. Updated in cross-check round 14, 2026-12-08.
 
 ## Answer so far
 
@@ -22,57 +22,54 @@ these files is a placeholder. Updated in cross-check round 13, 2026-12-08.
 4. The whole line is checked before any step starts. A diagnostic has a range with an end, a `typed` or `data` place,
    numbered labels, and a `fix` only when the flow data's hash is unchanged.
 5. Text is the source of truth (or flow data, when an agent hands it over). The checker is the one door to one normal
-   form; the run pins `sha256` over its RFC 8785 bytes, names included. **Round 13:** the terminal editor is built in
-   house, a pure core over the one `Analysis`, on Effect's `Terminal`; Enter never accepts ghost text.
+   form; the run pins `sha256` over its RFC 8785 bytes. The editor is a pure core on Effect's `Terminal`.
 6. Every failure, cap and wait ends in a reserved, routable answer, and every run ends `done`, `stopped` or `stalled`.
-7. One record per run; everything else is a fold of the pure step function over it. **Round 13, ran on a real Program:**
-   the hub appends `heard:<delivery id>` first, plainly, then sends; any refusal is a defect; no revision fence. After
-   every crash cut the record and States stayed within one step and no send went out twice.
+7. One record per run; everything else is a fold of the pure step function over it. The hub appends `heard` first,
+   plainly, then sends; any refusal is a defect (ran on a real Program at every crash cut).
 8. A run hard-pins its flow data and soft-pins each declaration; only a logged `migrate` changes a live run's data.
-9. A run's authority is minted once at start and only narrows. Learnability is still unmeasured: the tryout pilot
-   ($0.20 to $0.56) waits on a key and a grader fix. Every round since 4 spent $0.00.
+9. A run's authority is minted once at start and only narrows.
+10. **(r14) The model pilot ran** (12 runs, about $0.50, estimated: token counts were not logged). From one 45-line
+   sheet, Haiku, Sonnet and Opus wrote right gate, family and race lines and asked on the two-readings task 23 of 23.
+   Two gaps: the sheet never says a gate takes its members' other answers (Haiku `cannot`), and a pattern on an input
+   reads as a refusal (Sonnet `cannot`). Unrouted answers: 1 of 6 runs under warn, 0 of 5 under error, too few to
+   choose a severity. Repair from a message alone is still untested: only one run saw any message.
 
 ## Files
 
-- [flow-line-prior-art.md](flow-line-prior-art.md): new ground, known parts. [flow-types.md](flow-types.md): structural
-  fit. [effect-workflow.md](effect-workflow.md): runner on `@kalfa/program`. [flow-gates.md](flow-gates.md): round,
-  count gate, multi-merge bug. The [composition test](https://github.com/kamp-us/tea-fabrika/blob/umut/prototype-program-entity/kalfa/program/prototype/compose/README.md):
-  S5 got 26 of 28 from a 29-line sheet. [flow-delivery.md](flow-delivery.md): cursor plus doorbell, input key.
-- [flow-patterns.md](flow-patterns.md): 43 patterns, three checker tiers. [flow-usability.md](flow-usability.md): "and"
-  is hard. [flow-shells.md](flow-shells.md): the waist is published JSON. [flow-agents.md](flow-agents.md): graph as
-  data pinned by hash. [flow-security.md](flow-security.md): no ambient authority; text never selects a route.
-- [flow-tryout.md](flow-tryout.md): one sheet works. [flow-hitl.md](flow-hitl.md): a person is a program with a reply
-  door. [flow-ecosystem.md](flow-ecosystem.md): `uses` table, lock. [flow-choreography.md](flow-choreography.md): one
-  coordinator. [flow-cwl.md](flow-cwl.md): CWL's declaration layer. [flow-ledgercursor.md](flow-ledgercursor.md): cursor
-  delivery on today's Ledger.
-- [flow-tryout2.md](flow-tryout2.md): 22 of 42 lines leave an answer unrouted. [flow-meaningcarrier.md](flow-meaningcarrier.md):
-  keep `format`. [flow-parsing.md](flow-parsing.md): resilient hand-written parser, one expected set.
-- [flow-tryout3.md](flow-tryout3.md): harness in scratch, $0.00. [flow-enduser.md](flow-enduser.md): sample data, closed
-  failure lists, honest end line. [flow-algebra.md](flow-algebra.md): three bounds, one shape rule, no recursion.
-- [flow-redteam.md](flow-redteam.md): five-layer taint trial. [flow-caprouting.md](flow-caprouting.md): one permission
-  word on one object; grant at start. [flow-branchfail.md](flow-branchfail.md): a failed member never kills siblings.
-- [flow-familycutoff.md](flow-familycutoff.md): family widths from gates. [flow-interactive.md](flow-interactive.md):
-  text is the truth, one stamped `Analysis`, a hole `_`. [flow-budgets.md](flow-budgets.md): three cap answers, money
-  move-only. [flow-versioning.md](flow-versioning.md): hard pin on flow data, soft pin per declaration.
-- [flow-programlife.md](flow-programlife.md): `down` is per name from the facts stream; first write wins.
-  [flow-outputkinds.md](flow-outputkinds.md): a required mark per case. [flow-hostgrant.md](flow-hostgrant.md): the
-  host closes the child's world; three tiers.
-- [flow-migratememory.md](flow-migratememory.md): narrow `migrate`, identity by name, refuse the rest with a list.
-  [flow-spec.md](flow-spec.md): rules with ids, ABNF, schemas, a code registry, JSON cases; a second build as the test.
-  [flow-provenance.md](flow-provenance.md): one append-only record per run; graph, timeline, replay are folds.
-- [flow-diagplace.md](flow-diagplace.md): an exclusive end, `typed` and `data` places, labels, `fix` beside
-  `suggest`; columns in code points. [flow-normalform.md](flow-normalform.md): five rules, RFC 8785 plus SHA-256,
-  names stay in; the entry goes by position. [flow-recordtxn.md](flow-recordtxn.md): no shared transaction; write
-  `heard` inside the step; rerun repairs a cut (order and fence superseded by cutstep).
-- (new) [flow-cutstep.md](flow-cutstep.md): a real hub step cut at X0 to X5, 128 tests, two Ledgers: holds with
-  record first, a plain append, every refusal a defect, no States fence; init may append but not use a tool. 80 to 95%.
-  [flow-templates.md](flow-templates.md): a path-only template is a value; parts; text and safe integers; never into a
-  meaning word. 80%. [flow-editorlib.md](flow-editorlib.md): no Node library fits; a pure core on Effect `Terminal`,
-  a 237-line tryout ran; 550 lines, 8 hours, 75%.
+Older files, one clause each: [flow-line-prior-art.md](flow-line-prior-art.md) new ground, known parts;
+[flow-types.md](flow-types.md) structural fit; [effect-workflow.md](effect-workflow.md) runner on `@kalfa/program`;
+[flow-gates.md](flow-gates.md) round, count gate, multi-merge bug; the
+[composition test](https://github.com/kamp-us/tea-fabrika/blob/umut/prototype-program-entity/kalfa/program/prototype/compose/README.md)
+S5, 26 of 28 from a 29-line sheet; [delivery](flow-delivery.md) cursor plus doorbell; [patterns](flow-patterns.md) 43
+patterns, three tiers; [usability](flow-usability.md) "and" is hard; [shells](flow-shells.md) the waist is published
+JSON; [agents](flow-agents.md) graph as data pinned by hash; [security](flow-security.md) no ambient authority;
+[tryout](flow-tryout.md) one sheet works; [hitl](flow-hitl.md) a person is a program with a reply door;
+[ecosystem](flow-ecosystem.md) `uses` table, lock; [choreography](flow-choreography.md) one coordinator;
+[cwl](flow-cwl.md) CWL's declaration layer; [ledgercursor](flow-ledgercursor.md) cursor on today's Ledger;
+[tryout2](flow-tryout2.md) 22 of 42 lines leave an answer unrouted; [meaningcarrier](flow-meaningcarrier.md) keep
+`format`; [parsing](flow-parsing.md) resilient hand-written parser; [tryout3](flow-tryout3.md) harness, $0.00;
+[enduser](flow-enduser.md) sample data, honest end line; [algebra](flow-algebra.md) three bounds, no recursion;
+[redteam](flow-redteam.md) five-layer taint trial; [caprouting](flow-caprouting.md) one permission word, grant at start;
+[branchfail](flow-branchfail.md) a failed member never kills siblings; [familycutoff](flow-familycutoff.md) widths from
+gates; [interactive](flow-interactive.md) one stamped `Analysis`, a hole `_`; [budgets](flow-budgets.md) three cap
+answers, money move-only; [versioning](flow-versioning.md) hard pin on data, soft per declaration;
+[programlife](flow-programlife.md) `down` is per name; [outputkinds](flow-outputkinds.md) a mark per case;
+[hostgrant](flow-hostgrant.md) the host closes the child's world; [migratememory](flow-migratememory.md) narrow
+`migrate`; [spec](flow-spec.md) rules with ids, ABNF, codes, cases; [provenance](flow-provenance.md) one record per
+run; [diagplace](flow-diagplace.md) exclusive end, `typed` and `data` places; [normalform](flow-normalform.md) RFC 8785
+plus SHA-256, names stay in; [recordtxn](flow-recordtxn.md) no shared transaction (superseded in part by cutstep).
+
+- [flow-cutstep.md](flow-cutstep.md): a real hub step cut at every point on two Ledgers: record first, plain append,
+  every refusal a defect, no fence. 80 to 95%. [flow-templates.md](flow-templates.md): a path-only template is a
+  value, text and safe integers only. 80%. [flow-editorlib.md](flow-editorlib.md): a pure core on Effect `Terminal`,
+  8 hours, 75%.
+- (new) [flow-pilot.md](flow-pilot.md): the four measures on models, 2 runs per tier per condition: the sheet did the
+  work; one gate sentence and one pattern sentence missing; severity not measurable; message repair seen in one run.
 
 ## Lessons several fields agree on
 
-Ranked by how many fields reach them on their own, then by how much they change the design. (r13) marks new support.
+Ranked by how many fields reach them on their own, then by how much they change the design. Older support is in git
+history; (r14) marks new support.
 
 1. **Answers are a closed, declared set, and every case has a route.** Twelve fields. Files: prior-art, delivery,
    agents, shells, security, hitl, choreography, tryouts, algebra, enduser, branchfail, versioning, outputkinds.
@@ -80,50 +77,45 @@ Ranked by how many fields reach them on their own, then by how much they change 
    patterns, usability, agents, tryout, choreography, hitl, cwl, tryout3, algebra, enduser, branchfail, normalform.
 3. **Every answer and result names what it was computed for; a stale one is dropped and says why.** Reedline, LSP,
    Kubernetes, CloudEvents, Camunda, XState v6. Files: gates, delivery, agents, hitl, algebra, interactive, versioning,
-   budgets, programlife, provenance, diagplace; (r13) editorlib P6 (a result stamped with the buffer version).
+   budgets, programlife, provenance, diagplace, editorlib.
 4. **Identity is a name an author chose, never a position or a generated number.** Flink, Camunda, XState, test262,
    Nix; Temporal shows the trap. Files: migratememory, spec, provenance, ecosystem, normalform. Breaks in two places:
    provenance's positional `route` (C57) and the entry step by first statement (C68).
-5. **Untrusted text is passed as a value and never parsed a second time.** (new, r13) GitHub's script injection,
-   Argo's workflow rewrite, server-side template injection and Kubernetes `args` share one cause; Mustache tests "not
-   re-interpolated"; CWL scans once. Files: templates L2, L3; security P3; agents; redteam (D class); normalform.
+5. **Untrusted text is passed as a value and never parsed a second time.** GitHub's script injection, Argo, template
+   injection, Kubernetes `args`; Mustache, CWL. Files: templates, security, agents, redteam, normalform.
 6. **One spelling per meaning: the producer normalizes, the reader refuses a second spelling.** Nix, Bazel, Dhall,
-   RFC 8785; SARIF is the anti-pattern. Files: normalform, diagplace, parsing P9, spec P4; (r13) templates P1 (stored
-   as parts) and L6 (one written integer print rule: Python and Node disagree on `1.0` and `1e22`, ran).
+   RFC 8785; SARIF is the anti-pattern. Files: normalform, diagplace, parsing, spec, templates.
 7. **What identifies a thing holds only meaning: no clock, no description, no order that means nothing.** Files:
-   normalform, recordtxn L6, versioning, programlife; (r13) cutstep L4 (the body holds the decided move, never a send's
-   result), templates (no `{now}` hole). **(r13) Limit:** a rerun is a drift alarm only when the write reaches the
-   Ledger; a `Tool`'s saved answer hides a changed body (cutstep L3; Temporal by design, Stripe the other way).
+   normalform, recordtxn, versioning, programlife, cutstep, templates. Limit: a rerun is a drift alarm only when the
+   write reaches the Ledger (cutstep L3).
 8. **Replay is a fold of the pure step function over recorded inputs.** Temporal, WebAssembly, Kafka Streams. Files:
-   migratememory, provenance, spec, agents, versioning, recordtxn; (r13) cutstep L1 (52 cut cases on two Ledgers).
+   migratememory, provenance, spec, agents, versioning, recordtxn, cutstep (52 cut cases, two Ledgers).
 9. **A guarantee comes from the grammar or the host, never from a claim the author writes.** Files: familycutoff,
-   caprouting, algebra, security, budgets, hostgrant, outputkinds, diagplace; (r13) templates L9 (no "unsafe"
-   spelling), cutstep L2 (`E = never` held by a type test).
+   caprouting, algebra, security, budgets, hostgrant, outputkinds, diagplace, templates, cutstep.
 10. **A runtime signal is a doorbell; decide from the durable record.** Kubernetes, Erlang, Akka, outbox. Files:
-    delivery, ledgercursor, programlife, outputkinds, provenance, recordtxn; (r13) cutstep L4 (outbox, with the
-    Ledger's resend rule as the dedup).
+    delivery, ledgercursor, programlife, outputkinds, provenance, recordtxn, cutstep.
 11. **Nothing computed at run time picks a step, a choice, a type, an object of authority or a money share.** Files:
-    shells, agents, security, cwl, algebra, enduser, caprouting, budgets, hostgrant; (r13) templates L5 (a template
-    never fills a designator; RFC 6570's leading-hole scheme).
+    shells, agents, security, cwl, algebra, enduser, caprouting, budgets, hostgrant, templates.
 12. **A failure is an answer, never a quiet success, a silent drop or a kill.** Files: delivery, agents, choreography,
-    enduser, redteam, branchfail, versioning, budgets, programlife, recordtxn; (r13) cutstep L2 (a typed record
-    refusal let the hub keep sending with no record), templates L7 (a miss becomes empty text in four tools).
+    enduser, redteam, branchfail, versioning, budgets, programlife, recordtxn, cutstep, templates.
 13. **Errors stand alone, name the cause, carry the fix, do not cascade, and are compared by code.** Files: types,
-    usability, shells, agents, security, tryouts, ecosystem, cwl, parsing, interactive, spec, diagplace; (r13)
-    templates P5.
-14. **A pure core with a thin effectful shell, tested without the outside world.** (new, r13) Effect's
-    `Prompt.Custom`, reedline's traits, Program's step function. Files: editorlib L1, P5; cutstep (pure `moveOf`, the
-    global-order wrapper as a law); patterns, effect-workflow, ledgercursor (reuse the runner's step function).
-15. Shorter, each still held (files in git history): no limit by default; a missing bound is refused. A change reaches
-    a running run only through an explicit, logged act at a boundary. Every check says what it proved, assumed and
-    left to the run. "Every value" is the safe default. Every wait ends in a named answer. Authority and spendable
-    things only narrow. The declaration is the single source, views are derived ((r13) editorlib P2: slots are views
-    over one `Analysis`). Names compare by equality and the wirer renames. Pin the contract by digest ((r13) a
-    template hole counts as a read, templates P4). The input author declares what makes two messages the same. A route
-    fires once per new answer, and none is lost. Only declared, mapped fields cross a route. One coordinator holds the
-    run. Measure a guard by what it costs honest work ((r13) templates L10, editorlib's plain mode). Sends are keyed
-    and the receiver refuses a changed body ((r13) cutstep L5: an old copy's `execute` still runs once after a
-    takeover).
+    usability, shells, agents, security, tryouts, ecosystem, cwl, parsing, interactive, spec, diagplace, templates;
+    (r14) pilot: a hint holding the exact text to add was copied 11 of 11 times (one run).
+14. **(r14, new) Models copy the nearest example; a rule the examples do not show becomes a doubt, and a doubt
+    becomes a false `cannot`.** tryout: models voiced the 40-hex pattern as a doubt on all 18 ci lines; pilot: Sonnet
+    turned the same pattern into `cannot` (2 of 3 under error), Haiku turned the unstated gate rule into `cannot` (4
+    run-rounds); examples that route every answer cut unrouted lines from 52% (tryout2) to 9 of 54 (pilot); family
+    and race lines were close copies. Files: tryout, tryout2, pilot, composition test. Use: every page-1 rule gets an
+    example, and no example breaks a rule.
+15. **A pure core with a thin effectful shell, tested without the outside world.** Effect's `Prompt.Custom`,
+    reedline, Program's step function. Files: editorlib, cutstep, patterns, effect-workflow, ledgercursor.
+16. Shorter, each still held: no limit by default; a missing bound is refused. A change reaches a running run only
+    through an explicit, logged act at a boundary. Every check says what it proved, assumed and left to the run.
+    "Every value" is the safe default. Every wait ends in a named answer. Authority and spendable things only narrow.
+    The declaration is the single source, views are derived. Names compare by equality and the wirer renames. Pin the
+    contract by digest. The input author declares what makes two messages the same. A route fires once per new
+    answer, and none is lost. Only declared, mapped fields cross a route. One coordinator holds the run. Measure a
+    guard by what it costs honest work. Sends are keyed and the receiver refuses a changed body.
 
 ## Design changes proposed
 
@@ -141,17 +133,15 @@ rows marked (r13) are new or changed.
 | D105 to D117 | Narrow `migrate`; history check; one record per run; replay drift check; derived spans; spec as rules, ABNF, schemas, codes, cases; route identity by tuple; a second build | migratememory, provenance, versioning, spec | 50 to 80% | Dec 64, 71 to 76. C47, C57, C60, C63. |
 | D118 to D123 | Exclusive end; `typed` and `data` places; columns in code points; labels and numbered `related`; `fix` only if the hash is unchanged, `suggest` first; claim compares code, severity, place kind and start | diagplace, parsing, SARIF, LSP, rustc, ESLint | 60 to 85% | Amends 0088. Dec 77, 78. C65. |
 | D124 to D128 | Pin is `sha256` over RFC 8785 normal bytes with `flow: 1`; five normal-form rules, gates keyed by name; names stay in, a `shape` hash for tools; fix tryout3's grader; entry step by first statement | normalform, Nix, Bazel, Dhall | 55 to 90% | Dec 27, 37, 79. **D128 touches "nothing goes by position"** (C68). |
-| D129 | **(r13) changed:** the hub appends `heard:<delivery id>` **first**, then sends, then sets States. A plain append in the step (or a tool whose answer carries a body digest). **No** expected revision from States. Body holds the decided move only: no clock, no send result | cutstep L1 to L6, P1 to P3 (ran on a real Program, two Ledgers); recordtxn L6; outbox | 80% (was 75%) | Supersedes recordtxn P1's order and fence (C71). Changes provenance P2's `sent.result` (C72). Dec 72, 80, 81. |
-| D130 | The record is the truth and States the hub's cache with a `recorded` pointer; one-read boot check; drift stops with `record-drift`; repair is rollback or `fork`. **(r13):** a drift defect is never retried by a supervisor | recordtxn P2, P3; cutstep L11, P5; versioning | 65 to 70% | **Touches the settled lean "memory is States"** (a lean, not a ruling). C63. Dec 80. |
-| D131 | D106 and D108 fold the record, not the answers streams | recordtxn P4, L8 | 75% | Refines D106, D108. |
-| D132 | (r13) Every record refusal is a defect: `orDie` on `IdReused`, `RevisionConflict`, `Unreachable`, `StorageFailed`; the hub's step type is `E = never`, held by a type test | cutstep L2, P2 (checked: `isTyped` in `step.ts`; a typed error confirms the step `dropped`, `machine.ts`) | 85% | Dec 81. |
-| D133 | (r13) `started` is a plain init append under a fixed id; init never uses a tool | cutstep L7, P4 (checked: `tool ... was used outside a step`, `internal/tool.ts`) | 80% | Answers part of the settled open item "init as a `started` message"; see C77. |
-| D134 | (r13) The cut tests become permanent laws, audited from one global order of appends across both streams | cutstep L10, P6 | 80% | About 350 lines, 5 to 7 agent hours. |
-| D135 | (r13) A template is a value fill: holes are paths only; flow data stores parts; a template sits only in a route's field map | templates P1, P4; CWL reference tier, Argo simple tags (checked); types (b) 4 | 80% | **Depends on whether "no expression in a route" is a ruling** (C75). Dec 40, 82. |
-| D136 | (r13) A hole embeds only text and safe integers (plain decimal digits); booleans, fractions, optional fields, lists, objects and integers with a unit word are check errors | templates P2, L4, L6, L11; Dhall, Nix; enduser P4 | 55 to 75% | Refines enduser P4 (C74). Dec 83. |
-| D137 | (r13) A template result is plain, tainted text; into a meaning-word field it is `text-into-designator`, even with closed holes; no "unsafe" spelling | templates P3, P7, L5, L9; security P4; RFC 6570 section 4 | 80 to 85% | Dec 83. |
-| D138 | (r13) The fabsh editor: pure `step` and `render` over plain data, a thin shell on Effect `Terminal` (`make(() => false)`), `string-width`, `@xterm/headless` in tests, a plain mode by capability | editorlib P1 to P5 (checked: `defaultShouldQuit` ends on Esc, Ctrl-C, Ctrl-D; reedline has two validator values) | 75% | Changes interactive decision 5 (50%) and its 14 hours to 8 (C76). Dec 84. |
-| D139 | (r13) Keys: Enter submits on `complete`, adds a line on `incomplete`, stays on `wrong`; Alt+Enter and Ctrl+J add a line; Right and End accept ghost text, Enter never does | editorlib P3, L6, L9; fish, prompt_toolkit, reedline | 70 to 85% | Spellings for the trial. Dec 84. |
+| D129 to D134 | Hub appends `heard` first, plainly, then sends; no States fence; body holds the decided move only; the record is the truth, States its cache, drift stops (never retried); every record refusal a defect, `E = never`; `started` a plain init append, no tool; the cut tests become laws | cutstep (ran, two Ledgers), recordtxn, outbox | 65 to 85% | D129 supersedes recordtxn P1 (C71), changes provenance P2 (C72). D130 **touches the lean "memory is States"** (C63). Dec 72, 80, 81. C77. |
+| D135 to D137 | A template is a value fill: path-only holes, stored as parts, only in a field map; embeds only text and safe integers; its result is tainted text, never a meaning-word field | templates; CWL, Argo, Dhall, Nix, RFC 6570; security P4 | 55 to 85% | **Depends on C75.** Refines enduser P4 (C74). Dec 40, 82, 83. |
+| D138, D139 | fabsh editor: pure `step` and `render` on Effect `Terminal`, `string-width`, `@xterm/headless` tests, plain mode; Enter submits on `complete`, Right and End take ghost text, Enter never does | editorlib, interactive; fish, reedline | 70 to 85% | Changes interactive decision 5 (C76). Dec 84. |
+| D140 | (r14) Page 1 says: "A gate takes every answer of its members; they need no route of their own" | pilot (4 Haiku run-rounds wrote `cannot`; checked: a count gate line with no member routes gives 0 unrouted, `pilot/cli.ts grade`); gates; lesson 14 | 80% | **Rests on Dec 86** (C80): the settled "most explicit, no shortcuts" may want written member routes. |
+| D141 | (r14) Page 1 says a pattern on an input is checked when the message arrives and is not a misfit; or the fit check drops patterns from cards a model reads | pilot (Sonnet `cannot` on P8, P10); tryout change 4 (dropped from the pilot sheet); tryout2 lesson 3 | 55% | Topic `refinefit` (C81). |
+| D142 | (r14) The ask line reads "ask: <one question that names the two readings>" | pilot (Sonnet's open two-part questions, 4 of 4) | 60% | None. |
+| D143 | (r14) The harness saves each raw reply and its `usage` as it comes; the grader has a strict view that counts an unrouted answer as wrong | pilot (no reply on disk; two scratch generators disagree; cost only estimated); AGENTS.md cost rule | 90% | Before any matrix. |
+| D144 | (r14) Measure 1 next: feed each tier the audited wrong lines of tryout3 with the checker's real output, count fixes per code, with a bare-retry arm | pilot, tryout2, tryout3 | 80% | The queued pilot run, not a new topic. |
+| D145 | (r14) Unrouted-answer severity: keep tier 2 error for people and CI on the Rust E0004 and Go grounds; ship it only with D140 | tryout2 lesson 3; pilot (no agent gap; error wording 4 of 11 false `cannot` against 2 of 12, p = 0.37, checked) | 65% | Dec 14 (C16, C78). |
 
 ## Contradictions and open questions
 
@@ -204,28 +194,30 @@ rows marked (r13) are new or changed.
 - **C69, C70 (low).** Ends leave the conformance claim (diagplace L11). A child's answer is written after confirm,
   the hub's entry before, and (r13) a different second write is a defect for the record, a dropped resend for outputs:
   write both rules side by side (cutstep P7).
-- **C71 (new). Record order and fence.** recordtxn P1 (round 12 D129): sends, then append, fenced by a revision from
-  States; "a rerun is a free drift alarm". cutstep ran it: sends-first sent half old, half new text after an upgrade
-  with no error; the fence never fired on a takeover and jammed three lives after a foreign write; a tool's saved
-  answer hides a changed body. Lean cutstep (it ran), 80%. D129 changed.
-- **C72 (new). A send's result in the record body.** provenance P2's `sent` list has a `result` per send; cutstep P1
-  says the body is written before the sends, so it may hold only intended sends (a result differs between a first run
-  and a rerun). Argued, not run. Lean cutstep, 75%.
-- **C73 (new, open).** cutstep L8: after `step_ok` is kept, a rerun with new code is harmless, yet plain and checked
-  appends stop the hub there; the tool passes it but misses real drift elsewhere. Accept the loud, cheap-to-undo stop.
-- **C74 (new). Template type list.** templates P2: strings and safe integers, the `printable` mark only for numbers.
-  enduser P4 reads `printable` as covering any field; types (b) 4 leaves the list open; the composition test left
-  templates out on purpose. None is a ruling, none measured. Lean templates, 75%.
-- **C75 (new). "No expression in a route" is called settled, but is not in the settled notes.** algebra, enduser and
-  parsing call it settled; templates found, and the cross-check confirmed, that the working notes say "No `if`, `while`
-  or `for`: routes, `max` and gates are the control flow" and "no shortcuts for now", nothing about expressions. It is
-  a fair reading, not a quote. For the owner (Dec 82).
-- **C76 (new, low). Editor cost and Enter on `wrong`.** interactive P6 and decision 5: 14 agent hours, 50%, no library
-  read. editorlib built a 237-line tryout and reads 8 hours (6 to 12), 75%. editorlib adds "Enter on `wrong` stays";
-  whether a second Enter prints every diagnostic is open.
-- **C77 (new, low). How `started` is made.** The settled notes list as open "init as a `started` message the runtime
-  sends once". cutstep P4 puts the hub's `started` record entry in init as a plain append. These are two different
-  things (a Program input versus a record entry), but the same word; the glossary must split them.
+- **C71. Record order and fence.** recordtxn P1 (sends, then append, fenced by a revision) against cutstep (ran:
+  sends-first sent half old, half new text with no error; the fence jammed). Lean cutstep, 80%. **C72.** provenance
+  P2's `sent.result` against cutstep P1 (only intended sends; argued). Lean cutstep, 75%. **C73 (open).** After
+  `step_ok`, a rerun with new code stops the hub; accept the loud, cheap stop.
+- **C74. Template type list.** templates P2 (text and safe integers) against enduser P4 (`printable` on any field);
+  none measured. Lean templates, 75%. **C75. "No expression in a route" is called settled, but is not in the settled
+  notes,** which say only "No `if`, `while` or `for`" and "no shortcuts for now". For the owner (Dec 82).
+- **C76 (low).** Editor cost: interactive 14 hours, 50%; editorlib 8 hours, 75%, ran. Whether a second Enter on
+  `wrong` prints every diagnostic is open. **C77 (low).** `started` is both a Program input (settled open item) and a
+  record entry (cutstep P4); the glossary must split them.
+- **C78 (new). Does an error cut unrouted answers?** tryout2 predicted error at most 30% against warn near 50%, on
+  Rust and Go grounds. pilot: 0 of 5 runs under error against 1 of 6 under warn (Fisher p = 1.0, checked), and the
+  new sheet's examples, not the word, moved the rate (52% to 9 of 54). The error wording led to more false `cannot`,
+  4 of 11 run-rounds against 2 of 12 (p = 0.37, checked): a lead. Lean: severity is a product call, not an agent one
+  (D145, Dec 14).
+- **C79 (new, low). Does Opus ask?** tryout3 predicted Opus asks 3 of 5 or fewer and keeps `cannot`; pilot: 8 of 8,
+  no false ask. The tryout3 prediction was wrong.
+- **C80 (new). Who takes a gate member's other answers?** The checker: the gate, silently (checked: members' answers
+  join the `consumed` set). The sheet's rule "an answer no route takes ... the run stops there" reads the other way,
+  and Haiku added `{ no -> stopped }` on its own 4 times. The settled "one syntax, the most explicit one, with no
+  shortcuts" could argue for written member routes. For the owner (Dec 86); topic `gateowns`.
+- **C81 (new). A pattern on an input.** tryout change 4 said put "`route-refine` is fine" on the sheet; the pilot
+  sheet dropped it and hid `route-refine` from round 2, and Sonnet answered `cannot` on the same pattern. Whether a
+  pattern belongs in the fit check at all is open (topic `refinefit`).
 - Open, not yet contradicted: `not_started` leaves the facts stream empty; a mark can be wrong; GitHub's shared rate
   limit; `git push` hides refs from a path-checking door; retry one member or the round; who may write
   `answers/<name>`; D1's runner waits on ticket 3345; no undo word; a `flaky -> c.check` route resends the same key;
@@ -235,7 +227,8 @@ rows marked (r13) are new or changed.
   where an upgraded new copy meets `IdReused` and the old copy is gone, so nobody is left (cutstep L5, topic
   `autooff`); a multi-timer cut; the Cloudflare runner; string content rules in templates (lone surrogates, control
   characters); screen readers and Windows for the editor (topic `editora11y`); typed-ahead keys lost between
-  `Prompt.run` calls.
+  `Prompt.run` calls. (r14) A gate built from words, not from an example; a race on ci; the `$owner` against
+  `$ticket` clash; one empty reply with no known cause.
 
 ## Decisions for the owner
 
@@ -279,49 +272,43 @@ Decisions 1 to 76, one clause each (question, then lean):
   70%** (r13: cutstep ran it on a real Program). Spec as rules, ABNF, schemas, codes and cases: 80%. Route identity by
   tuple: 70%. A step with no `as` named by its program, a second one an error: 55%. An agent-built second
   implementation before version 1: 65%.
-- 77 to 80. `@kalfa/diagnostics` gets an exclusive end, `typed` and `data` places, columns in code points: 75%
-  (about 320 lines, 9 hours, amends 0088). A separate safe `fix` only when the normal-form hash is unchanged,
-  `suggest` first: 65%. Keep "the first statement is the entry step", said on page 1, with a warning: 55%, **touches
-  the settled "nothing goes by position"**. The record is the truth and States the hub's cache, a drift stops the
-  hub: 65%, **touches the settled lean "memory is States"**; (r13) the mechanism now ran (C63), the choice is still a
-  design call.
+- 77 to 80. Diagnostics with an exclusive end, `typed` and `data` places, code points: 75% (amends 0088). A safe `fix`
+  only when the hash is unchanged: 65%. Keep "the first statement is the entry step" with a warning: 55%, **touches
+  the settled "nothing goes by position"**. The record is the truth, States its cache: 65%, **touches the settled lean
+  "memory is States"**.
+- 81 to 84. The hub appends `heard` first, plainly, refusals are defects, no fence: 80%. "No expression in a route" is
+  a ruling and a path-only template is outside it: 80% (C75). Templates embed only text and safe integers, never a
+  meaning-word field: 75%. Build the fabsh editor in house on Effect's `Terminal`: 75%.
+- (r14) 27 is done: the pilot ran (flow-pilot.md). 14 holds at 70% for people and CI, not on agent data (D145).
 
 New this round:
 
-81. **Should the hub append its `heard` entry first, plainly, before any send, with every Ledger refusal a defect and
-    no revision fence from States?** Yes, 80%. Why: cutstep cut a real Program step at every point on two Ledgers;
-    sends-first sent half old, half new text after an upgrade with no alarm, a typed refusal let the hub act with no
-    record, and the fence only jammed. Cost about 40 lines plus 350 of laws, 5 to 7 agent hours. Price: C73.
-82. **Is "no expression in a route" a ruling, and if so, is a template whose holes are only paths outside it?** Yes and
-    yes, 80%. Why: the notes rule out `if`, `while` and `for`; a path-only hole picks and computes nothing, as in
-    CWL's reference tier (checked) and Argo's simple tag. If no, the producer writes the sentence (templates P8).
-83. **Do templates embed only text and safe integers, and never fill a field with a meaning word?** Yes, 75%. Why: Dhall
-    and Nix refuse other types; four tolerant tools convert quietly and disagree; Python and Node print `1.0` and
-    `1e22` differently (ran). Cost about 300 lines, 6 to 8 agent hours. Price: `branch: "fix/{ticket}"` fails.
-84. **Build the fabsh editor in house as a pure core on Effect's `Terminal`, with `string-width` and `@xterm/headless`
-    in tests, Enter never accepting ghost text, and a plain mode?** Yes, 75%. Why: no Node library carries the four
-    slots plus multi-line (only reedline, in Rust); a 237-line tryout ran in tmux; Ink adds React and 23 packages.
-    Cost about 550 lines plus 320 of tests, 8 agent hours. Unknown: screen readers, Windows (topic `editora11y`).
+85. **Count the agent half of "learnable from one prompt" as met for the gate, family, race and ask spellings, and keep
+    the message-repair half and the person half open?** Yes, 65%. Why: three tiers wrote them right from one example
+    each (family and race 23 of 23, ask 23 of 23); but every task was one hop from its example, two runs per cell, and
+    only one run ever saw a checker message. Cost: none now; the queued measure-1 run (D144) is about $0.50.
+86. **Should a gate take every answer of its members, so a member needs no route of its own, and page 1 say so?** Yes,
+    70%. Why: a member's `no` or `changes` already counts toward `unmet`; writing `no -> q` on each member repeats the
+    gate and adds a second place to get wrong. The pilot's only real sheet gap was this sentence missing (D140).
+    Against: the settled "most explicit, no shortcuts" reading. Price: a reader must know which steps are members.
 
 ## Queue log
 
 Rounds 1 to 12: 34 topics done (list in the Files section); dropped `durable`, `plan9`, `routeid`. Round 10 corrected
 flow-hostgrant.md and flow-branchfail.md; rounds 11 and 12 checked twelve claims, all held.
 
-Round 13 (2026-12-08):
+Round 13: done `cutstep`, `templates`, `editorlib`; six claims checked, two corrected in flow-templates.md (CWL's
+"no computation" covers references too; the Argo quote is in issue 6441). Dropped `takeover` (cutstep L5); raised
+`autooff` to 6; added `editora11y` (6) and `colunits` (4).
 
-- Done: `cutstep`, `templates`, `editorlib`. Six claims checked against primary sources. Held: `runUse` compares only
-  `saved.tool !== tool.name`, and a tool outside a step dies with "was used outside a step" (`internal/tool.ts` at
-  `8ebecbdc0`); a typed error confirms the step `dropped` and "it never runs again" (`machine.ts`), and only a defect
-  ends the life (`isTyped` in `step.ts`); Effect's `defaultShouldQuit` ends on Esc, Ctrl-C, Ctrl-D and
-  `escapeCodeTimeout: 50` (installed `@effect/platform-node-shared` 4.2.0; the file says 4.2.1, which is the `effect`
-  package); reedline's `ValidationResult` has only `Incomplete` and `Complete`, and `Incomplete` inserts a newline
-  (`validator/mod.rs`, `engine.rs`). **Corrected in flow-templates.md:** CWL's "must not perform computation on the
-  contents" covers references and expressions alike, so the tier line rests on "designed to not require a Javascript
-  engine" and expressions being optional (raw spec); Argo's "evaluated a[s] a literal part of the JSON-stringified
-  template" is in issue 6441, not the advisory, and the issue is closed.
-- Dropped `takeover`: cutstep L5 ran 24 takeover cells and answers it (the old copy's save is refused; its record
-  append is a resend or `IdReused`); the leftover, three cells where nobody is left, moves to `autooff`.
-- Raised `autooff` to 6: cutstep L11 shows a drift fails the same way every life, and L5 leaves runs with no live copy.
-- Added `editora11y` (6): the editor's ghost text, menu and redraws under screen readers and on Windows, for Dec 84.
-  Added `colunits` (4): one named conversion between UTF-16, code points and display columns (C65, D120).
+Round 14 (2026-12-08):
+
+- Done: `pilot`. Four claims checked against the pilot harness on the prototype branch (`9b208112e`,
+  `pilot/cli.ts`) and by hand. Held: a count gate takes its members' answers (a P1 line with no member routes grades
+  `right`, 0 unrouted); the sheet's own example sends `head` to `c.run { sha: head }` and ci's card carries the 40-hex
+  pattern; Fisher p = 1.0, 0.37 and 0.14 (computed). **Corrected in flow-pilot.md:** the `unrouted-limit` hint ends
+  "to c" because that is the checker's whole text, not a log cap. **Added:** the raw replies are not on disk, and two
+  hand-built answer generators in the scratch folder disagree on which runs failed.
+- Added `gateowns` (6): who takes a gate member's other answers (C80, Dec 86). Added `refinefit` (5): does a pattern
+  belong in the fit check (C81, D141).
+- Dropped `colunits`: a named conversion between three column units is build detail; C65 stays open for the build.
