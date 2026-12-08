@@ -223,8 +223,8 @@ Referee, RefereeSql, LedgerTransactionSql and ledgerStore.
   service type, both layer types and the absence of `Ledger.sql` and `Ledger.remote`.
 - Package exports: `fabrika/packages/libfabrika/package.json:20` maps `./ledger/internal/*` to
   `null`, so no other package can import a ledger module's `internal/`.
-- Layer lint: `layer-rules.json` lets `next-ledger` import only `next-telemetry`, `next-shared`
-  and `next-vitest`, so `ledger/` cannot import `cloudflare/` (`pnpm lint:layers`).
+- Layer lint: `layer-rules.json` lets `fabrika-ledger` import only `fabrika-telemetry`, `fabrika-shared`
+  and `fabrika-vitest`, so `ledger/` cannot import `cloudflare/` (`pnpm lint:layers`).
 - No oxlint rule holds this doc today. The root `.oxlintrc.json` loads no JS plugin, so none of
   `@kalfa/quality`'s rules run here, `no-context-tag` and `no-effect-run-outside-edge` among them
   (`kalfa/quality/src/oxlint/index.ts`). No rule anywhere refuses a static member on a service

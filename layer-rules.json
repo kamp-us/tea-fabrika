@@ -1,239 +1,259 @@
 {
   "layers": [
     {
-      "name": "next-apps",
+      "name": "fabrika-apps",
       "paths": ["fabrika/apps"]
     },
     {
-      "name": "next-program-windows",
+      "name": "fabrika-program-windows",
       "paths": ["fabrika/programs/*/src/**/*.tsx", "fabrika/programs/**/*.test.ts"]
     },
     {
-      "name": "next-programs",
+      "name": "fabrika-programs",
       "paths": ["fabrika/programs"]
     },
     {
-      "name": "next-tuval-entry",
+      "name": "fabrika-tuval-entry",
       "paths": ["fabrika/packages/tuval/src/index.ts"]
     },
     {
-      "name": "next-browser",
+      "name": "fabrika-browser",
       "paths": ["fabrika/packages/tuval/src/browser"],
-      "imports": ["next-tuval-shared", "next-desktop", "next-transport"]
+      "imports": ["fabrika-tuval-shared", "fabrika-desktop", "fabrika-transport"]
     },
     {
-      "name": "next-electron",
+      "name": "fabrika-electron",
       "paths": ["fabrika/packages/tuval/src/electron"],
-      "imports": ["next-tuval-shared", "next-desktop", "next-transport", "next-runtime-coordination"]
+      "imports": ["fabrika-tuval-shared", "fabrika-desktop", "fabrika-transport", "fabrika-runtime-coordination"]
     },
     {
-      "name": "next-headless",
+      "name": "fabrika-headless",
       "paths": ["fabrika/packages/tuval/src/headless"],
-      "imports": ["next-desktop"]
+      "imports": ["fabrika-desktop"]
     },
     {
-      "name": "next-tuval-shared",
+      "name": "fabrika-tuval-shared",
       "paths": ["fabrika/packages/tuval/src/dom"],
-      "imports": ["next-desktop"]
+      "imports": ["fabrika-desktop"]
     },
     {
-      "name": "next-window",
+      "name": "fabrika-window",
       "paths": ["fabrika/packages/tuval/src/window"],
-      "imports": ["next-desktop", "next-libfabrika-entry", "next-client", "next-tezgah", "next-transport"]
+      "imports": [
+        "fabrika-desktop",
+        "fabrika-libfabrika-entry",
+        "fabrika-client",
+        "fabrika-tezgah",
+        "fabrika-transport"
+      ]
     },
     {
-      "name": "next-desktop",
+      "name": "fabrika-desktop",
       "paths": ["fabrika/packages/tuval/src/desktop"],
-      "imports": ["next-libfabrika-entry"]
+      "imports": ["fabrika-libfabrika-entry"]
     },
     {
-      "name": "next-node",
+      "name": "fabrika-node",
       "layer": 10,
       "paths": ["fabrika/packages/libfabrika/src/node"],
       "imports": [
-        "next-desktop-core",
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-client",
-        "next-transport",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-desktop-core",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-client",
+        "fabrika-transport",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-workers-project-audit-test",
+      "name": "fabrika-workers-project-audit-test",
       "paths": ["fabrika/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts"],
       "imports": [
-        "next-vitest",
-        "next-workers",
-        "next-runtime",
-        "next-processes",
-        "next-ledger",
-        "next-settings",
-        "next-transport",
-        "next-shared"
+        "fabrika-vitest",
+        "fabrika-workers",
+        "fabrika-runtime",
+        "fabrika-processes",
+        "fabrika-ledger",
+        "fabrika-settings",
+        "fabrika-transport",
+        "fabrika-shared"
       ]
     },
     {
-      "name": "next-workers-readers-test-support",
+      "name": "fabrika-workers-readers-test-support",
       "paths": [
         "fabrika/packages/libfabrika/src/cloudflare/readers.test-support.ts",
         "fabrika/packages/libfabrika/src/cloudflare/readers.laws.test.ts",
         "fabrika/packages/libfabrika/src/cloudflare/readers.origins.laws.test.ts"
       ],
-      "imports": ["next-vitest", "next-workers", "next-ledger", "next-settings", "next-telemetry", "next-transport"]
+      "imports": [
+        "fabrika-vitest",
+        "fabrika-workers",
+        "fabrika-ledger",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-transport"
+      ]
     },
     {
-      "name": "next-workers",
+      "name": "fabrika-workers",
       "layer": 9,
       "paths": ["fabrika/packages/libfabrika/src/cloudflare"],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-transport",
-        "next-shared",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-transport",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-libfabrika-entry",
+      "name": "fabrika-libfabrika-entry",
       "layer": 8,
       "paths": ["fabrika/packages/libfabrika/src/index.ts"],
       "imports": [
-        "next-mcp",
-        "next-schedules",
-        "next-door",
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-tezgah",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-transport",
-        "next-shared",
+        "fabrika-mcp",
+        "fabrika-schedules",
+        "fabrika-door",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-tezgah",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-transport",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-mcp",
+      "name": "fabrika-mcp",
       "paths": ["fabrika/packages/libfabrika/src/mcp"],
-      "imports": ["next-runtime", "next-transport", "next-shared"]
+      "imports": ["fabrika-runtime", "fabrika-transport", "fabrika-shared"]
     },
     {
-      "name": "next-desktop-core",
+      "name": "fabrika-desktop-core",
       "layer": 7,
       "paths": ["fabrika/packages/libfabrika/src/desktop"],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-schedules",
+      "name": "fabrika-schedules",
       "layer": 7,
       "paths": ["fabrika/packages/libfabrika/src/schedules"],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-transport",
-        "next-shared",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-transport",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-client",
+      "name": "fabrika-client",
       "layer": 7,
       "paths": ["fabrika/packages/libfabrika/src/client"],
-      "imports": ["next-runtime", "next-processes", "next-tezgah", "next-transport", "next-tasks", "next-shared"]
+      "imports": [
+        "fabrika-runtime",
+        "fabrika-processes",
+        "fabrika-tezgah",
+        "fabrika-transport",
+        "fabrika-tasks",
+        "fabrika-shared"
+      ]
     },
     {
-      "name": "next-door",
+      "name": "fabrika-door",
       "layer": 7,
       "paths": ["fabrika/packages/libfabrika/src/gateway"],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-transport",
-        "next-shared",
-        "next-vitest",
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-transport",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-runner-world",
+      "name": "fabrika-runner-world",
       "layer": 7,
       "paths": [
         "fabrika/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts",
@@ -246,19 +266,19 @@
         "fabrika/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts"
       ],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-id-test-support",
-        "next-ledger",
-        "next-processes",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest"
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-id-test-support",
+        "fabrika-ledger",
+        "fabrika-processes",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest"
       ]
     },
     {
-      "name": "next-runner-stuck",
+      "name": "fabrika-runner-stuck",
       "layer": 7,
       "paths": [
         "fabrika/packages/libfabrika/src/runtime/RunnerStuck.test-support.ts",
@@ -266,33 +286,33 @@
         "fabrika/packages/libfabrika/src/runtime/RunnerStepStuck.laws.test.ts"
       ],
       "imports": [
-        "next-runtime",
-        "next-runtime-coordination",
-        "next-ledger",
-        "next-processes",
-        "next-settings",
-        "next-shared",
-        "next-vitest"
+        "fabrika-runtime",
+        "fabrika-runtime-coordination",
+        "fabrika-ledger",
+        "fabrika-processes",
+        "fabrika-settings",
+        "fabrika-shared",
+        "fabrika-vitest"
       ]
     },
     {
-      "name": "next-runtime",
+      "name": "fabrika-runtime",
       "layer": 6,
       "paths": ["fabrika/packages/libfabrika/src/runtime", "fabrika/packages/libfabrika/src/Testing.ts"],
       "imports": [
-        "next-runtime-coordination",
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-shared",
-        "next-vitest"
+        "fabrika-runtime-coordination",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-shared",
+        "fabrika-vitest"
       ]
     },
     {
-      "name": "next-runtime-coordination",
+      "name": "fabrika-runtime-coordination",
       "paths": [
         "fabrika/packages/libfabrika/src/runtime/ProcessStore.ts",
         "fabrika/packages/libfabrika/src/runtime/RecoveryStore.ts",
@@ -301,169 +321,169 @@
         "fabrika/packages/libfabrika/src/coordination/index.ts"
       ],
       "imports": [
-        "next-access",
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-access",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-email",
+      "name": "fabrika-email",
       "layer": 6,
       "paths": ["fabrika/packages/libfabrika/src/email"],
-      "imports": ["next-access", "next-ledger", "next-transport", "next-shared"]
+      "imports": ["fabrika-access", "fabrika-ledger", "fabrika-transport", "fabrika-shared"]
     },
     {
-      "name": "next-access",
+      "name": "fabrika-access",
       "layer": 5,
       "paths": ["fabrika/packages/libfabrika/src/access"],
       "imports": [
-        "next-processes",
-        "next-presence",
-        "next-tasks",
-        "next-packs",
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
+        "fabrika-processes",
+        "fabrika-presence",
+        "fabrika-tasks",
+        "fabrika-packs",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-tezgah",
+      "name": "fabrika-tezgah",
       "layer": 5,
       "paths": ["fabrika/packages/libfabrika/src/tezgah"],
-      "imports": ["next-processes", "next-shared"]
+      "imports": ["fabrika-processes", "fabrika-shared"]
     },
     {
-      "name": "next-processes",
+      "name": "fabrika-processes",
       "layer": 4,
       "paths": ["fabrika/packages/libfabrika/src/processes"],
       "imports": [
-        "next-permissions",
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-permissions",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-presence",
+      "name": "fabrika-presence",
       "layer": 4,
       "paths": ["fabrika/packages/libfabrika/src/presence"],
       "imports": [
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-tasks",
+      "name": "fabrika-tasks",
       "layer": 4,
       "paths": ["fabrika/packages/libfabrika/src/tasks"],
       "imports": [
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-packs",
+      "name": "fabrika-packs",
       "layer": 4,
       "paths": ["fabrika/packages/libfabrika/src/packs"],
       "imports": [
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
-        "next-vitest",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
+        "fabrika-vitest",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-permissions",
+      "name": "fabrika-permissions",
       "layer": 3,
       "paths": ["fabrika/packages/libfabrika/src/permissions"],
       "imports": [
-        "next-ledger",
-        "next-codehost",
-        "next-ci",
-        "next-repositories",
-        "next-settings",
-        "next-telemetry",
-        "next-shared",
+        "fabrika-ledger",
+        "fabrika-codehost",
+        "fabrika-ci",
+        "fabrika-repositories",
+        "fabrika-settings",
+        "fabrika-telemetry",
+        "fabrika-shared",
         "kalfa-config"
       ]
     },
     {
-      "name": "next-ledger",
+      "name": "fabrika-ledger",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/ledger"],
-      "imports": ["next-telemetry", "next-shared", "next-vitest"]
+      "imports": ["fabrika-telemetry", "fabrika-shared", "fabrika-vitest"]
     },
     {
-      "name": "next-codehost",
+      "name": "fabrika-codehost",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/codehost"],
-      "imports": ["next-telemetry", "next-shared"]
+      "imports": ["fabrika-telemetry", "fabrika-shared"]
     },
     {
-      "name": "next-ci",
+      "name": "fabrika-ci",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/ci"],
-      "imports": ["next-telemetry", "next-shared", "next-vitest"]
+      "imports": ["fabrika-telemetry", "fabrika-shared", "fabrika-vitest"]
     },
     {
-      "name": "next-transport",
+      "name": "fabrika-transport",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/transport"],
-      "imports": ["next-shared"]
+      "imports": ["fabrika-shared"]
     },
     {
-      "name": "next-repositories",
+      "name": "fabrika-repositories",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/repositories"],
-      "imports": ["next-telemetry", "next-shared"]
+      "imports": ["fabrika-telemetry", "fabrika-shared"]
     },
     {
-      "name": "next-settings",
+      "name": "fabrika-settings",
       "layer": 2,
       "paths": ["fabrika/packages/libfabrika/src/settings"],
-      "imports": ["next-telemetry", "next-shared", "kalfa-config"]
+      "imports": ["fabrika-telemetry", "fabrika-shared", "kalfa-config"]
     },
     {
       "name": "kalfa-codehost-github",
@@ -499,7 +519,7 @@
       "name": "kalfa-ci",
       "layer": 2,
       "paths": ["kalfa/ci/src"],
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"]
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "fabrika-vitest"]
     },
     {
       "name": "kalfa-secrets-permissions",
@@ -557,16 +577,16 @@
       "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics"]
     },
     {
-      "name": "next-telemetry",
+      "name": "fabrika-telemetry",
       "layer": 1,
       "paths": ["fabrika/packages/libfabrika/src/telemetry"],
-      "imports": ["next-shared"]
+      "imports": ["fabrika-shared"]
     },
     {
       "name": "kalfa-config-cli",
       "layer": 2,
       "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
-      "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
+      "imports": ["kalfa-config", "kalfa-diagnostics", "fabrika-vitest"]
     },
     {
       "name": "kalfa-permissions",
@@ -602,7 +622,7 @@
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
-      "imports": ["kalfa-diagnostics", "next-vitest"]
+      "imports": ["kalfa-diagnostics", "fabrika-vitest"]
     },
     {
       "name": "kalfa-ledger",
@@ -611,17 +631,17 @@
       "imports": ["kalfa-diagnostics"]
     },
     {
-      "name": "next-id-test-support",
+      "name": "fabrika-id-test-support",
       "paths": ["fabrika/packages/libfabrika/src/Id.test-support.ts"],
-      "imports": ["next-shared"]
+      "imports": ["fabrika-shared"]
     },
     {
-      "name": "next-crypto-test-support",
+      "name": "fabrika-crypto-test-support",
       "paths": ["fabrika/packages/libfabrika/src/telemetry/Crypto.test-support.ts"],
-      "imports": ["next-vitest"]
+      "imports": ["fabrika-vitest"]
     },
     {
-      "name": "next-shared",
+      "name": "fabrika-shared",
       "layer": 0,
       "paths": [
         "fabrika/packages/libfabrika/src/Id.ts",
@@ -634,7 +654,7 @@
       "imports": []
     },
     {
-      "name": "next-vitest",
+      "name": "fabrika-vitest",
       "layer": 0,
       "paths": ["fabrika/packages/vitest"],
       "imports": []

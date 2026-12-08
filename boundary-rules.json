@@ -4,36 +4,36 @@
       "imports": [],
       "pure": false
     },
-    "next-vitest": {
+    "fabrika-vitest": {
       "imports": [],
       "pure": false
     },
-    "next-library": {
-      "imports": ["design", "next-vitest", "kalfa-config"],
+    "fabrika-library": {
+      "imports": ["design", "fabrika-vitest", "kalfa-config"],
       "pure": false
     },
-    "next-tuval": {
-      "imports": ["next-library", "design", "next-vitest"],
+    "fabrika-tuval": {
+      "imports": ["fabrika-library", "design", "fabrika-vitest"],
       "pure": false
     },
-    "next-program": {
-      "imports": ["next-library", "next-tuval", "design", "next-vitest"],
+    "fabrika-program": {
+      "imports": ["fabrika-library", "fabrika-tuval", "design", "fabrika-vitest"],
       "pure": false
     },
-    "next-app": {
+    "fabrika-app": {
       "imports": [
-        "next-library",
-        "next-tuval",
-        "next-program",
+        "fabrika-library",
+        "fabrika-tuval",
+        "fabrika-program",
         "design",
-        "next-vitest",
+        "fabrika-vitest",
         "kalfa-config",
         "kalfa-turbo-cache"
       ],
       "pure": false
     },
     "kalfa-config": {
-      "imports": ["kalfa-diagnostics", "next-vitest"],
+      "imports": ["kalfa-diagnostics", "fabrika-vitest"],
       "pure": false
     },
     "kalfa-markdown": {
@@ -45,7 +45,7 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "next-vitest"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "fabrika-vitest"],
       "pure": false
     },
     "kalfa-diagnostics": {
@@ -99,17 +99,17 @@
   },
   "libraries": {
     "fabrika/packages/fabrika-design": "design",
-    "fabrika/apps/fabrika": "next-app",
-    "fabrika/apps/turbo-cache": "next-app",
-    "fabrika/packages/libfabrika": "next-library",
-    "fabrika/packages/tuval": "next-tuval",
-    "fabrika/packages/vitest": "next-vitest",
-    "fabrika/programs/checklist": "next-program",
-    "fabrika/programs/inbox": "next-program",
-    "fabrika/programs/chaos": "next-program",
-    "fabrika/programs/counter": "next-program",
-    "fabrika/programs/pipeline": "next-program",
-    "fabrika/programs/tezgah": "next-program",
+    "fabrika/apps/fabrika": "fabrika-app",
+    "fabrika/apps/turbo-cache": "fabrika-app",
+    "fabrika/packages/libfabrika": "fabrika-library",
+    "fabrika/packages/tuval": "fabrika-tuval",
+    "fabrika/packages/vitest": "fabrika-vitest",
+    "fabrika/programs/checklist": "fabrika-program",
+    "fabrika/programs/inbox": "fabrika-program",
+    "fabrika/programs/chaos": "fabrika-program",
+    "fabrika/programs/counter": "fabrika-program",
+    "fabrika/programs/pipeline": "fabrika-program",
+    "fabrika/programs/tezgah": "fabrika-program",
     "kalfa/config": "kalfa-config",
     "kalfa/markdown": "kalfa-markdown",
     "kalfa/quality": "kalfa-quality",

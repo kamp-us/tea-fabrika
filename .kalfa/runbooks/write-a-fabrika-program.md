@@ -109,7 +109,7 @@ export const checklist = Program.make({
 
 The counter in `fabrika/programs/counter` is the one built program on main. Copy its
 `package.json`, and add one row for your folder to the root `boundary-rules.json`, as the counter
-has (`"fabrika/programs/counter": "next-program"`), or `pnpm lint` fails.
+has (`"fabrika/programs/counter": "fabrika-program"`), or `pnpm lint` fails.
 
 ## What each field of `Program.make` is
 
