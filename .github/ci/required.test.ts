@@ -22,33 +22,33 @@ const Extra = Schema.Literals(["lint", "extra-job", "changes", "next"]);
 // The jobs ci-required must find: this test's own list, never the module's, so a job dropped from `required` fails it.
 const REQUIRED = ["config", "plan", "tests", "checks", "times"] as const;
 
-const rq1 = { cases: 0, results: new Set<string>() };
+const rq1 = { cases: 0, results: Object.fromEntries(REQUIRED.map((name) => [name, new Set<string>()])) };
 
 it.prop(
-  "RQ1: ci-required passes exactly when every job it needs ended success, the tests job included, and prints one line per job",
+  "RQ1: ci-required passes exactly when every job it needs ended success, each required job drawn on its own, and prints one line per job",
   {
-    results: Schema.Array(Result).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+    results: Schema.Struct(Object.fromEntries(REQUIRED.map((name) => [name, Result]))),
     extra: Extra,
+    extraResult: Schema.NullOr(Result),
   },
-  ({ results, extra }) => {
+  ({ results, extra, extraResult }) => {
     rq1.cases++;
-    const [first = "success", ...rest] = results;
-    rq1.results.add(first);
 
-    const needs: Record<string, { result: string }> = {
-      config: { result: rest[1] ?? "success" },
-      plan: { result: "success" },
-      tests: { result: first },
-      checks: { result: "success" },
-      times: { result: "success" },
-    };
+    for (const name of REQUIRED) {
+      rq1.results[name]?.add(results[name]);
+    }
 
-    if (rest.length > 0) {
-      needs[extra] = { result: rest[0] ?? "success" };
+    const needs: Record<string, { result: string }> = Object.fromEntries(
+      REQUIRED.map((name) => [name, { result: results[name] }]),
+    );
+
+    if (extraResult !== null) {
+      needs[extra] = { result: extraResult };
     }
 
     const verdict = judge(needs);
-    // Plant: pass a `skipped` tests job, as the old gate did when changes said it need not run.
+    // Plant: pass a `skipped` tests job, as the old gate did when changes said it need not run; or pass the plan, checks
+    // or times job whatever it says.
     expect(verdict.pass, JSON.stringify(needs)).toBe(Rec.values(needs).every((job) => job.result === "success"));
     expect(verdict.lines).toHaveLength(Rec.keys(needs).length);
   },
@@ -89,8 +89,10 @@ afterAll(() => {
   expect(rq1.cases).toBe(capped(RUNS));
   expect(rq2.cases).toBe(capped(RUNS));
 
-  // Every result was drawn for the tests job, on a full count.
+  // Every result was drawn for each required job, on a full count.
   if (rq1.cases === RUNS) {
-    expect([...rq1.results].toSorted()).toEqual([...Result.literals].toSorted());
+    for (const name of REQUIRED) {
+      expect([...(rq1.results[name] ?? [])].toSorted(), name).toEqual([...Result.literals].toSorted());
+    }
   }
 });
