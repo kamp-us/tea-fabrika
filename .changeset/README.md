@@ -32,10 +32,12 @@ npm offers a trusted-publisher registration only on a package that exists, so th
    branches to `main`. This rule is what stops a branch that edits `publish.yaml` from publishing, since npm checks
    the workflow file and the environment, not the branch.
 2. From a checkout at that merge (`git switch --detach <sha>`, `pnpm install --frozen-lockfile`): `pnpm --filter
-   <name> publish --access public --no-git-checks`.
-3. On npmjs.com, the package's Settings, Publishing: add a GitHub Actions trusted publisher with organization
-   `kamp-us`, repository `tea-fabrika`, workflow `publish.yaml`, environment `npm`.
-4. Dispatch `publish` once: it finds nothing to publish and goes green.
+   <name> publish --access public --no-git-checks`. Run it in a real terminal: npm's passkey or one-time-password
+   step needs one, and an agent's shell has none.
+3. Register the trusted publisher from the same terminal, logged in as the scope's owner: `npm trust github <name>
+   --repo kamp-us/tea-fabrika --file publish.yaml --env npm --allow-publish --yes`. `npm trust list <name>` shows
+   it.
+4. Dispatch `publish` once: it publishes any version that is still missing and goes green.
 
 ## Why each line of `config.json`
 
