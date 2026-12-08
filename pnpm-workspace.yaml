@@ -7,15 +7,15 @@ packages:
   - kalfa/effect-peers/*
   - .github/ci
   # .agents: the skills and the lead's own scripts, type-checked here (ticket 486). Its outside
-  # imports resolve from the root's; it names the workspace packages it imports, as the root names only the
-  # kalfa packages its scripts run.
+  # imports resolve from the root's; it names the workspace packages it imports, as the root names no workspace
+  # package.
   - .agents
   # Each skill's scripts: a package of its own, with its own tests (monorepo M7), so a change to one skill's scripts
   # runs only its tests and its dependents'. `.agents` above still type-checks them all.
   - .agents/skills/*/scripts
   # scripts: today's tooling scripts, so far the typecheck's port, type-checked in a program of
   # its own (ticket 766). Its outside imports resolve from the root's; it names the workspace
-  # packages it imports, as the root names only the kalfa packages its scripts run.
+  # packages it imports, as the root names no workspace package.
   - scripts
   # fabrika/: the new version (tier 1 of the plan). Real packages, one lockfile, this catalog.
   - fabrika/packages/*
@@ -26,6 +26,11 @@ packages:
   - fabrikalfa/*
 
 catalog:
+  # The kalfa command and its records plugin the root installs for people and agents, from npm (ADR-0119): a released
+  # copy, so the root depends on no workspace package and stays out of turbo's global hash. The branch's own copies run
+  # where fabrikalfa/app names them `workspace:*`, which is where CI's records check runs.
+  '@kalfa/cli': 0.1.0
+  '@kalfa/records': 0.1.0
   # The Cloudflare deploy tool, held exact: a beta, as experiments 144 and 147 ran it.
   '@alchemy.run/cloudflare': 2.0.0-beta.85
   alchemy: 2.0.0-beta.85
@@ -226,3 +231,6 @@ patchedDependencies:
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.40.1'
   - '@demlik/code-graph@0.15.0'
+  - '@kalfa/cli@0.1.0'
+  - '@kalfa/config@0.2.0'
+  - '@kalfa/records@0.1.0'
