@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
 import { compiledFiles, readers } from "./folders.test-support.ts";
 import { unreached } from "./folders.ts";
@@ -48,4 +49,37 @@ it("pinned: the compiled files are the typechecks' root files, not every tracked
   expect(compiled, "a tracked file no tsconfig includes is not").not.toContain("stylelint.config.ts");
   expect(compiled.length, "the typechecks list their root files").toBeGreaterThan(1000);
   expect(compiled.length, "and not all of the tracked ones").toBeLessThan(tracked.length);
+});
+
+/** The inputs of the root task that runs this file, from turbo.json. */
+const reachInputs = (): ReadonlyArray<string> => {
+  const document = JSON.parse(read("turbo.json")) as {
+    readonly tasks?: Readonly<Record<string, { readonly inputs?: ReadonlyArray<string> } | undefined>>;
+  };
+
+  return document.tasks?.["//#reach"]?.inputs ?? [];
+};
+
+it("a change to any file the reach law reads runs `turbo run reach`, since turbo replays the task when no input changed", () => {
+  const inputs = reachInputs();
+  const include = inputs.filter((glob) => !glob.startsWith("!"));
+  const exclude = inputs.filter((glob) => glob.startsWith("!")).map((glob) => glob.slice(1));
+  const manifests = tracked.filter((path) => /(^|\/)(package\.json|tsconfig[^/]*\.json)$/.test(path));
+  const reads = [
+    ...compiled,
+    ...manifests,
+    "turbo.json",
+    "tsconfig.base.json",
+    ".github/ci/reach.repo.test.ts",
+    ".github/ci/folders.ts",
+  ];
+  const covered = (file: string): boolean =>
+    include.some((glob) => picomatch(glob, { dot: true })(file)) &&
+    !exclude.some((glob) => picomatch(glob, { dot: true })(file));
+
+  expect(inputs.length, "turbo.json names a //#reach task with inputs").toBeGreaterThan(0);
+  expect(
+    reads.filter((file) => !covered(file) && !file.startsWith("frozen/")),
+    "each file the law reads that is no input of //#reach",
+  ).toEqual([]);
 });
