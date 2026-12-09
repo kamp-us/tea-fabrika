@@ -38,10 +38,12 @@ The running example has three friends. Friend A writes `build` in TypeScript:
 ```ts
 // Friend A writes build in TypeScript.
 const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+
 const Fix = Input.make("fix", {
   head: Commit,
   notes: Schema.Array(Schema.String),
 });
+
 export const Build = Program.make("build", {
   args: Schema.Struct({ ticket: Schema.Int }),
   inputs: Schema.Union([Started, Fix]),
@@ -55,7 +57,9 @@ brand name:
 ```ts
 // Friend B, another package. Its own Commit, the same brand name.
 const Commit = Schema.String.pipe(Schema.brand("git.commit"));
+
 const Check = Input.make("check", { head: Commit });
+
 export const Review = Program.make("review", {
   args: Schema.Struct({ by: Schema.String }),
   inputs: Schema.Union([Check]),
@@ -234,9 +238,14 @@ day build gets stuck. The third loops build, review and CI through `red` for eve
 `changes` loop is fine, because `max 2` caps it. The fixed line:
 
 ```
-build --ticket $ticket as b    { pushed -> r.check, stuck -> stopped }
-review --by @scout as r        { approved -> c.check, changes max 2 -> b.fix }
-ci as c                        { green -> done, red max 3 -> b.fix { head: sha, notes: [log] } }
+build --ticket $ticket as b
+  { pushed -> r.check, stuck -> stopped }
+
+review --by @scout as r
+  { approved -> c.check, changes max 2 -> b.fix }
+
+ci as c
+  { green -> done, red max 3 -> b.fix { head: sha, notes: [log] } }
 ```
 
 **What the masters do.** The theory is workflow-net soundness: a process can always finish, finishes cleanly, and has
@@ -291,9 +300,11 @@ Caps also count less than they seem to. Here CI retries a flaky job on its own:
 
 ```
  #  the flow hears             red -> b.fix   the flow does
+
  1  c red { sha: a1 }          1 of 3         b.fix { head: a1, ... }
  2  c running  (CI retries)                   nothing: progress
  3  c red { sha: a1 }  again   2 of 3         b.fix { head: a1, ... } again
+
  4  c red { sha: b2 }          3 of 3         b.fix { head: b2, ... }
  5  c red { sha: b3 }          limit          no route: the run stops at c
 ```
@@ -336,9 +347,11 @@ round rule on build, `{ pushed by head -> r.check, stuck -> stopped }`:
 
 ```
  #  the flow hears                  the flow does
+
  1  b pushed { head: a1 }           round a1 opens; r.check { head: a1 }
  2  r approved { head: a1 }         c.check { head: a1 }
  3  c red { sha: a1, log }          b.fix { head: a1, notes: [log] }
+
  4  b pushed { head: b2 }           round b2 opens, a1 closes; r.check
  5  c green { sha: a1 }  (rerun)    late: about a1; recorded, not routed
  6  the flow process restarts       reads what it consumed; fires nothing
@@ -422,16 +435,21 @@ A gate fixes both:
 ```
 build --ticket $ticket as b
   { pushed by head -> r1.check & r2.check, stuck -> stopped }
+
 review --by @scout as r1
 review --by @critic as r2
+
 all of (r1.approved, r2.approved) as g { met -> c.check, unmet max 2 -> b.fix }
+
 ci as c { green -> done, red max 3 -> b.fix { head: sha, notes: [log] } }
 ```
 
 ```
  #  the flow hears                  gate g                  the flow does
+
  1  b pushed { head: a1 }           opens round a1          r1.check, r2.check
  2  r2 changes { head: a1, notes }  a1: unmet               b.fix (1 of 2)
+
  3  b pushed { head: b2 }           closes a1, opens b2     r1.check, r2.check
  4  r1 approved { head: a1 }        a1 is closed            late: recorded only
  5  r1 approved { head: b2 }        b2: r1 yes, r2 open     waits
@@ -525,16 +543,18 @@ forge another sender's message, and who may widen a live run's rights.
 
 ```
 ci as c  { green -> a.question { about: sha },
-                 red max 3 -> b.fix { head: sha, notes: [log] } }
-ask.question --who @owner as a { yes -> m.merge { head: about }, no -> stopped }
-merge as m     { merged -> done }
+           red max 3 -> b.fix { head: sha, notes: [log] } }
+
+ask --who @owner as a  { yes -> m.merge { head: about }, no -> stopped }
+
+merge as m  { merged -> done }
 ```
 
 The stock `ask` calls the commit `about`, as the pilot's card did, so both routes write a conversion. fabsh still
 refuses the ask, because it states no end, and a wait with no end is the failure every file cites. The fix:
 
 ```
-ask.question --who @owner --within 1d as a
+ask --who @owner --within 1d as a
   { yes -> m.merge { head: about }, no -> stopped, timeout -> stopped }
 ```
 
@@ -542,13 +562,17 @@ The awkward case is a reply and a deadline that meet during an outage:
 
 ```
  time        what happens                               the flow does
+
  Mon 10:00   a asks; due is Tue 10:00                   waits
+
  Tue 09:50   the brain's host goes down
  Tue 09:59   the owner taps yes; it reaches the Ledger
+
  Tue 10:10   the host is back; Program fires due        a's timeout is due
              timers first, at boot
              before it records timeout, the flow hears  yes at 09:59 wins:
              a's answers that reached the Ledger by due m.merge
+
  Tue 10:15   the owner taps yes again                   kept in the record,
                                                         refused with the reason
 ```
@@ -594,11 +618,14 @@ nothing from the runner, and the split stays a move.
 
 ```
  #  where   what happens
+
  1  brain   the flow starts b, r and c as its children
  2  brain   b takes fix and asks the hands to run the agent and push
  3  hands   the agent writes; git pushes b2; the answer returns as a message
+
  4  brain   the runner is evicted mid-step; the next wake reruns b's step
  5  brain   a deploy rolls review's code while r waits; r wakes on new code
+
  6  brain   c ends on a defect: one exited fact, no restart on Cloudflare today
  7  brain   the flow reads the facts stream, sees c ended, and routes c's down
 ```
