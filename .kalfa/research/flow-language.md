@@ -88,7 +88,7 @@ Friend C writes `ci` in Python, so all anyone else sees is its JSON type file. A
 **The problem.** Three authors, three packages, two languages, and one line that must plug them together. None of the
 programs knows the line exists.
 
-**Ruled.** A program has the shape of Effect's cluster `Entity` ([effect-smol](https://github.com/Effect-TS/effect-smol)),
+**Ruled.** A program has the shape of Effect's cluster `Entity` ([Entity.ts](https://github.com/Effect-TS/effect/blob/effect@4.2.1/packages/effect/src/cluster/Entity.ts#L529)),
 the variant the owner picked from three prototypes
 ([prototype README](https://github.com/kamp-us/tea-fabrika/tree/umut/prototype-program-entity/kalfa/program/prototype/README.md)).
 `Program.make(name, { args, inputs, outputs })` declares it. `Build.toLayer(Effect.gen(...))` gives its handlers,
@@ -177,7 +177,7 @@ one value fits a list input as a list of one; the spec turns `1` into `[1]` for 
 too.
 
 **Ruled: named strings are brands.** A and B each wrote `Commit` with Effect's own `Schema.brand`
-([effect 4.2.1](https://github.com/Effect-TS/effect-smol), `Schema.ts` line 5370), which a plain string or a branch
+([Schema.ts, line 5370](https://github.com/Effect-TS/effect/blob/effect@4.2.1/packages/effect/src/Schema.ts#L5370)), which a plain string or a branch
 name cannot fill. The JSON type file says the same with a keyword of our own, `"brand": "git.commit"`. Effect leaves
 brands out of its JSON export (a run on effect 4.2.1, [q01](flow-q01-composition.md) row 8), so `Program.make` copies
 the name in. That copy is designed, not built. Two authors who pick the same name match with no shared code, which is
@@ -448,7 +448,7 @@ With a third end, `broke`, and no route for it here, the run stops and names `g`
 patterns show that one counting gate is a family, from "first wins" to "all", safe only when it joins the arms of one
 split ([WCP-30](http://www.workflowpatterns.com/patterns/control/new/wcp30.php)). Effect's `raceAll` waits until one
 effect succeeds or all have failed
-([Effect.ts](https://github.com/Effect-TS/effect-smol/blob/main/packages/effect/src/Effect.ts)). Restate decides a race
+([Effect.ts](https://github.com/Effect-TS/effect/blob/effect@4.2.1/packages/effect/src/Effect.ts)). Restate decides a race
 in journal order, once
 ([async_results_state.rs](https://github.com/restatedev/sdk-shared-core/blob/b0db3a820be41e5a263207d2d0fd45b2634c9b78/src/vm/async_results_state.rs#L168-L296)).
 
@@ -610,7 +610,7 @@ a Durable Object takes new code within 300 seconds by default
 on the same process, with no fact.
 
 **What the masters do.** Effect's Workflow engine reruns the body from the top on each wake, its workflows are code,
-and a child is call and return ([effect-smol](https://github.com/Effect-TS/effect-smol)). Erlang's monitors are one-way
+and a child is call and return ([Workflow.ts](https://github.com/Effect-TS/effect/blob/effect@4.2.1/packages/effect/src/workflow/Workflow.ts)). Erlang's monitors are one-way
 and deliver a down message, while links are two-way
 ([Erlang](https://www.erlang.org/doc/system/ref_man_processes.html)). Temporal ends a child with its parent by default
 ([parent close policy](https://docs.temporal.io/parent-close-policy)). On a code mismatch it blocks the task and keeps
