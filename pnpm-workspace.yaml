@@ -227,10 +227,3 @@ patchedDependencies:
   # mapping tsdown's external check already uses; a `.js` import of `x` still fails
   # (https://github.com/rolldown/tsdown/issues/1161). Drop it at the release that carries it.
   tsdown@0.23.8: patches/tsdown@0.23.8.patch
-
-minimumReleaseAgeExclude:
-  - '@demlik/tea@0.40.1'
-  - '@demlik/code-graph@0.15.0'
-  - '@kalfa/cli@0.1.0'
-  - '@kalfa/config@0.2.0'
-  - '@kalfa/records@0.1.0'
