@@ -819,3 +819,37 @@ them.
 - **The research files predate this week's rulings.** They still say `format` where the owner ruled brands, and `needs`
   where the proposal says `permissions`. This essay follows the rulings. Its traces (the CI retry, the outage at 09:59,
   the gate's late approval) are worked examples on the design, not runs.
+
+## Further reading
+
+Where the ideas in this essay come from, easiest first.
+
+**Watch first (no math):**
+
+- Joe Armstrong, "The Mess We're In", Strange Loop 2014. Erlang's creator on how software got this complex. On the
+  Strange Loop YouTube channel ([talk page](https://thestrangeloop.com/2014/the-mess-were-in.html)).
+- Carl Hewitt, Erik Meijer and Clemens Szyperski, "The Actor Model (everything you wanted to know, but were afraid to
+  ask)", Lang.NEXT 2012, 22 minutes. Three people at a whiteboard on what an actor is
+  ([takeaways](https://theburningmonk.com/2012/09/takeaways-from-hewitt-meijer-and-szyperskis-talk-on-the-actor-model/)).
+- Philip Wadler, "Propositions as Types", Strange Loop 2015, 43 minutes. Why a type check is a proof
+  ([talk page](https://thestrangeloop.com/2015/propositions-as-types.html)).
+
+**Read next (direct prior art):**
+
+- Joe Armstrong,
+  [Making reliable distributed systems in the presence of software errors](https://erlang.org/download/armstrong_thesis_2003.pdf),
+  PhD thesis, 2003. OTP's whole idea: supervisors, links, let it crash.
+- Robin Milner,
+  [The Polyadic π-Calculus: a Tutorial](https://khoury.northeastern.edu/~riccardo/papers/milner-pi-calc.pdf), 1991.
+  Names, scopes and making a fresh name: `summon ... as n` inside a room. A video stand-in: Joachim Parrow's
+  [talk on the π-calculus](https://events.inf.ed.ac.uk/Milner2012/J_Parrow-html4-mp4-large.html) at the 2012 Milner
+  Symposium.
+- Luca Cardelli and Andrew Gordon, "Mobile Ambients", 1998. Named places that hold processes, which can move in and
+  out: rooms. The first pages carry the idea.
+- Cédric Fournet and Georges Gonthier, "The reflexive chemical abstract machine and the join-calculus", POPL 1996. A
+  rule that fires when several messages have all arrived: our `all of` gate.
+
+**To go deep:**
+
+- Benjamin Pierce, [Types and Programming Languages](https://www.cis.upenn.edu/~bcpierce/tapl/). The standard book.
+- [Hazel](https://hazel.org), a language built around typed holes, with a live editor in the browser.
