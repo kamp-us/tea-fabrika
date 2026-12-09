@@ -848,6 +848,11 @@ Where the ideas in this essay come from, easiest first.
   out: rooms. The first pages carry the idea.
 - Cédric Fournet and Georges Gonthier, "The reflexive chemical abstract machine and the join-calculus", POPL 1996. A
   rule that fires when several messages have all arrived: our `all of` gate.
+- Koding's [Kite](https://github.com/koding/kite), a Go framework where every service is both an RPC server and a
+  client, and [Kontrol](https://github.com/koding/kite/tree/master/kontrol), the directory where kites find each other.
+  A kite's name is a path (`/username/environment/name/version/region/hostname/id`), and Kontrol finds kites by filling
+  in part of it: name lookup by path, the question rooms ask. The JavaScript side has a written
+  [Kite Protocol](https://github.com/koding/kite.js/blob/master/docs/protocol-rfc.md), with swappable transports.
 
 **To go deep:**
 
