@@ -24,11 +24,11 @@
   css.textContent = `
     .proto-switcher { position: fixed; right: 18px; top: 8px; z-index: 9999;
       display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px;
-      background: #fafafa; color: #0a0a0a; box-shadow: 0 6px 24px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.08);
-      font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--border);
+      font: 500 var(--fs-body)/1 var(--font); }
     .proto-switcher button { all: unset; cursor: pointer; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; font-size: 15px; }
-    .proto-switcher button:hover { background: #e4e4e7; }
-    .proto-switcher button:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+    .proto-switcher button:hover { background: var(--surface-hover); }
+    .proto-switcher button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
     .proto-switcher .proto-label { padding: 0 10px; min-width: 220px; text-align: center; white-space: nowrap; }
   `;
   document.head.appendChild(css);

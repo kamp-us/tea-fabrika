@@ -56,16 +56,13 @@
   ];
 
   const CSS = `
-  .vb { --bg:#0b0c0e; --ink:#e6e7ea; --faint:#a9adb5; --dim:#7a7e88; --line:#24262b; --accent:#9eb1ff; --bad:#ff9592; --warn:#ffca16; --good:#71d083;
-    --c-program:#b494ff; --c-step:#e08cf0; --c-input:#ffa359; --c-answer:#5ecc71; --c-flag:#ffb77a; --c-value:#4cccb9;
-    --c-keyword:#ff678d; --c-op:#08c0ef; --c-punct:#8b8d98; --c-comment:#6f7177; --c-field:#ffcf8a; --c-type:#e08cf0;
-    --c-job:#ffca16; --c-verb:#ff678d; --c-agent:#7ce2fe; --c-process:#4cccb9; --c-person:#f5a6c8; --c-room:#9eb1ff; --c-hole:#ffca16;
+  .vb { --bg:var(--surface); --ink:var(--text-primary); --faint:var(--text-faint); --dim:var(--text-faint); --line:var(--border-faint); --accent:var(--turn-text); --bad:var(--stuck); --warn:var(--running); --good:var(--done);
     height:100%; display:grid; grid-template-rows:minmax(0,1fr) auto auto; background:var(--bg); color:var(--ink); font:14px/1.5 var(--sans); }
   .vb code, .vb .mono { font-family:var(--mono); font-variant-ligatures:none; font-size:12.5px; }
   .vb-scroll { overflow:auto; padding:14px 18px 6px; min-height:0; }
   .vb-scroll > div { margin:0 0 2px; }
   .vb-typed { font:13px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; margin-top:8px !important; cursor:pointer; font-variant-ligatures:none; }
-  .vb-typed:hover { background:#14161a; }
+  .vb-typed:hover { background:var(--surface-hover); }
   .vb-ps { color:var(--c-room); user-select:none; }
   .vb-ps .d { color:var(--dim); }
   .vb-out { color:var(--faint); padding-left:14px; font-size:13.5px; }
@@ -92,13 +89,13 @@
   .vb-box pre, .vb-box textarea { margin:0; padding:0; border:0; font:13px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; font-variant-ligatures:none; tab-size:2; letter-spacing:0; }
   .vb-box pre { min-height:1.6em; color:var(--ink); }
   .vb-box textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; overflow:hidden; background:transparent; color:transparent; caret-color:var(--ink); outline:none; }
-  .vb-box textarea::selection { background:rgba(158,177,255,.35); color:transparent; }
+  .vb-box textarea::selection { background:var(--surface-selected); color:transparent; }
   .vb-hint { padding:0 18px 10px 18px; font-size:12.5px; color:var(--dim); min-height:62px; }
   .vb-hint > div { white-space:pre-wrap; overflow-wrap:anywhere; }
   .vb-hint code { font-size:12px; color:var(--faint); }
-  .vb-hint .bad { color:#d98a88; }
-  .vb-hint .bad code { color:#e9a9a7; }
-  .vb-hint .warn { color:#c9a84a; }
+  .vb-hint .bad { color:var(--stuck); }
+  .vb-hint .bad code { color:var(--stuck); }
+  .vb-hint .warn { color:var(--running); }
   .vb-hint .run { margin-top:2px; }
   .r-program { color:var(--c-program); } .r-step { color:var(--c-step); } .r-input { color:var(--c-input); } .r-answer { color:var(--c-answer); }
   .r-flag { color:var(--c-flag); } .r-value { color:var(--c-value); } .r-keyword { color:var(--c-keyword); } .r-op { color:var(--c-op); }

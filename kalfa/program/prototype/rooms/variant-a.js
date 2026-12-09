@@ -1090,12 +1090,8 @@
 
   // ── the screen ──
   const CSS = `
-  .va { --bg:#111113; --pane:#18191b; --sunk:#0c0d0e; --ink:#edeef0; --faint:#b0b4ba; --dim:#80838d; --line:#2b2d31;
-    --accent:#9eb1ff; --run:#ffca16; --done:#71d083; --back:#ff9592; --warn:#ffca16; --copy:#a1c4ff;
-    --c-program:#b494ff; --c-step:#e08cf0; --c-input:#ffa359; --c-answer:#5ecc71; --c-flag:#ffb77a; --c-value:#4cccb9;
-    --c-keyword:#ff678d; --c-op:#08c0ef; --c-punct:#8b8d98; --c-comment:#6f7177; --c-field:#ffcf8a; --c-type:#e08cf0;
-    --c-job:#ffca16; --c-verb:#ff678d; --c-agent:#7ce2fe; --c-process:#4cccb9; --c-person:#f5a6c8; --c-text:#edeef0; --c-unknown:#ff9592;
-    --c-room:#9eb1ff; --c-hole:#ffa057; --c-shell:#ff8dcc;
+  .va { --bg:var(--surface); --pane:var(--surface-raised); --sunk:var(--surface-sunken); --ink:var(--text-primary); --faint:var(--text-faint); --dim:var(--text-faint); --line:var(--border-faint);
+    --accent:var(--turn-text); --run:var(--running); --done:var(--done); --back:var(--stuck); --warn:var(--running); --copy:var(--text-faint);
     height:100%; display:grid; grid-template-rows:auto 1fr; background:var(--bg); color:var(--ink); font:14px/1.45 var(--sans); position:relative; }
   .va code, .va .mono { font-family:var(--mono); font-variant-ligatures:none; font-size:12.5px; }
   .va button { font:12.5px var(--sans); color:var(--ink); background:var(--pane); border:1px solid var(--line); border-radius:6px; padding:1px 8px; min-height:24px; cursor:pointer; text-align:left; }
@@ -1112,11 +1108,11 @@
   .va-side h3:first-child, .va-right h3:first-child { margin-top:0; }
   .va-tree { list-style:none; margin:0; padding:0; }
   .va-tree li button { width:100%; display:grid; grid-template-columns:1fr auto; gap:0 4px; border-color:transparent; background:transparent; padding:2px 6px; }
-  .va-tree li button[aria-current=true] { background:#1f2433; border-color:#3a4568; }
+  .va-tree li button[aria-current=true] { background:var(--surface-selected); border-color:var(--border-strong); }
   .va-tree .nm { font:12.5px var(--mono); color:var(--c-room); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .va-tree .nm em { font:italic 11px var(--sans); color:var(--ink); margin-left:4px; }
   .va-tree .meta { font-size:11.5px; color:var(--dim); }
-  .va-tree .meta .new { color:var(--ink); background:#2a3350; border-radius:8px; padding:0 5px; }
+  .va-tree .meta .new { color:var(--ink); background:var(--surface-card); border-radius:8px; padding:0 5px; }
   .va-tree .sub { grid-column:1 / -1; font-size:11px; color:var(--dim); }
   .va-tree .sub.run { color:var(--run); }
   .va-task { list-style:none; margin:0; padding:0; }
@@ -1127,12 +1123,12 @@
   .va-task .why { font-size:11px; color:var(--dim); }
   .va-task .where { font:11px var(--mono); color:var(--dim); }
   .va-task li.done .where::before { content:'ran  '; color:var(--done); font-family:var(--sans); }
-  .va-task li.next button { border-color:#3a4568; background:#1a1f2d; }
+  .va-task li.next button { border-color:var(--border-strong); background:var(--surface-hover); }
   .va-task li.next .where::before { content:'next  '; color:var(--accent); font-family:var(--sans); }
   .va-center { display:grid; grid-template-rows:auto 1fr auto; min-height:0; border-right:1px solid var(--line); }
   .va-where { padding:8px 14px 7px; border-bottom:1px solid var(--line); }
   .va-crumbs { font:13px var(--mono); }
-  .va-crumbs .up { color:var(--dim); } .va-crumbs .sep { color:#5a5d66; margin:0 5px; } .va-crumbs .cur { color:var(--c-room); font-weight:600; }
+  .va-crumbs .up { color:var(--dim); } .va-crumbs .sep { color:var(--text-faint); margin:0 5px; } .va-crumbs .cur { color:var(--c-room); font-weight:600; }
   .va-crumbs .lbl { font:12px var(--sans); color:var(--dim); margin-right:6px; }
   .va-where .says { font-size:12.5px; color:var(--faint); margin-top:1px; }
   .va-log { overflow:auto; padding:6px 14px 10px; min-height:0; }
@@ -1141,7 +1137,7 @@
   .va-msg .who { font:600 12.5px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .va-msg .who small { display:block; font:400 10.5px var(--sans); color:var(--dim); white-space:normal; line-height:1.2; }
   .va-msg .body { font-size:13px; color:var(--ink); overflow-wrap:anywhere; }
-  .va-msg .body .tag { font-size:11px; color:var(--copy); border:1px solid #33415e; border-radius:4px; padding:0 4px; margin-right:6px; }
+  .va-msg .body .tag { font-size:11px; color:var(--copy); border:1px solid var(--border); border-radius:4px; padding:0 4px; margin-right:6px; }
   .va-msg .line { font:12.5px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; font-variant-ligatures:none; margin:0; display:inline; }
   .va-msg.typed { margin-top:8px; }
   .va-msg.quiet .body { color:var(--dim); font-size:12.5px; }
@@ -1152,13 +1148,13 @@
   .va-msg.refused .body::before { content:'refused: '; font-weight:600; }
   .va-msg.sys .body, .va-msg.fork .body, .va-msg.arrive .body, .va-msg.join .body { color:var(--faint); font-size:12.5px; }
   .va-msg.fork .body::before { content:'fork: '; color:var(--copy); font-weight:600; }
-  .va-msg.join .body::before { content:'joined: '; color:var(--done); font-weight:600; }
+  .va-msg.join .body::before { content:'joined: '; color:var(--text-faint); font-weight:600; }
   .va-msg.arrive { margin-top:10px; border-top:1px dashed var(--line); padding-top:6px; }
   .va-msg.end .body { font-weight:600; }
   .va-msg.end .body::before { content:'ended: '; }
   .va-msg.leftover .body { color:var(--warn); }
   .va-msg.leftover .body::before { content:'leftover: '; font-weight:600; }
-  .va-msg.hole { background:#21180f; border-left:3px solid var(--c-hole); padding-left:4px; margin:4px 0; }
+  .va-msg.hole { background:var(--surface-hover); border-left:3px solid var(--c-hole); padding-left:4px; margin:4px 0; }
   .va-msg.hole .body::before { content:'hole: '; color:var(--c-hole); font-weight:600; }
   .va-msg.late .body::before { content:'late: '; color:var(--warn); font-weight:600; }
   .va-msg.bad .body { color:var(--back); }
@@ -1178,10 +1174,10 @@
   .va-box pre, .va-box textarea { margin:0; padding:0; border:0; font:13px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; font-variant-ligatures:none; letter-spacing:0; tab-size:2; }
   .va-box pre { min-height:1.6em; color:var(--ink); }
   .va-box textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; overflow:hidden; background:transparent; color:transparent; caret-color:var(--ink); outline:none; }
-  .va-box textarea::selection { background:rgba(158,177,255,.35); color:transparent; }
+  .va-box textarea::selection { background:var(--surface-selected); color:transparent; }
   .va-under { margin-top:5px; min-height:20px; }
   .va-res { font:12px/1.5 var(--mono); color:var(--dim); display:grid; grid-template-columns:auto 1fr; gap:0 10px; }
-  .va-res .to { white-space:nowrap; color:#a6adbb; }
+  .va-res .to { white-space:nowrap; color:var(--text-faint); }
   .va-res .to.none { color:var(--back); }
   .va-res .to.none b { font:600 12px var(--sans); }
   .va-res .says { font:12px/1.5 var(--sans); color:var(--dim); }
@@ -1196,16 +1192,16 @@
   .va-right { overflow:auto; padding:10px 12px 70px; min-height:0; background:var(--pane); }
   .va-right .lead { font-size:12px; color:var(--dim); margin:0 0 4px; }
   .va-right .grp { font-size:11.5px; color:var(--dim); margin:6px 0 1px; }
-  .va-mem { display:grid; grid-template-columns:auto 1fr; gap:0 8px; padding:3px 0; border-bottom:1px solid #222327; align-items:baseline; }
+  .va-mem { display:grid; grid-template-columns:auto 1fr; gap:0 8px; padding:3px 0; border-bottom:1px solid var(--border-faint); align-items:baseline; }
   .va-mem .nm { font:600 12.5px var(--mono); }
   .va-mem .kind { font-size:11px; color:var(--dim); }
   .va-mem .org { grid-column:1 / -1; font-size:11.5px; color:var(--faint); }
   .va-mem .org.copy::before { content:'copy '; color:var(--copy); font-weight:600; }
-  .va-mem .org.here::before { content:'here '; color:var(--done); font-weight:600; }
+  .va-mem .org.here::before { content:'here '; color:var(--text-primary); font-weight:600; }
   .va-mem .st { grid-column:1 / -1; font-size:11.5px; color:var(--dim); }
   .va-mem .st.working { color:var(--run); } .va-mem .st.leftover { color:var(--warn); }
   .va-job { border:1px solid var(--line); border-radius:7px; padding:5px 8px; margin:0 0 6px; background:var(--bg); font-size:12px; }
-  .va-job.here { border-color:#3a4568; }
+  .va-job.here { border-color:var(--border-strong); }
   .va-job .top { display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; }
   .va-job .nm { font:600 12.5px var(--mono); color:var(--c-job); }
   .va-job .path { font:11.5px var(--mono); color:var(--c-room); }
@@ -1224,7 +1220,7 @@
   .r-job { color:var(--c-job); } .r-verb { color:var(--c-verb); font-weight:600; } .r-agent { color:var(--c-agent); } .r-text { color:var(--c-text); }
   .r-process { color:var(--c-process); font-weight:600; } .r-person { color:var(--c-person); } .r-new-name { color:var(--ink); text-decoration:underline dotted var(--dim); text-underline-offset:3px; }
   .r-room { color:var(--c-room); font-weight:600; } .r-shell { color:var(--c-shell); font-weight:600; }
-  .r-hole { color:#1a1206; background:var(--c-hole); border-radius:3px; font-weight:700; }
+  .r-hole { color:var(--c-hole); font-weight:600; }
   .r-unknown { color:var(--c-unknown); text-decoration:underline wavy var(--c-unknown); text-underline-offset:3px; }
   .e-error { text-decoration:underline wavy var(--back); text-underline-offset:3px; }
   .e-warning { text-decoration:underline dotted var(--warn); text-underline-offset:3px; }
@@ -1380,7 +1376,7 @@
       for (const rr of W.rooms) for (const m of rr.members.values()) if (m.proc && m.origin === 'here') procs.push({ room: rr, m });
       right.innerHTML = `
         <h3>Who is here, in ${esc(r.path)}</h3>
-        <p class="lead">Only these names resolve here. <b style="color:var(--done)">here</b> means joined or started in this room. <b style="color:var(--copy)">copy</b> means copied in when this room forked.</p>
+        <p class="lead">Only these names resolve here. <b style="color:var(--text-primary)">here</b> means joined or started in this room. <b style="color:var(--copy)">copy</b> means copied in when this room forked.</p>
         ${sec('People', groups.person)}${sec('Agents', groups.agent)}${sec('Programs', groups.program)}${sec('Run steps', groups.step)}
         <h3>Running</h3>
         ${mine.length ? mine.map(job).join('') : '<p class="va-empty">No run lives in this room.</p>'}
