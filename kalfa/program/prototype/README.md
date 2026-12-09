@@ -136,3 +136,58 @@ authors who share no code: friend A and friend B write TypeScript, friend C writ
 Five ways to check a route, 28 route ideas, ground truth found by sending small values, and two agents writing lines
 from a 29-line rules text. Read [`compose/README.md`](./compose/README.md); the full matrix is in
 [`compose/results.md`](./compose/results.md).
+
+## Restart and timers on a variant A program
+
+`run-supervise.ts`. Run from `kalfa/program`: `node prototype/run-supervise.ts`.
+
+**The question:** do `Program.supervise` and the Process timers still work on a program written as variant A?
+
+**The answer: yes, both, with no change to either.** `toLayer` gives a real shipped `Program`, so it pipes straight into
+`Program.supervise({ restart: Schedule.recurs(2) })`, and a handler can call `Process.startTimer` and `Process.cancelTimer`.
+Two small variant A programs run on today's runtime, the memory journal and the memory Supervisor records, on the real
+clock: `ship` (inputs `edited`, `pushed`; it calls the `RunTests` Tool) and `nudge` (inputs `wait`, `forget`,
+`Process.Timeout`). A fault plan makes chosen step bodies die on their first N runs, after they did their work.
+
+**What held:**
+- **1a, one defect.** `pushed a1f3` dies once, after `RunTests` answered and after its state writes. One `restart #1`;
+  `pushed` runs again first, then `edited b.ts` is handled. `spent` ends at 0.34, so the dead run's write was not kept.
+  The tests ran once: the second run read the Tool's answer from the journal.
+- **1c, the Schedule runs out.** `pushed a1f3` dies 3 times in a row: `restart #1`, `restart #2`, then `stop after 2
+  restarts`. The stream fails with the third defect (`Crash: pushed a1f3 (ticket 7) died on run 3`), and `edited b.ts` is
+  never handled. The tests still ran once across all three lives.
+- **2a, timers.** `started` sets one timer, `wait` sets one per label, `forget b` cancels b. The timeouts arrive later as
+  `timeout` messages, in point order: `hello ada` at about 64 ms, `a` at about 104 ms, `d` at about 139 ms. b never
+  fires. `forget zzz`, a label with no timer, does nothing.
+- **2b, a timer in a step that dies.** `wait d` starts its timer, then dies. The run again gets the same ref
+  (`5f596586` both times), and d fires once.
+
+**What surprised me:**
+- **Three defects do not mean a stop.** In 1b, three steps each die once: three `restart #1` records, and the stream ends
+  well. The Schedule counts again from zero once a restarted process gets past the step it ran again, so `recurs(2)`
+  means "3 deaths of one step in a row", not "3 deaths". That is the shipped rule, and it holds for variant A too.
+- **A timer still pending when the input ends is dropped.** `late` (2 s) never fires: the stream ends well at about
+  360 ms. No error, no warning.
+
+**Where variant A's shape is awkward:**
+- **Setup can start a timer, and the types let it.** `toLayer` checks only the handlers' `Listed` needs and drops the
+  setup Effect's (`variant-a-program.ts:52-56`). Setup runs inside each step (`variant-a-program.ts:89`, `:94`), so a
+  `startTimer` in setup starts a new timer on every message. With `Process.Timeout` not listed, it compiles and then
+  dies at run time: `program p3: a timer fired, and the program does not take Process.Timeout`. Fix: run the
+  `Unlisted` check over `ReqOf<H> | S`, or type setup as `Effect<H, never, S>` with no `Listed` in `S`.
+- **The timer's handler is named by the runtime, not the program.** Listing `Process.Timeout` in `inputs`
+  (`run-supervise.ts:161`) is easy and `Schema.Union` takes it as is. But `of` then demands a handler called `timeout`,
+  and every timer in the program shares it. A timeout carries only `ref` and `at`, no payload, so the program keeps a
+  `label -> ref` state (`run-supervise.ts:146`) and searches it on each timeout (`run-supervise.ts:192`). That is the
+  shipped timer API's shape, not variant A's, but variant A's one-handler-per-tag makes it visible.
+- **`started` vs init.** `started` is a message the caller sends (it is the first item of the input stream here), and a
+  supervised restart does not run it again because it is already confirmed. A timer in `started` works as a Tool use. But
+  the shipped `Program.init` takes `startTimer` too (it mints the timer at the call and keeps it with init's writes), so
+  for timers the claim "init is not a step, so a Tool dies" does not apply.
+- **`Program.Listed` reads fine.** Leaving `Process.Timeout` out gives the `NotListed` error type, and `.pipe(supervise)`
+  on it fails (`Property 'pipe' does not exist on type 'NotListed<Listed<...timeout...>>'`). Listing it with no `timeout`
+  handler fails at `of`.
+
+**What this cannot tell us:** restart with a real delay (every Schedule here waits 0 ms), restart on the ledger journal,
+a process started under a name with `Process.layerMemory` (`send`, `monitor`), and a timer that is due while the
+process is down for a restart.
