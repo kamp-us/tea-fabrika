@@ -1,6 +1,6 @@
 // PROTOTYPE, never merged: five ways fabsh could write, run and steer a flow.
 //
-// switcher.js: mounts the variant named by `?variant=` (A to D, default A) into #stage, and draws the pill at the
+// switcher.js: mounts the variant named by `?variant=` (A to E, default A) into #stage, and draws the pill at the
 // bottom center that cycles them. A variant registers as window.Variants.X = { name, mount(root, Flow) }; mount may
 // return a function that cleans up. A missing variant shows as "coming".
 (function () {

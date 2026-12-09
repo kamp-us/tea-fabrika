@@ -2561,4 +2561,1153 @@
     injections: INJECTIONS.slice(), samples: SAMPLES, verbs: { ...VERBS },
     _analyze: analyze,
   };
+
+  // --- added for variant E ---
+  // Variant E tries `summon` and `@name` as shell expansions. Nothing above this block changed; this block only adds
+  // Flow.summon, and reads the engine above through its own closure. It holds:
+  //   - a summoned-process table: programs and agents started by `summon`, outside every flow, until `dismiss`
+  //   - roles and checks for `summon`, `dismiss`, `summoned`, `allow`, `reject` and `@name` lines; `@name input --field v`
+  //     is checked against the summoned program's inputs
+  //   - the expansion each line makes: a program start, a send, or the ACP calls an agent line makes
+  //   - flow routes to `@name.input` and answer blocks `@name { ... }`: rewritten into owned-form text the checker above
+  //     already reads (`@ci.check` becomes step `ci`, declared `ci.check as ci`), with every span, caret and fix mapped
+  //     back to what the person typed. The run marks those steps borrowed: the table outlives the run.
+  (function addedForVariantE() {
+    const KEPT = ['all', 'here', 'everyone', 'me'];
+    const CWD = '~/code/tea-fabrika';
+    // What each agent offers now. Pretend: a real fabsh reads configOptions from session/new before any paid turn.
+    const AGENTS = {
+      claude: { cmd: 'claude-agent-acp', by: 'Anthropic, through the claude-agent-acp adapter', models: ['opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'max'], effortId: 'effort', price: { opus: 0.09, sonnet: 0.03, haiku: 0.008 } },
+      codex: { cmd: 'npx -y @agentclientprotocol/codex-acp', by: 'OpenAI, through the codex-acp adapter', models: ['gpt-5', 'gpt-5-mini'], efforts: ['low', 'medium', 'high'], effortId: 'reasoning_effort', price: null },
+    };
+    const STOP_REASONS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'];
+    const ROLE_OF = { program: 'process', agent: 'agent', person: 'person' };
+
+    // An agent, read as a program so a flow can route to it: one input, `prompt`, and ACP's five stop reasons as answers.
+    const agentDecl = (agent) => {
+      if (REG.has(agent)) return REG.get(agent);
+      const T = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] };
+      const pub = {
+        program: agent, by: AGENTS[agent].by, version: 'acp-1', host: 'acp',
+        args: EMPTY,
+        inputs: { prompt: { schema: T } },
+        output: { name: 'stop', answers: STOP_REASONS, cases: { working: EMPTY, asking: EMPTY, end_turn: T, max_tokens: T, max_turn_requests: T, refusal: T, cancelled: EMPTY } },
+      };
+      const d = load(pub);
+      REG.set(agent, d);
+      regVersion++;
+      cache.clear();
+      // So a run can carry a turn: a pretend agent that works three ticks, then ends its turn.
+      FAKES[agent] = (run, st, msg) => [
+        { wait: 0, case: 'working', value: {} },
+        { wait: 3, make: () => ({ case: 'end_turn', value: { text: `done: ${String(msg.value.text || '').slice(0, 40)}` } }) },
+      ];
+      return d;
+    };
+
+    const D_ = (code, severity, from, to, message, more) => ({ code, severity, from, to, message, ...more });
+    const sig = (toks) => toks.filter((t) => t.kind !== 'comment');
+    const valueText = (text, toks, k) => {
+      // A value runs to the next space, so `--head 3fa9c1e` is one value even though the tokens split it at the digit.
+      const t = toks[k];
+      let end = t.to;
+      let j = k + 1;
+      while (toks[j] && toks[j].from === end && toks[j].kind !== 'flag') { end = toks[j].to; j++; }
+      return { tok: { kind: j === k + 1 ? t.kind : 'word', text: text.slice(t.from, end), from: t.from, to: end }, used: j - k };
+    };
+    const exprText = (e) => {
+      if (!e) return '?';
+      if (e.path) return e.path.join('.').replace(/\.\[\]/g, '[]');
+      if (e.arg !== undefined) return '$' + e.arg;
+      if (e.text !== undefined) return JSON.stringify(e.text);
+      if (e.number !== undefined) return String(e.number);
+      if (e.list) return `[${e.list.map(exprText).join(', ')}]`;
+      if (e.record) return mapText(e.record);
+      return '?';
+    };
+    const mapText = (m) => `{ ${Object.entries(m).map(([k, e]) => (e && e.path && e.path.length === 1 && e.path[0] === k ? k : `${k}: ${exprText(e)}`)).join(', ')} }`;
+
+    // ── the table ──
+    class Table {
+      constructor(opts) {
+        opts = opts || {};
+        this.me = opts.me || '@owner';
+        this.people = (opts.people || ['@owner', '@scout']).slice();
+        this.t = 0;
+        this.procs = new Map();
+        this.jobs = new Map();
+        this.lanes = [];
+        this.scripts = new Map();
+        this.trace = [];
+        this.fresh = [];
+        this.listeners = [];
+        this.batch = 0;
+        this.laneSeed = 7;
+        this.inited = new Set();
+      }
+
+      on(fn) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((x) => x !== fn); }; }
+      say(kind, says, more) {
+        const ev = { seq: this.trace.length + 1, t: this.t, kind, says, ...more };
+        this.trace.push(ev);
+        this.fresh.push(ev);
+        return ev;
+      }
+      flush() {
+        if (this.batch) return;
+        this.refresh();
+        const fresh = this.fresh;
+        this.fresh = [];
+        if (!fresh.length) return;
+        const s = this.state();
+        for (const fn of this.listeners.slice()) fn(s, fresh);
+      }
+
+      // What a name means right now: a summoned program or agent, a person, or nothing.
+      lookup(name) {
+        const p = this.procs.get(name);
+        if (p) return { kind: p.kind, proc: p };
+        if (this.people.includes('@' + name)) return { kind: 'person' };
+        return null;
+      }
+      names() { return [...[...this.procs.keys()].map((n) => '@' + n), ...this.people]; }
+      routers(name) {
+        const out = [];
+        for (const j of this.jobs.values()) if (j.run.status === 'running' && j.borrowed[name]) out.push(j.name);
+        return out;
+      }
+      env() {
+        return {
+          jobs: Object.fromEntries([...this.jobs].map(([n, j]) => [n, j.run])),
+          agents: [...this.procs.values()].filter((p) => p.kind === 'agent').map((p) => '@' + p.name),
+          people: this.people.slice(), me: this.me,
+        };
+      }
+
+      // ── reading a line ──
+      read(text) {
+        const all = tokenize(text);
+        const toks = sig(all);
+        if (!toks.length || toks.some((t) => t.kind === 'nl')) return null;
+        const first = toks[0];
+        if (first.kind === 'handle') return this.readAt(text, toks);
+        if (first.kind !== 'word') return null;
+        if (first.text === 'summon') return this.readSummon(text, toks);
+        if (first.text === 'dismiss') return this.readDismiss(text, toks);
+        if (first.text === 'summoned' && toks.length === 1) { first.role = 'verb'; first.info = 'list what is summoned'; return { kind: 'summoned', toks, D: [], exp: ['read the summoned table: name, program or agent, state, since, cost, and which flows route to it'] }; }
+        if ((first.text === 'allow' || first.text === 'reject') && toks[1] && toks[1].kind === 'word' && this.procs.has(toks[1].text)) return this.readPermission(text, toks);
+        return null;
+      }
+
+      readSummon(text, toks) {
+        const D = [];
+        const exp = [];
+        const first = toks[0];
+        first.role = 'verb';
+        first.info = 'start a program or an agent that outlives every flow, until dismiss';
+        const out = (more) => ({ kind: 'summon', toks, D, exp, ...more });
+        const what = toks[1];
+        const progs = [...REG.values()].filter((d) => !d.script && d.host !== 'acp').map((d) => d.name);
+        if (!what) { D.push(D_('missing-program', 'error', first.to, first.to, 'summon what? a program, like `ci`, or an agent, like `claude`', { hint: `programs: ${list(progs)}; agents: ${list(Object.keys(AGENTS))}` })); return out(); }
+        if (what.kind === 'handle') {
+          what.role = 'unknown';
+          const msg = `${what.text} names someone; a summon starts a program or an agent. ${this.people.includes(what.text) ? `${what.text} is a person, and a person is never summoned.` : ''}`.trim();
+          what.reason = msg;
+          D.push(D_('summon-a-person', 'error', what.from, what.to, msg, { hint: `programs: ${list(progs)}; agents: ${list(Object.keys(AGENTS))}` }));
+          return out();
+        }
+        const agent = AGENTS[what.text] ? what.text : null;
+        const decl = agent ? null : REG.get(what.text);
+        if (!agent && !decl) {
+          what.role = 'unknown';
+          const msg = `there is no program or agent \`${what.text}\`.${dym(what.text, [...progs, ...Object.keys(AGENTS)])}`;
+          what.reason = msg;
+          D.push(D_('unknown-program', 'error', what.from, what.to, msg, { hint: `programs: ${list(progs)}; agents: ${list(Object.keys(AGENTS))}` }));
+          return out();
+        }
+        if (decl && decl.script) {
+          what.role = 'unknown';
+          const msg = `\`${what.text}\` is a script, and a script runs as a flow: \`${what.text} --ticket 7 as t7\`. Summoning a flow is not designed`;
+          what.reason = msg;
+          D.push(D_('summon-a-script', 'error', what.from, what.to, msg));
+          return out();
+        }
+        if (decl && decl.name === 'ask') {
+          what.role = 'unknown';
+          const msg = 'ask is how a flow asks a person, and it answers once. A standing question is not designed, so ask is not summoned';
+          what.reason = msg;
+          D.push(D_('summon-an-ask', 'error', what.from, what.to, msg));
+          return out();
+        }
+        what.role = agent ? 'agent' : 'program';
+        what.info = agent ? `${agent}: an agent, ${AGENTS[agent].by}` : `${decl.name} ${decl.version}, by ${decl.by}`;
+        let k = 2;
+        let model = null;
+        let effort = null;
+        const args = {};
+        const argParts = [];
+        const A = agent ? AGENTS[agent] : null;
+        while (toks[k] && !(toks[k].kind === 'word' && (toks[k].text === 'as' || toks[k].text === 'on'))) {
+          const t = toks[k];
+          if (agent) {
+            if (t.kind === 'flag') { t.role = 'unknown'; t.reason = 'an agent takes a model and an effort, not flags'; D.push(D_('agent-flag', 'error', t.from, t.to, t.reason)); k++; continue; }
+            if (!model && !effort && A.models.includes(t.text)) { t.role = 'value'; t.info = `model: ${agent} offers ${A.models.join(', ')} now`; model = t.text; k++; continue; }
+            if (!effort && A.efforts.includes(t.text)) { t.role = 'value'; t.info = `effort: ${A.efforts.join(', ')}`; effort = t.text; k++; continue; }
+            t.role = 'unknown';
+            const slot = !model && !effort ? 'model' : 'effort';
+            const opts = slot === 'model' ? A.models : A.efforts;
+            t.reason = `${agent} offers ${slot === 'model' ? 'the models' : 'the efforts'} ${opts.join(', ')} now; \`${t.text}\` is not one.${dym(t.text, [...A.models, ...A.efforts])}`;
+            D.push(D_(`unknown-${slot}`, 'error', t.from, t.to, t.reason, { hint: 'there is never a silent fallback: a summon is refused before any paid turn' }));
+            k++;
+            continue;
+          }
+          if (t.kind !== 'flag') {
+            t.role = 'unknown';
+            t.reason = `${decl.name} is a program; it takes flags (${list(Object.keys(decl.args).map((n) => '--' + n)) || 'none'}). Only an agent takes a model and an effort`;
+            D.push(D_('program-word', 'error', t.from, t.to, t.reason));
+            k++;
+            continue;
+          }
+          t.role = 'flag';
+          const name = t.text.slice(2);
+          const fd = decl.args[name];
+          let v = null;
+          if (toks[k + 1] && toks[k + 1].kind !== 'flag' && !(toks[k + 1].kind === 'word' && toks[k + 1].text === 'as')) { const r = valueText(text, toks, k + 1); v = r.tok; for (let j = k + 1; j < k + 1 + r.used; j++) toks[j].role = 'value'; k += r.used; }
+          k++;
+          if (!fd) {
+            t.role = 'unknown';
+            t.reason = `${decl.name} has no flag \`--${name}\`.${dym(name, Object.keys(decl.args), (x) => '--' + x)}`;
+            D.push(D_('unknown-flag', 'error', t.from, t.to, t.reason, { hint: `its flags: ${list(Object.keys(decl.args).map((x) => '--' + x))}` }));
+            continue;
+          }
+          t.info = `--${name}: ${show(fd.ty)}`;
+          if (!v) { D.push(D_('missing-value', 'error', t.from, t.to, `--${name} needs a value (${show(fd.ty)})`)); continue; }
+          if (v.kind === 'var') {
+            D.push(D_('arg-outside-flow', 'error', v.from, v.to, `a summon is outside every flow, so \`${v.text}\` has nothing to read; write the value itself`));
+            continue;
+          }
+          const f = fits(literalType(v), fd.ty, { value: v.text, input: `--${name}` });
+          for (const e of f.errors) D.push(D_('arg-does-not-fit', 'error', v.from, v.to, e.says));
+          if (v.kind === 'handle' && !this.names().includes(v.text)) {
+            const msg = `nobody is ${v.text}: no person, and nothing summoned.${dym(v.text, this.names())}`;
+            D.push(D_('unknown-person', 'error', v.from, v.to, msg));
+          }
+          args[name] = literalValue(v);
+          argParts.push(`--${name} ${v.text}`);
+        }
+        if (decl) {
+          for (const [n, a] of Object.entries(decl.args)) {
+            if (a.optional || n in args || D.some((d) => d.code === 'unknown-flag')) continue;
+            D.push(D_('missing-arg', 'error', what.to, what.to, `${decl.name} needs --${n} (${show(a.ty)})`, { hint: `like \`--${n} ${a.ty.brand === 'person' ? '@scout' : a.ty.k === 'number' ? '7' : 'x'}\``, fix: { from: what.to, to: what.to, text: ` --${n} ${a.ty.brand === 'person' ? '@scout' : '7'}` } }));
+          }
+        }
+        let name = null;
+        const asTok = toks[k] && toks[k].text === 'as' ? toks[k] : null;
+        if (!asTok) {
+          const guess = agent ? 'writer' : decl.name;
+          const at = toks[toks.length - 1].to;
+          D.push(D_('missing-name', 'error', at, at, `summon needs a name, so \`@name\` can reach it: \`as ${guess}\``, { fix: { from: at, to: at, text: ` as ${guess}` } }));
+        } else {
+          asTok.role = 'keyword';
+          asTok.info = 'the name @name reaches';
+          k++;
+          const n = toks[k];
+          if (!n) D.push(D_('missing-name', 'error', asTok.to, asTok.to, 'as what? a new name, lower case, like `ci`'));
+          else {
+            k++;
+            name = n.text;
+            n.role = 'new-name';
+            const bad = (msg, code) => { n.role = 'unknown'; n.reason = msg; D.push(D_(code || 'name-taken', 'error', n.from, n.to, msg)); name = null; };
+            if (n.kind !== 'word' || !/^[a-z][a-z0-9-]*$/.test(n.text)) bad(`a name is lower case letters, digits and dashes; \`${n.text}\` is not one`, 'bad-name');
+            else if (KEPT.includes(n.text)) bad(`\`${n.text}\` is kept back; pick another name`, 'name-kept');
+            else if (this.people.includes('@' + n.text)) bad(`\`${n.text}\` is taken: @${n.text} is a person. One name means one thing, so @${n.text} could not say which you mean`);
+            else if (this.procs.has(n.text)) { const p = this.procs.get(n.text); bad(`\`${n.text}\` is taken: you summoned ${p.kind === 'agent' ? `the agent ${p.agent} ${p.model}` : `the program ${p.program}`} as ${n.text} at tick ${p.since}. \`dismiss ${n.text}\` first, or pick another name`); }
+            else if (this.jobs.has(n.text)) bad(`\`${n.text}\` is taken: a job. Pick another name`);
+            else n.info = 'a new name: @' + n.text + ' reaches it';
+          }
+        }
+        if (toks[k] && toks[k].text === 'on') {
+          const on = toks[k];
+          on.role = 'keyword';
+          const place = toks[k + 1];
+          if (place) place.role = 'unknown';
+          D.push(D_('place-refused', 'error', on.from, (place || on).to, `\`on ${place ? place.text : '...'}\` is refused: no other place can run ${what.text} yet. Leave it out; it runs on this machine`, { fix: { from: on.from - 1, to: (place || on).to, text: '' } }));
+          k += place ? 2 : 1;
+        }
+        for (const t of toks.slice(k)) { t.role = 'unknown'; t.reason = 'nothing comes after the name'; }
+        if (toks[k]) D.push(D_('syntax', 'error', toks[k].from, toks[toks.length - 1].to, 'nothing comes after the name'));
+        const nm = name || '?';
+        if (agent) {
+          const sid = `sess_${nm}_1`;
+          exp.push(`run ${A.cmd} on this machine, over stdio (ACP's only transport)`);
+          if (!this.inited.has(agent)) exp.push('initialize { protocolVersion: 1, clientCapabilities: { fs: false, terminal: false } }');
+          exp.push(`session/new { cwd: "${CWD}", mcpServers: [] }  →  { sessionId: "${sid}", configOptions }`);
+          if (model) exp.push(`session/set_config_option { sessionId: "${sid}", configId: "model", value: "${model}" }`);
+          if (effort) exp.push(`session/set_config_option { sessionId: "${sid}", configId: "${A.effortId}", value: "${effort}" }`);
+          exp.push(`record @${nm}: ${agent}${model ? ' ' + model : ''}${effort ? ' ' + effort : ''}, summoned by ${this.me}, outside every flow`);
+        } else {
+          exp.push(`start ${decl.name} ${decl.version} ${fmt(args)} as ${nm}`);
+          exp.push(`record @${nm}: summoned by ${this.me}, outside every flow; it ends only on \`dismiss ${nm}\``);
+        }
+        return out({ agent, program: agent || decl.name, version: agent ? 'acp' : decl.version, args, argText: argParts.join(' '), model, effort, name });
+      }
+
+      readDismiss(text, toks) {
+        const D = [];
+        const exp = [];
+        toks[0].role = 'verb';
+        toks[0].info = 'end something summoned';
+        const n = toks[1];
+        const out = (more) => ({ kind: 'dismiss', toks, D, exp, ...more });
+        if (!n) { D.push(D_('missing-name', 'error', toks[0].to, toks[0].to, 'dismiss which name?', { hint: `summoned: ${list([...this.procs.keys()])}` })); return out(); }
+        const name = n.kind === 'handle' ? n.text.slice(1) : n.text;
+        const p = this.procs.get(name);
+        for (const t of toks.slice(2)) { t.role = 'unknown'; t.reason = 'dismiss takes one name'; }
+        if (!p) {
+          n.role = 'unknown';
+          n.reason = this.people.includes('@' + name) ? `@${name} is a person; nobody dismisses a person` : `nothing is summoned as \`${name}\`.${dym(name, [...this.procs.keys()])}`;
+          D.push(D_('unknown-name', 'error', n.from, n.to, n.reason, { hint: `summoned: ${list([...this.procs.keys()])}` }));
+          return out({ name });
+        }
+        n.role = ROLE_OF[p.kind];
+        n.info = this.infoOf(p);
+        const by = this.routers(name);
+        if (by.length) {
+          const how = by.map((j) => `${j} (${this.jobs.get(j).routes[name].join(', ')})`).join(' and ');
+          D.push(D_('still-routed', 'error', n.from, n.to, `${name} stays: ${how} ${by.length === 1 ? 'routes' : 'route'} to @${name} right now. Stop ${by.join(' and ')} first, or wait until ${by.length === 1 ? 'it ends' : 'they end'}`, { hint: `stop ${by[0]}` }));
+        }
+        if (p.kind === 'agent') {
+          if (p.turn) exp.push(`session/cancel { sessionId: "${p.session}" }  (the turn ends with stop reason cancelled)`);
+          exp.push(`session/close { sessionId: "${p.session}" }`);
+          exp.push(`end ${AGENTS[p.agent].cmd}; @${name} is free again`);
+        } else {
+          exp.push(`stop ${p.program} as ${name}${p.state === 'working' ? ' (it is mid-check; that check is dropped)' : ''}`);
+          exp.push(`@${name} is free again`);
+        }
+        return out({ name, proc: p });
+      }
+
+      readPermission(text, toks) {
+        const D = [];
+        const verb = toks[0].text;
+        toks[0].role = 'verb';
+        toks[1].role = 'agent';
+        const p = this.procs.get(toks[1].text);
+        for (const t of toks.slice(2)) { t.role = 'unknown'; t.reason = `${verb} takes one name`; }
+        if (p.kind !== 'agent' || !p.asking) D.push(D_('nothing-asked', 'error', toks[1].from, toks[1].to, `${p.name} is not asking anything`));
+        const opt = verb === 'allow' ? 'allow_once' : 'reject_once';
+        return { kind: 'permission', toks, D, exp: [`answer session/request_permission for ${p.name}: { outcome: "selected", optionId: "${opt}" }`], name: p.name, allow: verb === 'allow' };
+      }
+
+      readAt(text, toks) {
+        const D = [];
+        const exp = [];
+        const h = toks[0];
+        const name = h.text.slice(1);
+        const out = (kind, more) => ({ kind, toks, D, exp, name, ...more });
+        if (!name) { h.role = 'unknown'; D.push(D_('missing-name', 'error', h.from, h.to, '@ who?', { hint: `names: ${list(this.names())}` })); return out('at'); }
+        const L = this.lookup(name);
+        if (!L) {
+          h.role = 'unknown';
+          h.reason = `nothing is summoned as ${name}, and no person is @${name}.${dym(h.text, this.names())}`;
+          for (const t of toks.slice(1)) t.role = 'text';
+          D.push(D_('unknown-name', 'error', h.from, h.to, h.reason, { hint: AGENTS[name] || REG.has(name) ? `summon it first: \`summon ${name}${AGENTS[name] ? ' sonnet' : ''} as ${name}\`` : `names: ${list(this.names())}` }));
+          return out('at');
+        }
+        h.role = ROLE_OF[L.kind];
+        if (L.kind === 'person') {
+          h.info = `${h.text}: a person`;
+          for (const t of toks.slice(1)) t.role = t.kind === 'handle' ? 'person' : 'text';
+          if (h.text === this.me) { D.push(D_('to-yourself', 'error', h.from, h.to, `${h.text} is you`)); return out('message'); }
+          exp.push(`message to ${h.text}'s inbox: "${text.slice(h.to).trim()}"`);
+          exp.push('a person runs no program, so nothing is called; they answer when they answer');
+          return out('message', { words: text.slice(h.to).trim() });
+        }
+        const p = L.proc;
+        h.info = this.infoOf(p);
+        if (p.state === 'crashed') D.push(D_('process-down', 'error', h.from, h.to, `${name} crashed (${p.crash}); summon it again to reach it`, { hint: `dismiss ${name}, then summon ${p.program} as ${name}` }));
+        if (p.kind === 'agent') {
+          const words = text.slice(h.to).trim();
+          for (const t of toks.slice(1)) {
+            t.role = t.kind === 'handle' ? 'agent' : 'text';
+            if (t.kind === 'handle') t.info = `a name ${name} may use; ACP has no field for it, so it travels as text`;
+          }
+          if (!words) { exp.push(`read @${name}: ${p.state}, ${this.costOf(p)}`); return out('status'); }
+          exp.push(`session/prompt { sessionId: "${p.session}", prompt: [{ type: "text", text: ${JSON.stringify(words)} }] }`);
+          if (p.turn) exp.push(`${name} is mid-turn: fabsh holds this until that session/prompt answers. ACP has no queue of its own`);
+          else exp.push('streams session/update until the answer brings a stop reason: end_turn, max_tokens, max_turn_requests, refusal or cancelled');
+          const later = toks.slice(1).filter((t) => t.kind === 'handle');
+          if (later.length) D.push(D_('names-as-text', 'note', later[0].from, later[0].to, `${later.map((t) => t.text).join(', ')} ${later.length === 1 ? 'is a name' : 'are names'} ${name} may use; ACP's prompt is content blocks, so ${later.length === 1 ? 'it goes' : 'they go'} as plain text`));
+          return out('prompt', { words });
+        }
+        // a summoned program: @ci check --head a1f3
+        const decl = REG.get(p.program);
+        const inTok = toks[1];
+        if (!inTok) { exp.push(`read @${name}: ${p.state}, handled ${p.handled}, last ${p.last || 'nothing yet'}`); return out('status'); }
+        const ins = routableInputs(decl);
+        if (inTok.kind !== 'word' || !decl.inputs[inTok.text]) {
+          inTok.role = 'unknown';
+          inTok.reason = `${name} runs ${p.program}, a program: the word after @${name} is one of its inputs, ${list(ins)}.${inTok.kind === 'word' ? dym(inTok.text, ins) : ''} Free text goes to an agent`;
+          for (const t of toks.slice(2)) t.role = 'text';
+          D.push(D_('unknown-input', 'error', inTok.from, inTok.to, inTok.reason, { hint: `its inputs: ${ins.map((n) => `${n} ${show(decl.inputs[n].ty)}`).join('; ')}` }));
+          return out('call');
+        }
+        const inp = decl.inputs[inTok.text];
+        inTok.role = 'input';
+        inTok.info = `${inTok.text}: ${show(inp.ty)}`;
+        if (inp.sentBy) { D.push(D_('reply-not-routable', 'error', inTok.from, inTok.to, `fabsh sends ${inTok.text} itself; nobody sends it by hand`)); return out('call'); }
+        const flags = [];
+        for (let j = 2; j < toks.length; j++) {
+          const t = toks[j];
+          if (t.kind === 'flag') {
+            t.role = 'flag';
+            let v = null;
+            if (toks[j + 1] && toks[j + 1].kind !== 'flag') { const r = valueText(text, toks, j + 1); v = r.tok; for (let q = j + 1; q < j + 1 + r.used; q++) toks[q].role = 'value'; j += r.used; }
+            flags.push({ name: t, value: v });
+          } else { t.role = 'unknown'; t.reason = 'a value comes after a `--field`'; D.push(D_('syntax', 'error', t.from, t.to, `a program takes fields, like \`--${Object.keys(inp.ty.fields || {})[0] || 'field'} value\`; \`${t.text}\` is not one`)); }
+        }
+        const value = sendValue(flags, inp.ty, D);
+        const by = this.routers(name);
+        const jobRun = by.length ? this.jobs.get(by[0]).run : null;
+        if (inp.ty.k === 'record') {
+          for (const [n, f] of Object.entries(inp.ty.fields)) {
+            if (f.optional || n in value) continue;
+            const cur = f.ty.brand && jobRun ? jobRun.current(f.ty.brand) : undefined;
+            if (cur !== undefined) D.push(D_('filled-from-round', 'note', inTok.from, inTok.to, `${n} left out: fabsh fills it with ${by[0]}'s current ${f.ty.brand}, ${cur}`));
+            else D.push(D_('missing-field', 'error', inTok.from, inTok.to, `@${name} ${inTok.text} needs --${n} (${show(f.ty)})`, { fix: { from: text.length, to: text.length, text: ` --${n} ` } }));
+          }
+        }
+        exp.push(`send ${name} ${inTok.text} ${fmt(value)}`);
+        if (by.length) {
+          const routes = this.jobs.get(by[0]).answers[name] || [];
+          D.push(D_('answer-goes-to-flow', 'warning', h.from, h.to, `${by.join(' and ')} ${by.length === 1 ? 'routes' : 'route'} ${name}'s answers right now, so ${name}'s answer to this goes there too (${routes.join(', ')}): ${by[0]} cannot tell your ${inTok.text} from its own`, { hint: `wait for ${by[0]} to end, or summon a second ${p.program} for yourself` }));
+          exp.push(`${name}'s answer goes to ${by[0]}'s routes (${routes.join(', ')}), and counts against its caps`);
+        } else exp.push(`${name}'s answer comes back to you; no flow routes ${name} now`);
+        return out('call', { input: inTok.text, value, proc: p });
+      }
+
+      infoOf(p) {
+        if (p.kind === 'agent') return `@${p.name}: the agent ${p.agent}${p.model ? ' ' + p.model : ''}${p.effort ? ' ' + p.effort : ''}, summoned, ${p.state}`;
+        return `@${p.name}: the program ${p.program} ${p.version}${p.argText ? ' ' + p.argText : ''}, summoned, ${p.state}`;
+      }
+      costOf(p) {
+        if (p.kind !== 'agent') return '';
+        return AGENTS[p.agent].price ? `$${p.cost.toFixed(2)} so far` : 'cost not reported (this adapter sends no cost)';
+      }
+
+      // ── flows that name @name: the rewrite ──
+      desugar(text) {
+        const all = tokenize(text);
+        const heads = [];
+        const targets = [];
+        let depth = 0;
+        let atStart = true;
+        const toks = all.filter((t) => t.kind !== 'comment');
+        for (let k = 0; k < toks.length; k++) {
+          const t = toks[k];
+          if (t.kind === 'nl') { if (depth === 0) atStart = true; continue; }
+          if (t.kind === 'handle') {
+            const prev = toks[k - 1];
+            const next = toks[k + 1];
+            if (atStart && depth === 0 && (!next || next.text === '{' || next.kind === 'nl' || next.text === ';')) heads.push(t);
+            else if (prev && (prev.text === '->' || prev.text === '&') && next && next.text === '.') targets.push({ tok: t, input: toks[k + 2] && toks[k + 2].kind === 'word' ? toks[k + 2].text : null });
+          }
+          if (t.text === '{') depth++;
+          if (t.text === '}') depth = Math.max(0, depth - 1);
+          atStart = t.text === ';' && depth === 0;
+        }
+        const names = new Map();
+        const touch = (n) => { if (!names.has(n)) names.set(n, { name: n, head: null, targets: [], input: null, L: this.lookup(n) }); return names.get(n); };
+        for (const h of heads) { const x = touch(h.text.slice(1)); if (!x.head) x.head = h; }
+        for (const g of targets) { const x = touch(g.tok.text.slice(1)); x.targets.push(g.tok); if (!x.input && g.input) x.input = g.input; }
+        if (!names.size) return { text, same: true, names, segs: [{ s: 0, t: 0, len: text.length, same: true }], hidden: [] };
+        const declOf = (x) => {
+          const L = x.L;
+          if (!L || !x.name) return null;
+          if (L.kind === 'person') return `ask.${x.input || 'question'} --who @${x.name} as ${x.name}`;
+          if (L.kind === 'agent') { agentDecl(L.proc.agent); return `${L.proc.agent}.${x.input || 'prompt'} as ${x.name}`; }
+          const d = REG.get(L.proc.program);
+          const input = x.input || routableInputs(d)[0];
+          return `${L.proc.program}.${input}${L.proc.argText ? ' ' + L.proc.argText : ''} as ${x.name}`;
+        };
+        const reps = [];
+        for (const x of names.values()) {
+          x.decl = declOf(x);
+          if (x.head) reps.push({ from: x.head.from, to: x.head.to, text: x.decl || x.name, x });
+          for (const t of x.targets) reps.push({ from: t.from, to: t.to, text: x.name, x });
+        }
+        reps.sort((a, b) => a.from - b.from);
+        let out = '';
+        let s = 0;
+        const segs = [];
+        for (const r of reps) {
+          if (r.from > s) { segs.push({ s, t: out.length, len: r.from - s, same: true }); out += text.slice(s, r.from); }
+          segs.push({ s: r.from, sTo: r.to, t: out.length, len: r.text.length, same: false, x: r.x });
+          out += r.text;
+          s = r.to;
+        }
+        if (s < text.length) { segs.push({ s, t: out.length, len: text.length - s, same: true }); out += text.slice(s); }
+        const hidden = [];
+        if (depth === 0) {
+          for (const x of names.values()) {
+            if (x.head || !x.decl) continue;
+            const add = '\n' + x.decl;
+            hidden.push({ t: out.length, len: add.length, x });
+            out += add;
+          }
+        }
+        return { text: out, same: false, names, segs, hidden };
+      }
+
+      // A T position back to the typed text. `end` says it closes a range.
+      back(d, p, end) {
+        for (const g of d.segs) {
+          const inside = end ? p > g.t && p <= g.t + g.len : p >= g.t && p < g.t + g.len;
+          if (!inside && !(g.len === 0 && p === g.t)) continue;
+          if (g.same) return { at: g.s + (p - g.t) };
+          return { at: end ? g.sTo : g.s, x: g.x };
+        }
+        for (const h of d.hidden) if (p >= h.t && p <= h.t + h.len) { const a = h.x.targets[0]; return { at: a ? (end ? a.to : a.from) : 0, x: h.x, hidden: true }; }
+        const last = d.segs[d.segs.length - 1];
+        return { at: last ? (last.same ? last.s + last.len : last.sTo) : 0 };
+      }
+      there(d, p) {
+        for (const g of d.segs) if (g.same && p >= g.s && p <= g.s + g.len) return g.t + (p - g.s);
+        for (const g of d.segs) if (!g.same && p >= g.s && p <= g.sTo) return g.t + g.len;
+        return p;
+      }
+
+      flowSpans(text, d, A) {
+        const spans = spansOf(A.P.toks);
+        if (d.same) return spans;
+        const out = [];
+        for (const sp of spans) {
+          const a = this.back(d, sp.from, false);
+          const b = this.back(d, sp.to, true);
+          if (a.x || b.x) continue;
+          out.push({ ...sp, from: a.at, to: b.at });
+        }
+        for (const x of d.names.values()) {
+          for (const t of [x.head, ...x.targets].filter(Boolean)) {
+            const s = { from: t.from, to: t.to, text: t.text, role: x.L ? ROLE_OF[x.L.kind] : 'unknown' };
+            if (!x.L) { s.reason = `nothing is summoned as ${x.name}, and no person is @${x.name}.${dym(t.text, this.names())}`; s.err = 'error'; }
+            else if (x.L.kind === 'person') s.info = `${t.text}: a person. A flow asks a person through ask, which this flow starts and owns`;
+            else s.info = `${this.infoOf(x.L.proc)}. This flow routes to it and does not own it: done leaves it running`;
+            out.push(s);
+          }
+        }
+        return out.sort((p, q) => p.from - q.from);
+      }
+
+      flowDiags(text, d, A) {
+        if (d.same) return A.diagnostics;
+        const out = [];
+        const unrouted = new Map();
+        for (const g of A.diagnostics) {
+          const a = this.back(d, g.from, false);
+          const b = this.back(d, Math.max(g.to, g.from), true);
+          const x = a.x || b.x;
+          if (x && !x.L) continue;
+          if (x && x.head && !a.hidden && g.code === 'unknown-input' && a.at === x.head.from) continue;
+          if (a.hidden && g.code === 'answer-not-routed') {
+            const m = /routes \S+\.(\w+)/.exec(g.message);
+            if (!unrouted.has(x)) unrouted.set(x, []);
+            if (m) unrouted.get(x).push(m[1]);
+            continue;
+          }
+          const m = { ...g, from: a.at, to: Math.max(a.at, b.at) };
+          if (g.fix) {
+            const fa = this.back(d, g.fix.from, false);
+            const fb = this.back(d, g.fix.to, true);
+            if (fa.x || fb.x) {
+              if (x && x.head && g.fix.from === g.fix.to) m.fix = { from: x.head.to, to: x.head.to, text: g.fix.text };
+              else delete m.fix;
+            } else m.fix = { ...g.fix, from: fa.at, to: Math.max(fa.at, fb.at) };
+          }
+          if (x) m.message = g.message.replace(new RegExp(`\\b${x.name}\\.`, 'g'), `@${x.name}.`);
+          out.push(m);
+        }
+        for (const [x, answers] of unrouted) {
+          const t = x.targets[0];
+          const msg = `this flow sends to @${x.name} and nothing here takes its answers (${answers.join(', ')}). A summoned ${x.L.kind === 'person' ? 'person' : 'process'} answers the flow that asked, so say where they go`;
+          out.push(D_('answer-not-routed', 'error', t.from, t.to, msg, { hint: `add a line: @${x.name} { ${answers.map((a) => `${a} -> stopped`).join(', ')} }`, fix: { from: text.length, to: text.length, text: `\n@${x.name} { ${answers.map((a) => `${a} -> stopped`).join(', ')} }` } }));
+        }
+        for (const x of d.names.values()) {
+          if (x.L) continue;
+          for (const t of [x.head, ...x.targets].filter(Boolean)) {
+            const kindHint = AGENTS[x.name] || (REG.has(x.name) && !REG.get(x.name).script) ? `summon it first: \`summon ${x.name}${AGENTS[x.name] ? ' sonnet' : ''} as ${x.name}\`` : `names: ${list(this.names())}`;
+            out.push(D_('unknown-name', 'error', t.from, t.to, `nothing is summoned as ${x.name}, and no person is @${x.name}.${dym(t.text, this.names())}`, { hint: kindHint }));
+          }
+          if (!x.head) continue;
+        }
+        for (const x of d.names.values()) {
+          if (x.L && x.head && !x.targets.length) out.push(D_('listens-never-sends', 'warning', x.head.from, x.head.to, `this flow takes @${x.name}'s answers and never sends to it, so they never come: @${x.name} answers the flow that asked`));
+        }
+        return out.sort((p, q) => p.from - q.from);
+      }
+
+      // One expansion per typed line of a flow, for set -x style display.
+      flowExpansions(text, d, A) {
+        const lines = text.split('\n');
+        const starts = [];
+        let o = 0;
+        for (const l of lines) { starts.push(o); o += l.length + 1; }
+        const lineOf = (p) => { let i = 0; while (i + 1 < starts.length && starts[i + 1] <= p) i++; return i; };
+        const by = lines.map(() => []);
+        const own = (n) => d.names && d.names.get(n) && d.names.get(n).L;
+        const borrowed = [];
+        const owned = [];
+        for (const S of A.steps.values()) { const L = own(S.name); if (L && L.kind !== 'person') borrowed.push(S.name); else if (S.kind === 'step') owned.push(S.name); }
+        const describeStep = (S) => {
+          const x = d.names && d.names.get(S.name);
+          const L = x && x.L;
+          if (L && L.kind === 'program') return `bind @${S.name} to the summoned ${L.proc.program} ${L.proc.version}${L.proc.argText ? ' ' + L.proc.argText : ''} (since tick ${L.proc.since}); this flow does not own it, so done leaves it running`;
+          if (L && L.kind === 'agent') return `bind @${S.name} to ${L.proc.session} (${L.proc.agent}${L.proc.model ? ' ' + L.proc.model : ''}); not owned, so done leaves the session open`;
+          if (L && L.kind === 'person') return `start ask 1.0.0 { who: @${S.name} } as ${S.name}: a person is never summoned, so this flow starts the ask and owns it`;
+          if (S.kind === 'gate') return `gate ${S.name}: waits for ${S.members.map((m) => `${m.step}.${m.answer}`).join(' and ')}`;
+          if (!S.decl) return null;
+          const fl = S.ast.flags.filter((f) => f.value).map((f) => `${f.name.text.slice(2)}: ${f.value.text}`);
+          return `start ${S.decl.name} ${S.decl.version}${fl.length ? ` { ${fl.join(', ')} }` : ''} as ${S.name}${S.ast.input ? `, waiting for ${S.ast.input.text}` : ''}; this flow owns it, so done stops it`;
+        };
+        for (const S of A.steps.values()) {
+          const tPos = S.ast ? (S.kind === 'gate' ? S.ast.from : S.ast.program.from) : 0;
+          const b = this.back(d, tPos, false);
+          const where = b.hidden ? null : lineOf(b.at);
+          const e = describeStep(S);
+          if (e && where != null) by[where].push({ kind: 'step', text: e });
+          else if (e && b.hidden && b.x && b.x.targets[0]) by[lineOf(b.x.targets[0].from)].push({ kind: 'step', text: e });
+        }
+        for (const e of A.edges) {
+          if (e.member) continue;
+          const b = this.back(d, e.from_ != null ? e.from_ : 0, false);
+          const line = lineOf(b.at);
+          const x = d.names && e.to && d.names.get(e.to);
+          const L = x && x.L;
+          const cap = e.max != null ? `, at most ${e.max} times, counted in this run` : '';
+          const within = e.within ? `, answers timeout after ${e.within}` : '';
+          const fromName = own(e.from) && own(e.from).kind !== 'person' ? '@' + e.from : e.from;
+          let s;
+          if (e.kind === 'end') {
+            if (e.to === 'done' || e.to === 'stopped') {
+              const keep = borrowed.length ? `; ${borrowed.map((n) => '@' + n).join(' and ')} stay${borrowed.length === 1 ? 's' : ''} up` : '';
+              s = `${fromName}.${e.answer} → ${e.to}: stop ${owned.join(', ') || 'nothing'}${keep}`;
+            } else s = `${fromName}.${e.answer} → ${e.to}`;
+          } else {
+            const T = A.steps.get(e.to);
+            const iTy = T && T.decl && T.decl.inputs[e.input] ? T.decl.inputs[e.input].ty : null;
+            const val = e.map ? (typeof e.map === 'string' ? e.map : mapText(e.map)) : iTy && iTy.k === 'record' ? `{ ${Object.keys(iTy.fields).join(', ')} }` : '';
+            if (L && L.kind === 'agent') s = `${fromName}.${e.answer} → session/prompt { sessionId: "${L.proc.session}", prompt: [{ type: "text", text: <${val || 'the answer'} as text> }] }; not owned`;
+            else if (L && L.kind === 'person') s = `${fromName}.${e.answer} → send ${e.to} ${e.input} ${val}: asks @${e.to}`;
+            else if (L) s = `${fromName}.${e.answer} → send ${e.to} ${e.input} ${val} to a process this flow does not own`;
+            else s = `${fromName}.${e.answer} → send ${e.to} ${e.input} ${val}`;
+          }
+          by[line].push({ kind: e.kind === 'end' ? 'end' : L && L.kind !== 'person' ? 'borrowed' : 'route', text: s + cap + within });
+        }
+        lines.forEach((l, i) => { if (/^\s*args\b/.test(l) && !by[i].length) by[i].push({ kind: 'args', text: `takes ${l.trim().slice(5).trim()} when it runs` }); });
+        return by.map((xs, i) => ({ line: i, items: xs }));
+      }
+
+      // ── the public read: check a line, its roles and its expansion in one ──
+      check(text, env) {
+        env = env || this.env();
+        const mine = this.read(text);
+        if (mine) {
+          for (const g of mine.D) for (const t of mine.toks) if (t.from >= g.from && t.to <= Math.max(g.to, g.from + 1) && !t.err && g.severity !== 'note') t.err = g.severity;
+          const { toks, D, exp, ...rest } = mine;
+          const lines = exp.map((x) => ({ kind: mine.kind, text: x }));
+          return { ok: !D.some((g) => g.severity === 'error'), kind: mine.kind, diagnostics: D, spans: spansOf(toks), expansion: [{ line: 0, items: lines }], command: rest };
+        }
+        const c = check(text, env);
+        if (c.kind !== 'flow' && c.kind !== 'empty') return { ...c, spans: roles(text, env), expansion: [{ line: 0, items: this.wordExpansion(c, env).map((x) => ({ kind: c.kind, text: x })) }] };
+        if (c.kind === 'empty') return { ...c, spans: [], expansion: [] };
+        const d = this.desugar(text);
+        const A = analyze(d.text);
+        const diagnostics = this.flowDiags(text, d, A);
+        const ok = !!A.flow && !diagnostics.some((g) => g.severity === 'error');
+        const borrowed = {};
+        const answers = {};
+        if (!d.same) for (const x of d.names.values()) if (x.L && x.L.kind !== 'person') borrowed[x.name] = x.L.kind;
+        const at_ = (n) => (!d.same && d.names.has(n) && d.names.get(n).L ? '@' + n : n);
+        if (A.flow) for (const r of A.flow.routes) if (borrowed[r.from]) (answers[r.from] = answers[r.from] || []).push(`${r.answer} -> ${r.sends.map((s) => s.end || `${at_(s.to)}.${s.input}`).join(' & ')}`);
+        const exp = this.flowExpansions(text, d, A);
+        if (A.flow && A.flow.lone) {
+          const s = Object.values(A.flow.steps)[0];
+          const sc = this.scripts.get(s.program);
+          if (sc) exp[0].items = this.scriptStart(sc, s, A.flow.name).map((x) => ({ kind: 'start', text: x }));
+          else if (!exp[0].items.length) exp[0].items = [{ kind: 'start', text: `start ${s.program} ${s.version} as ${A.flow.name || s.program}; its answer comes back to you` }];
+        }
+        return { ok, kind: 'flow', diagnostics, flow: ok ? A.flow : null, spans: this.flowSpans(text, d, A), expansion: exp, desugared: d.same ? null : d.text, borrowed, answers };
+      }
+
+      scriptStart(sc, s, as) {
+        const d = this.desugar(sc.source);
+        const lines = [`start ${s.program} ${fmt(Object.fromEntries(Object.entries(s.args).map(([k, x]) => [k, 'value' in x ? x.value : '$' + x.arg])))} as ${as || s.program}`];
+        if (!d.same) {
+          for (const x of d.names.values()) {
+            if (!x.L) lines.push(`bind @${x.name}: nothing is summoned as ${x.name} now, so it cannot run`);
+            else if (x.L.kind === 'person') lines.push(`@${x.name}: start ask --who @${x.name}, owned by this run`);
+            else lines.push(`bind @${x.name} to the summoned ${x.L.kind === 'agent' ? x.L.proc.agent : x.L.proc.program}, as it is now; not owned`);
+          }
+        }
+        return lines;
+      }
+
+      wordExpansion(c, env) {
+        const cmd = c.command || {};
+        const run = cmd.job ? (env.jobs || {})[cmd.job] : null;
+        const job = cmd.job ? this.jobs.get(cmd.job) : null;
+        const kept = job ? Object.keys(job.borrowed) : [];
+        switch (c.kind) {
+          case 'send': return [`send ${cmd.job}.${cmd.step} ${cmd.input || '?'} ${fmt(cmd.value || {})}${c.diagnostics.some((g) => g.code === 'filled-from-round') ? ' + the current round\'s head' : ''}`, job && job.borrowed[cmd.step] ? `${cmd.step} is summoned: this send goes to it inside ${cmd.job}, and ${cmd.job}'s routes take its answer` : `arrives on the next tick`];
+          case 'reply': return [`reply ${cmd.job}.${cmd.step} ${cmd.answer} as ${env.me || this.me}: ask's reply input, sent only by the asked person`];
+          case 'stop': {
+            if (!run) return ['stop which job?'];
+            const own = run.flow ? Object.keys(run.state().steps.reduce((m, s) => ((m[s.name] = 1), m), {})).filter((n) => !kept.includes(n)) : [];
+            return [`stop ${cmd.job}: end its own steps ${own.join(', ') || 'none'}`, kept.length ? `leave ${kept.map((n) => '@' + n).join(' and ')} running: summoned, not ${cmd.job}'s` : 'it routes to nothing summoned'];
+          }
+          case 'save': {
+            const sc = this.lastFlow;
+            return [`save the last flow as ${cmd.name || '?'}: a program with its args`, sc && sc.desugared ? `it names ${Object.keys(sc.borrowed).map((n) => '@' + n).join(', ') || 'a person'}; each is bound when it runs, to what is summoned then` : 'it names nothing summoned'];
+          }
+          case 'status': return [`read ${cmd.job}${cmd.step ? '.' + cmd.step : ''}`];
+          case 'fg': return [`bring ${cmd.job || 'nothing'} to the front`];
+          case 'jobs': return ['list the jobs'];
+          case 'programs': return ['list the programs and their types'];
+          default: return [VERBS[c.kind] || c.kind];
+        }
+      }
+
+      roles(text, env) { return this.check(text, env).spans; }
+
+      complete(text, cursor, env) {
+        env = env || this.env();
+        if (cursor == null) cursor = text.length;
+        const before = text.slice(0, cursor);
+        const prefix = /[A-Za-z0-9_.$@-]*$/.exec(before)[0];
+        const from = cursor - prefix.length;
+        const toks = sig(tokenize(before.slice(0, from)));
+        const res = (slot, items, hint) => {
+          const kept = items.filter((x) => x.label.startsWith(prefix) || x.insert.startsWith(prefix));
+          return { from, to: cursor, prefix, slot, items: kept, hint: hint || (kept.length ? null : items.length ? `nothing here starts with \`${prefix}\`` : null) };
+        };
+        const procItems = () => [...this.procs.values()].map((p) => ({ label: '@' + p.name, insert: '@' + p.name + ' ', kind: ROLE_OF[p.kind], detail: p.kind === 'agent' ? `${p.agent} ${p.model || ''}`.trim() : `${p.program} ${p.version}`, note: p.state }));
+        const single = !text.includes('\n');
+        const first = toks[0];
+        if (single && !toks.length) {
+          const base = complete(text, cursor, env);
+          const extra = [
+            { label: 'summon', insert: 'summon ', kind: 'verb', detail: 'start a program or an agent that outlives every flow' },
+            { label: 'dismiss', insert: 'dismiss ', kind: 'verb', detail: 'end something summoned' },
+            { label: 'summoned', insert: 'summoned', kind: 'verb', detail: 'list what is summoned' },
+            ...procItems(),
+            ...this.people.filter((p) => p !== this.me).map((p) => ({ label: p, insert: p + ' ', kind: 'person', detail: 'a person', note: 'a message; no program runs' })),
+          ];
+          return res('start', [...extra, ...base.items.filter((x) => x.kind !== 'agent')]);
+        }
+        if (single && first && first.kind === 'word' && first.text === 'summon') {
+          if (toks.length === 1) {
+            const items = [...REG.values()].filter((d) => !d.script && d.name !== 'ask' && d.host !== 'acp').map((d) => ({ label: d.name, insert: d.name + ' ', kind: 'program', detail: `${d.version}, ${Object.keys(d.args).map((n) => `--${n} ${show(d.args[n].ty)}`).join(' ') || 'no flags'}`, note: 'a program' }));
+            for (const [a, A] of Object.entries(AGENTS)) items.push({ label: a, insert: a + ' ', kind: 'agent', detail: `models ${A.models.join(', ')}`, note: 'an agent, over ACP' });
+            return res('program', items);
+          }
+          const what = toks[1].text;
+          const last = toks[toks.length - 1];
+          if (last.text === 'as') return res('new-name', [], 'a new name, lower case, like `ci` or `writer`; a new name has nothing to complete');
+          if (AGENTS[what]) {
+            const A = AGENTS[what];
+            const words = toks.slice(2).map((t) => t.text);
+            const items = [];
+            if (!words.some((w) => A.models.includes(w)) && !words.some((w) => A.efforts.includes(w))) for (const m of A.models) items.push({ label: m, insert: m + ' ', kind: 'value', detail: 'a model it offers now' });
+            if (!words.some((w) => A.efforts.includes(w))) for (const e of A.efforts) items.push({ label: e, insert: e + ' ', kind: 'value', detail: 'an effort' });
+            items.push({ label: 'as', insert: 'as ', kind: 'keyword', detail: 'then its name' });
+            return res('setting', items);
+          }
+          const d = REG.get(what);
+          if (d) {
+            if (last.kind === 'flag') {
+              const a = d.args[last.text.slice(2)];
+              if (a && a.ty.brand === 'person') return res('flag-value', [...this.people.map((n) => ({ label: n, insert: n + ' ', kind: 'person', detail: 'a person' })), ...[...this.procs.values()].filter((q) => q.kind === 'agent').map((q) => ({ label: '@' + q.name, insert: `@${q.name} `, kind: 'agent', detail: 'an agent; the person brand takes it too' }))]);
+              return res('flag-value', []);
+            }
+            const given = new Set(toks.filter((t) => t.kind === 'flag').map((t) => t.text.slice(2)));
+            const items = Object.entries(d.args).filter(([n]) => !given.has(n)).map(([n, a]) => ({ label: '--' + n, insert: `--${n} `, kind: 'flag', detail: show(a.ty) }));
+            items.push({ label: 'as', insert: 'as ', kind: 'keyword', detail: 'then its name' });
+            return res('flag', items);
+          }
+          return res('none', []);
+        }
+        if (single && first && first.kind === 'word' && first.text === 'dismiss' && toks.length === 1) return res('name', procItems().map((x) => ({ ...x, insert: x.label.slice(1) })).map((x) => ({ ...x, label: x.insert })));
+        if (single && first && first.kind === 'handle') {
+          const p = this.procs.get(first.text.slice(1));
+          if (!p || p.kind === 'agent') return res('text', [], p ? 'the rest of the line goes to the agent as typed' : null);
+          const d = REG.get(p.program);
+          if (toks.length === 1) return res('input', routableInputs(d).map((n) => ({ label: n, insert: n + ' ', kind: 'input', detail: show(d.inputs[n].ty) })));
+          const inp = d.inputs[toks[1].text];
+          if (inp && inp.ty.k === 'record') {
+            const given = new Set(toks.filter((t) => t.kind === 'flag').map((t) => t.text.slice(2)));
+            return res('send-field', Object.entries(inp.ty.fields).filter(([n]) => !given.has(n)).map(([n, f]) => ({ label: '--' + n, insert: `--${n} `, kind: 'flag', detail: show(f.ty) })));
+          }
+          return res('none', []);
+        }
+        // a flow line: after `->` or `&`, offer the summoned names and people too, then the engine's own items
+        const lastSig = toks[toks.length - 1];
+        const extra = [];
+        if (lastSig && (lastSig.text === '->' || lastSig.text === '&')) {
+          for (const p of this.procs.values()) {
+            const ins = p.kind === 'agent' ? ['prompt'] : routableInputs(REG.get(p.program));
+            for (const n of ins) extra.push({ label: `@${p.name}.${n}`, insert: `@${p.name}.${n}`, kind: ROLE_OF[p.kind], detail: 'summoned: not owned by this flow', note: 'done leaves it running' });
+          }
+          for (const pp of this.people) extra.push({ label: `${pp}.question`, insert: `${pp}.question { text: "" }`, kind: 'person', detail: 'a person: the flow starts an ask', note: 'owned by this flow' });
+        }
+        if (prefix.startsWith('@') && !extra.length && toks.every((t) => t.kind === 'nl' || true)) {
+          const lineStart = before.lastIndexOf('\n', from - 1) + 1;
+          if (before.slice(lineStart, from).trim() === '') for (const p of this.procs.values()) extra.push({ label: '@' + p.name, insert: `@${p.name} { `, kind: ROLE_OF[p.kind], detail: 'its answers to this flow', note: 'not owned' });
+        }
+        const d = this.desugar(text);
+        let base = { items: [], slot: 'none', hint: null };
+        try {
+          const tc = this.there(d, cursor);
+          const r = complete(d.text, tc, env);
+          base = r;
+        } catch { /* a half-typed line the rewrite cannot place */ }
+        const r = res(base.slot || 'none', [...extra, ...(base.items || [])], base.hint);
+        return r;
+      }
+
+      // ── doing a line ──
+      exec(c) {
+        const cmd = c.command || {};
+        if (!c.ok) return { ok: false, diagnostics: c.diagnostics };
+        this.batch++;
+        let r = { ok: true, diagnostics: [] };
+        try {
+          switch (c.kind) {
+            case 'summon': r = this.summon(cmd); break;
+            case 'dismiss': r = this.dismiss(cmd.name); break;
+            case 'call': r = this.call(cmd.name, cmd.input, cmd.value); break;
+            case 'prompt': r = this.prompt(cmd.name, cmd.words); break;
+            case 'permission': r = this.permit(cmd.name, cmd.allow); break;
+            case 'message': this.say('message', `your message waits in ${'@' + cmd.name}'s inbox. A person runs no program, so nothing was called`); break;
+            case 'status': this.say('status', this.infoOf(this.procs.get(cmd.name))); break;
+            default: r = { ok: false, diagnostics: [D_('not-mine', 'error', 0, 0, 'this line is the engine\'s; run it there')] };
+          }
+        } finally { this.batch--; }
+        this.flush();
+        return r;
+      }
+
+      summon(cmd) {
+        const p = {
+          name: cmd.name, kind: cmd.agent ? 'agent' : 'program', program: cmd.program, agent: cmd.agent, version: cmd.version,
+          args: cmd.args, argText: cmd.argText, model: cmd.model, effort: cmd.effort, by: this.me, since: this.t, state: 'idle', handled: 0,
+          cost: 0, turns: 0, session: cmd.agent ? `sess_${cmd.name}_1` : null, turn: null, queue: [], asking: null, last: null, crash: null, for: null,
+        };
+        if (cmd.agent) { this.inited.add(cmd.agent); agentDecl(cmd.agent); p.state = 'ready'; }
+        this.procs.set(p.name, p);
+        this.say('summon', `@${p.name} is up: ${p.kind === 'agent' ? `${p.agent}${p.model ? ' ' + p.model : ''}${p.effort ? ' ' + p.effort : ''}, session ${p.session}` : `${p.program} ${p.version}${p.argText ? ' ' + p.argText : ''}`}, on this machine. It outlives every flow until \`dismiss ${p.name}\``, { name: p.name });
+        return { ok: true, diagnostics: [], proc: p };
+      }
+
+      dismiss(name) {
+        const p = this.procs.get(name);
+        const by = this.routers(name);
+        if (by.length) return { ok: false, diagnostics: [D_('still-routed', 'error', 0, 0, `${name} stays: ${by.join(' and ')} routes to it right now`)] };
+        if (p.kind === 'agent' && p.turn) this.say('acp', `session/cancel sent; ${name}'s turn ended with stop reason cancelled`, { name });
+        for (const l of this.lanes) if (l.name === name && l.run.status === 'running') l.run.stop(`${name} was dismissed`);
+        this.procs.delete(name);
+        this.say('dismiss', `@${name} is dismissed${p.kind === 'agent' ? `; its session is closed, ${this.costOf(p)}` : `, after ${p.handled} ${p.handled === 1 ? 'input' : 'inputs'}`}. The name is free again`, { name });
+        return { ok: true, diagnostics: [] };
+      }
+
+      call(name, input, value) {
+        const p = this.procs.get(name);
+        const by = this.routers(name);
+        if (by.length) {
+          const job = this.jobs.get(by[0]);
+          const r = job.run.send(name, input, value, { by: this.me });
+          if (r.ok) this.say('call', `sent ${name} ${input} ${fmt(r.value)} inside ${job.name}, because ${job.name} routes ${name} now; its answer goes to ${job.name}'s routes`, { name });
+          return r;
+        }
+        const line = `${p.program}.${input}${p.argText ? ' ' + p.argText : ''} as ${name}`;
+        const A = analyze(line);
+        if (!A.flow) return { ok: false, diagnostics: A.diagnostics };
+        const lane = run(A.flow, {}, { name, seed: this.laneSeed++ });
+        const r = lane.send(name, input, value, { by: this.me });
+        if (!r.ok) return r;
+        const L = { name, run: lane, input };
+        L.unsub = lane.on((s, fresh) => this.fromLane(L, fresh));
+        this.lanes.push(L);
+        this.say('call', `sent ${name} ${input} ${fmt(r.value)}; its answer comes back to you`, { name });
+        return r;
+      }
+
+      prompt(name, words) {
+        const p = this.procs.get(name);
+        const turn = { words, started: this.t, due: this.t + 3 + (words.length % 3), perm: /\b(push|merge|delete|rm)\b/.test(words) };
+        if (p.turn) { p.queue.push(turn); this.say('acp', `${name} is mid-turn; your prompt waits, ${p.queue.length} in line`, { name }); return { ok: true, diagnostics: [], queued: true }; }
+        this.begin(p, turn);
+        return { ok: true, diagnostics: [] };
+      }
+      begin(p, turn) {
+        p.turn = turn;
+        p.state = 'working';
+        turn.started = this.t;
+        turn.due = this.t + 3 + (turn.words.length % 3);
+        this.say('acp', `session/prompt sent to ${p.name}; it streams session/update while it works`, { name: p.name });
+      }
+      permit(name, allow) {
+        const p = this.procs.get(name);
+        p.asking = null;
+        p.state = 'working';
+        p.turn.due = this.t + 1;
+        if (!allow) p.turn.refused = true;
+        this.say('acp', `${allow ? 'allowed' : 'rejected'} ${name}'s ask; the turn goes on`, { name });
+        return { ok: true, diagnostics: [] };
+      }
+
+      // ── runs: a flow that routes to summoned names ──
+      start(c, opts) {
+        opts = opts || {};
+        const flow = c.flow;
+        if (!flow) return { ok: false, diagnostics: c.diagnostics };
+        let borrowed = c.borrowed || {};
+        let answers = c.answers || {};
+        if (flow.lone) {
+          const s = Object.values(flow.steps)[0];
+          const sc = this.scripts.get(s.program);
+          if (sc) {
+            const d = this.desugar(sc.source);
+            const missing = [...d.names.values()].filter((x) => !x.L);
+            if (missing.length) {
+              return { ok: false, diagnostics: missing.map((x) => D_('not-summoned', 'error', 0, 0, `${s.program} routes to @${x.name}, and nothing is summoned as ${x.name} now. Summon it first`, { whole: true, hint: AGENTS[x.name] || REG.has(x.name) ? `summon ${x.name}${x.name === 'review' ? ' --by @scout' : ''} as ${x.name}` : null })) };
+            }
+            const re = define(s.program, d.text);
+            if (!re.ok) return { ok: false, diagnostics: re.diagnostics };
+            const sc2 = this.check(sc.source);
+            borrowed = sc2.borrowed;
+            answers = sc2.answers;
+          }
+        }
+        const name = opts.name || flow.name || `j${this.jobs.size + 1}`;
+        const old = this.jobs.get(name);
+        if (old && old.run.status === 'running') return { ok: false, diagnostics: [D_('job-running', 'error', 0, 0, `a job named ${name} is still running; stop it, or name this one with as`)] };
+        if (this.procs.has(name)) return { ok: false, diagnostics: [D_('name-taken', 'error', 0, 0, `\`${name}\` is taken: @${name} is summoned`)] };
+        let r;
+        try { r = run(flow, opts.args || {}, { seed: opts.seed, name }); } catch (e) { return { ok: false, diagnostics: [D_(e.code || 'run', 'error', 0, 0, e.message)] }; }
+        if (old) old.unsub();
+        const routes = {};
+        for (const n of Object.keys(borrowed)) routes[n] = [];
+        const fl = r.flow;
+        for (const rt of fl.routes) for (const s of rt.sends) if (borrowed[s.to]) routes[s.to].push(`${rt.from}.${rt.answer} -> @${s.to}.${s.input}`);
+        const job = { name, run: r, borrowed, answers, routes, ended: false };
+        job.unsub = r.on((s, fresh) => this.fromJob(job, fresh));
+        this.jobs.set(name, job);
+        const own = Object.keys(fl.steps).filter((n) => !borrowed[n]);
+        this.say('start', `${name} started. It owns ${own.join(', ') || 'nothing'}${Object.keys(borrowed).length ? `, and routes to ${Object.keys(borrowed).map((n) => '@' + n).join(' and ')}, which it does not own` : ''}`, { job: name });
+        this.flush();
+        return { ok: true, diagnostics: [], run: r, job };
+      }
+
+      define(name, source) {
+        const d = this.desugar(source);
+        const c = this.check(source);
+        if (!c.ok) return { ok: false, diagnostics: c.diagnostics.filter((g) => g.severity === 'error') };
+        const r = define(name, d.text);
+        if (!r.ok) return r;
+        this.scripts.set(name, { name, source, borrowed: c.borrowed });
+        return { ...r, borrowed: c.borrowed };
+      }
+
+      remember(c, text) { if (c.kind === 'flow') this.lastFlow = { text, desugared: c.desugared, borrowed: c.borrowed || {} }; }
+
+      fromJob(job, fresh) {
+        for (const ev of fresh) {
+          this.say('job', ev.says, { job: job.name, ev });
+          const p = ev.step && job.borrowed[ev.step] ? this.procs.get(ev.step) : null;
+          if (p && ev.kind === 'arrive' && ev.mark !== 'dropped') p.handled++;
+          if (p && ev.kind === 'answer' && ev.case !== 'error') p.last = `${ev.case} ${fmt(ev.value)} for ${job.name}`;
+          if (p && ev.kind === 'answer' && ev.case === 'error') {
+            p.state = 'crashed';
+            p.crash = `while working for ${job.name}: ${ev.value.message}`;
+            this.say('proc', `@${p.name} crashed while working for ${job.name}. It is summoned, so it is down for everyone who routes to it, not only ${job.name}`, { name: p.name });
+          }
+          if (ev.kind === 'declaration') {
+            for (const q of this.procs.values()) if (q.program === ev.program && job.borrowed[q.name]) { q.version = ev.to; this.say('proc', `@${q.name} is now ${ev.program} ${ev.to}. Every flow that routes to it reads the new version, not only ${job.name}`, { name: q.name }); }
+          }
+          if (ev.kind === 'answer' && ev.mark === 'dropped' && p && job.ended) this.say('proc', `@${p.name} answered about ${job.name} after ${job.name} ended: ${ev.case} has no flow to go to, so it is recorded and dropped`, { name: p.name });
+          if (ev.kind === 'end') {
+            job.ended = true;
+            const kept = Object.keys(job.borrowed);
+            const own = Object.keys(job.run.flow.steps).filter((n) => !job.borrowed[n]);
+            this.say('end', `${job.name} ${ev.end === 'done' ? 'is done' : 'stopped'}. It stopped its own steps: ${own.join(', ') || 'none'}.${kept.length ? ` ${kept.map((n) => '@' + n).join(' and ')} ${kept.length === 1 ? 'was' : 'were'} summoned, so ${kept.length === 1 ? 'it stays' : 'they stay'} up: ${kept.map((n) => `${n} ${this.procs.get(n) ? (this.procs.get(n).state === 'crashed' ? 'crashed' : 'idle') : 'gone'}`).join(', ')}.` : ''}`, { job: job.name, kept, own, end: ev.end });
+          }
+        }
+        this.flush();
+      }
+
+      fromLane(L, fresh) {
+        const p = this.procs.get(L.name);
+        for (const ev of fresh) {
+          if (ev.kind === 'start') continue;
+          this.say('lane', ev.says, { name: L.name, ev });
+          if (!p) continue;
+          if (ev.kind === 'arrive') p.handled++;
+          if (ev.kind === 'answer' && ev.case !== 'error') { p.last = `${ev.case} ${fmt(ev.value)} for you`; this.say('proc', `@${L.name} answered you: ${ev.case} ${fmt(ev.value)}`, { name: L.name }); }
+          if (ev.kind === 'answer' && ev.case === 'error') { p.state = 'crashed'; p.crash = ev.value.message; }
+        }
+        this.flush();
+      }
+
+      refresh() {
+        for (const p of this.procs.values()) {
+          if (p.kind === 'agent' || p.state === 'crashed') continue;
+          let st = 'idle';
+          let why = null;
+          for (const j of this.jobs.values()) {
+            if (j.run.status !== 'running' || !j.borrowed[p.name]) continue;
+            const s = j.run.steps[p.name];
+            if (s && (s.status === 'working' || s.work || s.inbox.length)) { st = 'working'; why = j.name; }
+          }
+          for (const l of this.lanes) {
+            if (l.name !== p.name || l.run.status !== 'running') continue;
+            st = 'working';
+            why = why || 'you';
+          }
+          p.state = st;
+          p.for = why;
+        }
+      }
+
+      tick() {
+        this.batch++;
+        try {
+          this.t++;
+          for (const j of this.jobs.values()) if (!j.run.quiet()) j.run.tick();
+          for (const l of this.lanes) if (!l.run.quiet()) l.run.tick();
+          this.lanes = this.lanes.filter((l) => !l.run.quiet());
+          for (const p of this.procs.values()) {
+            if (p.kind !== 'agent' || !p.turn || p.asking) continue;
+            const turn = p.turn;
+            if (turn.perm && !turn.asked && this.t >= turn.started + 2) {
+              turn.asked = true;
+              p.asking = { tool: 'git push', options: ['allow_once', 'reject_once'] };
+              p.state = 'asking';
+              this.say('acp', `${p.name} sent session/request_permission: it wants to run \`git push\`. The turn holds until you answer: \`allow ${p.name}\` or \`reject ${p.name}\`. ACP sets no timeout`, { name: p.name, ask: true });
+              continue;
+            }
+            if (this.t < turn.due) continue;
+            const price = AGENTS[p.agent].price;
+            const spent = price ? (price[p.model] || price.sonnet || 0.03) * (1 + Math.min(4, turn.words.split(/\s+/).length / 4)) : 0;
+            p.cost += spent;
+            p.turns++;
+            p.turn = null;
+            p.state = 'ready';
+            const stop = turn.refused ? 'end_turn' : 'end_turn';
+            p.last = `${stop} after ${this.t - turn.started} ticks`;
+            this.say('acp', `${p.name} answered: stop reason ${stop}. ${turn.refused ? 'It did not push, since you rejected that.' : `It says it worked on "${turn.words.slice(0, 48)}".`}${price ? ` usage_update: $${spent.toFixed(2)} this turn, $${p.cost.toFixed(2)} so far` : ' The adapter sends no cost, so fabsh cannot say what it spent'}`, { name: p.name });
+            if (p.queue.length) this.begin(p, p.queue.shift());
+          }
+        } finally { this.batch--; }
+        this.flush();
+        return this.state();
+      }
+
+      quiet() {
+        return [...this.jobs.values()].every((j) => j.run.quiet()) && this.lanes.length === 0 && [...this.procs.values()].every((p) => !p.turn || p.asking);
+      }
+
+      state() {
+        const procs = [...this.procs.values()].map((p) => ({
+          name: p.name, kind: p.kind, what: p.kind === 'agent' ? `${p.agent}${p.model ? ' ' + p.model : ''}${p.effort ? ' ' + p.effort : ''}` : `${p.program} ${p.version}`,
+          program: p.program, agent: p.agent, version: p.version, args: p.args, argText: p.argText, by: p.by, since: p.since, state: p.state, for: p.for,
+          handled: p.handled, turns: p.turns, cost: p.kind === 'agent' ? (AGENTS[p.agent].price ? p.cost : null) : null, session: p.session,
+          queue: p.queue.length, asking: p.asking, last: p.last, crash: p.crash, routedBy: this.routers(p.name),
+          routes: Object.fromEntries([...this.jobs.values()].filter((j) => j.run.status === 'running' && j.routes[p.name]).map((j) => [j.name, j.routes[p.name]])),
+        }));
+        const jobs = [...this.jobs.values()].map((j) => ({ name: j.name, status: j.run.status, borrowed: Object.keys(j.borrowed), owned: Object.keys(j.run.flow.steps).filter((n) => !j.borrowed[n]) }));
+        return { t: this.t, procs, jobs, people: this.people.slice(), me: this.me, quiet: this.quiet() };
+      }
+
+      job(name) { return this.jobs.get(name) || null; }
+
+      dispose() {
+        for (const j of this.jobs.values()) { j.unsub(); if (j.run.status === 'running') j.run.stop('the page switched variants'); }
+        for (const l of this.lanes) { l.unsub(); if (l.run.status === 'running') l.run.stop('the page switched variants'); }
+        this.listeners = [];
+      }
+    }
+
+    const SUMMON_SAMPLES = {
+      lines: [
+        'summon review --by @scout as scout',
+        'summon review --by @scout as review',
+        'summon ci as ci',
+        'summon claude sonnet high as writer',
+      ],
+      land: [
+        '// land.fabsh, summoned form: review and ci live outside the flow; build and the ask are its own',
+        'args --ticket number',
+        '',
+        'build --ticket $ticket as b  { pushed -> @review.check, stuck -> stopped }',
+        '@review                     { approved -> @ci.check, changes max 2 -> b.fix }',
+        '@ci                         { green -> @owner.question { text: "merge it?" } within 30m, red max 3 -> b.fix { head: sha, notes: [log] } }',
+        '@owner                      { yes -> done, no -> stopped, timeout -> stopped }',
+      ].join('\n'),
+    };
+
+    global.Flow.summon = {
+      table: (opts) => new Table(opts),
+      samples: SUMMON_SAMPLES,
+      agents: () => JSON.parse(JSON.stringify(AGENTS)),
+      stopReasons: STOP_REASONS.slice(),
+    };
+  })();
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// --- added for variant C ---
+// Flow.spans(text): where each Flow.preview node and edge sits in the text, so a graph can point back at its line and
+// the line at its graph. It reads the same one analysis as preview and adds no rule of its own.
+// Returns { nodes: { [id]: [[from, to], ...] }, edges: [[[from, to], ...], ...] }; `edges[i]` is preview(text).edges[i].
+// A step's range is its head (program to name, without the braces); a route's is its answer and that one target; an end
+// node's ranges are every `done` or `stopped` that names it.
+(function (global) {
+  'use strict';
+  const F = global.Flow;
+  if (!F || F.spans) return;
+  const range = (t) => (t && t.to > t.from ? [t.from, t.to] : null);
+  F.spans = (text) => {
+    const A = F._analyze(text);
+    const nodes = {};
+    const routes = [];
+    const add = (id, r) => { if (r) (nodes[id] = nodes[id] || []).push(r); };
+    for (const S of A.steps.values()) {
+      const ast = S.ast;
+      if (!ast) continue;
+      let end = ast.block && ast.block.open ? ast.block.open.from : ast.to;
+      while (end > ast.from && /\s/.test(text[end - 1])) end--;
+      add(S.name, range({ from: ast.from, to: end }));
+      if (ast.block) for (const rt of ast.block.routes || []) routes.push({ owner: S.name, rt });
+    }
+    const edges = A.edges.map((e) => {
+      if (e.member) {
+        const G = A.steps.get(e.to);
+        const m = G && G.ast && (G.ast.members || []).find((x) => x.step && x.step.text === e.from && x.answer && x.answer.text === e.answer);
+        return m ? [range({ from: m.step.from, to: m.answer.to })] : [];
+      }
+      if (e.pipe) {
+        const S = A.steps.get(e.from);
+        const chain = S && S.chain;
+        const i = chain ? chain.steps.indexOf(S.ast) : -1;
+        return i >= 0 && chain.pipes && chain.pipes[i] ? [range(chain.pipes[i])] : [];
+      }
+      const hit = routes.find(({ owner, rt }) => owner === e.from && rt.answer && rt.answer.text === e.answer && (rt.targets || []).some((t) => t.from === e.from_));
+      if (!hit) return e.from_ != null ? [range({ from: e.from_, to: e.to_ })].filter(Boolean) : [];
+      const { rt } = hit;
+      const target = rt.targets.find((t) => t.from === e.from_);
+      if (e.kind === 'end') add(e.to, range(target));
+      if (rt.targets.length === 1) return [range({ from: rt.answer.from, to: rt.to })];
+      return [range({ from: rt.answer.from, to: rt.arrow ? rt.arrow.to : rt.answer.to }), range(target)].filter(Boolean);
+    });
+    return { nodes, edges: edges.map((xs) => xs.filter(Boolean)) };
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
