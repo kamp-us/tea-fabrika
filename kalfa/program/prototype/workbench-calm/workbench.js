@@ -157,7 +157,7 @@
     dropHoles(e.pid);
     // An answer a step rests in is news. A step getting busy is news only when an edge woke it.
     const line = rests(e, name) || o.cause ? ev(e, short(name, fields, o.show), o.cause) : null;
-    if (settle(e) && line) { line.html += `  <span class="o" data-h="${S.holes[S.holes.length - 1].id}" title="nothing took this answer">○</span>`; line.why = { step: e.pid }; }
+    if (settle(e) && line) { line.html += `  <span class="o" data-h="${S.holes[S.holes.length - 1].id}" title="nothing took this answer">-&gt; ?</span>`; line.why = { step: e.pid }; }
   }
 
   // Every wired edge that listens to this answer fires. If none takes it, and the step rests there, it is a hole.
@@ -614,7 +614,7 @@
       'The answer has to carry every field the input needs, or fabsh refuses the edge. The same edge wired twice is one edge. An agent\'s edge waits for a person\'s `y`.',
     ],
     holes: [
-      'A hole is an answer no edge takes. The log marks it with ○ and the panel says what would take it.',
+      'A hole is an answer no edge takes. The log marks it with `-> ?`, an edge with nowhere to go yet. The panel says what would take it.',
       'It waits for anyone in the room, and it isn\'t a lock. Two people can both answer it.',
       'Answer it once by hand, or wire an edge so it never waits again. `why b` gives you both lines.',
     ],
@@ -679,7 +679,7 @@
     if (h && (h.by !== s.by || s.ended)) out(`${h.by} holds the name \`${s.name}\` since ${hhmm(h.since)}. \`release ${s.name}\` frees it.`);
   }
   // bare why: the last thing fabsh said in words since your last line, with whatever else it said in that same
-  // burst. A hole's ○ only when it said nothing in words, since `why r` and the panel already cover a hole.
+  // burst. A hole's `-> ?` only when it said nothing in words, since `why r` and the panel already cover a hole.
   function marked(who) {
     let from = 0;
     S.log.forEach((e, i) => { if (e.who === who && e.line && !/^why\b/.test(e.line)) from = i; });
@@ -1116,7 +1116,7 @@
       h += `<div class="st${s.ended ? ' ended' : ''}" data-step="${esc(label(s))}" data-pid="${s.pid}" data-answer="${esc(s.ended ? 'ended' : s.answer.name)}" data-by="${s.by}" title="${esc(`${s.text} · ${s.pid} · started by ${s.by}${hold && hold.by !== s.by ? ` · name held by ${hold.by}` : ''}`)}">`
         + `<span class="${s.ended ? '' : 'r-process'}">${esc(label(s))}</span><span class="an${chg(`s${s.pid}`, `${s.ended}|${short(s.answer.name, s.answer.fields)}`)}">${answerHtml(s)}</span>`
         + `<span class="by">${s.by === ME ? '' : whoHtml(s.by)}</span><span class="sp" data-spent="${s.pid}">${money(spentOf(s))}</span>`
-        + (hole ? `<div class="ho${chg(`h${s.pid}`, fl.map((f) => label(f.step) + f.input).join())}" data-hole="${esc(label(s))}.${esc(hole.answer)}">○ hole, ${fl.length ? `fits ${fl.map((x) => `<code>${hl(`@${label(x.step)}.${x.input}`)}</code>`).join(' ')}` : 'nothing here takes it yet'}</div>` : '')
+        + (hole ? `<div class="ho${chg(`h${s.pid}`, fl.map((f) => label(f.step) + f.input).join())}" data-hole="${esc(label(s))}.${esc(hole.answer)}">-&gt; ? ${fl.length ? `fits ${fl.map((x) => `<code>${hl(`@${label(x.step)}.${x.input}`)}</code>`).join(' ')}` : 'nothing here takes it yet'}</div>` : '')
         + '</div>';
     }
     if (S.edges.length) h += '<div class="sh">edges</div>';
