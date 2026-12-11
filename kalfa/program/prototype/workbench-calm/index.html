@@ -1,0 +1,157 @@
+<!-- PROTOTYPE, never merged: fabsh's workbench, the calm take. Same rules as ../workbench, far fewer words on screen. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fabsh workbench, calm: prototype</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /*
+   * Colors come from fabrika's tokens (tokens.css). Two grays for text and no third: the strong one for what was
+   * typed and what happened, the quiet one for what fabsh says about it. The accent marks a hole and nothing else.
+   * Soft hues only for names that refer: the room, people, agents, running steps.
+   * The room is a terminal, so it is one monospace family. ?font=mix brings back sans for fabsh's own sentences.
+   */
+  :root {
+    color-scheme: dark;
+    --page: var(--surface-sunken);
+    --pane: var(--surface);
+    --line: var(--border-faint);
+    --ink: var(--text-primary);
+    --faint: var(--text-faint);
+    --prose: var(--mono);
+    --soft: 58%;
+    --c-room: color-mix(in oklab, #75c7f0 var(--soft), var(--text-faint));    /* sky 11 */
+    --c-person: color-mix(in oklab, #ff8dcc var(--soft), var(--text-faint));  /* pink 11 */
+    --c-agent: color-mix(in oklab, #baa7ff var(--soft), var(--text-faint));   /* violet 11 */
+    --c-process: color-mix(in oklab, #0bd8b6 var(--soft), var(--text-faint)); /* teal 11 */
+    --c-hole: var(--turn-text);
+    --c-unknown: var(--stuck);
+  }
+  :root.font-mix { --prose: var(--font); }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--ink); font: var(--fs-body)/1.5 var(--font); min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+  .wrap { width: 1200px; max-width: 100%; }
+  .proto-note { font-size: var(--fs-small); color: var(--faint); margin: 0 0 8px; }
+  #stage { width: 1200px; height: 800px; max-width: 100%; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-xl); overflow: hidden; position: relative; }
+
+  /* the pane: the room on the left, what is true now on the right. One family, two sizes (13 and 12). */
+  .wb { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 400px; font: var(--fs-body)/var(--s-5) var(--mono); font-variant-ligatures: none; }
+  .wb code { font: inherit; font-family: var(--mono); color: var(--ink); }
+  .q { color: var(--faint); }
+  .wb-room { display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; height: 100%; min-height: 0; }
+  .wb-log { overflow: auto; padding: var(--s-3) var(--s-5) var(--s-2); }
+  .ln { display: grid; grid-template-columns: 11ch minmax(0, 1fr) auto; column-gap: 1ch; min-height: var(--s-5); }
+  .ln .w { overflow: hidden; white-space: nowrap; }
+  .ln .w:not([class*='r-']) { color: var(--faint); }
+  .ln .b { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ln .tm { font-size: var(--fs-small); color: var(--faint); user-select: none; }
+  .ln.typed, .ln.say, .ln.apart { margin-top: var(--s-2); }
+  .ln.note .b, .ln.no .b, .ln.rule .b, .nt { color: var(--faint); font-family: var(--prose); }
+  .ln.rule { margin-top: var(--s-2); }
+  .nt { margin-left: 2ch; }
+  .o, .ln .o { color: var(--c-hole); }
+  .ln .o.shut { color: var(--faint); }
+  .x { color: var(--stuck); }
+  .ln.table .b, .ln.file .b { grid-column: 1 / -1; padding-left: 12ch; }
+  .ln.table .w, .ln.file .w, .ln.table .tm, .ln.file .tm { display: none; }
+  .tbl { border-collapse: collapse; color: var(--faint); }
+  .tbl th, .tbl td { padding: 0 2ch 0 0; text-align: left; font-weight: 400; white-space: pre; vertical-align: top; }
+  .tbl td.ink { color: var(--ink); }
+  .tbl td.words { font-family: var(--prose); white-space: normal; }
+  .tbl td.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tbl td:last-child, .tbl th:last-child { padding-right: 0; }
+  .fab { margin: var(--s-1) 0; border: 1px solid var(--line); border-radius: var(--r); max-width: 52ch; }
+  .fab .fn { padding: 0 var(--s-3); border-bottom: 1px solid var(--line); color: var(--faint); }
+  .fab pre { margin: 0; padding: var(--s-1) var(--s-3); font: inherit; color: var(--ink); white-space: pre-wrap; }
+
+  .wb-typing { height: var(--s-5); padding: 0 var(--s-5); font-size: var(--fs-small); color: var(--faint); white-space: nowrap; overflow: hidden; }
+  .wb-typing .dots { display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+  .wb-prompt { display: grid; grid-template-columns: auto 1fr; column-gap: 1ch; margin: 0 var(--s-3); padding: var(--s-2); border-radius: var(--r); border: 1px solid var(--line); background: var(--surface-sunken); }
+  .wb-prompt:focus-within { outline: 2px solid var(--focus); outline-offset: 0; }
+  .wb-ps { white-space: pre; user-select: none; color: var(--faint); }
+  .wb-box { position: relative; }
+  .wb-box pre, .wb-box textarea { margin: 0; padding: 0; border: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; letter-spacing: 0; }
+  .wb-box pre { min-height: var(--s-5); color: var(--ink); }
+  .wb-box textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--ink); outline: none; }
+  .wb-box textarea::selection { background: var(--surface-selected); color: transparent; }
+  .wb-under { padding: var(--s-1) var(--s-5) var(--s-3); font-size: var(--fs-small); color: var(--faint); font-family: var(--prose); }
+  .wb-under > div { height: var(--s-5); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* what is true now */
+  .wb-flow { border-left: 1px solid var(--line); background: var(--surface-raised); overflow: auto; padding: var(--s-3) var(--s-4) var(--s-5); height: 100%; }
+  .fh { display: flex; justify-content: space-between; }
+  .here { font-size: var(--fs-small); margin-bottom: var(--s-3); }
+  .sh { color: var(--faint); font-size: var(--fs-small); margin-top: var(--s-4); }
+  .st { display: grid; grid-template-columns: 8ch minmax(0, 1fr) auto auto; column-gap: 1ch; align-items: baseline; }
+  .st .sp, .ed .ct { color: var(--faint); font-size: var(--fs-small); font-variant-numeric: tabular-nums; text-align: right; }
+  .st .by, .ed .by { font-size: var(--fs-small); }
+  .st.ended { color: var(--faint); }
+  .st .ho { grid-column: 2 / -1; color: var(--c-hole); font-family: var(--prose); }
+  .st .ho code { color: var(--c-hole); }
+  .ed { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 1ch; align-items: baseline; }
+  .none { color: var(--faint); font-family: var(--prose); }
+  .st .an, .st .ho { justify-self: start; }
+  .chg { animation: chg 0.9s linear both; border-radius: var(--r-sm); box-shadow: 0 0 0 2px transparent; }
+  @keyframes chg { from { background: var(--surface-hover); box-shadow: 0 0 0 2px var(--surface-hover); } to { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+  .s-busy { color: var(--running); } .s-bad { color: var(--stuck); } .s-good { color: var(--done); }
+
+  /* names that refer */
+  .r-room { color: var(--c-room); } .r-person { color: var(--c-person); } .r-agent { color: var(--c-agent); } .r-process { color: var(--c-process); }
+  .r-flag, .r-op { color: var(--faint); }
+  .r-gone { color: var(--faint); text-decoration: line-through; }
+  .r-unknown { text-decoration: underline wavy var(--c-unknown); text-underline-offset: 3px; }
+
+  .closed { height: 100%; display: grid; place-items: center; text-align: center; color: var(--faint); font: var(--fs-body)/var(--s-5) var(--mono); padding: var(--s-10); }
+
+  /* the director's strip is the prototype's own control, not the product, so it keeps the UI font */
+  #director { margin-top: var(--s-3); padding: var(--s-2) var(--s-4) var(--s-3); border: 1px dashed var(--border); border-radius: var(--r-lg); font-size: var(--fs-small); color: var(--faint); }
+  #director .grp { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); align-items: center; margin-top: var(--s-1); }
+  #director .who { font-weight: 600; min-width: 62px; }
+  #director .sep { width: var(--s-4); }
+  #director button { font: var(--fs-small)/var(--s-5) var(--font); color: var(--ink); background: var(--tile-wash); border: 1px solid var(--border); border-radius: var(--r); padding: 1px var(--s-2); cursor: pointer; }
+  #director button code { font-family: var(--mono); }
+  #director button:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  #director button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  #director button:disabled { color: var(--faint); cursor: default; background: transparent; }
+  #director-note { min-height: var(--s-5); margin-top: var(--s-1); }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="proto-note">PROTOTYPE, never merged. The calm take on the workbench. Same rules, fewer words. Add <code>?font=mix</code> to the address for the old mix of sans and mono.</p>
+    <main id="stage" aria-label="the room and its flow"></main>
+    <section id="director" aria-label="the director's strip">
+      <div class="grp">
+        <span class="who">director</span>
+        <span class="r-person">ada</span>
+        <button id="d-ada-r" type="button">takes the name <code>r</code></button>
+        <button id="d-ada-deploy" type="button">wires <code>@b: pushed -&gt; @deploy.run</code></button>
+        <button id="d-ada-same" type="button">wires the edge you wired</button>
+        <button id="d-ada-hole" type="button">acts on the open hole</button>
+        <button id="d-ada-out" type="button">is removed from the project</button>
+      </div>
+      <div class="grp">
+        <span class="who"></span>
+        <span class="r-agent">scout</span>
+        <button id="d-scout" type="button">proposes an edge</button>
+        <span class="sep"></span>
+        <span>pane</span>
+        <button id="d-close" type="button">close</button>
+        <button id="d-open" type="button" disabled>reopen</button>
+        <span class="sep"></span>
+        <span>brain</span>
+        <button id="d-brain" type="button">restart</button>
+        <span class="sep"></span>
+        <button id="d-reset" type="button">start over</button>
+      </div>
+      <div id="director-note" role="status" aria-live="polite"></div>
+    </section>
+  </div>
+  <script src="workbench.js"></script>
+</body>
+</html>
