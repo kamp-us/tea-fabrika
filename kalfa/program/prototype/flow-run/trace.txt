@@ -8,18 +8,22 @@
    e6  @reviewer: approved -> @merger.queue
    e7  @merger: conflict -> @builder.fix { notes: why } max 1 then -> stopped!
    e8  @merger: merged -> done!
+   in  inputs fix builder.fix   (takes {"notes":"notes"})
    checker: no mistakes
    worst case from the edges alone: 12 (9 from [ci: red], 2 from [reviewer: changes], 1 from [merger: conflict])
    worst case by trying every run:  12
    that run: builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: green > reviewer: changes > builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: green > reviewer: changes > builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: red > builder: pushed > ci: green > reviewer: approved > merger: conflict > builder: stuck
-   the script's own declaration: ["ticket","by"] args, events done, stopped, refused
+   the script's own declaration: args ticket, by; inputs fix { notes }; events done, stopped, refused
+   not counted in the worst case: each input a person sends to the flow is one more send
+══ the same file without its inputs line
+   warning, hole-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input that goes to builder
 ══ the same file with three mistakes
-   edge-does-not-fit: [@ci: green -> @reviewer.check] check needs head, and green carries no head
-   event-without-line: @builder: stuck has no line
-   loop-without-cap: a loop through builder has no cap
-   loop-without-cap: a loop through ci has no cap
-   loop-without-cap: a loop through reviewer has no cap
-   loop-without-cap: a loop through merger has no cap
+   error, edge-does-not-fit: [@ci: green -> @reviewer.check] check needs head, and green carries no head
+   error, event-without-line: @builder: stuck has no line
+   error, loop-without-cap: a loop through builder has no cap
+   error, loop-without-cap: a loop through ci has no cap
+   error, loop-without-cap: a loop through reviewer has no cap
+   error, loop-without-cap: a loop through merger has no cap
 
 ══ 1. The happy path
    the fakes play: {}
@@ -353,7 +357,11 @@ t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           dropped: event #3 of reviewer was handled before
           caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
    HELD  a copy of the handled event was dropped: no second hole, nothing sent
-ada      $ @t7/builder fix --notes "do what the review asked"
+ada      $ @t7 fix --notes "do what the review asked"
+t7       gets fix { notes: do what the review asked }   from ada, a person
+          -> builder.fix { notes: do what the review asked }   passed on for ada
+          [@reviewer: changes -> ?] answered by ada
+          open holes: none
 builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
@@ -381,7 +389,9 @@ land-7   hears t7: done   #1
           reviewer: ended
           merger: ended
           caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
-   HELD  the one input sent by hand reached the builder
+   HELD  the flow got the input and passed it on: the builder got it once
+   HELD  the hole closed and the trace shows who answered
+   HELD  it closed at once: before the builder's next event was heard
    HELD  the run went on to done
 
 ══ 6. A merge conflict, and then a second one
@@ -550,6 +560,7 @@ t7       hears ci: red { failed: 2, log: 2 tests failed at a1 }   #1
           caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
 builder  got fix { notes: 2 tests failed at a1 }
 builder  emits pushed { head: a2 }   #2
+land-7   hears that t7 crashed and was started again (restart 1): it goes on from its last finished step
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           !! the flow's process dies here (after the first send), and its supervisor starts it again
@@ -558,6 +569,7 @@ t7       hears builder: pushed { head: a2 }   #2
           caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
 ci       got check { head: a2 }
 ci       emits green { sha: a2 }   #2
+land-7   hears that t7 crashed and was started again (restart 2): it goes on from its last finished step
 t7       hears ci: green { sha: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
@@ -603,6 +615,7 @@ t7       emits done   #1
           reviewer: ended
           merger: ended
           caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+land-7   hears that t7 crashed and was started again (restart 3): it goes on from its last finished step
    HELD  the flow died three times and was started again each time
    HELD  each step that died ran again: the flow heard those three events twice
    HELD  the builder got the red fix once, never twice
@@ -664,13 +677,17 @@ t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
    HELD  the hole is open and the changes cap is used up
+land-7   hears t7: ended { reason: killed }   (made by the runner: the step is gone for good)
+          · @t7: ended -> ?   no edge takes this event
           (the app killed t7, and now starts it again under the same name)
           start answered: started
 t7       starts builder from build: already_started
 t7       starts ci from ci: already_started
 t7       starts reviewer from review: already_started
 t7       starts merger from merge: already_started
-ada      $ @t7/builder fix --notes "do what the review asked"
+ada      $ @t7 fix --notes "do what the review asked"
+t7       gets fix { notes: do what the review asked }   from ada, a person
+          -> builder.fix { notes: do what the review asked }   passed on for ada
 builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
@@ -713,7 +730,9 @@ land-7   hears t7: done   #1
           reviewer: ended
           merger: ended
           caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+   HELD  the room heard at once that t7 was gone, as a hole
    HELD  the steps lived on and were not started twice
+   GAP   the new life began with nothing: the open hole is forgotten, so the answer closed no hole
    GAP   the new life began with nothing: the used-up cap counts from 1 again
 
 ══ 10. A line fabsh refuses, and a name taken at the receiver
@@ -762,6 +781,8 @@ land-7   emits refused { line: land --ticket 7 as t7, why: the name t7 is taken 
 ══ 11. Two edges on one event, a death between the two sends, and an ending beside a send
    the fakes play: {}   faults: {"b7:builder#1@after the first send":1}
 ada      $ both --ticket 7 as b7
+          warning, hole-without-answer: [@reviewer: approved -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input
+          warning, hole-without-answer: [@reviewer: changes -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input
           worst case: 0 sends through capped edges ()
 land-7   starts b7 from both: started
 b7       starts builder from build: started
@@ -776,6 +797,7 @@ b7       hears builder: pushed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
 ci       got check { head: a1 }
 ci       emits green { sha: a1 }   #1
+land-7   hears that b7 crashed and was started again (restart 1): it goes on from its last finished step
 reviewer got check { head: a1 }
 reviewer emits approved { head: a1 }   #1
 b7       hears ci: green { sha: a1 }   #1
@@ -833,6 +855,479 @@ land-7   hears build: pushed { head: a1 }   #1
    HELD  an edge that does not fit is refused: approved carries no notes
    HELD  a step with no name is taken, under its program's name
 
+══ 13. A line that reaches into a flow's steps is refused
+   the fakes play: {"reviewer":["changes","changes","changes","approved"]}
+ada      $ land --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits green { sha: a1 }   #1
+t7       hears ci: green { sha: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+reviewer got check { head: a1 }
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+ci       got check { head: a2 }
+ci       emits green { sha: a2 }   #2
+t7       hears ci: green { sha: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+reviewer got check { head: a2 }
+reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
+          -> builder.fix { notes: rename the flag }   cap 2 of 2
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ci       got check { head: a3 }
+ci       emits green { sha: a3 }   #3
+t7       hears ci: green { sha: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+reviewer got check { head: a3 }
+reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
+          · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ada      $ @t7/builder fix --notes "do what the review asked"
+          fabsh refuses the line, nothing is sent: t7/builder is a step inside t7, and only t7 sends to its own steps. Send the input to @t7 instead
+   HELD  fabsh refused the line with plain words
+   HELD  nothing reached the builder, and the hole is still open
+
+══ 14. An agent answers an open hole and is refused, then a person answers
+   the fakes play: {"reviewer":["changes","changes","changes","approved"]}
+ada      $ land --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits green { sha: a1 }   #1
+t7       hears ci: green { sha: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+reviewer got check { head: a1 }
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+ci       got check { head: a2 }
+ci       emits green { sha: a2 }   #2
+t7       hears ci: green { sha: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+reviewer got check { head: a2 }
+reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
+          -> builder.fix { notes: rename the flag }   cap 2 of 2
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ci       got check { head: a3 }
+ci       emits green { sha: a3 }   #3
+t7       hears ci: green { sha: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+reviewer got check { head: a3 }
+reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
+          · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+scout    $ @t7 fix --notes "i can do this one"
+t7       gets fix { notes: i can do this one }   from scout, an agent
+          refused: it is waiting on a person at [@reviewer: changes -> ?], and an agent cannot fill a hole
+t7       emits refused { line: @t7 fix --notes "i can do this one", why: it is waiting on a person at [@reviewer: changes -> ?], and an agent cannot fill a hole }   #1
+          open holes: @reviewer: changes -> ?
+land-7   hears t7: refused { line: @t7 fix --notes "i can do this one", why: it is waiting on a person at [@reviewer: changes -> ?], and an agent cannot fill a hole }   #1
+          · @t7: refused -> ?   no edge takes this event
+   HELD  the flow refused the agent, and said why
+   HELD  nothing reached the builder, and the hole is still open
+ada      $ @t7 fix --notes "do what the review asked"
+t7       gets fix { notes: do what the review asked }   from ada, a person
+          -> builder.fix { notes: do what the review asked }   passed on for ada
+          [@reviewer: changes -> ?] answered by ada
+          open holes: none
+builder  got fix { notes: do what the review asked }
+builder  emits pushed { head: a4 }   #4
+t7       hears builder: pushed { head: a4 }   #4
+          -> ci.check { head: a4 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ci       got check { head: a4 }
+ci       emits green { sha: a4 }   #4
+t7       hears ci: green { sha: a4 }   #4
+          -> reviewer.check { head: a4 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+reviewer got check { head: a4 }
+reviewer emits approved { head: a4 }   #4
+t7       hears reviewer: approved { head: a4 }   #4
+          -> merger.queue { head: a4 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+merger   got queue { head: a4 }
+merger   emits merged { head: a4 }   #1
+t7       hears merger: merged { head: a4 }   #1
+          -> done!
+t7       emits done   #2
+          builder: ended
+land-7   hears t7: done   #2
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+   HELD  the person's answer closed the hole, and the run went on to done
+
+══ 15. Holes with no step behind them: an input that matches none leaves them all open
+   the fakes play: {"reviewer":["changes","changes","changes","approved"]}
+ada      $ land --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits green { sha: a1 }   #1
+t7       hears ci: green { sha: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+reviewer got check { head: a1 }
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+ci       got check { head: a2 }
+ci       emits green { sha: a2 }   #2
+t7       hears ci: green { sha: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+reviewer got check { head: a2 }
+reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
+          -> builder.fix { notes: rename the flag }   cap 2 of 2
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ci       got check { head: a3 }
+ci       emits green { sha: a3 }   #3
+t7       hears ci: green { sha: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+reviewer got check { head: a3 }
+reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
+          · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          (the app ends t7's ci from outside, as a kill would)
+t7       hears ci: ended { reason: killed }   (made by the runner: the step is gone for good)
+          · @ci: ended -> ?   no edge takes this event
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          (the app ends t7's reviewer from outside, as a kill would)
+t7       hears reviewer: ended { reason: killed }   (made by the runner: the step is gone for good)
+          · @reviewer: ended -> ?   no edge takes this event
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+   HELD  each step ended from outside was heard at once, as a hole
+ada      $ @t7 fix --notes "do what the review asked"
+t7       gets fix { notes: do what the review asked }   from ada, a person
+          -> builder.fix { notes: do what the review asked }   passed on for ada
+          [@reviewer: changes -> ?] answered by ada
+          open holes: @ci: ended -> ?, @reviewer: ended -> ?
+builder  got fix { notes: do what the review asked }
+builder  emits pushed { head: a4 }   #4
+t7       hears builder: pushed { head: a4 }   #4
+          · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+   HELD  the answer closed the one hole that was waiting to send to the builder, and left the other two
+   HELD  the builder's push could not reach ci, which is gone: a hole, nothing lost silently
+ada      $ @t7 fix --notes "try once more"
+t7       gets fix { notes: try once more }   from ada, a person
+          -> builder.fix { notes: try once more }   passed on for ada
+          3 holes stay open: none was waiting to send to builder
+          open holes: @ci: ended -> ?, @reviewer: ended -> ?, @builder: pushed -> ?
+builder  got fix { notes: try once more }
+builder  emits pushed { head: a5 }   #5
+t7       hears builder: pushed { head: a5 }   #5
+          · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+   HELD  with three holes open and none waiting on the builder, all three stayed open
+   HELD  the input still went on to the builder
+   HELD  the flow has not ended
+
+══ 16. A script with a -> ? and no inputs line: a warning, and stop is the only answer
+   the fakes play: {"reviewer":["changes","changes","changes","approved"]}
+ada      $ bare --ticket 7 as t7
+          warning, hole-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input that goes to builder
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from bare: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits green { sha: a1 }   #1
+t7       hears ci: green { sha: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+reviewer got check { head: a1 }
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+ci       got check { head: a2 }
+ci       emits green { sha: a2 }   #2
+t7       hears ci: green { sha: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:red 0/3, reviewer:changes 1/2, merger:conflict 0/1
+reviewer got check { head: a2 }
+reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
+          -> builder.fix { notes: rename the flag }   cap 2 of 2
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+builder  got fix { notes: rename the flag }
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+ci       got check { head: a3 }
+ci       emits green { sha: a3 }   #3
+t7       hears ci: green { sha: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+reviewer got check { head: a3 }
+reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
+          · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
+          caps: ci:red 0/3, reviewer:changes 2/2, merger:conflict 0/1
+   HELD  fabsh warned before it started the script, and started it
+   HELD  the hole opened
+ada      $ @t7 fix --notes "do what the review asked"
+t7       gets fix { notes: do what the review asked }   from ada, a person
+          refused: it takes no input fix: this script takes no inputs at all
+t7       emits refused { line: @t7 fix --notes "do what the review asked", why: it takes no input fix: this script takes no inputs at all }   #1
+          open holes: @reviewer: changes -> ?
+land-7   hears t7: refused { line: @t7 fix --notes "do what the review asked", why: it takes no input fix: this script takes no inputs at all }   #1
+          · @t7: refused -> ?   no edge takes this event
+   HELD  the flow refused the input: this script takes none
+ada      $ stop t7
+          fabsh sends the shutdown signal to land-7/t7, as ada
+land-7   hears t7: ended { reason: shutdown }   (made by the runner: the step is gone for good)
+          · @t7: ended -> ?   no edge takes this event
+   HELD  stop ended the flow, and the room heard it at once as a hole
+          (after stop: t7 is gone, and of its steps these are still alive: builder, ci, reviewer, merger)
+   HELD  the flow's process is gone
+   GAP   its four steps live on, with no flow left to hear them: a child outlives its parent
+
+══ 17. The builder crashes once in the middle of a fix, and is started again
+   the fakes play: {"ci":["red","green"]}   faults: {"builder:fix@after it pushed":1}
+ada      $ land --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits red { failed: 2, log: 2 tests failed at a1 }   #1
+t7       hears ci: red { failed: 2, log: 2 tests failed at a1 }   #1
+          -> builder.fix { notes: 2 tests failed at a1 }   cap 1 of 3
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+builder  got fix { notes: 2 tests failed at a1 }
+builder  emits pushed { head: a2 }   #2
+          !! builder's process dies here, in the middle of the fix (after it pushed)
+builder  got fix { notes: 2 tests failed at a1 }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+t7       hears that builder crashed and was started again (restart 1): it goes on from its last finished step
+ci       got check { head: a2 }
+ci       emits green { sha: a2 }   #2
+t7       hears ci: green { sha: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+reviewer got check { head: a2 }
+reviewer emits approved { head: a2 }   #1
+t7       hears reviewer: approved { head: a2 }   #1
+          -> merger.queue { head: a2 }   
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+merger   got queue { head: a2 }
+merger   emits merged { head: a2 }   #1
+t7       hears merger: merged { head: a2 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+land-7   hears t7: done   #1
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+   HELD  the builder died once, after it pushed
+   HELD  the flow heard the crash and the restart, and opened no hole
+   HELD  the builder's new life ran the fix step again
+   HELD  nothing was sent twice: the flow heard pushed a2 once, and ci got that check once
+   HELD  the fix was sent once: the cap stands at 1 of 3
+   HELD  the run went on to done
+
+══ 18. The builder is gone for good in the middle of a fix: a hole right away
+   the fakes play: {"ci":["red","green"]}   faults: {"builder:fix@before it pushes":3}
+ada      $ land --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits red { failed: 2, log: 2 tests failed at a1 }   #1
+t7       hears ci: red { failed: 2, log: 2 tests failed at a1 }   #1
+          -> builder.fix { notes: 2 tests failed at a1 }   cap 1 of 3
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+t7       hears builder: ended { reason: defect }   (made by the runner: the step is gone for good, after 2 restarts)
+          · @builder: ended -> ?   no edge takes this event
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+   HELD  the builder died three times: two restarts, and then its restarts ran out
+   HELD  the flow heard at once that the builder was gone, as one last event
+   HELD  with no line for it, that is a hole: the flow waits on a person and does not hang
+ada      $ @t7 fix --notes "try it again"
+t7       gets fix { notes: try it again }   from ada, a person
+          refused: builder is gone (defect), so nothing can take fix
+t7       emits refused { line: @t7 fix --notes "try it again", why: builder is gone (defect), so nothing can take fix }   #1
+          open holes: @builder: ended -> ?
+land-7   hears t7: refused { line: @t7 fix --notes "try it again", why: builder is gone (defect), so nothing can take fix }   #1
+          · @t7: refused -> ?   no edge takes this event
+   HELD  an input for the gone step is refused with words, never lost
+   GAP   no input reaches the builder again, so this hole can only be answered with stop
+
+══ 19. A room, line by line: an edge sends to a step that was killed
+   the fakes play: {"reviewer":["changes"]}
+ada      $ build --ticket 7 as builder
+ada      $ review --by @scout as reviewer
+noor     $ @reviewer: changes -> @builder.fix
+land-7   starts builder from build: started
+builder  emits pushed { head: a1 }   #1
+land-7   starts reviewer from review: started
+land-7   wires @reviewer: changes -> @builder.fix
+land-7   hears builder: pushed { head: a1 }   #1
+          · @builder: pushed -> ?   no edge takes this event
+noor     $ kill builder
+          fabsh sends the kill signal to land-7/builder, as noor
+land-7   hears builder: ended { reason: killed }   (made by the runner: the step is gone for good)
+          · @builder: ended -> ?   no edge takes this event
+   HELD  the room heard at once that the builder was gone, as a hole
+ada      $ @reviewer check --head a1
+reviewer got check { head: a1 }
+reviewer emits changes { head: a1, notes: rename the flag }   #1
+land-7   hears reviewer: changes { head: a1, notes: rename the flag }   #1
+          · @reviewer: changes -> ?   builder is gone (killed), so nothing can take fix
+   HELD  the reviewer asked for changes, and the edge had a gone step at its end: a hole
+   HELD  the hole keeps the event, so nothing was lost
+
+══ 20. A script that catches ended: the builder is gone for good, and the flow ends stopped
+   the fakes play: {"ci":["red","green"]}   faults: {"builder:fix@before it pushes":3}
+ada      $ guarded --ticket 7 as t7
+          worst case: 12 sends through capped edges (9 ci:red + 2 reviewer:changes + 1 merger:conflict)
+land-7   starts t7 from guarded: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from merge: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:red 0/3, reviewer:changes 0/2, merger:conflict 0/1
+ci       got check { head: a1 }
+ci       emits red { failed: 2, log: 2 tests failed at a1 }   #1
+t7       hears ci: red { failed: 2, log: 2 tests failed at a1 }   #1
+          -> builder.fix { notes: 2 tests failed at a1 }   cap 1 of 3
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+builder  got fix { notes: 2 tests failed at a1 }
+          !! builder's process dies here, in the middle of the fix (before it pushes)
+t7       hears builder: ended { reason: defect }   (made by the runner: the step is gone for good, after 2 restarts)
+          -> stopped!   why: builder ended (defect)
+t7       emits stopped { why: builder ended (defect) }   #1
+          builder: was gone already
+          ci: ended
+land-7   hears t7: stopped { why: builder ended (defect) }   #1
+          · @t7: stopped -> ?   no edge takes this event
+          reviewer: ended
+          merger: ended
+          caps: ci:red 1/3, reviewer:changes 0/2, merger:conflict 0/1
+   HELD  the flow heard ended, and its own line took it: no hole
+   HELD  the flow ended stopped, and said why
+   HELD  the three steps still running were ended, and the builder was gone already
+
 ══ every check, in one list
    HELD  the flow ends done
    HELD  every step got exactly one input
@@ -850,7 +1345,9 @@ land-7   hears build: pushed { head: a1 }   #1
    HELD  two fixes from changes, then the hole opens
    HELD  the flow waits: no ending yet
    HELD  a copy of the handled event was dropped: no second hole, nothing sent
-   HELD  the one input sent by hand reached the builder
+   HELD  the flow got the input and passed it on: the builder got it once
+   HELD  the hole closed and the trace shows who answered
+   HELD  it closed at once: before the builder's next event was heard
    HELD  the run went on to done
    HELD  one fix from the first conflict
    HELD  the second conflict ends the flow stopped, with the event's own why
@@ -865,7 +1362,9 @@ land-7   hears build: pushed { head: a1 }   #1
    HELD  the red cap was counted once: 1 of 3 after the step ran again
    HELD  the flow emitted done once, and the room heard it once
    HELD  the hole is open and the changes cap is used up
+   HELD  the room heard at once that t7 was gone, as a hole
    HELD  the steps lived on and were not started twice
+   GAP   the new life began with nothing: the open hole is forgotten, so the answer closed no hole
    GAP   the new life began with nothing: the used-up cap counts from 1 again
    HELD  the typo never left fabsh
    HELD  the taken name was refused by the room's flow, with an event
@@ -878,3 +1377,37 @@ land-7   hears build: pushed { head: a1 }   #1
    HELD  an edge to a step that is not there is refused by the room's flow
    HELD  an edge that does not fit is refused: approved carries no notes
    HELD  a step with no name is taken, under its program's name
+   HELD  fabsh refused the line with plain words
+   HELD  nothing reached the builder, and the hole is still open
+   HELD  the flow refused the agent, and said why
+   HELD  nothing reached the builder, and the hole is still open
+   HELD  the person's answer closed the hole, and the run went on to done
+   HELD  each step ended from outside was heard at once, as a hole
+   HELD  the answer closed the one hole that was waiting to send to the builder, and left the other two
+   HELD  the builder's push could not reach ci, which is gone: a hole, nothing lost silently
+   HELD  with three holes open and none waiting on the builder, all three stayed open
+   HELD  the input still went on to the builder
+   HELD  the flow has not ended
+   HELD  fabsh warned before it started the script, and started it
+   HELD  the hole opened
+   HELD  the flow refused the input: this script takes none
+   HELD  stop ended the flow, and the room heard it at once as a hole
+   HELD  the flow's process is gone
+   GAP   its four steps live on, with no flow left to hear them: a child outlives its parent
+   HELD  the builder died once, after it pushed
+   HELD  the flow heard the crash and the restart, and opened no hole
+   HELD  the builder's new life ran the fix step again
+   HELD  nothing was sent twice: the flow heard pushed a2 once, and ci got that check once
+   HELD  the fix was sent once: the cap stands at 1 of 3
+   HELD  the run went on to done
+   HELD  the builder died three times: two restarts, and then its restarts ran out
+   HELD  the flow heard at once that the builder was gone, as one last event
+   HELD  with no line for it, that is a hole: the flow waits on a person and does not hang
+   HELD  an input for the gone step is refused with words, never lost
+   GAP   no input reaches the builder again, so this hole can only be answered with stop
+   HELD  the room heard at once that the builder was gone, as a hole
+   HELD  the reviewer asked for changes, and the edge had a gone step at its end: a hole
+   HELD  the hole keeps the event, so nothing was lost
+   HELD  the flow heard ended, and its own line took it: no hole
+   HELD  the flow ended stopped, and said why
+   HELD  the three steps still running were ended, and the builder was gone already

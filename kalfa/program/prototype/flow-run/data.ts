@@ -1,8 +1,9 @@
 // PROTOTYPE, throwaway, never merged. A flow's data, and the pure part of running it.
 //
 // `handle` is the whole of what a flow does with one event: it takes the data, the flow's state and one heard event,
-// and gives the new state and the list of things to do. No Effect, no process: the flow program in flow.ts only saves
-// the state and does the list. The checker and the worst case below read the same data.
+// and gives the new state and the list of things to do. `answer` is the same for one input a person or an agent sends
+// to the flow itself. No Effect, no process: the flow program in flow.ts only saves the state and does the list. The
+// checker and the worst case below read the same data.
 import type { Declaration, Values } from "./declare.ts";
 
 // ── the data ────────────────────────────────────────────────────────────────
@@ -39,19 +40,47 @@ export interface Step {
   readonly args: Readonly<Record<string, string>>;
 }
 
+/**
+ * One input the flow itself takes, and where it goes inside: `inputs fix builder.fix`. Nothing outside a flow sends to
+ * its steps, so this line is the only way in. `take` says which field of the flow's input fills each field of the
+ * step's input, as on an edge.
+ */
+export interface FlowInput {
+  readonly name: string;
+  readonly to: string;
+  readonly input: string;
+  readonly take: Readonly<Record<string, string>>;
+  readonly text: string;
+}
+
 export interface FlowData {
   readonly steps: ReadonlyArray<Step>;
   readonly edges: ReadonlyArray<Edge>;
+  readonly inputs: ReadonlyArray<FlowInput>;
 }
 
-// ── the state and the reducer ───────────────────────────────────────────────
+export const empty: FlowData = { steps: [], edges: [], inputs: [] };
+
+/**
+ * The one event the runner makes for a step, which no program declares: the step is gone for good.
+ * PLACEHOLDER name, the design has not named it.
+ */
+export const ENDED = "ended";
+const endedFields = { reason: { kind: "text" } } as const;
+
+// ── the state and the reducers ──────────────────────────────────────────────
 
 export interface Hole {
+  readonly id: number;
   readonly from: string;
   readonly event: string;
   readonly fields: Values;
   /** The edge whose cap ran into `-> ?`, or none when no edge took the event at all. */
   readonly edge: string | null;
+  /** The step this event was waiting to be sent to, when there is one. An answer sent to that step closes the hole. */
+  readonly to: string | null;
+  /** Who answered it, or none while it is open. */
+  readonly answeredBy: string | null;
 }
 
 export interface FlowState {
@@ -60,10 +89,15 @@ export interface FlowState {
   /** The number of the last event handled, per step: a second copy of a handled event is dropped. */
   readonly seen: Readonly<Record<string, number>>;
   readonly holes: ReadonlyArray<Hole>;
+  /** The steps that are gone for good, each with the reason its last life ended. */
+  readonly gone: Readonly<Record<string, string>>;
   readonly ended: { readonly ending: "done" | "stopped"; readonly why: string | null } | null;
 }
 
-export const first: FlowState = { used: {}, seen: {}, holes: [], ended: null };
+export const first: FlowState = { used: {}, seen: {}, holes: [], gone: {}, ended: null };
+
+export const open = (state: FlowState): ReadonlyArray<Hole> => state.holes.filter((hole) => hole.answeredBy === null);
+export const showHole = (hole: Hole) => `@${hole.from}: ${hole.event} -> ?`;
 
 export type Action =
   | { readonly _tag: "send"; readonly to: string; readonly input: string; readonly fields: Values; readonly note: string }
@@ -90,12 +124,18 @@ export const handle = (
   if (state.ended !== null) {
     return { state, actions: [{ _tag: "note", note: `dropped: the flow has ended ${state.ended.ending}` }] };
   }
-  if (heard.seq <= (state.seen[heard.from] ?? 0)) {
+  // The runner's `ended` has no number: a step is gone once, so a second one is dropped by the `gone` list.
+  const runnerMade = heard.event === ENDED;
+  if (runnerMade && state.gone[heard.from] !== undefined) {
+    return { state, actions: [{ _tag: "note", note: `dropped: ${heard.from} was already gone` }] };
+  }
+  if (!runnerMade && heard.seq <= (state.seen[heard.from] ?? 0)) {
     return { state, actions: [{ _tag: "note", note: `dropped: event #${heard.seq} of ${heard.from} was handled before` }] };
   }
 
   const used: Record<string, number> = { ...state.used };
   const holes: Array<Hole> = [...state.holes];
+  const gone: Record<string, string> = runnerMade ? { ...state.gone, [heard.from]: String(heard.fields["reason"]) } : { ...state.gone };
   const actions: Array<Action> = [];
   let ended: FlowState["ended"] = null;
 
@@ -107,17 +147,25 @@ export const handle = (
     }
   }
 
+  const dig = (edge: Edge | null, to: string | null, note: string) => {
+    const hole: Hole = { id: holes.length + 1, from: heard.from, event: heard.event, fields: heard.fields, edge: edge?.id ?? null, to, answeredBy: null };
+    holes.push(hole);
+    actions.push({ _tag: "hole", hole, note });
+  };
+
   const go = (edge: Edge | null, target: Target, note: string) => {
     if (target._tag === "send") {
-      actions.push({ _tag: "send", to: target.to, input: target.input, fields: fill(target.take, heard.fields), note });
+      // A send to a step that is gone is never lost silently: it is a hole, and a person decides.
+      if (gone[target.to] !== undefined) dig(edge, target.to, `${target.to} is gone (${gone[target.to]}), so nothing can take ${target.input}`);
+      else actions.push({ _tag: "send", to: target.to, input: target.input, fields: fill(target.take, heard.fields), note });
     } else if (target._tag === "hole") {
-      const hole = { from: heard.from, event: heard.event, fields: heard.fields, edge: edge?.id ?? null };
-      holes.push(hole);
-      actions.push({ _tag: "hole", hole, note });
+      // The hole remembers where the event was going before the cap ran out, so an answer sent there closes it.
+      dig(edge, edge !== null && edge.target._tag === "send" ? edge.target.to : null, note);
     } else if (ended === null) {
       // PICK: `stopped!` takes `why` from the event when it carries one, and from the edge's own words when not.
       const said = typeof heard.fields["why"] === "string" ? (heard.fields["why"] as string) : null;
-      ended = { ending: target.ending, why: target.ending === "stopped" ? (said ?? note) : null };
+      const own = note !== "" ? note : runnerMade ? `${heard.from} ended (${gone[heard.from]})` : `${heard.from}: ${heard.event}`;
+      ended = { ending: target.ending, why: target.ending === "stopped" ? (said ?? own) : null };
     }
   };
 
@@ -139,7 +187,66 @@ export const handle = (
   const done = ended as FlowState["ended"];
   if (done !== null) actions.push({ _tag: "end", ending: done.ending, why: done.why, note: "" });
 
-  return { state: { used, seen: { ...state.seen, [heard.from]: heard.seq }, holes, ended: done }, actions };
+  const seen = runnerMade ? state.seen : { ...state.seen, [heard.from]: heard.seq };
+  return { state: { used, seen, holes, gone, ended: done }, actions };
+};
+
+/** Who sent an input. STAND-IN: the package carries no sender, so it travels as plain data in the message. */
+export interface Sender {
+  readonly name: string;
+  readonly kind: "person" | "agent";
+}
+
+/** One input sent to the flow itself: its name, its fields, who sent it and the line as typed. */
+export interface Said {
+  readonly name: string;
+  readonly fields: Values;
+  readonly by: Sender;
+  readonly line: string;
+}
+
+export type Reply =
+  | { readonly _tag: "send"; readonly to: string; readonly input: string; readonly fields: Values }
+  | { readonly _tag: "refused"; readonly why: string }
+  | { readonly _tag: "answered"; readonly hole: Hole; readonly by: string }
+  | { readonly _tag: "note"; readonly note: string };
+
+/**
+ * One input to the flow itself in, the new state and what to do out. A hole is the flow's question, so the answer
+ * comes to the flow: an input from a person closes the hole that was waiting to send to the same step, and an input
+ * from an agent is refused while any hole is open.
+ */
+export const answer = (
+  data: FlowData,
+  state: FlowState,
+  said: Said,
+): { readonly state: FlowState; readonly replies: ReadonlyArray<Reply> } => {
+  const refuse = (why: string) => ({ state, replies: [{ _tag: "refused", why } as const] });
+  if (state.ended !== null) return refuse(`the flow has ended ${state.ended.ending}`);
+  const input = data.inputs.find((one) => one.name === said.name);
+  if (input === undefined) {
+    const takes = data.inputs.map((one) => one.name).join(", ");
+    return refuse(`it takes no input ${said.name}${takes === "" ? ": this script takes no inputs at all" : `, only ${takes}`}`);
+  }
+  const waiting = open(state);
+  if (waiting.length > 0 && said.by.kind === "agent") {
+    return refuse(`it is waiting on a person at [${waiting.map(showHole).join("], [")}], and an agent cannot fill a hole`);
+  }
+  const wanted = Object.values(input.take);
+  for (const field of wanted) if (said.fields[field] === undefined) return refuse(`${said.name} needs --${field}`);
+  for (const field of Object.keys(said.fields)) if (!wanted.includes(field)) return refuse(`${said.name} takes no --${field}`);
+  // PICK: a person's input for a step that is gone is refused with words. An edge's send to a gone step is a hole.
+  if (state.gone[input.to] !== undefined) return refuse(`${input.to} is gone (${state.gone[input.to]}), so nothing can take ${said.name}`);
+
+  const replies: Array<Reply> = [{ _tag: "send", to: input.to, input: input.input, fields: fill(input.take, said.fields) }];
+  const closing = waiting.filter((hole) => hole.to === input.to);
+  for (const hole of closing) replies.push({ _tag: "answered", hole, by: said.by.name });
+  if (closing.length === 0 && waiting.length > 0) {
+    const many = waiting.length === 1 ? "1 hole stays open" : `${waiting.length} holes stay open`;
+    replies.push({ _tag: "note", note: `${many}: none was waiting to send to ${input.to}` });
+  }
+  const holes = state.holes.map((hole) => (closing.includes(hole) ? { ...hole, answeredBy: said.by.name } : hole));
+  return { state: { ...state, holes }, replies };
 };
 
 // ── the checker ─────────────────────────────────────────────────────────────
@@ -147,19 +254,27 @@ export const handle = (
 export interface Diagnostic {
   readonly code: string;
   readonly message: string;
+  /** A warning is printed and the script still runs. */
+  readonly level: "error" | "warning";
 }
+
+export const errors = (found: ReadonlyArray<Diagnostic>) => found.filter((one) => one.level === "error");
+export const warnings = (found: ReadonlyArray<Diagnostic>) => found.filter((one) => one.level === "warning");
 
 export type Declarations = Readonly<Record<string, Declaration>>;
 
 /** Checks one script's data against the declarations of the programs it uses. A file leaves no event without a line. */
 export const check = (data: FlowData, programs: Declarations, options: { readonly file: boolean }): ReadonlyArray<Diagnostic> => {
   const found: Array<Diagnostic> = [];
-  const no = (code: string, message: string) => void found.push({ code, message });
+  const no = (code: string, message: string) => void found.push({ code, message, level: "error" });
+  const warn = (code: string, message: string) => void found.push({ code, message, level: "warning" });
   const stepOf = (name: string) => data.steps.find((step) => step.name === name);
   const declarationOf = (name: string) => {
     const step = stepOf(name);
     return step === undefined ? undefined : programs[step.program];
   };
+  /** A step's events: what its program declares, and the runner's own `ended`. */
+  const eventOf = (name: string, event: string) => (event === ENDED ? endedFields : declarationOf(name)?.events[event]);
 
   const names = new Set<string>();
   for (const step of data.steps) {
@@ -192,24 +307,51 @@ export const check = (data: FlowData, programs: Declarations, options: { readonl
   };
 
   for (const edge of data.edges) {
-    const declaration = declarationOf(edge.from);
+    const fields = eventOf(edge.from, edge.event);
     if (stepOf(edge.from) === undefined) no("unknown-step", `[${edge.text}] no step ${edge.from}`);
-    else if (declaration?.events[edge.event] === undefined) no("unknown-event", `[${edge.text}] ${edge.from} emits no ${edge.event}`);
+    else if (fields === undefined) no("unknown-event", `[${edge.text}] ${edge.from} emits no ${edge.event}`);
     else {
-      fits(edge, edge.target, declaration.events[edge.event]!);
-      if (edge.cap !== null) fits(edge, edge.cap.then, declaration.events[edge.event]!);
+      fits(edge, edge.target, fields);
+      if (edge.cap !== null) fits(edge, edge.cap.then, fields);
     }
-    if (edge.cap?.per != null && declarationOf(edge.cap.per.step)?.events[edge.cap.per.event] === undefined) {
+    if (edge.cap?.per != null && eventOf(edge.cap.per.step, edge.cap.per.event) === undefined) {
       no("unknown-event", `[${edge.text}] per names ${edge.cap.per.step}: ${edge.cap.per.event}, which nothing emits`);
+    }
+  }
+
+  // The flow's own inputs: each goes to one input of one step, and every field that input takes is filled.
+  const taken = new Set<string>();
+  for (const input of data.inputs) {
+    if (taken.has(input.name)) no("input-taken", `[${input.text}] the script already takes an input ${input.name}`);
+    taken.add(input.name);
+    const inner = declarationOf(input.to)?.inputs[input.input];
+    if (stepOf(input.to) === undefined) no("unknown-step", `[${input.text}] no step ${input.to}`);
+    else if (inner === undefined) no("unknown-input", `[${input.text}] ${input.to} takes no input ${input.input}`);
+    else {
+      for (const field of Object.keys(input.take)) {
+        if (!(field in inner)) no("unknown-field", `[${input.text}] ${input.to}.${input.input} has no field ${field}`);
+      }
     }
   }
 
   if (options.file) {
     for (const step of data.steps) {
+      // The runner's `ended` needs no line: with none, a step that is gone is a hole.
       for (const event of Object.keys(programs[step.program]?.events ?? {})) {
         if (!data.edges.some((edge) => edge.from === step.name && edge.event === event)) {
           no("event-without-line", `@${step.name}: ${event} has no line`);
         }
+      }
+    }
+    // A `-> ?` waits for a person, and a person can only send what the script takes. With no input that reaches the
+    // step the event was going to, the only answer left is to stop the flow.
+    for (const edge of data.edges) {
+      const asks = edge.target._tag === "hole" || edge.cap?.then._tag === "hole";
+      if (!asks) continue;
+      const to = edge.target._tag === "send" ? edge.target.to : null;
+      const reachable = to === null ? data.inputs.length > 0 : data.inputs.some((input) => input.to === to);
+      if (!reachable) {
+        warn("hole-without-answer", `[${edge.text}] a person can only answer this -> ? by stopping the flow: the script takes no input${to === null ? "" : ` that goes to ${to}`}`);
       }
     }
   }

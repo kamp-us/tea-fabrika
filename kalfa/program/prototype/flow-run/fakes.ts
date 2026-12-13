@@ -3,9 +3,9 @@
 // ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck`, `ci`
 // emits `green { sha }` or `red { failed, log }`, `review` emits `approved { head }` or `changes { head, notes }`,
 // `merge` emits `merged { head }` or `conflict { why }`.
-import { Context, Effect, Layer, Schema } from "effect";
-import { State, Tool } from "../../src/index.ts";
-import { declare, F, program, say, type Values } from "./declare.ts";
+import { Context, Effect, Layer, Schedule, Schema } from "effect";
+import { Program, State, Tool } from "../../src/index.ts";
+import { declare, dieAt, F, program, type Runnable, say, type Values } from "./declare.ts";
 
 // ── the scripted run ────────────────────────────────────────────────────────
 
@@ -58,7 +58,13 @@ const work = Effect.fn(function* (as: string, emit: (event: any, fields: any) =>
 
 export const build = program(Build, {
   started: (_, { as, emit }) => work(as, emit),
-  fix: (fields, { as, emit }) => Effect.andThen(got(as, "fix", fields), work(as, emit)),
+  // Two places a scripted run can make this step die: before it pushes, and after it pushed.
+  fix: (fields, { as, emit }) =>
+    got(as, "fix", fields).pipe(
+      Effect.andThen(dieAt(`${as}:fix`, "before it pushes", `${as}'s process dies here, in the middle of the fix (before it pushes)`)),
+      Effect.andThen(work(as, emit)),
+      Effect.andThen(dieAt(`${as}:fix`, "after it pushed", `${as}'s process dies here, in the middle of the fix (after it pushed)`)),
+    ),
 });
 
 // ── ci ──────────────────────────────────────────────────────────────────────
@@ -116,6 +122,15 @@ export const merge = program(Merge, {
     }
   }),
 });
+
+// ── a step that crashes is started again ────────────────────────────────────
+
+/**
+ * A step under a restart policy: a life that dies on a defect starts again on the same journal, so it goes on from its
+ * last finished step. PICK: two restarts, then the step is gone for good. The flow cannot do this restart itself: a
+ * name it starts again gets a new journal and begins with nothing, so each step is started supervised.
+ */
+export const restarted = (one: Runnable): Runnable => Program.supervise(one as any, { restart: Schedule.recurs(2) }) as unknown as Runnable;
 
 // ── what the compiler proves ────────────────────────────────────────────────
 

@@ -17,9 +17,23 @@ export interface ArgLine {
   readonly fallback: string | null;
 }
 
+/**
+ * `inputs fix builder.fix`: an input the script itself takes, and the step's input it goes to. It is shaped like the
+ * `args` line. NOT RULED: the exact spelling of this line. A mapping is written as on an edge, `{ notes: why }`, and
+ * names the step's field first.
+ */
+export interface InputLine {
+  readonly name: string;
+  readonly to: string;
+  readonly input: string;
+  readonly wrote: Readonly<Record<string, string>>;
+  readonly text: string;
+}
+
 export interface Script {
   readonly uses: ReadonlyArray<Use>;
   readonly args: ReadonlyArray<ArgLine>;
+  readonly inputs: ReadonlyArray<InputLine>;
   readonly steps: ReadonlyArray<Step>;
   readonly edges: ReadonlyArray<Omit<Edge, "target" | "cap"> & { readonly target: Loose; readonly cap: { max: number; per: { step: string; event: string } | null; then: Loose } | null }>;
 }
@@ -118,20 +132,42 @@ const argLines = (line: string): ReadonlyArray<ArgLine> => {
   return found;
 };
 
+const pairs = (text: string): Record<string, string> =>
+  Object.fromEntries(
+    text
+      .split(",")
+      .map((pair) => pair.trim())
+      .filter((pair) => pair !== "")
+      .map((pair) => pair.split(":").map((part) => part.trim()) as [string, string]),
+  );
+
+const inputLines = (line: string): ReadonlyArray<InputLine> => {
+  const found: Array<InputLine> = [];
+  const pattern = /(\w+)\s+([\w-]+)\.(\w+)(?:\s*\{([^}]*)\})?/gu;
+  for (const match of line.slice("inputs ".length).matchAll(pattern)) {
+    found.push({ name: match[1]!, to: match[2]!, input: match[3]!, wrote: pairs(match[4] ?? ""), text: `inputs ${match[0].replace(/\s+/gu, " ")}` });
+  }
+  if (found.length === 0) throw new ParseError(`[${line}] an inputs line reads: inputs name step.input`);
+  return found;
+};
+
 /** Reads a script's text. */
 export const parse = (text: string): Script => {
   const uses: Array<Use> = [];
   const args: Array<ArgLine> = [];
+  const inputs: Array<InputLine> = [];
   const steps: Array<Step> = [];
   const edges: Array<Script["edges"][number]> = [];
   for (const line of lines(text)) {
     const use = /^from\s+"([^"]+)"\s+use\s+(.+)$/u.exec(line);
     if (use !== null) uses.push({ folder: use[1]!, names: use[2]!.split(",").map((name) => name.trim()) });
     else if (line.startsWith("args ")) args.push(...argLines(line));
+    // Like `args`, the word starts a line of its own, so no program can be named `inputs`.
+    else if (line.startsWith("inputs ")) inputs.push(...inputLines(line));
     else if (line.startsWith("@")) edges.push(edge(line, `e${edges.length + 1}`));
     else steps.push(step(line));
   }
-  return { uses, args, steps, edges };
+  return { uses, args, inputs, steps, edges };
 };
 
 /**
@@ -172,5 +208,12 @@ export const resolve = (script: Script, given: Readonly<Record<string, string>>,
     target: whole(one.target),
     cap: one.cap === null ? null : { ...one.cap, then: whole(one.cap.then) },
   }));
-  return { steps, edges };
+  // A flow's input is made whole the same way: every field the step's input takes names the field that fills it.
+  const inputs = script.inputs.map((one) => {
+    const program = steps.find((step) => step.name === one.to)?.program;
+    const inner = program === undefined ? undefined : programs[program]?.inputs[one.input];
+    const fields = inner === undefined ? Object.keys(one.wrote) : [...new Set([...Object.keys(inner), ...Object.keys(one.wrote)])];
+    return { name: one.name, to: one.to, input: one.input, text: one.text, take: Object.fromEntries(fields.map((field) => [field, one.wrote[field] ?? field])) };
+  });
+  return { steps, edges, inputs };
 };

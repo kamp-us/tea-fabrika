@@ -78,6 +78,17 @@ export const Heard = Schema.TaggedStruct("heard", {
 });
 export type Heard = typeof Heard.Type;
 
+/** Who sent a typed line. STAND-IN: the package carries no sender on a send, so it travels as plain data here. */
+export const Sender = Schema.Struct({ name: Schema.String, kind: Schema.Literals(["person", "agent"]) });
+
+/**
+ * One typed line, `@name input --flag value`, as the named process gets it: the input's name, its fields, who sent it
+ * and the line as typed. fabsh cannot read from outside what a name is, so every typed line has this one shape, and the
+ * receiver checks it against its own inputs.
+ */
+export const Typed = Schema.TaggedStruct("typed", { name: Schema.String, fields: Values, by: Sender, line: Schema.String });
+export type Typed = typeof Typed.Type;
+
 /** The hidden args: the name this process has in its flow, and the process that hears its events, or none. */
 export const hidden = { $as: Schema.String, $listener: Schema.NullOr(Schema.String) };
 
@@ -104,7 +115,30 @@ export const showEvent = (event: string, fields: Values) => `${event}${show(fiel
 
 /** A step that ends on a defect is named in the trace: a prototype that dies silently teaches nothing. */
 export const sayCause = (as: string) => (cause: Cause.Cause<unknown>) =>
-  say(`${as.padEnd(9)}!! a step died: ${Cause.pretty(cause).split("\n")[0]}`);
+  Cause.pretty(cause).includes("Crash") ? Effect.void : say(`${as.padEnd(9)}!! a step died: ${Cause.pretty(cause).split("\n")[0]}`);
+
+// ── faults, for the restart runs: which step body dies, and on which of its runs ──
+
+export class Crash extends Error {
+  override readonly name = "Crash";
+}
+const faults = new Map<string, number>();
+const runs = new Map<string, number>();
+export const resetFaults = (plan: Readonly<Record<string, number>>) => {
+  faults.clear();
+  runs.clear();
+  for (const [key, times] of Object.entries(plan)) faults.set(key, times);
+};
+/** Dies at `point` of the step that handles `key`, on the first runs the plan names. A planned death says so first. */
+export const dieAt = (key: string, point: string, words: string) =>
+  Effect.suspend(() => {
+    const at = `${key}@${point}`;
+    if (!faults.has(at)) return Effect.void;
+    const run = (runs.get(at) ?? 0) + 1;
+    runs.set(at, run);
+    if (run > faults.get(at)!) return Effect.void;
+    return Effect.andThen(say(`          !! ${words}`), Effect.die(new Crash(at)));
+  });
 
 /** Emits one event from the process whose hidden args these are. */
 export const emitAs = (hiddenArgs: { readonly $as: string; readonly $listener: string | null }) =>
@@ -139,6 +173,7 @@ const schemasOf = (fields: Fields) => Object.fromEntries(Object.entries(fields).
 export const inputSchema = (declaration: Declaration) =>
   Schema.Union([
     Started,
+    Typed,
     ...Object.entries(declaration.inputs).map(([tag, fields]) => Schema.TaggedStruct(tag, schemasOf(fields) as any)),
   ] as any);
 
@@ -149,9 +184,12 @@ export type Runnable = Program.Program<string, any, any, never, never, Process, 
 export const program = <D extends Declaration>(declaration: D, handlers: HandlersOf<D>): Runnable =>
   (Program.make(declaration.name, { args: Schema.Struct({ ...schemasOf(declaration.args), ...hidden }) as any }) as any).pipe(
     Program.inputs(inputSchema(declaration) as any, (message: any, { args }: any) => {
-      const handler = (handlers as any)[message._tag];
-      if (handler === undefined) return Effect.void;
-      const { _tag, ...fields } = message;
+      // A typed line names the input in its `name`. The receiver is the gate: a name it does not take is refused here.
+      const typed = message._tag === "typed";
+      const handler = (handlers as any)[typed ? message.name : message._tag];
+      if (handler === undefined) return typed ? say(`${String(args.$as).padEnd(9)}refuses [${message.line}]: it takes no input ${message.name}`) : Effect.void;
+      const { _tag, ...rest } = message;
+      const fields = typed ? message.fields : rest;
       return handler(fields, { args, as: args.$as, emit: emitAs(args) }).pipe(Effect.tapCause(sayCause(args.$as)));
     }),
   );

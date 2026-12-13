@@ -4,9 +4,20 @@ Throwaway. This branch is never merged. It is the prototype for
 https://github.com/kamp-us/tea-fabrika/issues/3573.
 
 **The question:** two answers on the map describe flow and fabsh, and both end by saying nothing has run. This folder
-runs the 21-line `land.fab` in memory, on the shipped `@kalfa/program`, with a real `flow` program and fake `build`,
-`ci`, `review` and `merge` that play a scripted run. It asks three things: does `emit` work at run time, does a flow
-hear each event of its steps once and in order, and does a restart in the middle send nothing twice.
+runs `land.fab` in memory, on the shipped `@kalfa/program`, with a real `flow` program and fake `build`, `ci`, `review`
+and `merge` that play a scripted run. Round 1 asked three things: does `emit` work at run time, does a flow hear each
+event of its steps once and in order, and does a restart in the middle send nothing twice.
+
+**Round 2** puts four later rulings into the same code, to see if they hold:
+
+1. A flow takes its own inputs. The script says so in one line, `inputs fix builder.fix`, and `@t7 fix --notes "..."`
+   reaches the builder through the flow. The spelling of that line is not ruled.
+2. Nothing outside a flow sends to its steps. `@t7/builder fix ...` is refused.
+3. A hole is the flow's question, and the answer is an input to that flow. A person's input closes the hole that was
+   waiting to send to the same step, and the trace shows who answered. An agent's input is refused while a hole is open.
+4. A step that is gone is never silence. A step that crashes is started again. A step gone for good is heard at once as
+   one last event the runner makes, `ended { reason }` (a placeholder name). With no line for it, that is a hole. An
+   edge that sends to a gone step opens a hole.
 
 ## Run
 
@@ -15,7 +26,8 @@ From `kalfa/program`:
 ```sh
 node prototype/flow-run/run.ts            # every run, each with its trace, then every check in one list
 node prototype/flow-run/run.ts restart    # one run: happy, red-twice, refill, red-four, hole, conflict, twice,
-                                          # restart, again, typo, both, room
+                                          # restart, again, typo, both, room, and from round 2: reach, agent,
+                                          # two-holes, bare, crash, gone, gone-edge, caught
 nice -n 15 ../../node_modules/.bin/tsc -p prototype/flow-run
 ```
 
@@ -23,11 +35,13 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
 
 ## Files
 
-- `land.fab`: the script, as the flow answer has it. `both.fab`: two edges on one event.
+- `land.fab`: the script, as the flow answer has it, with its `inputs` line. `both.fab`: two edges on one event.
+  `run.ts` makes two more scripts from `land.fab`: `bare` (no `inputs` line) and `guarded` (one more line,
+  `@builder: ended -> stopped!`).
 - `parse.ts`: text to a script, and a script with its args to flow data.
-- `data.ts`: the flow data, `handle` (one event in, the new state and what to do out, no Effect), the checker, and the
-  worst case counted two ways.
-- `declare.ts`: a declaration with events, and `emit`.
+- `data.ts`: the flow data, `handle` (one event in, the new state and what to do out, no Effect), `answer` (the same
+  for one input sent to the flow itself), the checker, and the worst case counted two ways.
+- `declare.ts`: a declaration with events, `emit`, the one shape of a typed line, and the planned deaths.
 - `flow.ts`: the `flow` program. The same program is a script's flow and the room's flow.
 - `fakes.ts`: the four fake programs and the plan they follow.
 - `run.ts`: `exec`, the scripted runs and their checks.
@@ -39,3 +53,15 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
 - **`started`.** The flow sends each step a first message, because an init is not a step and cannot use a tool.
 - **Ending.** A flow that ends `done` or `stopped` ends its steps and then only drops what it hears. A step cannot end
   its own process.
+- **Who sent a line.** The package carries no sender on a send. A typed line travels as one message with who sent it
+  inside, a name and `person` or `agent`, as plain data. Anything that sends that message by hand can claim to be
+  anyone, so the reach-in is refused only by fabsh's own check of the line.
+- **Restarted, or gone for good.** The flow watches each step with `Process.monitor`. A down message says why one pid
+  ended. It does not say whether a restart follows. The flow looks: a live pid under the name means started again, and
+  a `stop` record of the memory Supervisor means the restarts ran out. A process cannot read those records in the real
+  package.
+- **Ending a step from outside.** Whether a person may name a step inside a flow in `stop` or `kill` is not ruled, so
+  the app sends that signal itself in the runs that need it. `stop t7` and `kill builder` on a name of the room go
+  through fabsh.
+- **A "no" to the typer.** A flow that refuses an input emits `refused`. The room has no line for it, so the room shows
+  it as a hole. The design wants only the typer to see it.

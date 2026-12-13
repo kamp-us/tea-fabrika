@@ -5,6 +5,10 @@ from "/users/ada/agents" use scout
 args --ticket build.ticket
      --by review.by = @scout
 
+// NOT RULED: the spelling of this line. It mirrors the args line: the script's own input, then where it goes inside.
+// Fields fit by name, as on an edge. A mapping is written where the two ends differ: inputs fix builder.fix { notes: why }
+inputs fix builder.fix
+
 build --ticket $ticket as builder
 ci as ci
 review --by $by as reviewer
