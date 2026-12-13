@@ -1,0 +1,157 @@
+// PROTOTYPE, throwaway, never merged. A program's declaration with events, and `emit` at run time.
+//
+// The declaration is plain data a checker reads with no handlers loaded: args, inputs and events, each field with a
+// kind (the stand-in for a brand, so a commit cannot fill a text). `program` turns it into a real `@kalfa/program`
+// program. `emit` does two things in the step that calls it: it numbers the event and keeps it in a state, and it
+// sends the event to the listener the process was started with, as one message.
+//
+// STAND-IN: the shipped package has no way for a parent to hear a child's events. Decision 0121's "a parent hears its
+// children's outputs" is not built, and events are not in the package at all. So the listener's name comes in as a
+// hidden arg, and `emit` uses `Process.send`, which is a tool, so a step run again sends nothing twice.
+import { Cause, Effect, Schema } from "effect";
+import { Process, Program, State } from "../../src/index.ts";
+
+// ── fields and kinds ────────────────────────────────────────────────────────
+
+export type Kind = "commit" | "text" | "count" | "ticket" | "agent";
+
+export interface Field<A = unknown> {
+  readonly kind: Kind;
+  readonly schema: Schema.Codec<A, unknown, never, never>;
+}
+
+const text = (kind: Kind): Field<string> => ({ kind, schema: Schema.String as never });
+
+/** The kinds a field can have. Two ends of an edge fit when the names and the kinds match. */
+export const F = {
+  commit: text("commit"),
+  text: text("text"),
+  ticket: text("ticket"),
+  agent: text("agent"),
+  count: { kind: "count", schema: Schema.Finite as never } as Field<number>,
+};
+
+export type Fields = Readonly<Record<string, Field<any>>>;
+
+export type TypeOf<Fs extends Fields> = { readonly [K in keyof Fs]: Fs[K] extends Field<infer A> ? A : never };
+
+/** What a checker reads of a program: its name, its args, its inputs and its events. */
+export interface Declaration<
+  Name extends string = string,
+  Args extends Fields = Fields,
+  In extends Readonly<Record<string, Fields>> = Readonly<Record<string, Fields>>,
+  Ev extends Readonly<Record<string, Fields>> = Readonly<Record<string, Fields>>,
+> {
+  readonly name: Name;
+  readonly args: Args;
+  readonly inputs: In;
+  readonly events: Ev;
+  /** Args a caller may leave out. Only a script has them: `--by review.by = @scout`. */
+  readonly optional?: ReadonlyArray<string>;
+}
+
+export const declare = <
+  const Name extends string,
+  const Args extends Fields,
+  const In extends Readonly<Record<string, Fields>>,
+  const Ev extends Readonly<Record<string, Fields>>,
+>(
+  name: Name,
+  parts: { readonly args: Args; readonly inputs: In; readonly events: Ev },
+): Declaration<Name, Args, In, Ev> => ({ name, ...parts });
+
+// ── the messages every process here reads ───────────────────────────────────
+
+/** The first message, sent once by whoever started the process. An init is not a step, so work starts here. */
+export const Started = Schema.TaggedStruct("started", {});
+
+const Value = Schema.Union([Schema.String, Schema.Finite]);
+export const Values = Schema.Record(Schema.String, Value);
+export type Values = typeof Values.Type;
+
+/** One event as its listener hears it: who emitted it, its number in that process's life, its name and its fields. */
+export const Heard = Schema.TaggedStruct("heard", {
+  from: Schema.String,
+  seq: Schema.Finite,
+  event: Schema.String,
+  fields: Values,
+});
+export type Heard = typeof Heard.Type;
+
+/** The hidden args: the name this process has in its flow, and the process that hears its events, or none. */
+export const hidden = { $as: Schema.String, $listener: Schema.NullOr(Schema.String) };
+
+// ── emit ────────────────────────────────────────────────────────────────────
+
+/** How many events this process has emitted. Private. */
+export const Seq = State.make("events.seq", { schema: Schema.Finite, defaultValue: () => 0 });
+
+/** Every event this process emitted, each one, in order. Private here; the real one is the runner's to keep. */
+export const Emitted = State.make("events.log", {
+  schema: Schema.Array(Schema.Struct({ seq: Schema.Finite, event: Schema.String, fields: Values })),
+  defaultValue: () => [],
+});
+
+/** What a trace line is told. Kept outside every journal, so a step run again shows up twice: that is the point. */
+export const trace: Array<string> = [];
+export const say = (line: string) => Effect.sync(() => void trace.push(line));
+
+const show = (fields: Values) => {
+  const parts = Object.entries(fields).map(([k, v]) => `${k}: ${v}`);
+  return parts.length === 0 ? "" : ` { ${parts.join(", ")} }`;
+};
+export const showEvent = (event: string, fields: Values) => `${event}${show(fields)}`;
+
+/** A step that ends on a defect is named in the trace: a prototype that dies silently teaches nothing. */
+export const sayCause = (as: string) => (cause: Cause.Cause<unknown>) =>
+  say(`${as.padEnd(9)}!! a step died: ${Cause.pretty(cause).split("\n")[0]}`);
+
+/** Emits one event from the process whose hidden args these are. */
+export const emitAs = (hiddenArgs: { readonly $as: string; readonly $listener: string | null }) =>
+  Effect.fn(function* (event: string, fields: Values) {
+    const seq = (yield* Seq) + 1;
+    yield* Seq.set(seq);
+    yield* Emitted.update((log) => [...log, { seq, event, fields }]);
+    yield* say(`${hiddenArgs.$as.padEnd(9)}emits ${showEvent(event, fields)}   #${seq}`);
+    if (hiddenArgs.$listener === null) return;
+    yield* Process.send(Process.Name.make(hiddenArgs.$listener), Heard.make({ from: hiddenArgs.$as, seq, event, fields })).pipe(
+      Effect.catchTag("NoProcess", () => say(`${hiddenArgs.$as.padEnd(9)}has no listener alive, the event is kept only in its log`)),
+    );
+  });
+
+// ── a declaration becomes a program ─────────────────────────────────────────
+
+type Emit<Ev extends Readonly<Record<string, Fields>>> = <K extends keyof Ev & string>(
+  event: K,
+  fields: TypeOf<Ev[K]>,
+) => Effect.Effect<void, never, any>;
+
+type HandlersOf<D extends Declaration> = {
+  readonly [K in keyof D["inputs"] | "started"]?: (
+    fields: K extends keyof D["inputs"] ? TypeOf<D["inputs"][K]> : Record<never, never>,
+    given: { readonly args: TypeOf<D["args"]>; readonly as: string; readonly emit: Emit<D["events"]> },
+  ) => Effect.Effect<void, never, any>;
+};
+
+const schemasOf = (fields: Fields) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.schema]));
+
+/** The schema of every message a declared program reads: `started` and one tagged struct per input. */
+export const inputSchema = (declaration: Declaration) =>
+  Schema.Union([
+    Started,
+    ...Object.entries(declaration.inputs).map(([tag, fields]) => Schema.TaggedStruct(tag, schemasOf(fields) as any)),
+  ] as any);
+
+/** Any program made here, as a start takes it. Its types are erased: this is a prototype. */
+export type Runnable = Program.Program<string, any, any, never, never, Process, any>;
+
+/** Gives a declaration its handlers, one per input, and makes the real program. */
+export const program = <D extends Declaration>(declaration: D, handlers: HandlersOf<D>): Runnable =>
+  (Program.make(declaration.name, { args: Schema.Struct({ ...schemasOf(declaration.args), ...hidden }) as any }) as any).pipe(
+    Program.inputs(inputSchema(declaration) as any, (message: any, { args }: any) => {
+      const handler = (handlers as any)[message._tag];
+      if (handler === undefined) return Effect.void;
+      const { _tag, ...fields } = message;
+      return handler(fields, { args, as: args.$as, emit: emitAs(args) }).pipe(Effect.tapCause(sayCause(args.$as)));
+    }),
+  );

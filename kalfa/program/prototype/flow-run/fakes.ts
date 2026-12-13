@@ -1,0 +1,132 @@
+// PROTOTYPE, throwaway, never merged. Fake `build`, `ci`, `review` and `merge`: the declarations `land.fab` is checked
+// against, and handlers that emit whatever the scripted run says next. Each fake stands in for a program another
+// ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck`, `ci`
+// emits `green { sha }` or `red { failed, log }`, `review` emits `approved { head }` or `changes { head, notes }`,
+// `merge` emits `merged { head }` or `conflict { why }`.
+import { Context, Effect, Layer, Schema } from "effect";
+import { State, Tool } from "../../src/index.ts";
+import { declare, F, program, say, type Values } from "./declare.ts";
+
+// ── the scripted run ────────────────────────────────────────────────────────
+
+/** What each fake does next, by its name in the flow. An empty list means the good outcome. */
+export class Plan extends Context.Service<Plan, { readonly next: (who: string) => Effect.Effect<string> }>()(
+  "prototype/flow-run/Plan",
+) {}
+
+export const planLayer = (plan: Readonly<Record<string, ReadonlyArray<string>>>) => {
+  const left = new Map(Object.entries(plan).map(([who, outcomes]) => [who, [...outcomes]]));
+  return Layer.succeed(Plan, Plan.of({ next: (who) => Effect.sync(() => left.get(who)?.shift() ?? "good") }));
+};
+
+/** Asking the plan is outside work, so it is a tool: a step run again gets the answer its first run got. */
+const Next = Tool.make("fake.next", {
+  parameters: Schema.String,
+  success: Schema.String,
+  execute: (who) => Effect.flatMap(Effect.service(Plan), (plan) => plan.next(who)),
+});
+
+const got = (as: string, input: string, fields: Values) => {
+  const parts = Object.entries(fields).map(([k, v]) => `${k}: ${v}`);
+  return say(`${as.padEnd(9)}got ${input}${parts.length === 0 ? "" : ` { ${parts.join(", ")} }`}`);
+};
+
+/** One plan entry can hold several outcomes joined by `+`: the fake emits each, in order, in the one step. */
+const each = (outcome: string) => outcome.split("+");
+
+// ── build ───────────────────────────────────────────────────────────────────
+
+export const Build = declare("build", {
+  args: { ticket: F.ticket },
+  inputs: { fix: { notes: F.text } },
+  events: { pushed: { head: F.commit }, stuck: {} },
+});
+
+const Pushes = State.make("build.pushes", { schema: Schema.Finite, defaultValue: () => 0 });
+
+const work = Effect.fn(function* (as: string, emit: (event: any, fields: any) => Effect.Effect<void, never, any>) {
+  for (const outcome of each(yield* Next(as))) {
+    if (outcome === "stuck") {
+      yield* emit("stuck", {});
+    } else {
+      const pushes = (yield* Pushes) + 1;
+      yield* Pushes.set(pushes);
+      yield* emit("pushed", { head: `a${pushes}` });
+    }
+  }
+});
+
+export const build = program(Build, {
+  started: (_, { as, emit }) => work(as, emit),
+  fix: (fields, { as, emit }) => Effect.andThen(got(as, "fix", fields), work(as, emit)),
+});
+
+// ── ci ──────────────────────────────────────────────────────────────────────
+
+export const Ci = declare("ci", {
+  args: {},
+  inputs: { check: { head: F.commit } },
+  // PICK: `log` is one text, not a list of lines, because `land.fab` puts it into `fix.notes`, where `conflict.why`,
+  // a text, also goes. One input field cannot take two kinds.
+  events: { green: { sha: F.commit }, red: { failed: F.count, log: F.text } },
+});
+
+export const ci = program(Ci, {
+  check: Effect.fn(function* (fields, { as, emit }) {
+    yield* got(as, "check", fields);
+    for (const outcome of each(yield* Next(as))) {
+      if (outcome === "red") yield* emit("red", { failed: 2, log: `2 tests failed at ${fields.head}` });
+      else yield* emit("green", { sha: fields.head });
+    }
+  }),
+});
+
+// ── review ──────────────────────────────────────────────────────────────────
+
+export const Review = declare("review", {
+  args: { by: F.agent },
+  inputs: { check: { head: F.commit } },
+  events: { approved: { head: F.commit }, changes: { head: F.commit, notes: F.text } },
+});
+
+export const review = program(Review, {
+  check: Effect.fn(function* (fields, { as, emit }) {
+    yield* got(as, "check", fields);
+    for (const outcome of each(yield* Next(as))) {
+      if (outcome === "changes") yield* emit("changes", { head: fields.head, notes: "rename the flag" });
+      else yield* emit("approved", { head: fields.head });
+    }
+  }),
+});
+
+// ── merge ───────────────────────────────────────────────────────────────────
+
+export const Merge = declare("merge", {
+  args: {},
+  inputs: { queue: { head: F.commit } },
+  events: { merged: { head: F.commit }, conflict: { why: F.text } },
+});
+
+export const merge = program(Merge, {
+  queue: Effect.fn(function* (fields, { as, emit }) {
+    yield* got(as, "queue", fields);
+    for (const outcome of each(yield* Next(as))) {
+      if (outcome === "conflict") yield* emit("conflict", { why: `main moved under ${fields.head}` });
+      else yield* emit("merged", { head: fields.head });
+    }
+  }),
+});
+
+// ── what the compiler proves ────────────────────────────────────────────────
+
+// An event the declaration does not list cannot be emitted.
+// @ts-expect-error ci declares no event named `yellow`
+export const unlisted = program(Ci, { check: (_, { emit }) => emit("yellow", {}) });
+
+// An event's fields are checked.
+// @ts-expect-error `red` needs `failed` and `log`
+export const short = program(Ci, { check: (_, { emit }) => emit("red", { failed: 1 }) });
+
+// An input the declaration does not list gets no handler.
+// @ts-expect-error merge declares no input named `rebase`
+export const extra = program(Merge, { rebase: () => Effect.void });

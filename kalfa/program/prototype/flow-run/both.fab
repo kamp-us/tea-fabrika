@@ -1,0 +1,17 @@
+// both.fab: two edges on one event, and an ending beside a send
+from "/project/kamp-us/packs/fabrikalfa" use build, ci, review
+
+args --ticket build.ticket
+
+build --ticket $ticket as builder
+ci as ci
+review --by @scout as reviewer
+
+@builder: pushed    -> @ci.check
+@builder: pushed    -> @reviewer.check
+@builder: stuck     -> stopped!
+@ci: green          -> @reviewer.check { head: sha }
+@ci: green          -> done!
+@ci: red            -> stopped!
+@reviewer: approved -> ?
+@reviewer: changes  -> ?

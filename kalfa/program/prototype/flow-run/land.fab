@@ -1,0 +1,21 @@
+// land.fab: one ticket to a merged pull request
+from "/project/kamp-us/packs/fabrikalfa" use build, ci, review, merge
+from "/users/ada/agents" use scout
+
+args --ticket build.ticket
+     --by review.by = @scout
+
+build --ticket $ticket as builder
+ci as ci
+review --by $by as reviewer
+merge as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> stopped!
+@ci: green          -> @reviewer.check { head: sha }
+@ci: red            -> @builder.fix { notes: log } max 3 per @reviewer: changes
+                       then -> stopped!
+@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: approved -> @merger.queue
+@merger: conflict   -> @builder.fix { notes: why } max 1 then -> stopped!
+@merger: merged     -> done!
