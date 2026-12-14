@@ -248,6 +248,12 @@ A process another process started, or the app. Its parent is known by process na
 that restarts still owns it.
 _Avoid_: Subprocess, worker
 
+**Starter**:
+The one whose input caused a process's fresh start. With no input behind an act, a process acts as
+its starter. A **child**'s parent is the process that started it, so the two differ: a process handed
+to another parent keeps its starter.
+_Avoid_: Owner, creator, summoner; parent, which is a process
+
 **Child spec**:
 What a start takes: the process name, the program, its args when it has them, and its shutdown
 time.
