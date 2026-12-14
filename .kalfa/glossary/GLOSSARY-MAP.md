@@ -390,6 +390,9 @@ Borders that are still fuzzy, one line each.
 
 - **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
   message a monitor sends.
+- **One sender vs several:** a sender (Identity) is one client or summoned agent, with the human it acts for. A
+  message can have several senders behind it, and it passes only if all of them may do it (0143). Identity's entry
+  describes one name today, and it changes when the code does.
 - **Human vs user vs person:** Identity says human and avoids user and person. fabOS's tree says user and has
   `/users`, and the flow, fabsh and tree answers and decisions 0122 to 0129 say person in plain talk. Which word wins
   where is not settled.
