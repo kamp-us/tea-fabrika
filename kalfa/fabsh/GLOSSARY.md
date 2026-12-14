@@ -31,7 +31,7 @@ _Avoid_: rc file, dotfile, settings
 
 **Step**:
 A line that starts a process from a program, such as `review --by $by as reviewer`, and the process it started. A flow
-owns its steps.
+owns its steps, and they end when the flow is gone for good.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
@@ -113,17 +113,14 @@ The line where a script names each of its own args and borrows each type from a 
 _Avoid_: params, flags, options
 
 **fabsh word**:
-One of the seven words fabsh knows by itself: `ps`, `summon`, `dismiss`, `stop`, `kill`, `help` and `exit`. A word is
-not a program, so it adds nothing to a flow, and no program can take its name.
+One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a
+program, so it adds nothing to a flow, and no program can take its name.
 _Avoid_: builtin, command, keyword
 
 **Summon**:
-Starting a process and handing it to the root program, so it outlives the flow that summoned it.
-_Avoid_: spawn, launch, start (what a step does)
-
-**Dismiss**:
-The undo of summon: the root program lets go of the process for good.
-_Avoid_: stop (asks a process to end), kill (ends it at once), remove
+Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`
+ends it for good.
+_Avoid_: spawn, launch, start (what a step does); dismiss, the dropped word for ending a summoned process
 
 **Room's flow**:
 The one flow a room has, which everyone in the room builds together: each step or edge typed there adds to it.

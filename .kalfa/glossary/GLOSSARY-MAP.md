@@ -81,7 +81,7 @@ moves the line here if it does.
 - **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
   kinds of thing in them, and who may read, write and use them.
 - **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): fabOS's shell and its language: lines,
-  scripts, steps, edges, caps and endings, the question, the notice and the refusal, and the seven words fabsh knows by
+  scripts, steps, edges, caps and endings, the question, the notice and the refusal, and the six words fabsh knows by
   itself. Built on Program's event and flow.
 - **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
