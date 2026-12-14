@@ -81,8 +81,8 @@ moves the line here if it does.
 - **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
   kinds of thing in them, and who may read, write and use them.
 - **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): fabOS's shell and its language: lines,
-  scripts, steps, edges, caps and endings, and the seven words fabsh knows by itself. Built on Program's event and
-  flow.
+  scripts, steps, edges, caps and endings, the question, the notice and the refusal, and the seven words fabsh knows by
+  itself. Built on Program's event and flow.
 - **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
   they are doing. The path waits on mapping Fabrika's own words, and may move.
@@ -262,6 +262,16 @@ words are ours. The client names no operation: each entry point declares the Git
   person types lines.
 - **Event vs output:** an event (Program) is something that happened, kept each one, in order; an output (Program) is
   what is true now, and only the newest is kept. A flow's edges fire on events, and no script reads an output.
+- **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker; a notice (fabsh) is one of those,
+  an event that no edge took. It asks nothing: only a question (fabsh) waits for a person (0139).
+- **Refusal vs refusal vs refusal:** a refusal (Ledger) is an error that says the Ledger will not keep an entry; a
+  refusal (Program) is a refused entry as the view that sent it shows it; a refusal (fabsh) is the no to one line,
+  shown only to whoever sent it. Program's and fabsh's are one idea: the sender alone sees its no. The Ledger's is
+  about an entry.
+- **Ended vs ending vs down message:** `ended` (fabsh) is the last event of a step that is gone for good; an ending
+  (fabsh) is how a flow says it is over, and a script with no line for `ended` takes its `stopped` ending; an ending
+  (CI) is how a build is over; a down message (Program) is what a watcher gets when one pid ends, and a restart may
+  follow it.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
@@ -394,5 +404,7 @@ Borders that are still fuzzy, one line each.
   things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (fabOS) is one name in a room. Whether
   the tree keeps the word is not settled.
-- **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker. The flow answers split what they
-  called a hole into a question, a notice, a refusal and a step that ended, and those four are in no glossary yet.
+- **Question vs question:** a question (Tracker) is what the machine puts to a person on a ticket, with picks and a
+  rec; a question (fabsh) is what a flow puts to a person, written `-> ?` and answered with a typed input (0139). One
+  idea: the machine asks and a person answers. Whether a flow's question is shown as a Tracker question, with picks and
+  a rec, is not settled.

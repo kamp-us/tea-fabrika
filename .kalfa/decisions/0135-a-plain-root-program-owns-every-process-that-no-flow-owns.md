@@ -8,8 +8,8 @@ or the root. We chose a plain program because an OTP supervisor is the same: it 
 
 ## Considered Options
 
-- A flow at the top: not taken. A flow hears its steps, so a top flow would collect a hole for every event of every
-  long-lived process, with no room to print them.
+- A flow at the top: not taken. A flow hears its steps, so a top flow would collect a notice (0139) for every event of
+  every long-lived process, with no room to print them.
 
 ## Consequences
 
