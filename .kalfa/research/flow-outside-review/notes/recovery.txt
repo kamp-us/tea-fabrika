@@ -1,0 +1,6 @@
+proposed {"count":360,"violations":0}
+checkAgainFirst {"count":360,"violations":120,"first":{"order":["send","revoke","retry","replace","edit","redeliver"],"errors":["wrong answer"]}}
+useName {"count":360,"violations":60,"first":{"order":["replace","send","retry","revoke","edit","redeliver"],"errors":["wrong deliveries","wrong answer"]}}
+forgetReceipt {"count":360,"violations":180,"first":{"order":["send","retry","revoke","replace","edit","redeliver"],"errors":["wrong deliveries"]}}
+reload {"count":360,"violations":240,"first":{"order":["send","revoke","replace","edit","retry","redeliver"],"errors":["wrong answer"]}}
+debitTwice {"count":360,"violations":360,"first":{"order":["send","retry","revoke","replace","edit","redeliver"],"errors":["wrong saved turn"]}}

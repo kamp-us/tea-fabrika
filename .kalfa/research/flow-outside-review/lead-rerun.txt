@@ -1,0 +1,24 @@
+A1 land before a hole {"formula":12,"search":12,"projectedMaximum":12,"witness":"RRRCRRRCRRRM"}
+A2 controls (missing line, missing rename, wrong kind, no cap) [["event-without-line"],["edge-does-not-fit"],["edge-does-not-fit"],["loop-without-cap"]]
+B1 sends after 1, retry 1, identical 2 vs 2 then 1 [[["a1"],[],["a1"]],[["a2"],[]]]
+B2 ended then late push from that step [["hole"],["ci.check"]]
+B3 reversed terminal edges ["done","stopped"]
+B4 simultaneous question and success ["reviewer.check","hole","done"]
+C1 explicit question {"diagnostics":[],"to":null,"reply":["builder.fix","note"],"open":1}
+C2 two questions, two people {"waiting":["a3","a4"],"agent":["refused"],"ada":["builder.fix","answered","answered"],"noor":["builder.fix"],"open":0,"used":{"e5":2}}
+C3 third change and another red already in flight {"before":{"e4":0,"e5":2},"open":1,"red":["builder.fix"],"after":{"e4":1,"e5":2}}
+D1 refill on overflow {"formula":3,"search":2,"primaryCounts":[2,3,4],"open":0,"ended":null}
+D2 fallback goes back into a loop {"diagnostics":[],"formula":12,"thirteenth":["builder.fix"]}
+D3 self-refill {"diagnostics":[],"formula":"Infinity","after13":{"e4":1}}
+D4 cap spellings {"plain":6,"perFlow":"parse error","secondThen":"ignored"}
+D5 proposed fix bounds for land, plain, D1, D2, D3 and guarded D1 [12,6,"unknown","unknown","unknown",2]
+E1 missing imports, borrowed arg, agent, refill source [[],[],[],[]]
+E2 typo on explicit mapping {"diagnostics":[],"fields":{"head":"a1"}}
+E3 both ordered actions [["ci.check","reviewer.check"],["reviewer.check","done"]]
+E4 first push before or after a room edit [[["ci","check","a1"]],[["ci","check","a1"],["merger","queue","a1"]]]
+F1 public fields one and two scripts deep [{"notes":{"kind":"text"}},{}]
+F2 checked room sends to child {"diagnostics":[],"expected":{"notes":{"kind":"text"}},"actual":{"_tag":"fix"}}
+F3 red then changes vs changes then red at exhausted red budget [[["stopped"],["note"]],[["note","builder.fix"],["builder.fix"]]]
+G1 fate and live-name admission for A / A restart / fresh B [["live","a1","allow"],["down","a1","down"],["owed","a1","allow"],["live","a2","allow"],["gone",null,"no process"],["live","b1","allow"]]
+(node:92079) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
