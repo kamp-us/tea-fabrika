@@ -10,10 +10,11 @@ its own. This branch is a primary source and is never merged.
   `03-decided-since.md` is a note of what had been decided after them, as it stood that evening.
 - `notes/`: the reviewer's own checks. `check.mjs` gives `results.txt` (22 checks), and `recovery.mjs` gives
   `recovery.txt` (360 orders of one delivery).
-- `lead-rerun.txt`: the same 22 checks run again by the design's lead, with the same results.
+- `lead-rerun.txt`: the same 22 checks run again by the designer (the agent that led the design sessions), with the
+  same results.
 
-The review also read a throwaway prototype (on the branch `umut/prototype-program-entity`) and a copy of this
-repository. Neither is copied here.
+The review also read a throwaway prototype and a copy of this repository. Neither is copied here. The prototype's
+branch is linked from its answer: https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060
 
 Some of `design/03-decided-since.md` was changed by later rulings. One example: it says a parent room only gives its
 child a starting value, and decision 0124 says a child follows its parent until it gets its own access. Where these
