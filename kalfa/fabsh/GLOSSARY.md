@@ -1,0 +1,119 @@
+# fabsh
+
+The shell and its language: what a person or an agent types at a prompt or writes in a script, and how those lines
+become a flow's steps and edges. What a program, a process, an event and a flow are is Program's, the tree and its
+rooms are fabOS's, and an agent's harness is Agents'.
+
+## Language
+
+**fabsh**:
+The shell, and also its language, as bash is both. A file in the language ends in `.fab`.
+_Avoid_: the CLI, the terminal, fab
+
+**Prompt**:
+Where one person types lines. Each open prompt is one fabsh process, and closing it ends that process and nothing else.
+_Avoid_: terminal, console, pane; a prompt in Agents' sense, which is the text sent to a session
+
+**Line**:
+What a person submits at a prompt, or one row of a script. One line is one input, and the first thing on it tells what
+it is.
+_Avoid_: command, statement, instruction
+
+**Script**:
+A file of lines, ending in `.fab`. It is data, and the program `flow` runs it. A started script keeps the text it
+started with until it ends.
+_Avoid_: program (a script is data), macro, playbook
+
+**Profile**:
+A person's own script, `profile.fab` in their home. Logging in starts the person's flow, and the profile fills it one
+line at a time.
+_Avoid_: rc file, dotfile, settings
+
+**Step**:
+A line that starts a process from a program, such as `review --by $by as reviewer`, and the process it started. A flow
+owns its steps.
+_Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
+
+**Edge**:
+A line that says: when this process emits this event, send that process this input, such as
+`@ci: green -> @reviewer.check`. It can carry a field mapping, a cap, and where the event goes once the cap is used
+up.
+_Avoid_: pipe, wire, rule, handler
+
+**Cap**:
+How many times an edge may fire, written `max 3`. Every loop has one. A used-up cap stays used up, and only `per`
+refills it.
+_Avoid_: limit, retry count, budget, quota
+
+**Worst case**:
+The most rounds a flow can take, printed in one line when the flow starts. It counts rounds, not dollars, and it is
+`unknown` unless whatever refills a cap must itself stop or ask.
+_Avoid_: budget, estimate, cost
+
+**Ending**:
+How a flow says it is over: `done` is success, and `stopped` is an error the author planned for. A script writes it
+with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In fabsh `!` means final. In Erlang it means send.
+_Avoid_: exit, finish, fail; `released`, which is about a name and is no ending
+
+**Why**:
+The one optional field of `stopped!`, free text.
+_Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
+
+**Name**:
+A label people type for a process, given with `as`. It is optional, and only a named process is reachable with `@`. A
+name lives in a flow or at the top, and a room scopes none.
+_Avoid_: address, handle, alias, id
+
+**Released**:
+The event every name has for the moment it is given back, separate from any ending. A name is never reused silently.
+_Avoid_: freed, expired, closed
+
+**Typed input**:
+A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
+There are no bare input words.
+_Avoid_: command, slash command, tell
+
+**`#` line**:
+A line that starts with `#` and posts a message to the room. A quiet comment starts with `//`.
+_Avoid_: comment, chat line, say
+
+**Mention**:
+An `@name` inside a `#` line, and the input `mention` that it sends. A process hears it only if its declared inputs
+take `mention`.
+_Avoid_: tag, notify, highlight
+
+**`use` line**:
+A line that brings outside names in, for a script or for the person who typed it: `from <room> use <names>`, or
+`use <names>` for the room the line is in.
+_Avoid_: import, include, require, source
+
+**`args` line**:
+The line where a script names each of its own args and borrows each type from a program's declared arg, such as
+`args --ticket build.ticket`.
+_Avoid_: params, flags, options
+
+**fabsh word**:
+One of the seven words fabsh knows by itself: `ps`, `summon`, `dismiss`, `stop`, `kill`, `help` and `exit`. A word is
+not a program, so it adds nothing to a flow, and no program can take its name.
+_Avoid_: builtin, command, keyword
+
+**Summon**:
+Starting a process and handing it to the root program, so it outlives the flow that summoned it.
+_Avoid_: spawn, launch, start (what a step does)
+
+**Dismiss**:
+The undo of summon: the root program lets go of the process for good.
+_Avoid_: stop (asks a process to end), kill (ends it at once), remove
+
+**Room's flow**:
+The one flow a room has, which everyone in the room builds together: each step or edge typed there adds to it.
+_Avoid_: channel bot, room script, room program
+
+**Mode**:
+Whether what an agent wires waits for a person's yes. Ask, the default, waits. Auto does not, and it is set per room
+and per agent.
+_Avoid_: permission level, trust level, autonomy
+
+**Session**:
+A session in Agents' sense, with one sender added: one per agent, per person who asks, per room.
+_Avoid_: thread, context, memory

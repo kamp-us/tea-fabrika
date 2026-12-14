@@ -41,6 +41,11 @@ _Avoid_: Msg, event, command, letter
 What a process shows from its states, declared with `Program.outputs`.
 _Avoid_: View, render, result
 
+**Event**:
+Something that happened, which a program emits with `emit` for whoever listens. Each one is kept, in order.
+Events go outward: a process's states are saved by the runner, never rebuilt from its events.
+_Avoid_: Output (what is true now), message (one value from the input stream), signal, notification; event sourcing
+
 **Error**:
 A typed failure of a step. What the step wrote is dropped, the failure is reported, and the process
 keeps going.
@@ -225,6 +230,13 @@ _Avoid_: EXIT, EXIT tuple, exit event, death notice
 To list the exit message among a program's inputs, so a link's end or a `shutdown` signal is a
 message it reads, not its end. `kill` is never trapped.
 _Avoid_: Trap flag, catch, handle exits
+
+**Flow**:
+Steps and edges, as data, and the process of the program `flow` that runs them: it starts each step, hears each
+event of its steps, in order, and sends an input where an edge says so. A typed line, a fabsh script and a plan an
+agent hands over all become the same data. Step and edge here are fabsh's words: a flow's step is a process it
+started, not a step in this glossary's sense.
+_Avoid_: Pipeline, workflow, graph, state machine, pipe
 
 **Child**:
 A process another process started, or the app. Its parent is known by process name, so a parent
