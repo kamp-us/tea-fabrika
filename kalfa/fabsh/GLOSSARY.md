@@ -1,13 +1,13 @@
 # fabsh
 
-The shell and its language: what a person or an agent types at a prompt or writes in a script, and how those lines
+fabOS's shell and its language: what a person or an agent types at a prompt or writes in a script, and how those lines
 become a flow's steps and edges. What a program, a process, an event and a flow are is Program's, the tree and its
 rooms are fabOS's, and an agent's harness is Agents'.
 
 ## Language
 
 **fabsh**:
-The shell, and also its language, as bash is both. A file in the language ends in `.fab`.
+fabOS's shell, and also its language, as bash is both. A file in the language ends in `.fab`.
 _Avoid_: the CLI, the terminal, fab
 
 **Prompt**:
