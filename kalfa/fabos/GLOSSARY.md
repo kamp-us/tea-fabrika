@@ -1,0 +1,93 @@
+# fabOS
+
+The operating system project: the one tree a project is shown as, the kinds of thing on it, and who may read, write
+and use them. What a program and a process are is Program's, a room as a talk with members is Rooms', and who a human
+is belongs to Identity.
+
+## Language
+
+**fabOS**:
+The operating system project. Its package name is `@kalfa/fabos`.
+_Avoid_: kalfa as the system's name, the OS
+
+**Root**:
+The top of the tree, written `/`. It is the project: another project is another tree.
+_Avoid_: `/project/<name>`, workspace, server
+
+**Path**:
+Where a thing sits in the tree, read from the **root** down, such as `/public/land-7`. It starts with `/`, has no
+spaces and takes no quotes.
+_Avoid_: address, URL, location
+
+**Relative path**:
+A **path** that starts from the **room** its line lives in, and not from the **root**. The lone dot, `.`, is that room
+itself.
+_Avoid_: current folder, working directory
+
+**Room**:
+A container in the tree, and the only **kind** that holds other names. Every container is a room, the system's own
+included.
+_Avoid_: folder, directory (Unix's words, fine in talk about Unix), category, channel
+
+**Entry**:
+One name in a **room**: a name, a **kind** and the id of the thing it points at, and nothing else.
+_Avoid_: link, inode, record; an entry in the Ledger's sense, which is one item kept in a stream
+
+**Kind**:
+What an **entry** points at. There are four: `room`, `file`, `program` and `process`.
+_Avoid_: type, file type, sort
+
+**File**:
+An **entry** of kind `file`: plain content, such as `profile.fab` or a flow script.
+_Avoid_: document, blob
+
+**Top room**:
+One of the seven **rooms** under the **root**: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and `/private`.
+_Avoid_: system folder, mount, drive
+
+**User**:
+A human, Identity's word, as the tree holds one: one per project, with a **home** under `/users`. A person in two
+projects is two users.
+_Avoid_: account, member, global user
+
+**Home**:
+A **user**'s **room** under `/users`. The user's agents sit under it.
+_Avoid_: profile (a `profile.fab` is a file in it), user folder
+
+**Access**:
+What someone may do with a **room**: **read**, **write** and **use**. It lives with the room, and a check finds it by
+the room's id, never by a path or a name.
+_Avoid_: rights, mode, ACL
+
+**Read**:
+The **access** to see a **room** and read its talk and its files.
+_Avoid_: view, see
+
+**Write**:
+The **access** to post in a **room**, save files there and change its settings.
+_Avoid_: edit, post, manage
+
+**Use**:
+The **access** to send an input to a process that carries the **room**, or to the agent whose settings room it is.
+_Avoid_: execute, run, invoke
+
+**Owner**:
+The one who may change a **room**'s **access**. Never an agent.
+_Avoid_: admin, moderator, creator
+
+**Limited room**:
+A **room** that only some people may read.
+_Avoid_: locked, hidden, secret; private room (a room made in `/private`)
+
+**Private room**:
+A **room** made in `/private`. It starts limited to its members, and it is listed by its id with a **label**.
+_Avoid_: DM, group chat, a room named by its members
+
+**Label**:
+The words a **private room** is shown by. The default is its members. It is not part of the **path** and need not be
+unique.
+_Avoid_: name (a room's name is part of its path), title, topic
+
+**Child room**:
+A **room** inside another room. It follows its parent's **access** until someone gives it its own.
+_Avoid_: subroom, thread, nested channel

@@ -10,8 +10,8 @@ What a created entry starts: the humans who belong together, their agents and ev
 _Avoid_: fabrika, team, workspace, organization; `Access` (fabrika/'s today's name for a project as read)
 
 **Human**:
-One person who belongs to a project, acting through keys of kind `human`.
-_Avoid_: person, user, account, member; person (fabrika/'s today's name, as an id and as a key's rank)
+One person who belongs to a project, acting through keys of kind `human`. fabOS's tree calls a human a user and keeps each one's home under `/users`.
+_Avoid_: person, account, member; user outside fabOS's tree; person (fabrika/'s today's name, as an id and as a key's rank)
 
 **Client**:
 A browser tab, app window, agent bridge, a machine that runs tasks, or the `kalfa` command on a device, signed in
