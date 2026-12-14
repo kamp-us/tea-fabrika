@@ -14,7 +14,8 @@ its events.
   reviews and approves becomes the sender from there on.
 - A flow that listens to another flow sends as its own starter.
 - A read made while handling an input is checked as that input's sender. So an agent asked by someone other than its
-  person reads only what both may read, and being refused there is the permission working.
+  person reads only what both may read, and being refused there is the permission working. 0143 made this one rule for
+  every message: it carries everyone behind it, and it passes only if all of them may do it.
 - An input that is refused does not wait: only its sender is told no (0139, which replaced the line that it becomes a
   hole). A person who wants it done sends it as themselves, and so vouches for it.
 - A program's own outside power, such as a bot's token for the code host, is a different check: the process as asker.
@@ -30,8 +31,9 @@ its events.
   sender travels across a hand-off to a task is not verified in code, and the whole rule leans on it.
 - The risk we name: whoever can fool an agent can use what that agent may do. The attack that matters is outside text
   steering an agent, not a teammate.
-- Still a lean, not ruled: an edge in a room acts with what both its author and the event's sender may do. Without it, a
-  line one person adds can spend another person's access, and nobody lied to make it happen.
+- Decided by 0143, where this was a lean: an edge's send carries the event's sender and the edge's author, and it passes
+  only if both may do it. Without it, a line one person adds can spend another person's access, and nobody lied to make
+  it happen.
 - Still takes: ask mode covers everything an agent sends, not only its edges. And an agent's input into a flow is
   refused while a question is open, which is what makes "answering a question is closed to agents" checkable (0139).
 
