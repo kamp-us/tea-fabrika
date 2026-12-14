@@ -12,7 +12,8 @@ _Avoid_: agent (Identity's word for who acts), provider, adapter, backend, clien
 
 **Session**:
 One conversation with one harness in one folder. It keeps its history between turns, can be opened again after a
-restart, and never moves to another harness.
+restart, and never moves to another harness. In fabsh a session also has one sender: one per agent, per person who
+asks, per room.
 _Avoid_: run, thread, conversation, chat
 
 **Prompt**:

@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-eight exist so
-far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown and fabOS. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-nine exist so
+far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown, fabOS and fabsh. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -80,6 +80,8 @@ moves the line here if it does.
   app's own rooms.
 - **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
   kinds of thing in them, and who may read, write and use them.
+- **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): the shell and its language: lines, scripts,
+  steps, edges, caps and endings, and the seven words fabsh knows by itself. Built on Program's event and flow.
 - **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
   they are doing. The path waits on mapping Fabrika's own words, and may move.
@@ -253,6 +255,12 @@ words are ours. The client names no operation: each entry point declares the Git
   control's. A fork starts empty.
 - **Room vs room vs room:** a room (fabOS) is a container in a project's tree; a room (Rooms) is that same room seen
   as a talk, with members; a room (Conversation) is any place people talk, a chat app's included.
+- **Root vs root program:** the root (fabOS) is the top of a project's tree, `/`; the root program (fabOS) is the
+  process that owns every process no flow owns.
+- **Prompt vs prompt:** a prompt (Agents) is the text sent to a session to start a turn; a prompt (fabsh) is where one
+  person types lines.
+- **Event vs output:** an event (Program) is something that happened, kept each one, in order; an output (Program) is
+  what is true now, and only the newest is kept. A flow's edges fire on events, and no script reads an output.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
@@ -370,11 +378,19 @@ Borders that are still fuzzy, one line each.
 - **Access vs permission:** fabOS says access for `read`, `write` and `use` on a room, and its answers also say a
   room's permission. A permission (Permissions) is a rule in an app's model that a step must pass a check for. Whether
   the three words are permissions in fabOS's model, with the room as the object, is not settled.
-- **Pid vs id:** a pid (Program) is the id of one life of a process, and Program avoids "process id". fabOS lists a
-  process by an id that is made once, never reused and kept across restarts, and calls one start to one exit a
-  lifetime. Not settled.
-- **Step vs step:** a step (Program) is handling one message; a step in a flow script is a process the flow started.
-  The flow answers say turn for Program's step in places, which Program avoids. Not settled.
+- **Process name and pid vs name, id and lifetime:** Program has a process name that stays across restarts and a pid
+  for one life, and avoids process id and life. fabsh says a name is a label that can be given back, an id is made
+  once and never reused, and one start to one exit is a lifetime (0137). Not settled.
+- **Step vs step:** a step (Program) is handling one message; a step (fabsh) is a process a flow started. The flow
+  answers say turn for Program's step in places, which Program avoids and Agents owns. Not settled.
+- **Summon vs summon:** summon (Agents) starts an agent for a human under a name; summon (fabsh) starts any process
+  and hands it to the root program. Whether one is a case of the other is not settled.
+- **Session vs session:** a session (Agents, fabsh) is one conversation with one harness. The folder tree answer also
+  says a person's session for what one person's `use` lines hold at the prompt. Not settled.
+- **Terminal vs prompt:** Window says a terminal is one fabsh with its jobs. fabsh is now one process per open prompt
+  and owns nothing (0138), so it has no jobs. Window's word waits on the screen ticket.
+- **Join vs `join`:** joining (Rooms) makes someone a member of a room; `join` is also the program that waits for two
+  things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (fabOS) is one name in a room. Whether
   the tree keeps the word is not settled.
 - **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker. The flow answers split what they
