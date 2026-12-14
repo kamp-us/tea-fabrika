@@ -184,6 +184,11 @@ The id of one life of a process, from its start to its exit. A restart under the
 is a new pid.
 _Avoid_: Process id, instance id, run id; `ProcessId`, life, process generation (fabrika/'s today's names)
 
+**Id**:
+What a process is: made once at a fresh start, kept across its restarts and never used again. A pid is
+one life under it, and a fresh start under an old process name is a new id.
+_Avoid_: Process id (heard as a pid), lifetime; process name, which is a label
+
 **Exit reason**:
 Why a process ended: `normal`, `shutdown`, `killed`, `defect` or `taken_over`. A defect's reason
 names the error's class, never its message. A monitor or a link on a name with no live process is

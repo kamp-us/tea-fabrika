@@ -272,6 +272,10 @@ words are ours. The client names no operation: each entry point declares the Git
   (fabsh) is how a flow says it is over, and a script with no line for `ended` takes its `stopped` ending; an ending
   (CI) is how a build is over; a down message (Program) is what a watcher gets when one pid ends, and a restart may
   follow it.
+- **Name vs id vs pid:** a name (fabsh) is the label people type for a process; an id (Program) is what a process is,
+  made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
+  state and sends follow the id, and lifetime is dropped (0140). Program's Process name entry still says the name is
+  the address, and it changes when the code does.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
@@ -389,9 +393,6 @@ Borders that are still fuzzy, one line each.
 - **Access vs permission:** fabOS says access for `read`, `write` and `use` on a room, and its answers also say a
   room's permission. A permission (Permissions) is a rule in an app's model that a step must pass a check for. Whether
   the three words are permissions in fabOS's model, with the room as the object, is not settled.
-- **Process name and pid vs name, id and lifetime:** Program has a process name that stays across restarts and a pid
-  for one life, and avoids process id and life. fabsh says a name is a label that can be given back, an id is made
-  once and never reused, and one start to one exit is a lifetime (0137). Not settled.
 - **Step vs step:** a step (Program) is handling one message; a step (fabsh) is a process a flow started. The flow
   answers say turn for Program's step in places, which Program avoids and Agents owns. Not settled.
 - **Summon vs summon:** summon (Agents) starts an agent for a human under a name; summon (fabsh) starts any process
