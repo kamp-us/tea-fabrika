@@ -15,8 +15,8 @@ duplicate name and never order one, while Unix orders and shadowing is its known
 - A bare name that finds a script file, with `land --ticket 7 as t7` short for `flow land.fab --ticket 7 as t7`:
   replaced. The short form found a file by a bare name, and the long form put the file in by position. The day a pack
   ships a program named `land`, the same line would start something else and nobody would be told. Unix keeps the
-  current folder off its search path for this reason, Erlang cannot call a file until it is loaded, and Discord has no
-  command until someone registers it.
+  current folder off its search path, and Discord has no command until someone registers it. Erlang goes the other
+  way: by default it loads a module on its first call.
 - `from /public/land-7 use land` for a script in the room the person is in: refused, because it repeats the path of the
   room the person is already in.
 - An alias on the `use` line, as Python and JavaScript have: not taken. It would reopen the ruling that `use` takes no
