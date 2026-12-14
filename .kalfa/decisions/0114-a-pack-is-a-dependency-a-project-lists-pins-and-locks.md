@@ -16,9 +16,10 @@ https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
 - **A project lists each pack in one `[pack.<name>]` table** in the repo configuration, or in the user configuration
   for a pack one person wants. A pack nobody lists does not load, whatever folder it sits in. When both files list one
   pack, the repo's pin wins.
-- **A leading dot in `from` means a path pack:** a path from the folder of the file that lists it, which may lead
-  anywhere on the machine. A path pack has no `ref` and no lock line. Anything else in `from` is a remote pack, which
-  needs a `ref`. A table that fits neither shape fails to load.
+- **A leading dot in `source` means a path pack:** a path from the folder of the file that lists it, which may lead
+  anywhere on the machine. A path pack has no `ref` and no lock line. Anything else in `source` is a remote pack, which
+  needs a `ref`. A table that fits neither shape fails to load. The key was named `from` until 0127 left that word to
+  scripts.
 - **`fabrika.lock` sits beside the repo configuration, committed.** It records each remote pack's commit and the hash
   of its built code, checked at load.
 - **Downloaded pack code is cached in `~/.fabrika/cache/packs/`,** keyed by commit. A `packs/` folder holds only pack
