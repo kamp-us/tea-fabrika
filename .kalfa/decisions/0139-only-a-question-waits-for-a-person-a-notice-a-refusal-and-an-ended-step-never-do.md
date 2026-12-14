@@ -34,8 +34,9 @@ Four lines the prototype printed. Only the first needs a person, and after this 
 ## Consequences
 
 - A question: the answer is an input to the flow, the flow shows who answered, and answering is closed to agents
-  (0133). None of that changes. The two waits that 0133 and 0134 called a hole are questions in these words: what an
-  agent wires in ask mode waits for its person's yes, and an input from someone else waits for the session's sender.
+  (0133). None of that changes. Two waits decided earlier are questions in these words: what an agent wires in ask
+  mode waits for its person's yes (0133), and an input from someone else waits for the session's sender (0134, which
+  called it a hole).
 - A notice gets no `?` and blocks no one. 0136 already prints an event of a room's step that no edge takes. bash waits
   until its next prompt to tell a person that a job changed state, and Discord's docs speak of guild notices, such as
   welcome messages. The cost: in a room built one line at a time, an event that matters, such as `stuck`, passes as
