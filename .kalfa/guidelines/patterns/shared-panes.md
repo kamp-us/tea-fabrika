@@ -4,6 +4,11 @@ summary: A pane a person shares with the agents they summon, who acts in it, how
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-04, 2026-11-05, 2026-11-06 and 2026-11-07, in today's words. The wording of the five rules under "Who acts in a pane" was proposed, not decided.
 
+**Replaced in part, noted 2026-12-14. Not yet written again.**
+[0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)
+dropped the word `dismiss`: `stop` or `kill` ends a summoned agent for good. Where a rule below says dismiss, the
+decision is right.
+
 A pane a person shares with the agents they summon: who acts in it, how a person sees who is there and where an agent
 is writing, and what happens when an agent's link drops. The summon and `@` lines are on [fabsh](../programs/fabsh.md), the
 agent's 12px mark in the title bar is on [window and chassis](../components/window-and-chassis.md), and an agent's color is on
