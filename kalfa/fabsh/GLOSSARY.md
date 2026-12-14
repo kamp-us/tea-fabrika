@@ -51,13 +51,33 @@ The most rounds a flow can take, printed in one line when the flow starts. It co
 _Avoid_: budget, estimate, cost
 
 **Ending**:
-How a flow says it is over: `done` is success, and `stopped` is an error the author planned for. A script writes it
-with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In fabsh `!` means final. In Erlang it means send.
+How a flow says it is over: `done` is success, and `stopped` is an error the author planned for, or a step that
+`ended` with no line for it. A script writes it with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In
+fabsh `!` means final. In Erlang it means send.
 _Avoid_: exit, finish, fail; `released`, which is about a name and is no ending
 
 **Why**:
 The one optional field of `stopped!`, free text.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
+
+**Question**:
+What a flow puts to a person who can answer it. A script writes it `-> ?` on the right of an arrow, and the answer is a
+typed input to that flow. Only a question waits for a person.
+_Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
+
+**Notice**:
+An event that no edge took, shown as a plain line in the room. It asks nothing and blocks no one.
+_Avoid_: hole, alert, warning, system message; a question, which is the only line that ends in `?`
+
+**Refusal**:
+The no to one line, with its reason, shown only to whoever sent the line. The room shows nothing for it.
+_Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); a `refused` event, which no flow emits
+
+**`ended`**:
+The last event of a step that is gone for good: its restarts ran out, or someone stopped or killed it. It carries
+Program's exit reason, and a script with no line for it takes its `stopped` ending.
+_Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
+how a flow says it is over
 
 **Name**:
 A label people type for a process, given with `as`. It is optional, and only a named process is reachable with `@`. A

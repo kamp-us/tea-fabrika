@@ -15,16 +15,17 @@ its events.
 - A flow that listens to another flow sends as its own starter.
 - A read made while handling an input is checked as that input's sender. So an agent asked by someone other than its
   person reads only what both may read, and being refused there is the permission working.
-- An input that is refused becomes a hole. Whoever fills it sends it as themselves, and so vouches for it.
+- An input that is refused does not wait: only its sender is told no (0139, which replaced the line that it becomes a
+  hole). A person who wants it done sends it as themselves, and so vouches for it.
 - A program's own outside power, such as a bot's token for the code host, is a different check: the process as asker.
 - The project is the trust boundary, as an Erlang cluster is. Getting in is hard and proves who you are, which is
   Identity's job. Once in, a person is trusted, so at the start every person in the project passes every check. This is
   good enough for the first design and gets fixed forward.
 - An agent's mode is ask by default: what it wires waits for a person's yes. Auto lifts that, per room and per agent.
   Who may set a mode is part of the permission rules, and the first language has no spelling for setting one.
-- Four things are closed to agents in any mode: filling a hole, setting a mode, changing who has access to a room, and
-  changing an agent's config, its own included. Only an agent's person may change its config, and someone let in to use
-  the agent can use it, not change it.
+- Four things are closed to agents in any mode: answering a question (0139's word for filling a hole), setting a mode,
+  changing who has access to a room, and changing an agent's config, its own included. Only an agent's person may
+  change its config, and someone let in to use the agent can use it, not change it.
 - The cost: the sender has to travel through every hand-off in the runner, and in ask mode an agent asks often. That the
   sender travels across a hand-off to a task is not verified in code, and the whole rule leans on it.
 - The risk we name: whoever can fool an agent can use what that agent may do. The attack that matters is outside text
@@ -32,7 +33,7 @@ its events.
 - Still a lean, not ruled: an edge in a room acts with what both its author and the event's sender may do. Without it, a
   line one person adds can spend another person's access, and nobody lied to make it happen.
 - Still takes: ask mode covers everything an agent sends, not only its edges. And an agent's input into a flow is
-  refused while a real question is open, which is what makes "filling a hole is closed to agents" checkable.
+  refused while a question is open, which is what makes "answering a question is closed to agents" checkable (0139).
 
 The full answer, with `land.fab` and its trace, is in [What is a flow's data, and does a ticket's run run as one
 flow?](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886). The lean on an edge in a room is
