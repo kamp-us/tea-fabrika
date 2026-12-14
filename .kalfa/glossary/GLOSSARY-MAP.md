@@ -276,6 +276,9 @@ words are ours. The client names no operation: each entry point declares the Git
   made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
   state and sends follow the id, and lifetime is dropped (0140). Program's Process name entry still says the name is
   the address, and it changes when the code does.
+- **Starter vs parent:** a starter (Program) is the one whose input caused a process's start, and the process acts as
+  it when no input is behind an act (0142); a parent (Program) is the process that started a child. A process handed to
+  the root with `summon` (fabsh) is still its summoner's.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a

@@ -12,7 +12,8 @@ its events.
 - An event carries no power. Anyone who may read the source may hear it.
 - An edge has no permissions of its own. Inside one flow it passes the sender along, as 0026 signs writes. A person who
   reviews and approves becomes the sender from there on.
-- A flow that listens to another flow sends as its own starter.
+- A flow that listens to another flow sends as its own starter. 0142 made that the rule for every process: with no input
+  behind an act, a process acts as whoever started it.
 - A read made while handling an input is checked as that input's sender. So an agent asked by someone other than its
   person reads only what both may read, and being refused there is the permission working.
 - An input that is refused does not wait: only its sender is told no (0139, which replaced the line that it becomes a
@@ -26,8 +27,9 @@ its events.
 - Four things are closed to agents in any mode: answering a question (0139's word for filling a hole), setting a mode,
   changing who has access to a room, and changing an agent's config, its own included. Only an agent's person may
   change its config, and someone let in to use the agent can use it, not change it.
-- The cost: the sender has to travel through every hand-off in the runner, and in ask mode an agent asks often. That the
-  sender travels across a hand-off to a task is not verified in code, and the whole rule leans on it.
+- The cost: the sender has to travel through every hand-off in the runner, and in ask mode an agent asks often. 0142
+  made a rule of the hand-off this line called not verified: work that comes back keeps the sender of whoever asked for
+  it. It is still not built.
 - The risk we name: whoever can fool an agent can use what that agent may do. The attack that matters is outside text
   steering an agent, not a teammate.
 - Still a lean, not ruled: an edge in a room acts with what both its author and the event's sender may do. Without it, a
