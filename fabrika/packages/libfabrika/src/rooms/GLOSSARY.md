@@ -6,12 +6,13 @@ Conversation's words, and adds who is a member, joining, leaving and forking, an
 ## Language
 
 **Room**:
-One talk in Fabrika with a name, such as `#bug-17`, whose members are people and agents. No agent owns a room. It is a
-room in Conversation's sense too.
+A room in fabOS's sense, seen as a talk: a named place in a project's tree, such as `/public/land-7`, where people and
+agents post and read. No agent owns a room. It is a room in Conversation's sense too.
 _Avoid_: channel, thread, chat, DM
 
 **Member**:
-A person or agent in a room. Everyone in the project may read every room; only a member writes in one.
+A person or agent who joined a room and so gets its updates. Who may read or write there is the room's access, fabOS's
+word, not membership.
 _Avoid_: participant, subscriber, a speaker (who said one message)
 
 **Join**:
@@ -23,8 +24,7 @@ Ending one's membership of a room. What one said there stays.
 _Avoid_: part, quit, exit
 
 **Fork**:
-A new room started from another room at one chosen message. Its members are the source room's members at that
-message, and its starting talk is the source's talk up to there, which is not new talk.
+A new room made under the room a person is in. The person names it, and it starts empty and copies no members.
 _Avoid_: branch, copy, thread, clone
 
 **Presence**:

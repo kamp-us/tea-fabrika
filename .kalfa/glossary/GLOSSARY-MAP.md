@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-seven exist so
-far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-eight exist so
+far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown and fabOS. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -78,6 +78,8 @@ moves the line here if it does.
 - **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a room:
   of a chat app someone else runs, of a pull request's comments (the comments under a line of code included), or of an
   app's own rooms.
+- **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
+  kinds of thing in them, and who may read, write and use them.
 - **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
   Fabrika's own rooms: who is a member, joining, leaving and forking, and the lines that show who is here and what
   they are doing. The path waits on mapping Fabrika's own words, and may move.
@@ -248,7 +250,9 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Fabrika's rooms implement Conversation and add membership and fork.** libfabrika is one more Conversation
   provider, beside each chat app's, and lives in libfabrika: a kalfa package imports no app, so an app plugs its own
   rooms in from outside. Rooms is built from Conversation's words, the way Code hosting is built from Source
-  control's. A fork's starting talk is not new talk: only lines said after the fork reach Conversation.
+  control's. A fork starts empty.
+- **Room vs room vs room:** a room (fabOS) is a container in a project's tree; a room (Rooms) is that same room seen
+  as a talk, with members; a room (Conversation) is any place people talk, a chat app's included.
 - **Join vs joined:** joining (Rooms) makes someone a member of a room; joined (Identity) is the change that brings a
   human or agent into the project.
 - **A member vs a speaker:** a member (Rooms) is in a room; a speaker (Conversation) said one message. A speaker on a
@@ -360,3 +364,18 @@ Borders that are still fuzzy, one line each.
 
 - **Down vs down message:** Down (Agents) is a summoned agent whose harness ended; a down message (Program) is the
   message a monitor sends.
+- **Human vs user vs person:** Identity says human and avoids user and person. fabOS's tree says user and has
+  `/users`, and the flow, fabsh and tree answers and decisions 0122 to 0129 say person in plain talk. Which word wins
+  where is not settled.
+- **Access vs permission:** fabOS says access for `read`, `write` and `use` on a room, and its answers also say a
+  room's permission. A permission (Permissions) is a rule in an app's model that a step must pass a check for. Whether
+  the three words are permissions in fabOS's model, with the room as the object, is not settled.
+- **Pid vs id:** a pid (Program) is the id of one life of a process, and Program avoids "process id". fabOS lists a
+  process by an id that is made once, never reused and kept across restarts, and calls one start to one exit a
+  lifetime. Not settled.
+- **Step vs step:** a step (Program) is handling one message; a step in a flow script is a process the flow started.
+  The flow answers say turn for Program's step in places, which Program avoids. Not settled.
+- **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (fabOS) is one name in a room. Whether
+  the tree keeps the word is not settled.
+- **Notice vs notice:** a notice (Rooms) is a line in a room's talk with no speaker. The flow answers split what they
+  called a hole into a question, a notice, a refusal and a step that ended, and those four are in no glossary yet.
