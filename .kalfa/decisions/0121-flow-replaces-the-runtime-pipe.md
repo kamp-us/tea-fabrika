@@ -23,5 +23,5 @@ flow's states; a pipe itself never loops.
 
 - A piped value is the writer's current state, not an event: a reader must take the same value twice calmly, and a
   value that drives a move says what it is about (a verdict names its patch set).
-- What an edge joins (one named output field to one input tag, sent as `{ _tag, value }`), fan-in and loops are the
-  flow's to design. Matching ends by type is fabsh's, when it reads a line.
+- What an edge joins is one event to one input (0131), which replaces the first form here, one named output field to one
+  input tag. Fan-in and loops are the flow's to design. Matching ends by type is fabsh's, when it reads a line.
