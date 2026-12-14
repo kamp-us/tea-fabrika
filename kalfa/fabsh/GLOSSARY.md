@@ -81,12 +81,14 @@ how a flow says it is over
 
 **Name**:
 A label people type for a process, given with `as`. It is optional, and only a named process is reachable with `@`. A
-name lives in a flow or at the top, and a room scopes none.
-_Avoid_: address, handle, alias, id
+name lives in a flow or at the top, and a room scopes none. It is looked up once, when the line is read: a send means
+the process's id, never its name.
+_Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
-The event every name has for the moment it is given back, separate from any ending. A name is never reused silently.
-_Avoid_: freed, expired, closed
+The event every name has for the moment its process is gone for good, when anyone can take the name again. It is
+separate from any ending, and a name is never reused silently.
+_Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
 A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
