@@ -4,7 +4,7 @@ summary: How a program is built and how programs meet, from its one job, locatio
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03, 2026-11-06 and 2026-11-15, in today's words.
 
-**Replaced in part, noted 2026-12-14. Not yet written again.** Four decisions changed how programs meet and what a name
+**Replaced in part, noted 2026-12-14. Not yet written again.** Five decisions changed how programs meet and what a name
 means. Where "Programs meet on pipes" or "A program's name" below differs from them, the decisions are right.
 
 - [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md): the first flow language has
@@ -13,8 +13,9 @@ means. Where "Programs meet on pipes" or "A program's name" below differs from t
   one input, and a flow hears each event in order, where a rule below has the newest whole value win.
 - [0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md): a bare
   name means exactly one program.
-- [0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md): fabsh keeps
-  seven words that no program may take.
+- [0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md) and
+  [0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md):
+  fabsh keeps six words that no program may take.
 
 How a program is built and how programs meet: one job, a location, how a program asks for a pane, how a person gets
 back, how programs join on pipes, what every program gets for free, and its name. What is inside one pane is
