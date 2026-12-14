@@ -11,8 +11,8 @@ https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
 
 ## Decision
 
-- **Every program is in a pack,** named `<pack>/<program>`. The core pack is `fabrika`; libfabrika is never called the
-  core.
+- **Every program is in a pack,** named `<pack>/<program>`, except the programs in `/bin`, which the system installs
+  (0129). The core pack is `fabrika`; libfabrika is never called the core.
 - **A project lists each pack in one `[pack.<name>]` table** in the repo configuration, or in the user configuration
   for a pack one person wants. A pack nobody lists does not load, whatever folder it sits in. When both files list one
   pack, the repo's pin wins.
