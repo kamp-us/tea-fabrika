@@ -180,5 +180,5 @@ People and the lead read the body, so it also holds:
   any owner action that must happen before landing. Say if merging first would break CI.
 - **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge.
 - **A quest brief's `## pr` section** writes `### Summary`, `### Evidence` and `### Merge Danger`, because a one-word `## ` heading starts a new brief section and cuts the PR body short.
-- **The last line** is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- **Never** quote a person's chat words, and never link a session.
+- **The credit line** `🤖 Generated with [Claude Code](https://claude.com/claude-code)` goes at the end.
+- **Never** quote a person's chat words.
