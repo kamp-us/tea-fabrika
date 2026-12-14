@@ -5,6 +5,14 @@ summary: fabsh, the shell in fabrika/, with its lines, completion, typing an inp
 **Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
 today's words.
 
+**Replaced in part, noted 2026-12-14. Not yet written again.** The answer to
+[What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)
+replaces these on this page: pipes, the model and effort slots of `summon`, free prose after `@name`, an input typed as
+a bare word, the word `agents`, and Ctrl-C on a running turn. Two decisions hold what is hard to undo:
+[0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md) (the first language has no pipe)
+and [0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md) (one fabsh per
+open prompt, one input per line, seven words). Where a rule below differs, they are right.
+
 fabsh, the shell in `fabrika/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
 lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
 binding, a palette pick and an agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
