@@ -14,7 +14,9 @@ each. A checker then opened the lines behind each piece's "Today" facts, every c
 "Who checked what". Nothing was run: no test, no type check, no build.
 
 **Paths.** `src/` means `kalfa/program/src/`, `docs/` means `kalfa/program/docs/`, and a bare `GLOSSARY.md` is
-`kalfa/program/GLOSSARY.md`. Every other path starts at the repo root. The prototype is the folder
+`kalfa/program/GLOSSARY.md`. Every other path starts at the repo root. A bare file name is short for a file named in
+full nearby: `registry.ts`, `machine.ts`, `step.ts`, `process.ts` and the like are under `src/internal/`, and
+`runner.ts`, `hosted.ts` and `outputs.ts` are under `src/cloudflare/internal/`. The prototype is the folder
 `kalfa/program/prototype/flow-run/` on the branch `umut/prototype-program-entity` (commit `36f6ef706`). It is throwaway
 code.
 
@@ -923,6 +925,9 @@ citations of the prototype's files (`P/` in its text).
   - `LedgerMiddleware` has a fourth user, fabrikalfa's build stamp.
   - The count of test files that name a stream is 13 to 19 by search, where a helper gave 18.
   - Decision 0120's "no loading code" is about fabrikalfa's service, not about `kalfa/program`.
+  - No code reads the `journal` field from a `started` fact. A helper said the runner's `startOne` reads it there.
+    `startOne` reads the name's facts (`src/cloudflare/internal/runner.ts:508`), and the last `started` fact holds
+    the key.
   - The review's finding 5 citation is loose, not wrong (above).
   - Two points a helper left open are now closed: Effect 4.2.1 exports no way to save a `Schedule`'s state, and the
     engine's `applied` record holds a state and its commands together (read in the installed package).
