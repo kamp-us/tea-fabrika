@@ -28,9 +28,9 @@ chose final because a restart keeps the state (0140), so it brings back the same
   (https://github.com/kamp-us/tea-fabrika/issues/3600#issuecomment-7694156267).
 - Checked on the makers' own pages: an OTP supervisor that is going to end first ends its children in reversed start
   order, and it tells a child to shut down, waits, and kills it only when the time runs out. An OTP transient child is
-  restarted only when it ends abnormally. An interactive bash that a hangup makes exit sends the hangup on to all its jobs.
-  Left out, because the pages say otherwise: that a child ended through its supervisor stays down (the page says the
-  supervisor can restart it later), and that every shell that exits hangs up its jobs (bash does so on a hangup, or
+  restarted only when it ends abnormally. An interactive bash that a hangup makes exit sends the hangup on to all its
+  jobs. Left out, because the pages say otherwise: that a child ended through its supervisor stays down (the page says
+  the supervisor can restart it later), and that every shell that exits hangs up its jobs (bash does so on a hangup, or
   when an option is set).
 - Nothing here is built or run. The hosted runner cannot start, hear or end a flow's steps yet
   ([3343](https://github.com/kamp-us/tea-fabrika/issues/3343),
