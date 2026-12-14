@@ -1,13 +1,13 @@
 # fabsh
 
-The shell and its language: what a person or an agent types at a prompt or writes in a script, and how those lines
+fabOS's shell and its language: what a person or an agent types at a prompt or writes in a script, and how those lines
 become a flow's steps and edges. What a program, a process, an event and a flow are is Program's, the tree and its
 rooms are fabOS's, and an agent's harness is Agents'.
 
 ## Language
 
 **fabsh**:
-The shell, and also its language, as bash is both. A file in the language ends in `.fab`.
+fabOS's shell, and also its language, as bash is both. A file in the language ends in `.fab`.
 _Avoid_: the CLI, the terminal, fab
 
 **Prompt**:
@@ -31,7 +31,7 @@ _Avoid_: rc file, dotfile, settings
 
 **Step**:
 A line that starts a process from a program, such as `review --by $by as reviewer`, and the process it started. A flow
-owns its steps.
+owns its steps, and they end when the flow is gone for good.
 _Avoid_: job, task, stage, node; a step in Program's sense, which is handling one message
 
 **Edge**:
@@ -51,22 +51,44 @@ The most rounds a flow can take, printed in one line when the flow starts. It co
 _Avoid_: budget, estimate, cost
 
 **Ending**:
-How a flow says it is over: `done` is success, and `stopped` is an error the author planned for. A script writes it
-with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In fabsh `!` means final. In Erlang it means send.
+How a flow says it is over: `done` is success, and `stopped` is an error the author planned for, or a step that
+`ended` with no line for it. A script writes it with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In
+fabsh `!` means final. In Erlang it means send.
 _Avoid_: exit, finish, fail; `released`, which is about a name and is no ending
 
 **Why**:
 The one optional field of `stopped!`, free text.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
+**Question**:
+What a flow puts to a person who can answer it. A script writes it `-> ?` on the right of an arrow, and the answer is a
+typed input to that flow. Only a question waits for a person.
+_Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
+
+**Notice**:
+An event that no edge took, shown as a plain line in the room. It asks nothing and blocks no one.
+_Avoid_: hole, alert, warning, system message; a question, which is the only line that ends in `?`
+
+**Refusal**:
+The no to one line, with its reason, shown only to whoever sent the line. The room shows nothing for it.
+_Avoid_: hole, error, rejection; denied (Permissions' word for a failed check); a `refused` event, which no flow emits
+
+**`ended`**:
+The last event of a step that is gone for good: its restarts ran out, or someone stopped or killed it. It carries
+Program's exit reason, and a script with no line for it takes its `stopped` ending.
+_Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
+how a flow says it is over
+
 **Name**:
 A label people type for a process, given with `as`. It is optional, and only a named process is reachable with `@`. A
-name lives in a flow or at the top, and a room scopes none.
-_Avoid_: address, handle, alias, id
+name lives in a flow or at the top, and a room scopes none. It is looked up once, when the line is read: a send means
+the process's id, never its name.
+_Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:
-The event every name has for the moment it is given back, separate from any ending. A name is never reused silently.
-_Avoid_: freed, expired, closed
+The event every name has for the moment its process is gone for good, when anyone can take the name again. It is
+separate from any ending, and a name is never reused silently.
+_Avoid_: freed, expired, closed; `release`, which is no typed line
 
 **Typed input**:
 A line that starts with `@name` and sends that process one input, such as `@builder fix --notes "rename the flag"`.
@@ -93,17 +115,14 @@ The line where a script names each of its own args and borrows each type from a 
 _Avoid_: params, flags, options
 
 **fabsh word**:
-One of the seven words fabsh knows by itself: `ps`, `summon`, `dismiss`, `stop`, `kill`, `help` and `exit`. A word is
-not a program, so it adds nothing to a flow, and no program can take its name.
+One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a
+program, so it adds nothing to a flow, and no program can take its name.
 _Avoid_: builtin, command, keyword
 
 **Summon**:
-Starting a process and handing it to the root program, so it outlives the flow that summoned it.
-_Avoid_: spawn, launch, start (what a step does)
-
-**Dismiss**:
-The undo of summon: the root program lets go of the process for good.
-_Avoid_: stop (asks a process to end), kill (ends it at once), remove
+Starting a process and handing it to the root program, so it outlives the flow that summoned it. `stop` or `kill`
+ends it for good.
+_Avoid_: spawn, launch, start (what a step does); dismiss, the dropped word for ending a summoned process
 
 **Room's flow**:
 The one flow a room has, which everyone in the room builds together: each step or edge typed there adds to it.

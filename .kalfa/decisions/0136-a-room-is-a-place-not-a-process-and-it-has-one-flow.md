@@ -1,6 +1,6 @@
 # A room is a place, not a process, and it has one flow
 
-0037 had each room as one process, as ejabberd and Discord run one process per room. We decided that a room is a folder
+0037 had each room as one process, as ejabberd runs one process per room. We decided that a room is a folder
 on a Unix-style path that works the way a Discord channel does. It is not a process: it owns no processes and scopes no
 names. It can own other things, such as its files and its messages. Every process is in one table, shown by `ps`, and a
 process in a room carries that room. A room has one flow, the room's flow, that everyone in it builds together: each

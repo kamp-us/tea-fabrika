@@ -26,8 +26,8 @@ followed at once by a new check is not lost.
   a restart sends nothing a second time.
 - A flow's own `done` and `stopped`, and any bare word on the right of one of its arrows, are its events too, so another
   flow can wire onto them.
-- An event that no edge took waits for a person and is shown as `-> ?`. The prototype answer later split that case into
-  a real question, a notice, a refusal and a step that ended.
+- An event that no edge took is a notice: a plain line in the room, and nothing waits. Only a question, which a script
+  writes `-> ?`, waits for a person (0139, which replaced the line that every such event waits).
 - Outputs are what shipped `Program.outputs` already is: one value computed from states, written after each handled
   message, optional. `build` shows files touched and money spent that way.
 - Agreed in direction: the declaration gets an `events` slot, written in Effect's `Entity` shape. `Program.make(name, {

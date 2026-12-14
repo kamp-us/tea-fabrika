@@ -43,7 +43,7 @@ Seven top rooms sit under the root:
   as its label.
 - A read by path is two steps, and a detailed listing looks up each thing.
 - A room name has no spaces, and a path in a script has no quotes: it starts with `/` and ends at a space.
-- The word folder is for Unix and everyday talk. Our container is a room.
+- The word folder is everyday talk, and Unix's own word is directory. Our container is a room.
 
 The full answer, with its traces, is in [What is fabsh's folder tree, and how does a bare name resolve at the
 prompt?](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706).

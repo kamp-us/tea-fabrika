@@ -7,7 +7,7 @@ is belongs to Identity.
 ## Language
 
 **fabOS**:
-The operating system project. Its package name is `@kalfa/fabos`.
+The operating system project. fabsh is its shell. Its package name is `@kalfa/fabos`.
 _Avoid_: kalfa as the system's name, the OS
 
 **Root**:
