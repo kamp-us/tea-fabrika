@@ -41,8 +41,8 @@ duplicate name and never order one, while Unix orders and shadowing is its known
 - `use` is a word that can start a line, so no program can be named `use`.
 - Two people in one room can mean different things by the same bare word, because a `use` line belongs to the person's
   session.
-- The config key `from`, which says where a pack comes from (0114), is to be renamed `source`, so the script's `from` is
-  the only `from`. This is agreed in shape, and 0114 and the Packs glossary still say `from`.
+- The config key that says where a pack comes from is renamed from `from` to `source`, so the script's `from` is the
+  only `from`. 0114 now says `source`. Nothing built reads the key yet.
 
 The full answer, with its traces, is in [What is fabsh's folder tree, and how does a bare name resolve at the
 prompt?](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706).
