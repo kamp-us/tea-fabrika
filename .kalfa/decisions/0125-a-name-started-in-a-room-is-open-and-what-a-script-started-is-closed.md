@@ -13,7 +13,7 @@ inside.
 
 - Nobody sends into a flow's steps, for every flow: narrowed to scripts. A name started at a room's prompt is open.
 - A line `@t7/builder ...` that goes through the flow `t7` to its step, which an earlier small call had kept as a way to
-  send: refused. The answer is an input to `t7` itself.
+  send: refused. The answer is an input to `t7` itself, as Erlang does it.
 
 ## Consequences
 
