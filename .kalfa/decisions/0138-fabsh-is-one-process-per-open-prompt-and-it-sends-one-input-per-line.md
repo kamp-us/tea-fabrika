@@ -18,10 +18,11 @@ decisions.
 - Each kind of line has one receiver. A step or an edge goes to the room's flow, a typed input to the named process,
   `summon` to the root, and a `#` line to the room.
 - The first thing on a line tells what the line is: `@` is for a process (a typed input or an edge), `#` is a message to
-  the room, `from` or `use` brings names in (0127), one of the seven words is a fabsh word, and any other word is a
-  program to start.
-- fabsh knows seven words: `ps`, `summon`, `dismiss`, `stop`, `kill`, `help` and `exit`. They are taken, so no program
-  can be named `stop` or `ps`. A word is not a program, so it adds nothing to the room's flow.
+  the room, `from` or `use` brings names in (0127), one of the six words (0141) is a fabsh word, and any other word is
+  a program to start.
+- fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. 0141 dropped `dismiss`, the seventh, since
+  `stop` and `kill` are final. They are taken, so no program can be named `stop` or `ps`. A word is not a program, so it
+  adds nothing to the room's flow.
 - Closing a prompt ends that fabsh and nothing else: `builder` keeps running, because the room's flow owns it. Ctrl-C
   clears the line being typed and touches no process, because the prompt holds none.
 - A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
