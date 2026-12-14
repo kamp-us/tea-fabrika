@@ -19,7 +19,8 @@ its events.
   every message: it carries everyone behind it, and it passes only if all of them may do it.
 - An input that is refused does not wait: only its sender is told no (0139, which replaced the line that it becomes a
   hole). A person who wants it done sends it as themselves, and so vouches for it.
-- A program's own outside power, such as a bot's token for the code host, is a different check: the process as asker.
+- A program's own outside power, such as a bot's token for the code host, is a different check. 0144 named who it asks
+  about: the program, by a line in the settings file, never a process name or the app as a whole.
 - The project is the trust boundary, as an Erlang cluster is. Getting in is hard and proves who you are, which is
   Identity's job. Once in, a person is trusted, so at the start every person in the project passes every check. This is
   good enough for the first design and gets fixed forward.
