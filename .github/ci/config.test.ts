@@ -20,6 +20,8 @@ const law = <A>(name: string, arbitrary: fc.Arbitrary<A>, check: (input: A) => v
 const DEFAULTS = {
   turbo_timeout_minutes: 90,
   turbo_run_timeout_minutes: 30,
+  scheduled_timeout_minutes: 120,
+  scheduled_run_timeout_minutes: 90,
   turbo_times_timeout_minutes: 60,
   turbo_tables_timeout_minutes: 2,
   turbo_test_concurrency: 2,
@@ -42,6 +44,7 @@ const KEYS: readonly Key[] = [...NUMBER_KEYS, ...STRING_KEYS];
 // The relations, by the keys each one names: the test's own copy, so a relation dropped from the module fails C6.
 const RELATIONS: readonly (readonly NumberKey[])[] = [
   ["turbo_run_timeout_minutes", "turbo_timeout_minutes"],
+  ["scheduled_run_timeout_minutes", "scheduled_timeout_minutes"],
   ["turbo_times_timeout_minutes", "turbo_timeout_minutes"],
   ["turbo_test_concurrency", "turbo_test_max_workers"],
   ["turbo_test_job_concurrency", "turbo_test_job_max_workers"],
@@ -67,8 +70,13 @@ const numbers: fc.Arbitrary<Partial<Record<NumberKey, number>>> = fc
   .chain((on) => {
     const outerLeast = 1 + Math.max(on.turbo_run_timeout_minutes ? 1 : 30, on.turbo_times_timeout_minutes ? 1 : 60);
     const outer = on.turbo_timeout_minutes ? fc.integer({ min: outerLeast, max: 600 }) : fc.constant(90);
+    // The scheduled pair, the same way: its outer limit above its step's default unless the step is drawn too.
+    const scheduledLeast = 1 + (on.scheduled_run_timeout_minutes ? 1 : 90);
+    const scheduledOuter = on.scheduled_timeout_minutes
+      ? fc.integer({ min: scheduledLeast, max: 600 })
+      : fc.constant(120);
 
-    return outer.chain((timeout) => {
+    return fc.tuple(outer, scheduledOuter).chain(([timeout, scheduled]) => {
       const concurrency = fc.integer({ min: 1, max: on.turbo_test_max_workers ? 4 : 2 });
 
       // A test job's own pair: its defaults are 1 and 4, so one alone is held to what the other's default leaves.
@@ -78,6 +86,8 @@ const numbers: fc.Arbitrary<Partial<Record<NumberKey, number>>> = fc
         const all = {
           turbo_timeout_minutes: fc.constant(timeout),
           turbo_run_timeout_minutes: fc.integer({ min: 1, max: timeout - 1 }),
+          scheduled_timeout_minutes: fc.constant(scheduled),
+          scheduled_run_timeout_minutes: fc.integer({ min: 1, max: scheduled - 1 }),
           turbo_times_timeout_minutes: fc.integer({ min: 1, max: timeout - 1 }),
           turbo_tables_timeout_minutes: fc.integer({ min: 1, max: 300 }),
           turbo_test_concurrency: fc.constant(tasks),
@@ -325,15 +335,21 @@ const broken: fc.Arbitrary<Refused> = fc
     fc.integer({ min: 1000, max: 50000 }).chain((outer) =>
       fc.integer({ min: outer, max: outer + 500 }).map((inner) => ({
         relation: 1,
+        given: { scheduled_timeout_minutes: outer, scheduled_run_timeout_minutes: inner },
+      })),
+    ),
+    fc.integer({ min: 1000, max: 50000 }).chain((outer) =>
+      fc.integer({ min: outer, max: outer + 500 }).map((inner) => ({
+        relation: 2,
         given: { turbo_timeout_minutes: outer, turbo_times_timeout_minutes: inner },
       })),
     ),
     fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
-      relation: 2,
+      relation: 3,
       given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
     })),
     fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
-      relation: 3,
+      relation: 4,
       given: { turbo_test_job_concurrency: tasks, turbo_test_job_max_workers: workers },
     })),
   )

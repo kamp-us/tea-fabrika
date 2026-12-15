@@ -66,7 +66,7 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
 
 /**
  * The report step's env name for the test step's limit, its `timeout-minutes`: the config value it carries,
- * `turbo_run_timeout_minutes`. The workflow reads that value once and hands it to this step, so the limit stays one
+ * `scheduled_run_timeout_minutes`. The workflow reads that value once and hands it to this step, so the limit stays one
  * line (the job's own limit a backstop past it).
  */
 export const LIMIT = "TURBO_RUN_TIMEOUT_MINUTES";

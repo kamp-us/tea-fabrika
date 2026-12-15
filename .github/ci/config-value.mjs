@@ -8,6 +8,12 @@ export const defaults = /** @type {const} */ ({
   turbo_timeout_minutes: 90,
   // A turbo step's timeout.
   turbo_run_timeout_minutes: 30,
+  // The scheduled run's test job's own timeout, a backstop past its turbo step's.
+  scheduled_timeout_minutes: 120,
+  // The scheduled run's turbo step's timeout. Its own key, so the pull request jobs' short limit never reaches it
+  // (issue 3562). That run puts every integration test on one runner, 28 to 40 minutes, and an uncached `test` leg
+  // took up to 78 minutes, in the seven full runs before the limit fell to 30 (run 48006336589 and earlier).
+  scheduled_run_timeout_minutes: 90,
   // The `fast-times` label's whole-repo measure's timeout.
   turbo_times_timeout_minutes: 60,
   // The fast-times tables step's timeout.
@@ -57,6 +63,11 @@ export const relations = [
     name: "turbo_run_timeout_minutes < turbo_timeout_minutes",
     keys: ["turbo_run_timeout_minutes", "turbo_timeout_minutes"],
     holds: (value) => (value["turbo_run_timeout_minutes"] ?? 0) < (value["turbo_timeout_minutes"] ?? 0),
+  },
+  {
+    name: "scheduled_run_timeout_minutes < scheduled_timeout_minutes",
+    keys: ["scheduled_run_timeout_minutes", "scheduled_timeout_minutes"],
+    holds: (value) => (value["scheduled_run_timeout_minutes"] ?? 0) < (value["scheduled_timeout_minutes"] ?? 0),
   },
   {
     name: "turbo_times_timeout_minutes < turbo_timeout_minutes",
