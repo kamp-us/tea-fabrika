@@ -58,9 +58,9 @@ and asks for the endings after it.
 _Avoid_: offset, cursor, sequence, revision (the Ledger's word, which counts every entry)
 
 **Canceler**:
-What stopped a canceled build: a person, the asker, and with later tickets a preempt, the floor or triage. The asker is
-a canceler when the step that asked for the build is gone for good, by a stop, a kill or its flow ending. A crash and
-restart is not. Today CI sends no cancel of its own, so a cancel the host reports is a person's.
+What stopped a canceled build: a person, and with later tickets the asker, a preempt, the floor or triage. The asker is
+the canceler once it is gone for good: CI then cancels its build, and keeps the build across the asker's crash and
+restart. Today CI sends no cancel of its own, so a cancel the host reports is a person's.
 _Avoid_: by, canceled by, actor, source
 
 **Watch**:
