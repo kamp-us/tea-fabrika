@@ -1,5 +1,5 @@
 // land.fab: one ticket to a merged pull request
-from "/project/kamp-us/packs/fabrikalfa" use build, ci, review, merge
+from "/project/kamp-us/packs/fabrikalfa" use build, ci, review, deliver
 from "/users/ada/agents" use scout
 
 args --ticket build.ticket
@@ -12,7 +12,7 @@ inputs fix builder.fix
 build --ticket $ticket as builder
 ci as ci
 review --by $by as reviewer
-merge as merger
+deliver as merger
 
 @builder: pushed    -> @ci.check
 @builder: stuck     -> stopped!
@@ -21,6 +21,12 @@ merge as merger
                        then -> stopped!
 @ci: canceled       -> stopped!
 @reviewer: changes  -> @builder.fix max 2 then -> ?
-@reviewer: approved -> @merger.queue
-@merger: conflict   -> @builder.fix { notes: why } max 1 then -> stopped!
-@merger: merged     -> done!
+@reviewer: approved -> @merger.ready
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+// STAND-IN, not decided: the ticket gives replaced no cap. Without one the checker refuses the file: ci, reviewer and
+// deliver make a loop with no cap. A cap of 3 here keeps the run going; what bounds this loop is still open.
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!

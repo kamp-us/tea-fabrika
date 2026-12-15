@@ -1,8 +1,9 @@
-// PROTOTYPE, throwaway, never merged. Fake `build`, `ci`, `review` and `merge`: the declarations `land.fab` is checked
+// PROTOTYPE, throwaway, never merged. Fake `build`, `ci`, `review` and `deliver`: the declarations `land.fab` is checked
 // against, and handlers that emit whatever the scripted run says next. Each fake stands in for a program another
 // ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck`, `ci`
 // emits `passed { head }`, `failed { why }` or `canceled { account }`, `review` emits `approved { head }` or `changes { head, notes }`,
-// `merge` emits `merged { head }` or `conflict { why }`.
+// `deliver` emits `landed { head }`, `failed { why }`, `replaced { head }` or `withdrawn { account }`, as
+// https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681 settles.
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 import { Program, State, Tool } from "../../src/index.ts";
 import { declare, dieAt, F, program, type Runnable, say, type Values } from "./declare.ts";
@@ -72,7 +73,7 @@ export const build = program(Build, {
 export const Ci = declare("ci", {
   args: {},
   inputs: { check: { head: F.commit } },
-  // `why` is one text, the same shape as merge's `conflict { why }`: `land.fab` puts it into `fix.notes`, and one input
+  // `why` is one text, the same shape as deliver's `failed { why }`: `land.fab` puts it into `fix.notes`, and one input
   // field cannot take two kinds. `account` is the host account that canceled the build.
   events: { passed: { head: F.commit }, failed: { why: F.text }, canceled: { account: F.text } },
 });
@@ -106,20 +107,22 @@ export const review = program(Review, {
   }),
 });
 
-// ── merge ───────────────────────────────────────────────────────────────────
+// ── deliver ──────────────────────────────────────────────────────────────────
 
-export const Merge = declare("merge", {
+export const Deliver = declare("deliver", {
   args: {},
-  inputs: { queue: { head: F.commit } },
-  events: { merged: { head: F.commit }, conflict: { why: F.text } },
+  inputs: { ready: { head: F.commit } },
+  events: { landed: { head: F.commit }, failed: { why: F.text }, replaced: { head: F.commit }, withdrawn: { account: F.text } },
 });
 
-export const merge = program(Merge, {
-  queue: Effect.fn(function* (fields, { as, emit }) {
-    yield* got(as, "queue", fields);
+export const deliver = program(Deliver, {
+  ready: Effect.fn(function* (fields, { as, emit }) {
+    yield* got(as, "ready", fields);
     for (const outcome of each(yield* Next(as))) {
-      if (outcome === "conflict") yield* emit("conflict", { why: `main moved under ${fields.head}` });
-      else yield* emit("merged", { head: fields.head });
+      if (outcome === "failed") yield* emit("failed", { why: `main moved under ${fields.head}` });
+      else if (outcome === "replaced") yield* emit("replaced", { head: `${fields.head}x` });
+      else if (outcome === "withdrawn") yield* emit("withdrawn", { account: "ada-gh" });
+      else yield* emit("landed", { head: fields.head });
     }
   }),
 });
@@ -144,5 +147,5 @@ export const unlisted = program(Ci, { check: (_, { emit }) => emit("yellow", {})
 export const short = program(Ci, { check: (_, { emit }) => emit("failed", {}) });
 
 // An input the declaration does not list gets no handler.
-// @ts-expect-error merge declares no input named `rebase`
-export const extra = program(Merge, { rebase: () => Effect.void });
+// @ts-expect-error deliver declares no input named `rebase`
+export const extra = program(Deliver, { rebase: () => Effect.void });

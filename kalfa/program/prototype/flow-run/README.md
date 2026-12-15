@@ -5,7 +5,7 @@ https://github.com/kamp-us/tea-fabrika/issues/3573.
 
 **The question:** two answers on the map describe flow and fabsh, and both end by saying nothing has run. This folder
 runs `land.fab` in memory, on the shipped `@kalfa/program`, with a real `flow` program and fake `build`, `ci`, `review`
-and `merge` that play a scripted run. Round 1 asked three things: does `emit` work at run time, does a flow hear each
+and `deliver` that play a scripted run. Round 1 asked three things: does `emit` work at run time, does a flow hear each
 event of its steps once and in order, and does a restart in the middle send nothing twice.
 
 **Round 2** puts four later rulings into the same code, to see if they hold:
@@ -25,9 +25,9 @@ From `kalfa/program`:
 
 ```sh
 node prototype/flow-run/run.ts            # every run, each with its trace, then every check in one list
-node prototype/flow-run/run.ts restart    # one run: happy, failed-twice, refill, failed-four, hole, conflict, twice,
+node prototype/flow-run/run.ts restart    # one run: happy, failed-twice, refill, failed-four, hole, land-failed, twice,
                                           # restart, again, typo, both, room, and from round 2: reach, agent,
-                                          # two-holes, bare, crash, gone, gone-edge, caught, and canceled
+                                          # two-holes, bare, crash, gone, gone-edge, caught, canceled, replaced, and withdrawn
 nice -n 15 ../../node_modules/.bin/tsc -p prototype/flow-run
 ```
 
@@ -44,7 +44,9 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
 - `declare.ts`: a declaration with events, `emit`, the one shape of a typed line, and the planned deaths.
 - `flow.ts`: the `flow` program. The same program is a script's flow and the room's flow.
 - `fakes.ts`: the four fake programs and the plan they follow. `ci` emits `passed { head }`, `failed { why }` or
-  `canceled { account }`, as https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435 settles.
+  `canceled { account }`, as https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435 settles. `deliver` takes `ready { head }`
+  and emits `landed { head }`, `failed { why }`, `replaced { head }` or `withdrawn { account }`, as
+  https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681 settles.
 - `run.ts`: `exec`, the scripted runs and their checks.
 
 ## Stand-ins, because the package does not have the real thing

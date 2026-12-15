@@ -6,15 +6,15 @@ import { Journal, Process } from "../../src/index.ts";
 import { SupervisorMemory } from "../../src/SupervisorMemory.ts";
 import { check, type Declarations, errors, type Sender, warnings, worstCase, worstCaseBySearch } from "./data.ts";
 import { Heard, resetFaults, Started, say, Typed, trace } from "./declare.ts";
-import { Build, build, Ci, ci, Merge, merge, planLayer, Review, restarted, review } from "./fakes.ts";
+import { Build, build, Ci, ci, Deliver, deliver, planLayer, Review, restarted, review } from "./fakes.ts";
 import { AddEdge, AddStep, declarationsOf, makeFlow, type Registry, scriptDeclaration } from "./flow.ts";
 import { ParseError, parse, resolve } from "./parse.ts";
 
 const landText = readFileSync(new URL("./land.fab", import.meta.url), "utf8");
 const registry: Registry = {
-  declarations: { build: Build, ci: Ci, review: Review, merge: Merge } as Declarations,
+  declarations: { build: Build, ci: Ci, review: Review, deliver: Deliver } as Declarations,
   // Every step runs under a restart policy: a step that crashes is started again and goes on from its last finished step.
-  programs: { build: restarted(build), ci: restarted(ci), review: restarted(review), merge: restarted(merge) },
+  programs: { build: restarted(build), ci: restarted(ci), review: restarted(review), deliver: restarted(deliver) },
   scripts: {
     land: landText,
     both: readFileSync(new URL("./both.fab", import.meta.url), "utf8"),
@@ -240,11 +240,11 @@ const scenarios = [
       yield* expect("the run went on to done", count(/t7 +emits done/u) === 1);
     }),
   ),
-  scenario("conflict", "6. A merge conflict, and then a second one", { merger: ["conflict", "conflict"] }, (tools) =>
+  scenario("land-failed", "6. The landing fails, and then fails again", { merger: ["failed", "failed"] }, (tools) =>
     Effect.gen(function* () {
       yield* land(tools);
-      yield* expect("one fix from the first conflict", count(/-> builder\.fix .*notes: main moved.*cap 1 of 1/u) === 1);
-      yield* expect("the second conflict ends the flow stopped, with the event's own why", count(/t7 +emits stopped \{ why: main moved under a2 \}/u) === 1);
+      yield* expect("one fix from the first failure", count(/-> builder\.fix .*notes: main moved.*cap 1 of 1/u) === 1);
+      yield* expect("the second failure ends the flow stopped, with the event's own why", count(/t7 +emits stopped \{ why: main moved under a2 \}/u) === 1);
     }),
   ),
   scenario("twice", "7. The same event twice: two real events with the same fields", { ci: ["passed+passed"], reviewer: ["changes", "changes"] }, (tools) =>
@@ -252,8 +252,8 @@ const scenarios = [
       yield* land(tools);
       yield* expect("two passed events with the same fields were two events: the reviewer got two checks", count(/reviewer +got check \{ head: a1 \}/u) === 2);
       yield* expect("two changes with the same notes were two events: two fixes", count(/-> builder\.fix .*cap [12] of 2/u) === 2);
-      yield* expect("so the run forked: both commits reached the merge queue", count(/merger +got queue/u) === 2, "gap");
-      yield* expect("the second merged came after done and was dropped", count(/dropped: the flow has ended done/u) === 1);
+      yield* expect("so the run forked: both commits were handed to deliver", count(/merger +got ready/u) === 2, "gap");
+      yield* expect("the second landed came after done and was dropped", count(/dropped: the flow has ended done/u) === 1);
     }),
   ),
   scenario(
@@ -264,7 +264,7 @@ const scenarios = [
       Effect.gen(function* () {
         yield* land(tools);
         yield* expect("the flow died three times and was started again each time", count(/!! the flow's process dies here/u) === 3);
-        yield* expect("each step that died ran again: the flow heard those three events twice", count(/t7 +hears ci: failed/u) === 2 && count(/t7 +hears builder: pushed \{ head: a2 \}/u) === 2 && count(/t7 +hears merger: merged/u) === 2);
+        yield* expect("each step that died ran again: the flow heard those three events twice", count(/t7 +hears ci: failed/u) === 2 && count(/t7 +hears builder: pushed \{ head: a2 \}/u) === 2 && count(/t7 +hears merger: landed/u) === 2);
         yield* expect("the builder got the failed fix once, never twice", count(/builder +got fix \{ notes: check: post\.spec\.ts:41 expected 2, got 3 \}/u) === 1);
         yield* expect("ci got each check once, never twice", count(/ci +got check \{ head: a1 \}/u) === 1 && count(/ci +got check \{ head: a2 \}/u) === 1 && count(/ci +got check \{ head: a3 \}/u) === 1);
         yield* expect("the failed cap was counted once: 1 of 3 after the step ran again", count(/cap 1 of 3/u) === 2 && count(/cap 2 of 3/u) === 0);
@@ -328,7 +328,7 @@ const scenarios = [
       yield* tools.settle;
       yield* tools.exec("ada", '@builder fix --notes "rename the flag"');
       yield* tools.settle;
-      yield* tools.exec("noor", "@reviewer: approved -> @merger.queue");
+      yield* tools.exec("noor", "@reviewer: approved -> @merger.ready");
       yield* tools.exec("noor", "@reviewer: approved -> @builder.fix");
       yield* tools.exec("ada", "build --ticket 8");
       yield* tools.settle;
@@ -466,6 +466,22 @@ const scenarios = [
     Effect.gen(function* () {
       yield* land(tools);
       yield* expect("the flow heard canceled with its account, and its own line took it: no hole", count(/t7 +hears ci: canceled \{ account: noor-gh \}/u) === 1 && count(/· @ci/u) === 0);
+      yield* expect("nothing was sent back to the builder, and the flow ends stopped, once", count(/-> builder\.fix/u) === 0 && count(/t7 +emits stopped/u) === 1);
+      yield* expect("its four steps were ended", count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
+    }),
+  ),
+  scenario("replaced", "22. A new commit after ready: the change goes back to ci, passes review again, and lands", { merger: ["replaced", "landed"] }, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools);
+      yield* expect("the flow heard replaced with the new head, and its own line took it: no hole", count(/t7 +hears merger: replaced \{ head: a1x \}/u) === 1 && count(/· @merger/u) === 0);
+      yield* expect("the new commit went back to ci, then to the reviewer, then to deliver again", count(/ci +got check \{ head: a1x \}/u) === 1 && count(/reviewer +got check \{ head: a1x \}/u) === 1 && count(/merger +got ready \{ head: a1x \}/u) === 1);
+      yield* expect("the flow ends done, once, on the new commit", count(/t7 +hears merger: landed \{ head: a1x \}/u) === 1 && count(/t7 +emits done/u) === 1);
+    }),
+  ),
+  scenario("withdrawn", "23. The change is withdrawn after ready: the flow ends stopped", { merger: ["withdrawn"] }, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools);
+      yield* expect("the flow heard withdrawn with its account, and its own line took it: no hole", count(/t7 +hears merger: withdrawn \{ account: ada-gh \}/u) === 1 && count(/· @merger/u) === 0);
       yield* expect("nothing was sent back to the builder, and the flow ends stopped, once", count(/-> builder\.fix/u) === 0 && count(/t7 +emits stopped/u) === 1);
       yield* expect("its four steps were ended", count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
     }),

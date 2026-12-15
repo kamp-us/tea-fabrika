@@ -1,19 +1,21 @@
 ══ land.fab, read and checked
-   4 steps: builder = build{"ticket":"7"}, ci = ci{}, reviewer = review{"by":"@scout"}, merger = merge{}
+   4 steps: builder = build{"ticket":"7"}, ci = ci{}, reviewer = review{"by":"@scout"}, merger = deliver{}
    e1  @builder: pushed -> @ci.check
    e2  @builder: stuck -> stopped!
    e3  @ci: passed -> @reviewer.check
    e4  @ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!
    e5  @ci: canceled -> stopped!
    e6  @reviewer: changes -> @builder.fix max 2 then -> ?
-   e7  @reviewer: approved -> @merger.queue
-   e8  @merger: conflict -> @builder.fix { notes: why } max 1 then -> stopped!
-   e9  @merger: merged -> done!
+   e7  @reviewer: approved -> @merger.ready
+   e8  @merger: landed -> done!
+   e9  @merger: failed -> @builder.fix { notes: why } max 1 then -> stopped!
+   e10 @merger: replaced -> @ci.check max 3 then -> stopped!
+   e11 @merger: withdrawn -> stopped!
    in  inputs fix builder.fix   (takes {"notes":"notes"})
    checker: no mistakes
-   worst case from the edges alone: 12 (9 from [ci: failed], 2 from [reviewer: changes], 1 from [merger: conflict])
-   worst case by trying every run:  12
-   that run: builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: approved > merger: conflict > builder: stuck
+   worst case from the edges alone: 15 (9 from [ci: failed], 2 from [reviewer: changes], 1 from [merger: failed], 3 from [merger: replaced])
+   worst case by trying every run:  15
+   that run: builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: failed > builder: stuck
    the script's own declaration: args ticket, by; inputs fix { notes }; events done, stopped, refused
    not counted in the worst case: each input a person sends to the flow is one more send
 ══ the same file without its inputs line
@@ -21,37 +23,33 @@
 ══ the same file with three mistakes
    error, edge-does-not-fit: [@ci: failed -> @builder.fix max 3 per @reviewer: changes then -> stopped!] fix needs notes, and failed carries no notes
    error, event-without-line: @builder: stuck has no line
-   error, loop-without-cap: a loop through builder has no cap
-   error, loop-without-cap: a loop through ci has no cap
-   error, loop-without-cap: a loop through reviewer has no cap
-   error, loop-without-cap: a loop through merger has no cap
 
 ══ 1. The happy path
    the fakes play: {}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits approved { head: a1 }   #1
 t7       hears reviewer: approved { head: a1 }   #1
-          -> merger.queue { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
-merger   got queue { head: a1 }
-merger   emits merged { head: a1 }   #1
-t7       hears merger: merged { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -60,7 +58,7 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the flow ends done
    HELD  every step got exactly one input
    HELD  the room prints t7's done as a hole
@@ -69,49 +67,49 @@ land-7   hears t7: done   #1
 ══ 2. ci fails twice, then passes
    the fakes play: {"ci":["failed","failed","passed"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits approved { head: a3 }   #1
 t7       hears reviewer: approved { head: a3 }   #1
-          -> merger.queue { head: a3 }   
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
-merger   got queue { head: a3 }
-merger   emits merged { head: a3 }   #1
-t7       hears merger: merged { head: a3 }   #1
+          -> merger.ready { head: a3 }   
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #1
+t7       hears merger: landed { head: a3 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -120,7 +118,7 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the fix edge fired on each failure
    HELD  the failed cap stands at 2 of 3 at the end
    HELD  the same edge [pushed -> ci.check] fired three times
@@ -128,105 +126,105 @@ land-7   hears t7: done   #1
 ══ 3. The reviewer's changes refill the ci cap
    the fakes play: {"ci":["failed","failed","failed","passed","failed","failed","failed","passed"],"reviewer":["changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a4 }
 ci       emits passed { head: a4 }   #4
 t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
 reviewer emits changes { head: a4, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a4, notes: rename the flag }   #1
           the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a5 }   #5
 t7       hears builder: pushed { head: a5 }   #5
           -> ci.check { head: a5 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a5 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #5
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #5
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a6 }   #6
 t7       hears builder: pushed { head: a6 }   #6
           -> ci.check { head: a6 }   
-          caps: ci:failed 1/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a6 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #6
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #6
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
-          caps: ci:failed 2/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a7 }   #7
 t7       hears builder: pushed { head: a7 }   #7
           -> ci.check { head: a7 }   
-          caps: ci:failed 2/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a7 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #7
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #7
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
-          caps: ci:failed 3/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a8 }   #8
 t7       hears builder: pushed { head: a8 }   #8
           -> ci.check { head: a8 }   
-          caps: ci:failed 3/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a8 }
 ci       emits passed { head: a8 }   #8
 t7       hears ci: passed { head: a8 }   #8
           -> reviewer.check { head: a8 }   
-          caps: ci:failed 3/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a8 }
 reviewer emits approved { head: a8 }   #2
 t7       hears reviewer: approved { head: a8 }   #2
-          -> merger.queue { head: a8 }   
-          caps: ci:failed 3/3, reviewer:changes 1/2, merger:conflict 0/1
-merger   got queue { head: a8 }
-merger   emits merged { head: a8 }   #1
-t7       hears merger: merged { head: a8 }   #1
+          -> merger.ready { head: a8 }   
+          caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a8 }
+merger   emits landed { head: a8 }   #1
+t7       hears merger: landed { head: a8 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -235,7 +233,7 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 3/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the cap filled again when the reviewer asked for changes
    HELD  six fixes came from failed, three before the refill and three after
    HELD  the flow ends done
@@ -243,46 +241,46 @@ land-7   hears t7: done   #1
 ══ 4. ci fails four times in a row
    the fakes play: {"ci":["failed","failed","failed","failed"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 2/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a4 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #4
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #4
@@ -294,7 +292,7 @@ land-7   hears t7: stopped { why: check: post.spec.ts:41 expected 2, got 3 }   #
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 3/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  three fixes, then the cap is used up, and the stop carries the failure's own why
    HELD  the flow ends stopped, and emits it once
    HELD  its four steps were ended
@@ -302,61 +300,61 @@ land-7   hears t7: stopped { why: check: post.spec.ts:41 expected 2, got 3 }   #
 ══ 5. The reviewer asks for changes three times: a hole, then a person fills it
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  two fixes from changes, then the hole opens
    HELD  the flow waits: no ending yet
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           dropped: event #3 of reviewer was handled before
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  a copy of the handled event was dropped: no second hole, nothing sent
 ada      $ @t7 fix --notes "do what the review asked"
 t7       gets fix { notes: do what the review asked }   from ada, a person
@@ -367,20 +365,20 @@ builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a4 }
 ci       emits passed { head: a4 }   #4
 t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
 reviewer emits approved { head: a4 }   #4
 t7       hears reviewer: approved { head: a4 }   #4
-          -> merger.queue { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
-merger   got queue { head: a4 }
-merger   emits merged { head: a4 }   #1
-t7       hears merger: merged { head: a4 }   #1
+          -> merger.ready { head: a4 }   
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a4 }
+merger   emits landed { head: a4 }   #1
+t7       hears merger: landed { head: a4 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -389,58 +387,58 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the flow got the input and passed it on: the builder got it once
    HELD  the hole closed and the trace shows who answered
    HELD  it closed at once: before the builder's next event was heard
    HELD  the run went on to done
 
-══ 6. A merge conflict, and then a second one
-   the fakes play: {"merger":["conflict","conflict"]}
+══ 6. The landing fails, and then fails again
+   the fakes play: {"merger":["failed","failed"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits approved { head: a1 }   #1
 t7       hears reviewer: approved { head: a1 }   #1
-          -> merger.queue { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
-merger   got queue { head: a1 }
-merger   emits conflict { why: main moved under a1 }   #1
-t7       hears merger: conflict { why: main moved under a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits failed { why: main moved under a1 }   #1
+t7       hears merger: failed { why: main moved under a1 }   #1
           -> builder.fix { notes: main moved under a1 }   cap 1 of 1
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 1/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
 builder  got fix { notes: main moved under a1 }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 1/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 1/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits approved { head: a2 }   #2
 t7       hears reviewer: approved { head: a2 }   #2
-          -> merger.queue { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 1/1
-merger   got queue { head: a2 }
-merger   emits conflict { why: main moved under a2 }   #2
-t7       hears merger: conflict { why: main moved under a2 }   #2
+          -> merger.ready { head: a2 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
+merger   got ready { head: a2 }
+merger   emits failed { why: main moved under a2 }   #2
+t7       hears merger: failed { why: main moved under a2 }   #2
           -> stopped!   why: main moved under a2
 t7       emits stopped { why: main moved under a2 }   #1
           builder: ended
@@ -449,77 +447,77 @@ land-7   hears t7: stopped { why: main moved under a2 }   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 1/1
-   HELD  one fix from the first conflict
-   HELD  the second conflict ends the flow stopped, with the event's own why
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
+   HELD  one fix from the first failure
+   HELD  the second failure ends the flow stopped, with the event's own why
 
 ══ 7. The same event twice: two real events with the same fields
    the fakes play: {"ci":["passed+passed"],"reviewer":["changes","changes"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 ci       emits passed { head: a1 }   #2
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears ci: passed { head: a1 }   #2
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #4
 t7       hears ci: passed { head: a2 }   #3
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears ci: passed { head: a3 }   #4
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits approved { head: a2 }   #3
 reviewer got check { head: a3 }
 reviewer emits approved { head: a3 }   #4
 t7       hears reviewer: approved { head: a2 }   #3
-          -> merger.queue { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          -> merger.ready { head: a2 }   
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears reviewer: approved { head: a3 }   #4
-          -> merger.queue { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
-merger   got queue { head: a2 }
-merger   emits merged { head: a2 }   #1
-merger   got queue { head: a3 }
-merger   emits merged { head: a3 }   #2
-t7       hears merger: merged { head: a2 }   #1
+          -> merger.ready { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a2 }
+merger   emits landed { head: a2 }   #1
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #2
+t7       hears merger: landed { head: a2 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -528,37 +526,37 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
-t7       hears merger: merged { head: a3 }   #2
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears merger: landed { head: a3 }   #2
           dropped: the flow has ended done
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  two passed events with the same fields were two events: the reviewer got two checks
    HELD  two changes with the same notes were two events: two fixes
-   GAP   so the run forked: both commits reached the merge queue
-   HELD  the second merged came after done and was dropped
+   GAP   so the run forked: both commits were handed to deliver
+   HELD  the second landed came after done and was dropped
 
 ══ 8. The flow's process dies in the middle of handling an event, and starts again
    the fakes play: {"ci":["failed","passed"],"reviewer":["changes","approved"]}   faults: {"t7:ci#1@after every send":1,"t7:builder#2@after the first send":1,"t7:merger#1@after every send":1}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
           !! the flow's process dies here (after every send), and its supervisor starts it again
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
 land-7   hears that t7 crashed and was started again (restart 1): it goes on from its last finished step
@@ -567,37 +565,37 @@ t7       hears builder: pushed { head: a2 }   #2
           !! the flow's process dies here (after the first send), and its supervisor starts it again
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 land-7   hears that t7 crashed and was started again (restart 2): it goes on from its last finished step
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #1
           the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits approved { head: a3 }   #2
 t7       hears reviewer: approved { head: a3 }   #2
-          -> merger.queue { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
-merger   got queue { head: a3 }
-merger   emits merged { head: a3 }   #1
-t7       hears merger: merged { head: a3 }   #1
+          -> merger.ready { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #1
+t7       hears merger: landed { head: a3 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -606,16 +604,16 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
           !! the flow's process dies here (after every send), and its supervisor starts it again
-t7       hears merger: merged { head: a3 }   #1
+t7       hears merger: landed { head: a3 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 land-7   hears that t7 crashed and was started again (restart 3): it goes on from its last finished step
    HELD  the flow died three times and was started again each time
    HELD  each step that died ran again: the flow heard those three events twice
@@ -627,56 +625,56 @@ land-7   hears that t7 crashed and was started again (restart 3): it goes on fro
 ══ 9. The flow is killed from outside and started again by hand
    the fakes play: {"reviewer":["changes","changes","changes","changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the hole is open and the changes cap is used up
 land-7   hears t7: ended { reason: killed }   (made by the runner: the step is gone for good)
           · @t7: ended -> ?   no edge takes this event
@@ -685,7 +683,7 @@ land-7   hears t7: ended { reason: killed }   (made by the runner: the step is g
 t7       starts builder from build: already_started
 t7       starts ci from ci: already_started
 t7       starts reviewer from review: already_started
-t7       starts merger from merge: already_started
+t7       starts merger from deliver: already_started
 ada      $ @t7 fix --notes "do what the review asked"
 t7       gets fix { notes: do what the review asked }   from ada, a person
           -> builder.fix { notes: do what the review asked }   passed on for ada
@@ -693,35 +691,35 @@ builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a4 }
 ci       emits passed { head: a4 }   #4
 t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
 reviewer emits changes { head: a4, notes: rename the flag }   #4
 t7       hears reviewer: changes { head: a4, notes: rename the flag }   #4
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a5 }   #5
 t7       hears builder: pushed { head: a5 }   #5
           -> ci.check { head: a5 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a5 }
 ci       emits passed { head: a5 }   #5
 t7       hears ci: passed { head: a5 }   #5
           -> reviewer.check { head: a5 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a5 }
 reviewer emits approved { head: a5 }   #5
 t7       hears reviewer: approved { head: a5 }   #5
-          -> merger.queue { head: a5 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
-merger   got queue { head: a5 }
-merger   emits merged { head: a5 }   #1
-t7       hears merger: merged { head: a5 }   #1
+          -> merger.ready { head: a5 }   
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a5 }
+merger   emits landed { head: a5 }   #1
+t7       hears merger: landed { head: a5 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -730,7 +728,7 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the room heard at once that t7 was gone, as a hole
    HELD  the steps lived on and were not started twice
    GAP   the new life began with nothing: the open hole is forgotten, so the answer closed no hole
@@ -741,29 +739,29 @@ land-7   hears t7: done   #1
 noor     $ biuld --ticket 7 as builder
           fabsh refuses the line, nothing is sent: no program biuld
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits approved { head: a1 }   #1
 t7       hears reviewer: approved { head: a1 }   #1
-          -> merger.queue { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
-merger   got queue { head: a1 }
-merger   emits merged { head: a1 }   #1
-t7       hears merger: merged { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -772,9 +770,9 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 noor     $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   emits refused { line: land --ticket 7 as t7, why: the name t7 is taken }   #1
    HELD  the typo never left fabsh
    HELD  the taken name was refused by the room's flow, with an event
@@ -841,10 +839,10 @@ reviewer got check { head: a2 }
 reviewer emits approved { head: a2 }   #1
 land-7   hears reviewer: approved { head: a2 }   #1
           · @reviewer: approved -> ?   no edge takes this event
-noor     $ @reviewer: approved -> @merger.queue
+noor     $ @reviewer: approved -> @merger.ready
 noor     $ @reviewer: approved -> @builder.fix
 ada      $ build --ticket 8
-land-7   emits refused { line: @reviewer: approved -> @merger.queue, why: [@reviewer: approved -> @merger.queue] no step merger }   #1
+land-7   emits refused { line: @reviewer: approved -> @merger.ready, why: [@reviewer: approved -> @merger.ready] no step merger }   #1
 land-7   emits refused { line: @reviewer: approved -> @builder.fix, why: [@reviewer: approved -> @builder.fix] fix needs notes, and approved carries no notes; a loop through builder has no cap; a loop through reviewer has no cap }   #2
 land-7   starts build from build: started
 build    emits pushed { head: a1 }   #1
@@ -859,56 +857,56 @@ land-7   hears build: pushed { head: a1 }   #1
 ══ 13. A line that reaches into a flow's steps is refused
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ada      $ @t7/builder fix --notes "do what the review asked"
           fabsh refuses the line, nothing is sent: t7/builder is a step inside t7, and only t7 sends to its own steps. Send the input to @t7 instead
    HELD  fabsh refused the line with plain words
@@ -917,56 +915,56 @@ ada      $ @t7/builder fix --notes "do what the review asked"
 ══ 14. An agent answers an open hole and is refused, then a person answers
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 scout    $ @t7 fix --notes "i can do this one"
 t7       gets fix { notes: i can do this one }   from scout, an agent
           refused: it is waiting on a person at [@reviewer: changes -> ?], and an agent cannot fill a hole
@@ -985,20 +983,20 @@ builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a4 }
 ci       emits passed { head: a4 }   #4
 t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
 reviewer emits approved { head: a4 }   #4
 t7       hears reviewer: approved { head: a4 }   #4
-          -> merger.queue { head: a4 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
-merger   got queue { head: a4 }
-merger   emits merged { head: a4 }   #1
-t7       hears merger: merged { head: a4 }   #1
+          -> merger.ready { head: a4 }   
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a4 }
+merger   emits landed { head: a4 }   #1
+t7       hears merger: landed { head: a4 }   #1
           -> done!
 t7       emits done   #2
           builder: ended
@@ -1007,70 +1005,70 @@ land-7   hears t7: done   #2
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the person's answer closed the hole, and the run went on to done
 
 ══ 15. Holes with no step behind them: an input that matches none leaves them all open
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
           (the app ends t7's ci from outside, as a kill would)
 t7       hears ci: ended { reason: killed }   (made by the runner: the step is gone for good)
           · @ci: ended -> ?   no edge takes this event
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
           (the app ends t7's reviewer from outside, as a kill would)
 t7       hears reviewer: ended { reason: killed }   (made by the runner: the step is gone for good)
           · @reviewer: ended -> ?   no edge takes this event
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  each step ended from outside was heard at once, as a hole
 ada      $ @t7 fix --notes "do what the review asked"
 t7       gets fix { notes: do what the review asked }   from ada, a person
@@ -1081,7 +1079,7 @@ builder  got fix { notes: do what the review asked }
 builder  emits pushed { head: a4 }   #4
 t7       hears builder: pushed { head: a4 }   #4
           · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the answer closed the one hole that was waiting to send to the builder, and left the other two
    HELD  the builder's push could not reach ci, which is gone: a hole, nothing lost silently
 ada      $ @t7 fix --notes "try once more"
@@ -1093,7 +1091,7 @@ builder  got fix { notes: try once more }
 builder  emits pushed { head: a5 }   #5
 t7       hears builder: pushed { head: a5 }   #5
           · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  with three holes open and none waiting on the builder, all three stayed open
    HELD  the input still went on to the builder
    HELD  the flow has not ended
@@ -1102,56 +1100,56 @@ t7       hears builder: pushed { head: a5 }   #5
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
 ada      $ bare --ticket 7 as t7
           warning, hole-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input that goes to builder
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from bare: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 0/3, reviewer:changes 1/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits changes { head: a2, notes: rename the flag }   #2
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a3 }
 ci       emits passed { head: a3 }   #3
 t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
 reviewer emits changes { head: a3, notes: rename the flag }   #3
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
-          caps: ci:failed 0/3, reviewer:changes 2/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
    HELD  fabsh warned before it started the script, and started it
    HELD  the hole opened
 ada      $ @t7 fix --notes "do what the review asked"
@@ -1174,21 +1172,21 @@ land-7   hears t7: ended { reason: shutdown }   (made by the runner: the step is
 ══ 17. The builder crashes once in the middle of a fix, and is started again
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@after it pushed":1}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
           !! builder's process dies here, in the middle of the fix (after it pushed)
@@ -1196,21 +1194,21 @@ builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
 builder  emits pushed { head: a2 }   #2
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 t7       hears that builder crashed and was started again (restart 1): it goes on from its last finished step
 ci       got check { head: a2 }
 ci       emits passed { head: a2 }   #2
 t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
 reviewer emits approved { head: a2 }   #1
 t7       hears reviewer: approved { head: a2 }   #1
-          -> merger.queue { head: a2 }   
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
-merger   got queue { head: a2 }
-merger   emits merged { head: a2 }   #1
-t7       hears merger: merged { head: a2 }   #1
+          -> merger.ready { head: a2 }   
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a2 }
+merger   emits landed { head: a2 }   #1
+t7       hears merger: landed { head: a2 }   #1
           -> done!
 t7       emits done   #1
           builder: ended
@@ -1219,7 +1217,7 @@ land-7   hears t7: done   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the builder died once, after it pushed
    HELD  the flow heard the crash and the restart, and opened no hole
    HELD  the builder's new life ran the fix step again
@@ -1230,21 +1228,21 @@ land-7   hears t7: done   #1
 ══ 18. The builder is gone for good in the middle of a fix: a hole right away
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@before it pushes":3}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
           !! builder's process dies here, in the middle of the fix (before it pushes)
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
@@ -1253,7 +1251,7 @@ builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
           !! builder's process dies here, in the middle of the fix (before it pushes)
 t7       hears builder: ended { reason: defect }   (made by the runner: the step is gone for good, after 2 restarts)
           · @builder: ended -> ?   no edge takes this event
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the builder died three times: two restarts, and then its restarts ran out
    HELD  the flow heard at once that the builder was gone, as one last event
    HELD  with no line for it, that is a hole: the flow waits on a person and does not hang
@@ -1294,21 +1292,21 @@ land-7   hears reviewer: changes { head: a1, notes: rename the flag }   #1
 ══ 20. A script that catches ended: the builder is gone for good, and the flow ends stopped
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@before it pushes":3}
 ada      $ guarded --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from guarded: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
 t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
           !! builder's process dies here, in the middle of the fix (before it pushes)
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
@@ -1324,7 +1322,7 @@ land-7   hears t7: stopped { why: builder ended (defect) }   #1
           · @t7: stopped -> ?   no edge takes this event
           reviewer: ended
           merger: ended
-          caps: ci:failed 1/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the flow heard ended, and its own line took it: no hole
    HELD  the flow ended stopped, and said why
    HELD  the three steps still running were ended, and the builder was gone already
@@ -1332,16 +1330,16 @@ land-7   hears t7: stopped { why: builder ended (defect) }   #1
 ══ 21. ci's build is canceled: the flow ends stopped
    the fakes play: {"ci":["canceled"]}
 ada      $ land --ticket 7 as t7
-          worst case: 12 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:conflict)
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
 t7       starts builder from build: started
 t7       starts ci from ci: started
 builder  emits pushed { head: a1 }   #1
 t7       starts reviewer from review: started
-t7       starts merger from merge: started
+t7       starts merger from deliver: started
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 ci       got check { head: a1 }
 ci       emits canceled { account: noor-gh }   #1
 t7       hears ci: canceled { account: noor-gh }   #1
@@ -1353,8 +1351,101 @@ land-7   hears t7: stopped { why: ci: canceled }   #1
           ci: ended
           reviewer: ended
           merger: ended
-          caps: ci:failed 0/3, reviewer:changes 0/2, merger:conflict 0/1
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
    HELD  the flow heard canceled with its account, and its own line took it: no hole
+   HELD  nothing was sent back to the builder, and the flow ends stopped, once
+   HELD  its four steps were ended
+
+══ 22. A new commit after ready: the change goes back to ci, passes review again, and lands
+   the fakes play: {"merger":["replaced","landed"]}
+ada      $ land --ticket 7 as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits replaced { head: a1x }   #1
+t7       hears merger: replaced { head: a1x }   #1
+          -> ci.check { head: a1x }   cap 1 of 3
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+ci       got check { head: a1x }
+ci       emits passed { head: a1x }   #2
+t7       hears ci: passed { head: a1x }   #2
+          -> reviewer.check { head: a1x }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+reviewer got check { head: a1x }
+reviewer emits approved { head: a1x }   #2
+t7       hears reviewer: approved { head: a1x }   #2
+          -> merger.ready { head: a1x }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+merger   got ready { head: a1x }
+merger   emits landed { head: a1x }   #2
+t7       hears merger: landed { head: a1x }   #2
+          -> done!
+t7       emits done   #1
+          builder: ended
+land-7   hears t7: done   #1
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+   HELD  the flow heard replaced with the new head, and its own line took it: no hole
+   HELD  the new commit went back to ci, then to the reviewer, then to deliver again
+   HELD  the flow ends done, once, on the new commit
+
+══ 23. The change is withdrawn after ready: the flow ends stopped
+   the fakes play: {"merger":["withdrawn"]}
+ada      $ land --ticket 7 as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits withdrawn { account: ada-gh }   #1
+t7       hears merger: withdrawn { account: ada-gh }   #1
+          -> stopped!   why: merger: withdrawn
+t7       emits stopped { why: merger: withdrawn }   #1
+          builder: ended
+land-7   hears t7: stopped { why: merger: withdrawn }   #1
+          · @t7: stopped -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  the flow heard withdrawn with its account, and its own line took it: no hole
    HELD  nothing was sent back to the builder, and the flow ends stopped, once
    HELD  its four steps were ended
 
@@ -1379,12 +1470,12 @@ land-7   hears t7: stopped { why: ci: canceled }   #1
    HELD  the hole closed and the trace shows who answered
    HELD  it closed at once: before the builder's next event was heard
    HELD  the run went on to done
-   HELD  one fix from the first conflict
-   HELD  the second conflict ends the flow stopped, with the event's own why
+   HELD  one fix from the first failure
+   HELD  the second failure ends the flow stopped, with the event's own why
    HELD  two passed events with the same fields were two events: the reviewer got two checks
    HELD  two changes with the same notes were two events: two fixes
-   GAP   so the run forked: both commits reached the merge queue
-   HELD  the second merged came after done and was dropped
+   GAP   so the run forked: both commits were handed to deliver
+   HELD  the second landed came after done and was dropped
    HELD  the flow died three times and was started again each time
    HELD  each step that died ran again: the flow heard those three events twice
    HELD  the builder got the failed fix once, never twice
@@ -1442,5 +1533,11 @@ land-7   hears t7: stopped { why: ci: canceled }   #1
    HELD  the flow ended stopped, and said why
    HELD  the three steps still running were ended, and the builder was gone already
    HELD  the flow heard canceled with its account, and its own line took it: no hole
+   HELD  nothing was sent back to the builder, and the flow ends stopped, once
+   HELD  its four steps were ended
+   HELD  the flow heard replaced with the new head, and its own line took it: no hole
+   HELD  the new commit went back to ci, then to the reviewer, then to deliver again
+   HELD  the flow ends done, once, on the new commit
+   HELD  the flow heard withdrawn with its account, and its own line took it: no hole
    HELD  nothing was sent back to the builder, and the flow ends stopped, once
    HELD  its four steps were ended
