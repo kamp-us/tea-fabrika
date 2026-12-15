@@ -27,6 +27,7 @@ import {
   ErrorReporter,
   Layer,
   Option,
+  Queue,
   Redacted,
   Result,
   Schema,
@@ -87,6 +88,11 @@ class Lab extends Context.Service<
     readonly answers: Array<{ readonly id: string; readonly answer: string }>;
     /** The delivery ids of the `hold` bodies that ran for the first time: each waits for ever after it, until cut. */
     readonly held: Array<string>;
+    /**
+     * Each first run of a `hold` body, its delivery id, as it happens: `cut` waits on it, not on a count of yields, since a wake can wait on
+     * work off the main thread before it reaches the hold, such as the hash of a long delivery id.
+     */
+    readonly holding: Queue.Queue<string>;
     /** One mark for each run of the refuser's init. */
     readonly refused: Array<string>;
     /** The one error object every `fail` with `same` fails with in this world: Effect's reporter hears one object once (3226). */
@@ -94,8 +100,8 @@ class Lab extends Context.Service<
   }
 >()("@kalfa/program/cloudflare/Runner.test-support/Lab") {}
 
-const makeLab = Effect.sync(() =>
-  Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [], refused: [], same: new Refused() }),
+const makeLab = Effect.map(Queue.unbounded<string>(), (holding) =>
+  Lab.of({ runs: [], timeouts: [], args: [], answers: [], held: [], holding, refused: [], same: new Refused() }),
 );
 
 /** How often the body of delivery `id` ran. */
@@ -190,6 +196,7 @@ const counterStep = (message: CounterInput) =>
       case "hold":
         if (runsOf(lab, step.id) === 1) {
           lab.held.push(step.id);
+          yield* Queue.offer(lab.holding, step.id);
 
           return yield* Effect.never;
         }
@@ -732,13 +739,14 @@ export const world = (options: WorldOptions = {}) =>
           pending.length = 0;
 
           const running = yield* Effect.forkChild(w.woken(place, `inbox/${name}`));
+          // The first hold the wake reaches, or nothing when the wake ends first. A wake stops for good at the first hold it reaches, so that
+          // hold must be this cut's. No count of yields: the wake may wait on real time first, and a wake stuck elsewhere meets Vitest's timeout.
+          const reached = yield* Effect.raceFirst(Queue.take(lab.holding), Effect.as(Fiber.await(running), undefined));
 
-          for (let tick = 0; tick < 2_000 && !lab.held.includes(id); tick += 1) {
-            yield* Effect.yieldNow;
-          }
+          if (reached !== id) {
+            const why = reached === undefined ? "its wake ended first" : `its wake held at ${reached} first`;
 
-          if (!lab.held.includes(id)) {
-            return yield* Effect.die(new Error(`the hold ${id} never ran`));
+            return yield* Effect.die(new Error(`the hold ${id} never ran: ${why}`));
           }
 
           yield* Fiber.interrupt(running);
