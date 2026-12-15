@@ -50,6 +50,11 @@ The most rounds a flow can take, printed in one line when the flow starts. It co
 `unknown` unless whatever refills a cap must itself stop or ask.
 _Avoid_: budget, estimate, cost
 
+**Budget**:
+The dollars a run may spend before a person is asked whether it goes on. It is shown when the run starts and checked
+between turns. It asks and never stops a run by itself.
+_Avoid_: cap, limit, worst case, quota
+
 **Ending**:
 How a flow says it is over: `done` is success, and `stopped` is an error the author planned for, or a step that
 `ended` with no line for it. A script writes it with a bang on the right of an arrow, `-> done!` or `-> stopped!`. In
