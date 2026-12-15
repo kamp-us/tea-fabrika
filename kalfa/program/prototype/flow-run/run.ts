@@ -486,6 +486,34 @@ const scenarios = [
       yield* expect("its four steps were ended", count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
     }),
   ),
+  scenario("fix-during-wait", "24. A person sends fix four times while the merger waits for a yes, and then the yes lands it", { merger: ["wait", "wait", "wait", "wait", "wait"] }, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools);
+      for (const round of ["one", "two", "three", "four"]) {
+        yield* tools.exec("ada", `@t7 fix --notes "typo ${round}"`);
+        yield* tools.settle;
+      }
+      const where = yield* tools.process.whereis(Process.Name.make(`${ROOM}/t7/merger`));
+      yield* say("          (a person's yes arrives on GitHub: the app sends it to the merger, as the real step would read it)");
+      if (Option.isSome(where)) yield* tools.process.send(Process.Name.make(`${ROOM}/t7/merger`), { _tag: "yes" }, { id: id() });
+      yield* tools.settle;
+      yield* expect("ci got one check per commit, five commits and five checks", [1, 2, 3, 4, 5].every((n) => count(new RegExp(`ci +got check \\{ head: a${n} \\}`, "u")) === 1) && count(/ci +got check/u) === 5);
+      yield* expect("each commit reached the merger as a ready, after review approved it", count(/merger +got ready/u) === 5 && count(/reviewer +emits approved/u) === 5);
+      yield* expect("each new ready let the old one go, with no event: four times, and the merger never said replaced", count(/merger lets go of ready/u) === 4 && count(/merger +emits replaced/u) === 0);
+      yield* expect("the replaced cap was never used", count(/-> ci\.check .*cap/u) === 0 && /merger:replaced 0\/3/u.test(trace.filter((l) => l.includes("caps:")).at(-1) ?? ""));
+      yield* expect("the yes landed the newest commit, and the flow ends done, once", count(/t7 +hears merger: landed \{ head: a5 \}/u) === 1 && count(/t7 +emits done/u) === 1);
+    }),
+  ),
+  scenario("outside-pushes", "25. Commits t7 did not make arrive four times while the merger waits: three go back, the fourth stops the flow", { merger: ["wait+replaced", "wait+replaced", "wait+replaced", "wait+replaced"] }, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools);
+      yield* expect("the merger said replaced four times, and the flow heard each", count(/merger +emits replaced/u) === 4 && count(/t7 +hears merger: replaced/u) === 4);
+      yield* expect("the first three went back to ci, each with the cap counting 1, 2 and 3 of 3", count(/-> ci\.check \{ head: a1x+ \} +cap [123] of 3/u) === 3);
+      yield* expect("each of the three passed ci and review again, and reached the merger as a ready", count(/ci +got check/u) === 4 && count(/reviewer +emits approved/u) === 4 && count(/merger +got ready/u) === 4);
+      yield* expect("the fourth stopped the flow, with its reason, once", count(/-> stopped! +why:/u) === 1 && count(/t7 +emits stopped/u) === 1 && count(/-> ci\.check/u) === 4);
+      yield* expect("the merger was ended with the other three steps", count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
+    }),
+  ),
 ];
 
 // ── the checker and the worst case, before any run ──────────────────────────

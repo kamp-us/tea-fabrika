@@ -27,7 +27,7 @@ From `kalfa/program`:
 node prototype/flow-run/run.ts            # every run, each with its trace, then every check in one list
 node prototype/flow-run/run.ts restart    # one run: happy, failed-twice, refill, failed-four, hole, land-failed, twice,
                                           # restart, again, typo, both, room, and from round 2: reach, agent,
-                                          # two-holes, bare, crash, gone, gone-edge, caught, canceled, replaced, and withdrawn
+                                          # two-holes, bare, crash, gone, gone-edge, caught, canceled, replaced, withdrawn, fix-during-wait, and outside-pushes
 nice -n 15 ../../node_modules/.bin/tsc -p prototype/flow-run
 ```
 
@@ -66,5 +66,11 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
 - **Ending a step from outside.** Whether a person may name a step inside a flow in `stop` or `kill` is not ruled, so
   the app sends that signal itself in the runs that need it. `stop t7` and `kill builder` on a name of the room go
   through fabsh.
+- **Whose commit it is.** The merger says `replaced` only for a commit t7 did not make. A commit from t7's own builder
+  makes it let go of its ready with no event, because the builder's `pushed` line already sends that commit to ci. The
+  fake tells them apart by the head's name. In the first run the real merger tells them apart because t7's builder
+  pushes as the run's own GitHub App.
+- **A person's yes.** `deliver` has one input in the design, `ready`. The fake also takes `yes`, which the app sends by
+  hand, to stand for a person's review on GitHub.
 - **A "no" to the typer.** A flow that refuses an input emits `refused`. The room has no line for it, so the room shows
   it as a hole. The design wants only the typer to see it.

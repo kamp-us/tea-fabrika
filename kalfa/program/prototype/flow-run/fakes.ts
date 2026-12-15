@@ -109,21 +109,48 @@ export const review = program(Review, {
 
 // ── deliver ──────────────────────────────────────────────────────────────────
 
+// STAND-IN: `yes` is not an input of deliver in the design, which has `ready` only. A person's yes is a review on GitHub,
+// and the fake needs some way to hear it, so the app sends this message by hand. `land.fab` never names it.
 export const Deliver = declare("deliver", {
   args: {},
-  inputs: { ready: { head: F.commit } },
+  inputs: { ready: { head: F.commit }, yes: {} },
   events: { landed: { head: F.commit }, failed: { why: F.text }, replaced: { head: F.commit }, withdrawn: { account: F.text } },
 });
 
+/** The commit the fake is holding while it waits for a person's yes, or an empty text. */
+const Held = State.make("deliver.held", { schema: Schema.String, defaultValue: () => "" });
+
+// The plan entry `wait` holds the ready until `yes` arrives. A commit is t7's own when its builder pushed it: here that
+// is a head made of `a` and a number, and the outside commits the fake makes (`replaced`) end in `x`. In the first run
+// the real merger tells them apart because t7's builder pushes as the run's own GitHub App.
 export const deliver = program(Deliver, {
   ready: Effect.fn(function* (fields, { as, emit }) {
     yield* got(as, "ready", fields);
+    const before = yield* Held;
+    // A new ready while one is held: the new commit is t7's own, so the old ready is let go, with no event.
+    if (before !== "") {
+      yield* say(`          ${as} lets go of ready ${before}: ${fields.head} is t7's own builder's commit, and its pushed line sent it on`);
+      yield* Held.set("");
+    }
     for (const outcome of each(yield* Next(as))) {
-      if (outcome === "failed") yield* emit("failed", { why: `main moved under ${fields.head}` });
-      else if (outcome === "replaced") yield* emit("replaced", { head: `${fields.head}x` });
-      else if (outcome === "withdrawn") yield* emit("withdrawn", { account: "ada-gh" });
+      if (outcome === "wait") {
+        yield* say(`${as.padEnd(9)}waits for a person's yes on ${fields.head}`);
+        yield* Held.set(fields.head);
+      } else if (outcome === "failed") yield* emit("failed", { why: `main moved under ${fields.head}` });
+      else if (outcome === "replaced") {
+        yield* say(`          (a commit t7 did not make arrives on the branch, on top of ${fields.head})`);
+        yield* Held.set("");
+        yield* emit("replaced", { head: `${fields.head}x` });
+      } else if (outcome === "withdrawn") yield* emit("withdrawn", { account: "ada-gh" });
       else yield* emit("landed", { head: fields.head });
     }
+  }),
+  yes: Effect.fn(function* (fields, { as, emit }) {
+    yield* got(as, "yes", fields);
+    const held = yield* Held;
+    if (held === "") return yield* say(`${as.padEnd(9)}has no ready waiting: the yes lands nothing`);
+    yield* Held.set("");
+    yield* emit("landed", { head: held });
   }),
 });
 

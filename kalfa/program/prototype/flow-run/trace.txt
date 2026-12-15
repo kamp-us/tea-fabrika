@@ -1380,6 +1380,7 @@ t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 merger   got ready { head: a1 }
+          (a commit t7 did not make arrives on the branch, on top of a1)
 merger   emits replaced { head: a1x }   #1
 t7       hears merger: replaced { head: a1x }   #1
           -> ci.check { head: a1x }   cap 1 of 3
@@ -1448,6 +1449,228 @@ land-7   hears t7: stopped { why: merger: withdrawn }   #1
    HELD  the flow heard withdrawn with its account, and its own line took it: no hole
    HELD  nothing was sent back to the builder, and the flow ends stopped, once
    HELD  its four steps were ended
+
+══ 24. A person sends fix four times while the merger waits for a yes, and then the yes lands it
+   the fakes play: {"merger":["wait","wait","wait","wait","wait"]}
+ada      $ land --ticket 7 as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   waits for a person's yes on a1
+ada      $ @t7 fix --notes "typo one"
+t7       gets fix { notes: typo one }   from ada, a person
+          -> builder.fix { notes: typo one }   passed on for ada
+builder  got fix { notes: typo one }
+builder  emits pushed { head: a2 }   #2
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a2 }
+ci       emits passed { head: a2 }   #2
+t7       hears ci: passed { head: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a2 }
+reviewer emits approved { head: a2 }   #2
+t7       hears reviewer: approved { head: a2 }   #2
+          -> merger.ready { head: a2 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a2 }
+          merger lets go of ready a1: a2 is t7's own builder's commit, and its pushed line sent it on
+merger   waits for a person's yes on a2
+ada      $ @t7 fix --notes "typo two"
+t7       gets fix { notes: typo two }   from ada, a person
+          -> builder.fix { notes: typo two }   passed on for ada
+builder  got fix { notes: typo two }
+builder  emits pushed { head: a3 }   #3
+t7       hears builder: pushed { head: a3 }   #3
+          -> ci.check { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a3 }
+ci       emits passed { head: a3 }   #3
+t7       hears ci: passed { head: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a3 }
+reviewer emits approved { head: a3 }   #3
+t7       hears reviewer: approved { head: a3 }   #3
+          -> merger.ready { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+          merger lets go of ready a2: a3 is t7's own builder's commit, and its pushed line sent it on
+merger   waits for a person's yes on a3
+ada      $ @t7 fix --notes "typo three"
+t7       gets fix { notes: typo three }   from ada, a person
+          -> builder.fix { notes: typo three }   passed on for ada
+builder  got fix { notes: typo three }
+builder  emits pushed { head: a4 }   #4
+t7       hears builder: pushed { head: a4 }   #4
+          -> ci.check { head: a4 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a4 }
+ci       emits passed { head: a4 }   #4
+t7       hears ci: passed { head: a4 }   #4
+          -> reviewer.check { head: a4 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a4 }
+reviewer emits approved { head: a4 }   #4
+t7       hears reviewer: approved { head: a4 }   #4
+          -> merger.ready { head: a4 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a4 }
+          merger lets go of ready a3: a4 is t7's own builder's commit, and its pushed line sent it on
+merger   waits for a person's yes on a4
+ada      $ @t7 fix --notes "typo four"
+t7       gets fix { notes: typo four }   from ada, a person
+          -> builder.fix { notes: typo four }   passed on for ada
+builder  got fix { notes: typo four }
+builder  emits pushed { head: a5 }   #5
+t7       hears builder: pushed { head: a5 }   #5
+          -> ci.check { head: a5 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a5 }
+ci       emits passed { head: a5 }   #5
+t7       hears ci: passed { head: a5 }   #5
+          -> reviewer.check { head: a5 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a5 }
+reviewer emits approved { head: a5 }   #5
+t7       hears reviewer: approved { head: a5 }   #5
+          -> merger.ready { head: a5 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a5 }
+          merger lets go of ready a4: a5 is t7's own builder's commit, and its pushed line sent it on
+merger   waits for a person's yes on a5
+          (a person's yes arrives on GitHub: the app sends it to the merger, as the real step would read it)
+merger   got yes
+merger   emits landed { head: a5 }   #1
+t7       hears merger: landed { head: a5 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+land-7   hears t7: done   #1
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  ci got one check per commit, five commits and five checks
+   HELD  each commit reached the merger as a ready, after review approved it
+   HELD  each new ready let the old one go, with no event: four times, and the merger never said replaced
+   HELD  the replaced cap was never used
+   HELD  the yes landed the newest commit, and the flow ends done, once
+
+══ 25. Commits t7 did not make arrive four times while the merger waits: three go back, the fourth stops the flow
+   the fakes play: {"merger":["wait+replaced","wait+replaced","wait+replaced","wait+replaced"]}
+ada      $ land --ticket 7 as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       starts builder from build: started
+t7       starts ci from ci: started
+builder  emits pushed { head: a1 }   #1
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   waits for a person's yes on a1
+          (a commit t7 did not make arrives on the branch, on top of a1)
+merger   emits replaced { head: a1x }   #1
+t7       hears merger: replaced { head: a1x }   #1
+          -> ci.check { head: a1x }   cap 1 of 3
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+ci       got check { head: a1x }
+ci       emits passed { head: a1x }   #2
+t7       hears ci: passed { head: a1x }   #2
+          -> reviewer.check { head: a1x }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+reviewer got check { head: a1x }
+reviewer emits approved { head: a1x }   #2
+t7       hears reviewer: approved { head: a1x }   #2
+          -> merger.ready { head: a1x }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
+merger   got ready { head: a1x }
+merger   waits for a person's yes on a1x
+          (a commit t7 did not make arrives on the branch, on top of a1x)
+merger   emits replaced { head: a1xx }   #2
+t7       hears merger: replaced { head: a1xx }   #2
+          -> ci.check { head: a1xx }   cap 2 of 3
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 2/3
+ci       got check { head: a1xx }
+ci       emits passed { head: a1xx }   #3
+t7       hears ci: passed { head: a1xx }   #3
+          -> reviewer.check { head: a1xx }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 2/3
+reviewer got check { head: a1xx }
+reviewer emits approved { head: a1xx }   #3
+t7       hears reviewer: approved { head: a1xx }   #3
+          -> merger.ready { head: a1xx }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 2/3
+merger   got ready { head: a1xx }
+merger   waits for a person's yes on a1xx
+          (a commit t7 did not make arrives on the branch, on top of a1xx)
+merger   emits replaced { head: a1xxx }   #3
+t7       hears merger: replaced { head: a1xxx }   #3
+          -> ci.check { head: a1xxx }   cap 3 of 3
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
+ci       got check { head: a1xxx }
+ci       emits passed { head: a1xxx }   #4
+t7       hears ci: passed { head: a1xxx }   #4
+          -> reviewer.check { head: a1xxx }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
+reviewer got check { head: a1xxx }
+reviewer emits approved { head: a1xxx }   #4
+t7       hears reviewer: approved { head: a1xxx }   #4
+          -> merger.ready { head: a1xxx }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
+merger   got ready { head: a1xxx }
+merger   waits for a person's yes on a1xxx
+          (a commit t7 did not make arrives on the branch, on top of a1xxx)
+merger   emits replaced { head: a1xxxx }   #4
+t7       hears merger: replaced { head: a1xxxx }   #4
+          -> stopped!   why: merger: replaced came after its cap of 3 was used up
+t7       emits stopped { why: merger: replaced came after its cap of 3 was used up }   #1
+          builder: ended
+land-7   hears t7: stopped { why: merger: replaced came after its cap of 3 was used up }   #1
+          · @t7: stopped -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
+   HELD  the merger said replaced four times, and the flow heard each
+   HELD  the first three went back to ci, each with the cap counting 1, 2 and 3 of 3
+   HELD  each of the three passed ci and review again, and reached the merger as a ready
+   HELD  the fourth stopped the flow, with its reason, once
+   HELD  the merger was ended with the other three steps
 
 ══ every check, in one list
    HELD  the flow ends done
@@ -1541,3 +1764,13 @@ land-7   hears t7: stopped { why: merger: withdrawn }   #1
    HELD  the flow heard withdrawn with its account, and its own line took it: no hole
    HELD  nothing was sent back to the builder, and the flow ends stopped, once
    HELD  its four steps were ended
+   HELD  ci got one check per commit, five commits and five checks
+   HELD  each commit reached the merger as a ready, after review approved it
+   HELD  each new ready let the old one go, with no event: four times, and the merger never said replaced
+   HELD  the replaced cap was never used
+   HELD  the yes landed the newest commit, and the flow ends done, once
+   HELD  the merger said replaced four times, and the flow heard each
+   HELD  the first three went back to ci, each with the cap counting 1, 2 and 3 of 3
+   HELD  each of the three passed ci and review again, and reached the merger as a ready
+   HELD  the fourth stopped the flow, with its reason, once
+   HELD  the merger was ended with the other three steps
