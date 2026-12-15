@@ -9,7 +9,7 @@ import type { Declaration, Values } from "./declare.ts";
 // ── the data ────────────────────────────────────────────────────────────────
 
 export type Target =
-  /** `-> @reviewer.check { head: sha }`: `take` says which event field fills each input field. */
+  /** `-> @builder.fix { notes: why }`: `take` says which event field fills each input field. */
   | { readonly _tag: "send"; readonly to: string; readonly input: string; readonly take: Readonly<Record<string, string>> }
   /** `-> done!` or `-> stopped!` */
   | { readonly _tag: "end"; readonly ending: "done" | "stopped" }

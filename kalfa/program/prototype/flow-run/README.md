@@ -25,9 +25,9 @@ From `kalfa/program`:
 
 ```sh
 node prototype/flow-run/run.ts            # every run, each with its trace, then every check in one list
-node prototype/flow-run/run.ts restart    # one run: happy, red-twice, refill, red-four, hole, conflict, twice,
+node prototype/flow-run/run.ts restart    # one run: happy, failed-twice, refill, failed-four, hole, conflict, twice,
                                           # restart, again, typo, both, room, and from round 2: reach, agent,
-                                          # two-holes, bare, crash, gone, gone-edge, caught
+                                          # two-holes, bare, crash, gone, gone-edge, caught, and canceled
 nice -n 15 ../../node_modules/.bin/tsc -p prototype/flow-run
 ```
 
@@ -43,7 +43,8 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
   for one input sent to the flow itself), the checker, and the worst case counted two ways.
 - `declare.ts`: a declaration with events, `emit`, the one shape of a typed line, and the planned deaths.
 - `flow.ts`: the `flow` program. The same program is a script's flow and the room's flow.
-- `fakes.ts`: the four fake programs and the plan they follow.
+- `fakes.ts`: the four fake programs and the plan they follow. `ci` emits `passed { head }`, `failed { why }` or
+  `canceled { account }`, as https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435 settles.
 - `run.ts`: `exec`, the scripted runs and their checks.
 
 ## Stand-ins, because the package does not have the real thing

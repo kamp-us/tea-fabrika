@@ -1,7 +1,7 @@
 // PROTOTYPE, throwaway, never merged. Fake `build`, `ci`, `review` and `merge`: the declarations `land.fab` is checked
 // against, and handlers that emit whatever the scripted run says next. Each fake stands in for a program another
 // ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck`, `ci`
-// emits `green { sha }` or `red { failed, log }`, `review` emits `approved { head }` or `changes { head, notes }`,
+// emits `passed { head }`, `failed { why }` or `canceled { account }`, `review` emits `approved { head }` or `changes { head, notes }`,
 // `merge` emits `merged { head }` or `conflict { why }`.
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 import { Program, State, Tool } from "../../src/index.ts";
@@ -72,17 +72,18 @@ export const build = program(Build, {
 export const Ci = declare("ci", {
   args: {},
   inputs: { check: { head: F.commit } },
-  // PICK: `log` is one text, not a list of lines, because `land.fab` puts it into `fix.notes`, where `conflict.why`,
-  // a text, also goes. One input field cannot take two kinds.
-  events: { green: { sha: F.commit }, red: { failed: F.count, log: F.text } },
+  // `why` is one text, the same shape as merge's `conflict { why }`: `land.fab` puts it into `fix.notes`, and one input
+  // field cannot take two kinds. `account` is the host account that canceled the build.
+  events: { passed: { head: F.commit }, failed: { why: F.text }, canceled: { account: F.text } },
 });
 
 export const ci = program(Ci, {
   check: Effect.fn(function* (fields, { as, emit }) {
     yield* got(as, "check", fields);
     for (const outcome of each(yield* Next(as))) {
-      if (outcome === "red") yield* emit("red", { failed: 2, log: `2 tests failed at ${fields.head}` });
-      else yield* emit("green", { sha: fields.head });
+      if (outcome === "failed") yield* emit("failed", { why: "check: post.spec.ts:41 expected 2, got 3" });
+      else if (outcome === "canceled") yield* emit("canceled", { account: "noor-gh" });
+      else yield* emit("passed", { head: fields.head });
     }
   }),
 });
@@ -139,8 +140,8 @@ export const restarted = (one: Runnable): Runnable => Program.supervise(one as a
 export const unlisted = program(Ci, { check: (_, { emit }) => emit("yellow", {}) });
 
 // An event's fields are checked.
-// @ts-expect-error `red` needs `failed` and `log`
-export const short = program(Ci, { check: (_, { emit }) => emit("red", { failed: 1 }) });
+// @ts-expect-error `failed` needs `why`
+export const short = program(Ci, { check: (_, { emit }) => emit("failed", {}) });
 
 // An input the declaration does not list gets no handler.
 // @ts-expect-error merge declares no input named `rebase`

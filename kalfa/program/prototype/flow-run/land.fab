@@ -16,9 +16,10 @@ merge as merger
 
 @builder: pushed    -> @ci.check
 @builder: stuck     -> stopped!
-@ci: green          -> @reviewer.check { head: sha }
-@ci: red            -> @builder.fix { notes: log } max 3 per @reviewer: changes
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
                        then -> stopped!
+@ci: canceled       -> stopped!
 @reviewer: changes  -> @builder.fix max 2 then -> ?
 @reviewer: approved -> @merger.queue
 @merger: conflict   -> @builder.fix { notes: why } max 1 then -> stopped!

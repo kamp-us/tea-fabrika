@@ -10,8 +10,9 @@ review --by @scout as reviewer
 @builder: pushed    -> @ci.check
 @builder: pushed    -> @reviewer.check
 @builder: stuck     -> stopped!
-@ci: green          -> @reviewer.check { head: sha }
-@ci: green          -> done!
-@ci: red            -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: passed         -> done!
+@ci: failed         -> stopped!
+@ci: canceled       -> stopped!
 @reviewer: approved -> ?
 @reviewer: changes  -> ?
