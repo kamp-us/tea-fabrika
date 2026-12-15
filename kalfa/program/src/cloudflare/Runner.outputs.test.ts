@@ -735,39 +735,84 @@ it.effect.prop(
 
 // O7. Plants: write a `refused` entry only for an error object not seen before, as a writer fed by a reporter would, the seen set kept per
 // life, or per Ledger (red on the second of the two `same` fails every run ends with: one error object per world).
+/** O7 over one script: each typed failure is on its process's stream as one `refused`, in order, and reaches the reporter once. */
+const reportedOnce = (script: Script) =>
+  Effect.gen(function* () {
+    const w = yield* world({ settings: SETTINGS });
+
+    yield* startAll(w, script, "shower");
+
+    const folds = yield* play(w, script);
+
+    // Two fails with the world's one error object, to one process, each in its own wake: the same object fails twice in every run.
+    for (const id of ["same-1", "same-2"]) {
+      const body = Fail.make({ same: true });
+
+      yield* Effect.orDie(w.append("p:0", body, id));
+      folds.get("p:0")?.presses.push({ id, message: "fail", value: 0, same: true, fails: true, body });
+      yield* w.guarded(PLACE, w.deliver());
+    }
+
+    yield* drain(w);
+
+    for (const [name, fold] of folds) {
+      const refused = (yield* w.entries(streamOf(name))).filter((entry) => entry.type === "refused").map(answerOf);
+
+      expect(refused, `${name}: one refused per step that failed typed, in order`).toEqual(
+        fold.presses.filter((press) => press.fails).map((press) => press.id),
+      );
+    }
+
+    expect(refusedHeard(w), "each typed failure reported once").toBe(
+      reportsOf([...folds.values()].flatMap((fold) => fold.presses)),
+    );
+  }).pipe(Effect.scoped);
+
 it.effect.prop(
   "O7 property: with no output faults, each typed failure on a shower reaches the app's ErrorReporter once and is on its stream as one refused naming its press, the same error object failing twice included",
   { script: scripts },
-  ({ script }) =>
-    Effect.gen(function* () {
-      const w = yield* world({ settings: SETTINGS });
-
-      yield* startAll(w, script, "shower");
-
-      const folds = yield* play(w, script);
-
-      // Two fails with the world's one error object, to one process, each in its own wake: the same object fails twice in every run.
-      for (const id of ["same-1", "same-2"]) {
-        const body = Fail.make({ same: true });
-
-        yield* Effect.orDie(w.append("p:0", body, id));
-        folds.get("p:0")?.presses.push({ id, message: "fail", value: 0, same: true, fails: true, body });
-        yield* w.guarded(PLACE, w.deliver());
-      }
-
-      yield* drain(w);
-
-      for (const [name, fold] of folds) {
-        const refused = (yield* w.entries(streamOf(name))).filter((entry) => entry.type === "refused").map(answerOf);
-
-        expect(refused, `${name}: one refused per step that failed typed, in order`).toEqual(
-          fold.presses.filter((press) => press.fails).map((press) => press.id),
-        );
-      }
-
-      expect(refusedHeard(w), "each typed failure reported once").toBe(
-        reportsOf([...folds.values()].flatMap((fold) => fold.presses)),
-      );
-    }).pipe(Effect.scoped),
+  ({ script }) => reportedOnce(script),
   check(30),
+);
+
+/**
+ * Hashes made slow by `millis` of real time for the scope, as a busy machine's crypto threads make them: a delivery id too long for a plain
+ * key is hashed with WebCrypto, off the main thread, so a wake waits on the clock of the machine, not on Effect's.
+ */
+const slowHashes = (millis: number) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const subtle = globalThis.crypto.subtle;
+      const digest = subtle.digest;
+
+      subtle.digest = (algorithm, data) =>
+        new Promise((resolve) => setTimeout(resolve, millis)).then(() => digest.call(subtle, algorithm, data));
+
+      return { subtle, digest };
+    }),
+    ({ subtle, digest }) =>
+      Effect.sync(() => {
+        subtle.digest = digest;
+      }),
+  );
+
+/** A drawn id of 251 characters: the key of a tool use under it, `tool-<n>:<id>`, is past 255, so it is hashed. */
+const LONG =
+  "yEAd8e9XsZBF:DFN.8.2_9t4XHlw8FS9GRLnCM_0K8E9DckRFN9Aq8m7BBQ-J_6DENqDaC.jCWBOaoIA8EF6ycEsFcWGnLLCytooWFUD27A9..w-3Y2A79Ob1OuF59zTBAIoqA-GBjw3EE5WQJ828rE9WkQK_Yn5cdm8vDHXGd3KlCAPTCH2jKEUCwZY-VFzynPRlqM87pykGcgB-B94RvG9IEmDPA0pMZJ2AR2FrCyCD7DAs9cGADFXI_g";
+
+// The O7 property's shrunk case from a run under load (seed 214601, run 16): a quiet `arm` under a long id runs in the cut's wake, before the
+// hold, and waits on its key's hash. The cut once counted 2,000 yields for the hold and gave up while the hash was still on its thread.
+it.effect(
+  "O7: a cut whose wake first waits on a slow hash still reaches its hold, and the failure is on the stream once",
+  () =>
+    Effect.gen(function* () {
+      yield* slowHashes(20);
+      yield* reportedOnce({
+        hosted: 3,
+        moves: [
+          { _tag: "append", to: 0, message: "arm", value: 2192, same: true, quiet: true, id: LONG },
+          { _tag: "cut", to: 2, id: `cut-${LONG.slice(4)}`, fails: true },
+        ],
+      });
+    }).pipe(Effect.scoped),
 );
