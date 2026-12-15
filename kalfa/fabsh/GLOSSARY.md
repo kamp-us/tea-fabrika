@@ -36,7 +36,7 @@ _Avoid_: job, task, stage, node; a step in Program's sense, which is handling on
 
 **Edge**:
 A line that says: when this process emits this event, send that process this input, such as
-`@ci: green -> @reviewer.check`. It can carry a field mapping, a cap, and where the event goes once the cap is used
+`@ci: passed -> @reviewer.check`. It can carry a field mapping, a cap, and where the event goes once the cap is used
 up.
 _Avoid_: pipe, wire, rule, handler
 
