@@ -1281,12 +1281,7 @@ describe("T843 sender budget, fabrika/", () => {
       yield* c.send("process.send", request("warm-count"));
       yield* projectSink.flush;
 
-      const rows = () =>
-        Rec.fromEntries(
-          Arr.flatMap([...w.databases(), ["connection", c.db] as const], ([name, db]) =>
-            Arr.map(Rec.toEntries(allObjectRows(db)), ([table, values]) => [`${name}/${table}`, values.length]),
-          ),
-        );
+      const rows = () => tableCounts([...w.databases(), ["connection", c.db]]);
 
       const before = rows();
 
@@ -1422,12 +1417,7 @@ describe("T843 sender budget, fabrika/", () => {
             expect(c.archives.length).toBeGreaterThan(0);
             const archived = c.archives.length;
 
-            const rows = () =>
-              Rec.fromEntries(
-                Arr.flatMap([...w.databases(), ["connection", c.db] as const], ([name, db]) =>
-                  Arr.map(Rec.toEntries(allObjectRows(db)), ([table, values]) => [`${name}/${table}`, values.length]),
-                ),
-              );
+            const rows = () => tableCounts([...w.databases(), ["connection", c.db]]);
 
             const before = rows();
             const recorded = c.saved.length;
@@ -1568,10 +1558,7 @@ describe("T843 sender budget, fabrika/", () => {
             yield* c.send(method, params);
             expect(c.frames.at(-1)).toMatchObject({ error: { data: { reason: "rate_limited", retryAfter: 42_000 } } });
 
-            const counts = Arr.map([...w.databases(), ["connection", c.db] as const], ([name, db]) => [
-              name,
-              Arr.map(Rec.toEntries(allObjectRows(db)), ([table, rows]) => [table, rows.length]),
-            ]);
+            const counts = tableCounts([...w.databases(), ["connection", c.db]]);
 
             first ??= counts;
             expect(counts).toEqual(first);
@@ -1632,7 +1619,8 @@ describe("T843 sender budget, fabrika/", () => {
           ),
         );
       }),
-    { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
+    // Its own limit: 27 s alone on 4 cores, 31 s in a green scheduled run, 62 s on a slower runner (issue 3562).
+    { timeout: 120_000, arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
   );
 });
 
@@ -1705,12 +1693,23 @@ const spoofedParams = (write: typeof SpoofedWrite.Type, letter: string) => {
   };
 };
 
-const allObjectRows = (db: DatabaseSync): Record<string, Array<Record<string, unknown>>> =>
+const perTable = <A>(db: DatabaseSync, read: (table: string) => A): Record<string, A> =>
   Rec.fromEntries(
     Arr.map(db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(), ({ name }) => [
       String(name),
-      db.prepare(`SELECT * FROM "${Str.replaceAll('"', '""')(String(name))}"`).all(),
+      read(`"${Str.replaceAll('"', '""')(String(name))}"`),
     ]),
+  );
+const allObjectRows = (db: DatabaseSync) => perTable(db, (table) => db.prepare(`SELECT * FROM ${table}`).all());
+// Each `database/table`'s row count, for laws that check after every call that no row was added. Counting, not reading
+// each row, keeps T843 [secrets] inside its limit (issue 3562).
+const tableCounts = (dbs: Iterable<readonly [string, DatabaseSync]>): Record<string, number> =>
+  Rec.fromEntries(
+    Arr.flatMap([...dbs], ([name, db]) =>
+      Rec.toEntries(perTable(db, (table) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.["n"]))).map(
+        ([table, total]) => [`${name}/${table}`, total] as const,
+      ),
+    ),
   );
 
 const online = Effect.fnUntraced(function* (
@@ -3966,11 +3965,7 @@ describe("P10 inputs, retries and signer", () => {
           for (const [i, write] of writes.entries()) {
             expect((yield* d.route(client, write.method, spoofedParams(write, `bound-${i}`)))._tag).toBe("refused");
 
-            const counts = Rec.fromEntries(
-              Arr.flatMap([...w.databases()], ([name, db]) =>
-                Arr.map(Rec.toEntries(allObjectRows(db)), ([table, rows]) => [`${name}/${table}`, rows.length]),
-              ),
-            );
+            const counts = tableCounts(w.databases());
 
             first ??= counts;
             expect(counts).toEqual(first);
