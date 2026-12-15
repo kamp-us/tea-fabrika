@@ -76,15 +76,17 @@ jobs:
         run: node .github/ci/gate.mjs
 
   # The test leg's limits come from the reviewed .github/ci/config.json, as check.yaml's config job reads them: a step's
-  # output cannot set its own job's timeout, so this is a job of its own. No install: the runner's own Node runs it.
+  # output cannot set its own job's timeout, so this is a job of its own. They are the `scheduled_*` keys, which
+  # check.yaml never reads: this run puts every test on three runners and needs far longer than a pull request's split
+  # jobs, and sharing one key let the pull request limit cut it short (issue 3562). No install: the runner's own Node runs it.
   config:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      turbo_timeout_minutes: ${{ steps.resolve.outputs.turbo_timeout_minutes }}
-      turbo_run_timeout_minutes: ${{ steps.resolve.outputs.turbo_run_timeout_minutes }}
+      scheduled_timeout_minutes: ${{ steps.resolve.outputs.scheduled_timeout_minutes }}
+      scheduled_run_timeout_minutes: ${{ steps.resolve.outputs.scheduled_run_timeout_minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +106,7 @@ jobs:
     if: needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
     # A backstop past the test step's own limit, which ends the step `failure`.
-    timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.scheduled_timeout_minutes) }}
     strategy:
       fail-fast: true
       matrix:
@@ -139,7 +141,7 @@ jobs:
           sudo sh .github/ci/apt.sh update
           pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
       - name: turbo
-        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.scheduled_run_timeout_minutes) }}
         env:
           TASKS: ${{ matrix.shard == 'test' && 'test check' || format('test:{0}', matrix.shard) }}
           CONCURRENCY: ${{ steps.config.outputs.turbo_test_concurrency }}
@@ -232,5 +234,5 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           RESULTS: ${{ runner.temp }}/results
           GITHUB_TOKEN: ${{ github.token }}
-          TURBO_RUN_TIMEOUT_MINUTES: ${{ needs.config.outputs.turbo_run_timeout_minutes }}
+          TURBO_RUN_TIMEOUT_MINUTES: ${{ needs.config.outputs.scheduled_run_timeout_minutes }}
         run: node .github/ci/scheduled.mjs

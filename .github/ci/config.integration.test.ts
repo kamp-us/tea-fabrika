@@ -47,6 +47,8 @@ const successFiles = (concurrency: 1 | 2) => {
   const numbers = [
     ["turbo_timeout_minutes", 90],
     ["turbo_run_timeout_minutes", 30],
+    ["scheduled_timeout_minutes", 120],
+    ["scheduled_run_timeout_minutes", 90],
     ["turbo_times_timeout_minutes", 60],
     ["turbo_tables_timeout_minutes", 2],
     ["turbo_test_concurrency", concurrency],
